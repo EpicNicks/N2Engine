@@ -172,11 +172,19 @@ namespace N2PhysicsTests
 
     TYPED_TEST(PhysicsQueryTest, RaycastAllOrdersNearlyEqualHitsLikeTheSingleHit)
     {
-        // The first box is 0.0005 farther than the second: within kQueryTieTolerance, so a tie, which goes to the lower
-        // handle (the first box), not to the nearer one. RaycastAll puts the tie in the same order as Raycast picks it.
-        const auto lowHandle = this->SpawnBox("LowHandle", Vector3(0.0f, 0.0f, 5.0005f));
-        const auto nearer = this->SpawnBox("Nearer", Vector3(0.0f, 0.0f, 5.0f));
+        // One box is 0.0005 farther than the other: within kQueryTieTolerance, so a tie, which goes to the lower handle,
+        // not to the nearer box. RaycastAll puts the tie in the same order as Raycast picks it.
+        const auto first = this->SpawnBox("First", Vector3(0.0f, 0.0f, 5.0f));
+        const auto second = this->SpawnBox("Second", Vector3(0.0f, 0.0f, 5.0f));
         const auto beyond = this->SpawnBox("Beyond", Vector3(0.0f, 0.0f, 8.0f));
+        this->Step();
+        // Which box got the lower handle depends on what the backend freed in earlier tests, so it is read, not assumed;
+        // that box is then moved to be the farther one
+        const bool firstIsLower = TestFixture::HandleBefore(first->template GetComponent<BoxCollider>()->GetHandle(),
+                                                            second->template GetComponent<BoxCollider>()->GetHandle());
+        const auto lowHandle = firstIsLower ? first : second;
+        const auto nearer = firstIsLower ? second : first;
+        lowHandle->GetPositionable()->SetPosition(Vector3(0.0f, 0.0f, 5.0005f));
         this->Step();
 
         RaycastHit hit;

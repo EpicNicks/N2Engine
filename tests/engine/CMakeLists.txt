@@ -216,4 +216,31 @@ target_include_directories(engine_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/common
 # engine/src: tests of the engine's private headers (input/GlfwInputMapping.hpp: the GLFW device's tables)
 target_include_directories(engine_tests PRIVATE ${CMAKE_SOURCE_DIR}/engine/src)
 
-add_test(NAME engine_tests COMMAND engine_tests)
+# ctest's --timeout applies to each registered test, and the MSVC Debug run of the whole program came within seconds of CI's
+# 600 s (597 s on 2026-11-25). There it runs as N2_ENGINE_TEST_SHARDS GoogleTest shards, one after another (RUN_SERIAL: the
+# tests share temporary folders and loopback ports), so each shard has its own limit. Every shard's name starts with
+# engine_tests, so `ctest -R engine_tests` still selects all of them. Everywhere else it is one test.
+set(N2_ENGINE_TEST_SHARDS 4)
+
+# add_engine_test_shards([CONFIGURATIONS <config>...])
+function(add_engine_test_shards)
+    math(EXPR _last "${N2_ENGINE_TEST_SHARDS} - 1")
+    foreach(_shard RANGE ${_last})
+        math(EXPR _number "${_shard} + 1")
+        set(_name engine_tests_shard${_number}of${N2_ENGINE_TEST_SHARDS})
+        add_test(NAME ${_name} COMMAND engine_tests ${ARGN})
+        set_tests_properties(${_name} PROPERTIES
+                ENVIRONMENT "GTEST_TOTAL_SHARDS=${N2_ENGINE_TEST_SHARDS};GTEST_SHARD_INDEX=${_shard}"
+                RUN_SERIAL TRUE)
+    endforeach()
+endfunction()
+
+if(MSVC AND CMAKE_CONFIGURATION_TYPES)
+    # A multi-config generator picks the configuration at test time (ctest -C <config>)
+    add_engine_test_shards(CONFIGURATIONS Debug)
+    add_test(NAME engine_tests COMMAND engine_tests CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
+elseif(MSVC AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_engine_test_shards()
+else()
+    add_test(NAME engine_tests COMMAND engine_tests)
+endif()
