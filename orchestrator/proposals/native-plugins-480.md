@@ -28,9 +28,11 @@ the engine.
   and registers what it offers through that table. A shared library exports `n2_plugin_init`; a static build (web, iOS)
   names it `n2_plugin_init_<name>`, so several link into one program. The `N2_PLUGIN_ENTRY(name)` macro writes the
   right one.
-- **Versions.** `N2_PLUGIN_ABI` is one number, raised on an incompatible change. Every struct that crosses starts with
-  `struct_size`; fields are only appended, and a side reads a field only when `struct_size` covers it. The host refuses a
-  plugin built against a newer ABI and says both numbers. A plugin refuses a host that is too old by returning an error.
+- **Versions.** `N2_PLUGIN_ABI` is one number, raised on an incompatible change. Every struct that may grow (the host's
+  table, the plugin's description) starts with `struct_size`; fields are only appended, and a side reads a field only when
+  `struct_size` covers it. The value and buffer structs are passed in arrays, so their layout is fixed for an ABI number
+  and has no `struct_size`. The host refuses a plugin built against a newer ABI and says both numbers. A plugin refuses a
+  host that is too old by returning an error.
 - **Values.** `n2_value`: nil, boolean, 64-bit integer, double, or a buffer view (pointer, element count, element type:
   `f32`, `f64`, `i32`, `u8`).
 - **Ownership.** Each side frees only what it allocated. Argument and buffer pointers are valid during the call only.
