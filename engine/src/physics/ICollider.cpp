@@ -18,6 +18,8 @@ namespace N2Engine::Physics
         , _handle(INVALID_PHYSICS_HANDLE)
         , _ownsBody(false)
     {
+        // Here and not in OnAttach, so GetPositionable() works as soon as AddComponent returns
+        gameObject.CreatePositionable();
         RegisterMember(NAMEOF(_isTrigger), _isTrigger);
         RegisterMember(NAMEOF(_material), _material);
         RegisterMember(NAMEOF(_offset), _offset);
@@ -56,11 +58,6 @@ namespace N2Engine::Physics
         else
         {
             const Positionable* positionable = _gameObject.GetPositionable();
-            if (!positionable)
-            {
-                _gameObject.CreatePositionable();
-                positionable = _gameObject.GetPositionable();
-            }
 
             _handle = backend->CreateStaticBody(
                 positionable->GetPosition(),
@@ -197,11 +194,6 @@ namespace N2Engine::Physics
             return;
 
         const Positionable* positionable = GetGameObject().GetPositionable();
-        if (!positionable)
-        {
-            GetGameObject().CreatePositionable();
-            positionable = GetGameObject().GetPositionable();
-        }
 
         backend->SetStaticBodyTransform(
             _handle,
