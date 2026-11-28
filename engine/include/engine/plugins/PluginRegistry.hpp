@@ -1,0 +1,78 @@
+#pragma once
+
+#include <expected>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <n2plugin.h>
+
+namespace N2Engine::Plugins
+{
+    /// A function a plugin registered. Its address is stable for the life of the process: Lua holds it.
+    struct PluginFunction
+    {
+        std::string name;
+        n2_function function = nullptr;
+        void *user = nullptr;
+    };
+
+    /// A loaded plugin
+    struct Plugin
+    {
+        std::string name;
+        std::string version;
+        /// The library it came from (empty for one registered with Register)
+        std::filesystem::path path;
+        /// In the order they were registered; unchanged once the plugin is loaded
+        std::vector<PluginFunction> functions;
+    };
+
+    /**
+     * The native plugins of this process (issue #480; docs/scripting-lua.html#native-plugins; the interface they are
+     * written against is plugins/include/n2plugin.h). A plugin is arbitrary native code: nothing in the engine, its
+     * players or the editor host calls Load by itself, and a caller must only pass a library it trusts. A plugin is
+     * never unloaded. Main thread only.
+     */
+    class PluginRegistry
+    {
+    public:
+        /// The most functions one plugin may register
+        static constexpr std::size_t MaxFunctions = 1024;
+        /// The longest plugin or function name
+        static constexpr std::size_t MaxNameLength = 64;
+
+        static PluginRegistry &Instance();
+
+        /// Whether this platform loads plugin libraries (not the web or iOS, which link plugins in)
+        [[nodiscard]] static bool LoadsLibraries();
+
+        /**
+         * Loads a shared library and runs its entry function n2_plugin_init. `library` must be an absolute path of a
+         * file: the system's library search path is never used for it. An error says what was wrong (a missing file or
+         * entry function, another ABI, a name taken, the plugin's own refusal) and leaves nothing loaded.
+         */
+        std::expected<const Plugin *, std::string> Load(const std::filesystem::path &library);
+
+        /// As Load for an entry function that is already in the program (a statically linked plugin)
+        std::expected<const Plugin *, std::string> Register(n2_plugin_init_function init);
+
+        /// The plugin of that name, or null
+        [[nodiscard]] const Plugin *Find(std::string_view name) const;
+
+        PluginRegistry(const PluginRegistry &) = delete;
+        PluginRegistry &operator=(const PluginRegistry &) = delete;
+
+    private:
+        struct Record;
+
+        PluginRegistry();
+        ~PluginRegistry();
+
+        std::expected<const Plugin *, std::string> Start(n2_plugin_init_function init, const std::filesystem::path &path);
+
+        std::vector<std::unique_ptr<Record>> _records;
+    };
+}

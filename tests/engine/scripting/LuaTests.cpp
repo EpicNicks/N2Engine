@@ -75,7 +75,7 @@ TEST_F(LuaTest, RegistersEngineGlobals)
     for (const char *name : {
              "Math", "Random", "Vector2", "Vector3", "Vector4", "Quaternion", "Matrix4", "Color",
              "GameObject", "Scene", "SceneManager", "Time", "Debug", "Input", "Application",
-             "Window", "Camera", "Audio", "BodyType", "ActionPhase", "WindowMode", "require",
+             "Window", "Camera", "Audio", "BodyType", "ActionPhase", "WindowMode", "require", "Buffer", "Plugins",
          })
     {
         EXPECT_TRUE(Lua()[name].valid()) << name;

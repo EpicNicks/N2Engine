@@ -4250,6 +4250,54 @@ function Json.Encode(value, pretty) end
 ---@return string|nil message
 function Json.Decode(text, options) end
 
+-- ===== NATIVE PLUGINS (docs/scripting-lua.html#native-plugins) =====
+
+---A flat array of numbers in the Lua state's memory, which a native plugin reads and writes without a copy
+---@class Buffer
+Buffer = {}
+
+---A zero-filled buffer (at most 1 GiB; it counts against the state's memory cap)
+---@param type "f32"|"f64"|"i32"|"u8"
+---@param count integer
+---@return Buffer
+function Buffer.New(type, count) end
+
+---@param index integer 1 to #buffer
+---@return number
+function Buffer:Get(index) end
+
+---@param index integer 1 to #buffer
+---@param value number a whole number in range for "i32" and "u8"
+function Buffer:Set(index, value) end
+
+---Every element set to value
+---@param value number
+function Buffer:Fill(value) end
+
+---The elements from an array of exactly #buffer numbers
+---@param values number[]
+function Buffer:FromTable(values) end
+
+---@return number[]
+function Buffer:ToTable() end
+
+---@return "f32"|"f64"|"i32"|"u8"
+function Buffer:Type() end
+
+---The native plugins the process has loaded
+---@class Plugins
+Plugins = {}
+
+---A new table of the plugin's functions, or nil when it is not loaded. Each takes nil, booleans, numbers and Buffers
+---(at most 16) and returns nil, a boolean or a number; a failure is a Lua error
+---@param name string
+---@return table<string, function>|nil
+function Plugins.Get(name) end
+
+---@param name string
+---@return boolean
+function Plugins.IsLoaded(name) end
+
 -- ===== INPUT =====
 
 ---@enum ActionPhase
