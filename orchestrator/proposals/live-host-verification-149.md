@@ -1,7 +1,13 @@
 # Issue #149: live-host verification checklist (Electron editor and N2EditorHost)
 
 For a human, on the GPU PC and (for the remote parts) a second machine you can ssh to. Everything about the host (flags, the ready
-line, error codes, roles, log lines) was checked against the code and docs on master (308f4f8b). Everything about the Electron
+line, error codes, roles, log lines) was checked against the code and docs on master (308f4f8b). Refreshed on 2026-11-28 for
+protocol 1.35.0 (master fdc953a7): `HostOptions.cpp`, `Authorization.cpp`, `TlsListener.cpp` and `tests/smoke/` have no change
+since 308f4f8b; what the editor gained since is step 6.
+
+**One sitting, in this order:** steps 1 and 6 on the GPU PC with the Electron editor (step 4 can follow on the same PC); then the
+web checklist (`docs/web-checklist.html`, #422) in the browsers of that PC and on a phone; then steps 2 and 3 from a second
+machine. File one issue per failure. macOS, iOS and a real Android device stay open until the hardware exists. Everything about the Electron
 frontend (button labels, where the badge sits, how the ssh tunnel is started) lives in the separate frontend repo, which this
 checklist did not read: those parts come from `orchestrator/proposals/frontend-dom-tests.md`, `verification-notes-2026-10-14.md`
 and `project-memory/pending-minor-defects.md`, and are marked **[frontend, unchecked]**. Where I could not verify something it says
@@ -177,23 +183,49 @@ N2EditorHost --project /srv/proj --port 9999 --renderer software --tls --tokens-
   `readOnly`, not `forbidden`).
 - [ ] The connect form's optional User field works with a tokens-file host; the ssh "recent remotes" remember the user and never store the token.
 
-## 5. Orphaned `.meta` cleanup: a decision, not a test (item 4)
+## 5. Orphaned `.meta` cleanup (item 4): decided
 
-Facts to decide on (`docs/editor.html`, "a rescan forgets deleted files but keeps their .meta"): when an asset file is deleted, a
-rescan drops it from the index, but its `.meta` stays in `.import/`, on purpose, so a file that comes back (branch switch, save by
-rename, undo in a file manager) keeps its import settings and, since UUIDs are path-derived, its UUID. A cleanup needs a `DeleteAsset`
-command, which was left post-MVP (`docs/editor.html`: "DuplicateAsset, DeleteAsset and GetThumbnail are not part of E8"). `MoveAsset`
-exists since protocol 1.24.0 and moves the `.meta` with the file.
+Decided on 2026-11-28 and recorded on #149: do nothing until orphaned `.meta` files are a real nuisance. There is no
+`DeleteAsset` command. Nothing to test.
 
-Try this to see the size of the problem in a real project: delete a few assets in the editor or the file manager, then
-`ls .import/` and count `.meta` files with no asset. Then decide:
+## 6. Added since this checklist was written (protocol 1.33.0 to 1.35.0, #445 and later frontend work)
 
-- [ ] Option A, do nothing: orphans are harmless clutter in a committed `.import/`; revisit if projects accumulate hundreds.
-- [ ] Option B, add `DeleteAsset` (a Write command, a viewer gets `forbidden`, a read-only host `readOnly`, a play host refuses) that
-  deletes the file and its `.meta` together, plus a separate "prune orphaned metadata" action, never automatic (the reason for keeping them
-  is that a file can vanish for a moment).
-- [ ] Option C, only the prune action, no `DeleteAsset`.
-Record the choice on #149; if B or C, it is a new issue (protocol change, so a minor version bump and a frontend change).
+Run these in the same editor session as step 1. The engine items were read from `docs/editor.html`; every item about the
+editor's own screens is **[frontend, unchecked]**. Needs the frontend at c040879 (its #90) or later and an engine host at
+fdc953a7 or later.
+
+Prefab links and overrides (protocol 1.33.0 and 1.34.0; frontend #81, #82):
+
+- [ ] Instantiate a prefab, change a field, add a component and a child: the hierarchy and inspector mark the overrides.
+- [ ] Save, reload the scene: the instance and its overrides come back; the scene file holds a link and overrides.
+- [ ] Change the prefab (prefab stage, then save): every instance updates, keeps its overrides, and one undo restores them.
+- [ ] Revert one override, apply one to a prefab (including a nested level), unpack completely, create a variant. Revert and
+  Apply also on several selected objects.
+- [ ] As the viewer of step 4, Revert and Apply are disabled or refused with `forbidden`.
+
+Shaders (protocol 1.35.0; frontend #84, #85):
+
+- [ ] On a `Sprite2D`, UI `Image` and `ParticleSystem`, pick a `.n2shader` in the inspector's shader section and change a
+  value: the viewport follows, save and reload keep it, undo restores it.
+- [ ] A shader that declares engine-filled parameters (`u_Time` and the colour effects, `docs/user-shaders.html`) does not
+  list them as editable.
+
+The components of #445 (open a copy of `samples/features-445`; in an empty scene add an object with a `LuaComponent` whose
+script is `res://scripts/Director.lua`, then press Play):
+
+- [ ] After about two seconds the status line reads `14 checks passed, 0 failed`. The lamp pulses only where its shader was
+  cooked or compiled for the renderer (`docs/user-shaders.html`); otherwise it is a steady green stand-in.
+- [ ] On the GPU: the turned panel masks its stripe along the turned outline, the synthetic bold and italic read well, blur,
+  lens distortion and wave apply to the scene and not to the HUD, the soft body rests on the floor, the sparks land.
+- [ ] Keyboard and a real gamepad move the selection and press buttons; a click hits the turned panel's elements where drawn.
+- [ ] The new components and fields show in the inspector and edit: `CanvasScaler`, `RectTransform` rotation and scale,
+  `UIText` overflow and rich text, `Navigation`, `PostProcessStack` (blur and warp), `SoftBody2D`, particle collision.
+
+Later frontend work:
+
+- [ ] Play Fullscreen (frontend #86) shows the game view over the whole screen and returns.
+- [ ] Mouse capture in play mode (frontend #89): a mouse-look game gets movement, and the pointer is released on Escape or stop.
+- [ ] Build Settings, open the containing folder after a build (frontend #87).
 
 ## What I could not verify
 
