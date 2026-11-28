@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Turns the "[BENCH]" lines of tests/engine/physics/PhysicsBackendBenchTests.cpp into Markdown tables (issue #381 item 7).
+"""Turns the "[BENCH]" lines of tests/engine/physics/PhysicsBackendBenchTests.cpp (issue #381 item 7) and of
+tests/engine/particles/ParticleCollisionBenchTests.cpp (issue #478) into Markdown tables.
 
 Usage: physics-bench-summary.py --leg NAME LOG [LOG ...]
 
@@ -85,6 +86,14 @@ def main(argv):
         out.append("")
         out += table(threads, [("backend", "backend"), ("scene", "scene"), ("bodies", "bodies"), ("workers", "workers"),
                                ("cores", "cores"), ("median", "median_us"), ("worst", "worst_us")])
+        out.append("")
+    particles = [row for row in rows if row.get("kind") == "particles"]
+    if particles:
+        out.append("**Particle collision** (one whole tick of a scene with one particle system lying on a floor; median and "
+                   "worst of 60 ticks; \"none\" is the same system with collision off; hits is the most in one tick)")
+        out.append("")
+        out += table(particles, [("colliders", "colliders"), ("particles", "particles"), ("hits", "hits"),
+                                 ("median", "median_us"), ("worst", "worst_us")])
         out.append("")
     if not rows:
         out.append("No [BENCH] line was found: the bench did not run.")
