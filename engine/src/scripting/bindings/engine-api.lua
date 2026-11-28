@@ -867,7 +867,8 @@ function GameObject:GetPositionable() end
 function GameObject:HasPositionable() end
 
 ---Give the object a positionable (a position, rotation and scale) if it has none. GameObject.Create makes an object
----without one; some components add it, but only when they attach, after AddComponent has returned
+---without one. The renderers, colliders, rigidbodies, CharacterController and SoftBody add it as AddComponent makes
+---them; AudioSource and Light add it only later, when they first need it
 function GameObject:CreatePositionable() end
 
 ---Add a child GameObject

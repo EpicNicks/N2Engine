@@ -5,12 +5,22 @@ import path from 'node:path';
 
 export function browserOptions(args) {
   const known = new Set(['--unsafe-webgpu', '--swiftshader', '--headed']);
+  const browsers = ['chromium', 'firefox', 'webkit'];
+  let browser = 'chromium';
   for (const arg of args.filter(value => value.startsWith('--'))) {
+    if (arg.startsWith('--browser=')) {
+      browser = arg.slice('--browser='.length);
+      assert(browsers.includes(browser), `Unknown browser: ${browser} (one of ${browsers.join(', ')})`);
+      continue;
+    }
     assert(known.has(arg), `Unknown browser smoke option: ${arg}`);
   }
+  assert(browser === 'chromium' || (!args.includes('--swiftshader') && !args.includes('--unsafe-webgpu')),
+    'The WebGPU switches are Chromium only');
   const positional = args.filter(value => !value.startsWith('--'));
   assert(positional.length <= 2, 'Expected web-package and optional Playwright prefix');
   return {
+    browser,
     root: path.resolve(positional[0] || 'build-web/web-package'),
     tools: path.resolve(positional[1] || 'scripts/browser-tools'),
     swiftshader: args.includes('--swiftshader'),

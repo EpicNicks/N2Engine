@@ -74,6 +74,7 @@ namespace N2Engine::Rendering
         std::string tint;    ///< a color or vec4 parameter whose value multiplies the fallback's colour ("" none)
         std::string opacity; ///< a float parameter whose value, clamped to 0..1, multiplies its alpha ("" none)
         bool hidden = false; ///< nothing is drawn instead
+        bool declared = false; ///< the header has a "fallback" object, even an empty one
     };
 
     /**

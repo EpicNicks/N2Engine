@@ -32,6 +32,7 @@ endif()
 # module's simulation are left out (its code is not in the engine to test), and modules/LeftOutModulesTests.cpp checks what such
 # a build does instead. The tests of what stays (the GPU mode and setting, the health rows' mapping) still run.
 set(N2ENGINE_PARTICLES_TESTS
+    particles/ParticleCollisionBenchTests.cpp
     particles/ParticleCollisionTests.cpp
     particles/ParticleHeadlessTests.cpp
     scripting/Features445SampleTests.cpp
@@ -158,7 +159,7 @@ endif()
 
 # On this file only, so a build without Box2D recompiles almost nothing else
 if(N2ENGINE_USE_BOX2D)
-    set_source_files_properties(physics2d/Physics2DTests.cpp physics2d/LuaPhysics2DTests.cpp physics2d/Joint2DTests.cpp physics2d/Picking2DTests.cpp physics2d/SoftBody2DTests.cpp network/Rollback2DTests.cpp particles/ParticleCollisionTests.cpp scripting/Features445SampleTests.cpp PROPERTIES COMPILE_DEFINITIONS N2ENGINE_BOX2D_ENABLED=1)
+    set_source_files_properties(physics2d/Physics2DTests.cpp physics2d/LuaPhysics2DTests.cpp physics2d/Joint2DTests.cpp physics2d/Picking2DTests.cpp physics2d/SoftBody2DTests.cpp network/Rollback2DTests.cpp particles/ParticleCollisionTests.cpp particles/ParticleCollisionBenchTests.cpp scripting/Features445SampleTests.cpp PROPERTIES COMPILE_DEFINITIONS N2ENGINE_BOX2D_ENABLED=1)
 endif()
 # The particles and soft-body modules: on the whole program, not per file as Box2D's, because the shared test fakes
 # (particles/FakePhysicsBackend.hpp, included by tests of other subsystems too) run those modules' CPU backends.
@@ -239,4 +240,31 @@ target_include_directories(engine_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/common
 # engine/src: tests of the engine's private headers (input/GlfwInputMapping.hpp: the GLFW device's tables)
 target_include_directories(engine_tests PRIVATE ${CMAKE_SOURCE_DIR}/engine/src)
 
-add_test(NAME engine_tests COMMAND engine_tests)
+# ctest's --timeout applies to each registered test, and the MSVC Debug run of the whole program came within seconds of CI's
+# 600 s (597 s on 2026-11-25). There it runs as N2_ENGINE_TEST_SHARDS GoogleTest shards, one after another (RUN_SERIAL: the
+# tests share temporary folders and loopback ports), so each shard has its own limit. Every shard's name starts with
+# engine_tests, so `ctest -R engine_tests` still selects all of them. Everywhere else it is one test.
+set(N2_ENGINE_TEST_SHARDS 4)
+
+# add_engine_test_shards([CONFIGURATIONS <config>...])
+function(add_engine_test_shards)
+    math(EXPR _last "${N2_ENGINE_TEST_SHARDS} - 1")
+    foreach(_shard RANGE ${_last})
+        math(EXPR _number "${_shard} + 1")
+        set(_name engine_tests_shard${_number}of${N2_ENGINE_TEST_SHARDS})
+        add_test(NAME ${_name} COMMAND engine_tests ${ARGN})
+        set_tests_properties(${_name} PROPERTIES
+                ENVIRONMENT "GTEST_TOTAL_SHARDS=${N2_ENGINE_TEST_SHARDS};GTEST_SHARD_INDEX=${_shard}"
+                RUN_SERIAL TRUE)
+    endforeach()
+endfunction()
+
+if(MSVC AND CMAKE_CONFIGURATION_TYPES)
+    # A multi-config generator picks the configuration at test time (ctest -C <config>)
+    add_engine_test_shards(CONFIGURATIONS Debug)
+    add_test(NAME engine_tests COMMAND engine_tests CONFIGURATIONS Release RelWithDebInfo MinSizeRel)
+elseif(MSVC AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_engine_test_shards()
+else()
+    add_test(NAME engine_tests COMMAND engine_tests)
+endif()

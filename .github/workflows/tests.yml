@@ -310,6 +310,33 @@ jobs:
           # Silent OpenAL output device; the runner has no sound card
           ALSOFT_DRIVERS: "null"
 
+      # The Debug legs run engine_tests as GoogleTest shards (tests/engine/CMakeLists.txt). ctest hides a passing test's
+      # output, so read its log: print what each shard ran and how long it took, and fail unless the shards together ran
+      # as many tests as the program lists
+      - name: Engine test shard counts
+        if: needs.changes.outputs.docs_only != 'true' && matrix.config == 'Debug'
+        shell: pwsh
+        env:
+          ALSOFT_DRIVERS: "null"
+        run: |
+          $listed = @(& ./build/bin/Debug/engine_tests.exe --gtest_list_tests | Where-Object { $_ -match '^  \S' -and $_ -notmatch '^  DISABLED_' }).Count
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ran = 0
+          $shards = 0
+          $inShard = $false
+          foreach ($line in Get-Content build/Testing/Temporary/LastTest.log) {
+            if ($line -match '^Note: This is test shard \d+ of \d+') { $inShard = $true; $shards++ }
+            elseif ($inShard -and $line -match '^\[==========\] (\d+) tests? from .* ran\.') {
+              Write-Host "shard $shards`: $line"
+              $ran += [int]$Matches[1]
+              $inShard = $false
+            }
+          }
+          $summary = "engine_tests: $shards shards ran $ran of $listed listed tests"
+          Write-Host $summary
+          Add-Content $env:GITHUB_STEP_SUMMARY $summary
+          if ($ran -ne $listed) { throw $summary }
+
       # ctest hides a passing test's output: run the PhysX determinism tests again directly (Release PhysX leg only), so
       # their [DETERMINISM] lines (divergence steps, state hashes) appear in this job's log
       - name: PhysX determinism numbers
@@ -391,7 +418,7 @@ jobs:
         env:
           ALSOFT_DRIVERS: "null"
         run: |
-          & "./build/bin/Release/engine_tests.exe" --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*' | Tee-Object -FilePath physics-bench.log
+          & "./build/bin/Release/engine_tests.exe" --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*' | Tee-Object -FilePath physics-bench.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/physics-bench-summary.py --leg windows-release physics-bench.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -709,7 +736,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-x86_64-clang physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -1466,7 +1493,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-arm64-clang physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -1742,7 +1769,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-x86_64-gcc physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -2112,7 +2139,7 @@ jobs:
         run: |
           set -eo pipefail
           . "$HOME/emsdk/emsdk_env.sh"
-          node build-web/bin/engine_tests.js --gtest_filter='PhysicsBackendBenchTest.*' | tee physics-bench.log
+          node build-web/bin/engine_tests.js --gtest_filter='PhysicsBackendBenchTest.*:*ParticleCollisionBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg web-node physics-bench.log
 
       # The golden replay corpus (netcode C2): three physics-free scenes (transforms, a Lua sim script, Lua-steered transforms)
@@ -2475,6 +2502,51 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: webgpu-browser-evidence
+          path: browser-evidence
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Issue #422: the software renderer in Firefox and in WebKit (Playwright's builds, headless), on the size package of this
+  # run: load, Start, visible pixels on every station, a resize and quit with no page error
+  # (scripts/web-browser-smoke.mjs --browser=...). Not covered: sound, touch, gamepads, real devices, Safari itself.
+  browser-compat:
+    name: web (${{ matrix.browser }} browser, software renderer)
+    needs: [changes, web]
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.browser-cache
+      N2_BROWSER_EVIDENCE_DIR: ${{ github.workspace }}/browser-evidence
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/browser-tools/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: webgpu-browser-inputs-package
+          path: browser-inputs/build-web-size/web-package
+      - name: Install the pinned browser and tools
+        run: |
+          npm ci --prefix scripts/browser-tools --ignore-scripts
+          node scripts/browser-tools/node_modules/playwright/cli.js install --with-deps ${{ matrix.browser }}
+      - name: Run the browser smoke
+        run: |
+          set -euo pipefail
+          mkdir -p browser-evidence
+          node scripts/web-browser-smoke.mjs browser-inputs/build-web-size/web-package scripts/browser-tools --browser=${{ matrix.browser }} 2>&1 | tee browser-evidence/runner.log
+      - name: Retain browser diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-evidence-${{ matrix.browser }}
           path: browser-evidence
           if-no-files-found: warn
           retention-days: 14

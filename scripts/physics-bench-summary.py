@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Turns the "[BENCH]" lines of tests/engine/physics/PhysicsBackendBenchTests.cpp into Markdown tables (issue #381 item 7).
+"""Turns the "[BENCH]" lines of tests/engine/physics/PhysicsBackendBenchTests.cpp (issue #381 item 7) and of
+tests/engine/particles/ParticleCollisionBenchTests.cpp (issue #478) into Markdown tables.
 
 Usage: physics-bench-summary.py --leg NAME LOG [LOG ...]
 
@@ -54,8 +55,8 @@ def main(argv):
             print("cannot read %s: %s" % (path, error))
 
     out = ["### Physics bench (%s)" % args.leg, "",
-           "One run on a shared runner, both backends single-threaded (physics.deterministic). Microseconds; "
-           "read as an order of magnitude, compare legs and backends, not runs.", ""]
+           "One run on a shared runner, both backends single-threaded (physics.deterministic) except in the worker table. "
+           "Microseconds; read as an order of magnitude, compare legs and backends, not runs.", ""]
     steps = [row for row in rows if row.get("kind") == "step"]
     snapshots = [row for row in rows if row.get("kind") == "snapshot"]
     rays = [row for row in rows if row.get("kind") == "raycast"]
@@ -77,6 +78,22 @@ def main(argv):
         out.append("")
         out += table(rays, [("backend", "backend"), ("scene", "scene"), ("bodies", "bodies"), ("rays", "rays"),
                             ("hits", "hits"), ("median", "median_us")])
+        out.append("")
+    threads = [row for row in rows if row.get("kind") == "threads"]
+    if threads:
+        out.append("**Jolt worker scaling** (not deterministic; workers beside the calling thread, on a machine with `cores` "
+                   "hardware threads; median and worst step of 300 ticks)")
+        out.append("")
+        out += table(threads, [("backend", "backend"), ("scene", "scene"), ("bodies", "bodies"), ("workers", "workers"),
+                               ("cores", "cores"), ("median", "median_us"), ("worst", "worst_us")])
+        out.append("")
+    particles = [row for row in rows if row.get("kind") == "particles"]
+    if particles:
+        out.append("**Particle collision** (one whole tick of a scene with one particle system lying on a floor; median and "
+                   "worst of 60 ticks; \"none\" is the same system with collision off; hits is the most in one tick)")
+        out.append("")
+        out += table(particles, [("colliders", "colliders"), ("particles", "particles"), ("hits", "hits"),
+                                 ("median", "median_us"), ("worst", "worst_us")])
         out.append("")
     if not rows:
         out.append("No [BENCH] line was found: the bench did not run.")
