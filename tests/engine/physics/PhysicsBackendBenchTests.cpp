@@ -3,7 +3,8 @@
 // RestoreState, HashState) of each. It asserts nothing about speed, since a CI machine's timing is noise; it asserts that
 // every operation works and prints "[BENCH]" lines of key=value pairs, which CI collects into the job summary of every leg
 // that builds the engine tests (scripts/physics-bench-summary.py) and orchestrator/proposals/physics-bench-381.md quotes.
-// Both backends run single-threaded (physics.deterministic), the netcode configuration.
+// Both backends run single-threaded (physics.deterministic), the netcode configuration, except in JoltWorkerScaling, which
+// times Jolt's thread pool (issue #424).
 
 #include "PhysicsTestFixture.hpp"
 
@@ -13,6 +14,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <thread>
 #include <vector>
 
 #include "engine/Layers.hpp"
@@ -282,6 +284,50 @@ namespace N2PhysicsTests
                             "restore_median_us=%.1f hash_median_us=%.1f\n",
                             Name(scene), built.bodies, built.joints, saved.size(), Median(save), Median(restore), Median(hash));
                 std::fflush(stdout);
+            }
+        }
+    }
+#endif
+
+#ifdef N2ENGINE_JOLT_ENABLED
+    /// Issue #424: the same scenes on Jolt's thread pool (not deterministic) with 0, 1, 2 and 4 workers beside the calling
+    /// thread, natively: an upper bound for what a threaded web build could gain. The web has no threads
+    TEST(PhysicsBackendBenchTest, JoltWorkerScaling)
+    {
+#ifdef N2ENGINE_SINGLE_THREADED
+        GTEST_SKIP() << "this build has no threads";
+#endif
+#ifndef NDEBUG
+        GTEST_SKIP() << "scaling is read from optimised builds only";
+#endif
+        for (const BenchScene scene : {BenchScene::Pile, BenchScene::Active, BenchScene::Joints})
+        {
+            for (const int bodies : {100, 400})
+            {
+                for (const int workers : {0, 1, 2, 4})
+                {
+                    JoltBackend backend;
+                    backend.SetDeterministic(false);
+                    backend.SetWorkerThreadsForTesting(workers);
+                    ASSERT_TRUE(backend.Initialize());
+                    Built built;
+                    ASSERT_TRUE(Build(backend, scene, bodies, built)) << "Jolt has joints";
+                    std::vector<double> times;
+                    for (int tick = 1; tick <= kWarmupTicks + kMeasuredTicks; ++tick)
+                    {
+                        const Clock::time_point start = Clock::now();
+                        Tick(backend, built, tick);
+                        if (tick > kWarmupTicks)
+                        {
+                            times.push_back(Micros(start, Clock::now()));
+                        }
+                    }
+                    const double worst = *std::max_element(times.begin(), times.end());
+                    std::printf("[BENCH] kind=threads backend=jolt scene=%s bodies=%d workers=%d cores=%u median_us=%.1f "
+                                "worst_us=%.1f\n",
+                                Name(scene), built.bodies, workers, std::thread::hardware_concurrency(), Median(times), worst);
+                    std::fflush(stdout);
+                }
             }
         }
     }
