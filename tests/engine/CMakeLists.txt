@@ -205,6 +205,29 @@ target_compile_definitions(engine_tests PRIVATE
         N2_GOLDEN_REPLAY_DIR="${CMAKE_SOURCE_DIR}/tests/golden/replays" # the replay files of the golden determinism job (C2)
 )
 
+# Native plugins (issue #480): the sample and two broken ones as libraries the loader tests load, where the platform loads
+# libraries. They link nothing: n2plugin.h is all they need. scripting/NativePluginSampleStatic.cpp links the sample in as well.
+if(N2ENGINE_USE_SCRIPTING AND NOT N2ENGINE_PLATFORM_WEB AND NOT N2ENGINE_PLATFORM_ANDROID AND NOT N2ENGINE_PLATFORM_IOS)
+    add_library(n2_sample_plugin MODULE ${CMAKE_SOURCE_DIR}/samples/native-plugin/src/sample.c)
+    # Another name than the linked-in copy's, so both can be loaded
+    target_compile_definitions(n2_sample_plugin PRIVATE "N2_SAMPLE_PLUGIN_NAME=\"n2sample_shared\"")
+    add_library(n2_no_entry_plugin MODULE plugins/fixtures/no_entry.c)
+    add_library(n2_future_abi_plugin MODULE plugins/fixtures/future_abi.c)
+    foreach(_n2_plugin n2_sample_plugin n2_no_entry_plugin n2_future_abi_plugin)
+        target_include_directories(${_n2_plugin} PRIVATE ${CMAKE_SOURCE_DIR}/plugins/include)
+        set_target_properties(${_n2_plugin} PROPERTIES
+                C_STANDARD 11
+                C_STANDARD_REQUIRED ON
+                C_VISIBILITY_PRESET hidden
+                LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/test-plugins)
+        add_dependencies(engine_tests ${_n2_plugin})
+    endforeach()
+    target_compile_definitions(engine_tests PRIVATE
+            N2_SAMPLE_PLUGIN_PATH="$<TARGET_FILE:n2_sample_plugin>"
+            N2_NO_ENTRY_PLUGIN_PATH="$<TARGET_FILE:n2_no_entry_plugin>"
+            N2_FUTURE_ABI_PLUGIN_PATH="$<TARGET_FILE:n2_future_abi_plugin>")
+endif()
+
 # With the optional FBX/OBJ importer (N2ENGINE_MODEL_UFBX) the model tests also load the committed FBX; without it they
 # check that an .fbx is refused
 if (N2ENGINE_MODEL_UFBX)
