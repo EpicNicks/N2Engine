@@ -278,14 +278,22 @@ namespace N2Engine::Rendering
     {
         /// A line for the log once per (shader, version, message): a shader that cannot be drawn is asked for on every material that
         /// uses it, and each ask would otherwise log
-        void LogShaderProblemOnce(const Shader &shader, const std::string &message)
+        void LogShaderProblemOnce(const Shader &shader, const std::string &message,
+                                  const Logger::LogLevel level = Logger::LogLevel::Error)
         {
             static auto *logged = new std::set<std::pair<const void *, std::string>>(); // leaked on purpose, like the cache
             const std::string label = shader.GetSourcePath().empty() ? shader.GetName() : shader.GetSourcePath();
             const std::string line = std::format("Shader {}: {}", label, message);
             if (logged->insert({&shader, line + "#" + std::to_string(shader.GetVersion())}).second)
             {
-                Logger::Error(line);
+                if (level == Logger::LogLevel::Warn)
+                {
+                    Logger::Warn(line);
+                }
+                else
+                {
+                    Logger::Error(line);
+                }
             }
         }
     }
@@ -302,9 +310,12 @@ namespace N2Engine::Rendering
             const auto userTarget = target.GetUserShaderTarget();
             if (!userTarget)
             {
-                LogShaderProblemOnce(*shader, std::format("the {} cannot draw user shaders: materials that use it are drawn with the "
-                                                          "built-in unlit shader instead",
-                                                          target.GetRendererName()));
+                // A shader that declares a "fallback" says what to draw here, so this is expected; without one it is an error
+                LogShaderProblemOnce(*shader,
+                                     std::format("the {} cannot draw user shaders: materials that use it are drawn with the "
+                                                 "built-in unlit shader instead",
+                                                 target.GetRendererName()),
+                                     shader->GetFallback().declared ? Logger::LogLevel::Warn : Logger::LogLevel::Error);
                 return nullptr;
             }
             std::string error;

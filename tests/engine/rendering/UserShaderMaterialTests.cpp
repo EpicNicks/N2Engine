@@ -27,6 +27,7 @@
 
 #include "engine/Camera.hpp"
 #include "engine/GameObjectScene.hpp"
+#include "engine/Logger.hpp"
 #include "engine/Positionable.hpp"
 #include "engine/common/Color.hpp"
 #include "engine/io/ResourceLoader.hpp"
@@ -964,6 +965,51 @@ TEST(UserShaderSoftwareGoldenTest, AMaterialWithAShaderDrawsItsBaseColourUnlitOn
     const auto magenta = RenderQuad(ShaderMaterial("solid"));
     Rendering::RenderSettings::SetUserShaderErrorStyle(UserShaderErrorStyle::Unlit);
     EXPECT_EQ(Centre(magenta), (std::array<std::uint8_t, 3>{255, 0, 255}));
+}
+
+TEST(UserShaderFallbackTest, ABackendWithoutUserShadersWarnsForAShaderThatDeclaresAFallbackAndErrorsForOneThatDoesNot)
+{
+    std::vector<std::pair<Logger::LogLevel, std::string>> lines;
+    const auto listener = Logger::logEvent += [&lines](const std::string_view message, const Logger::LogLevel level)
+    {
+        if (message.find("cannot draw user shaders") != std::string_view::npos)
+        {
+            lines.emplace_back(level, std::string(message));
+        }
+    };
+
+    UserShaderRenderer renderer;
+    renderer.target = std::nullopt; // the software renderer's answer
+    std::vector<GpuCache::Handle> handles;
+    std::vector<std::shared_ptr<Shader>> shaders; // kept alive: the log is once per shader address and message
+    const auto levelFor = [&](const std::string &fallback)
+    {
+        const std::string source = R"({ "n2shader": 1, "name": "Levels)" + std::to_string(shaders.size()) + R"(", "params": [
+            { "name": "u_Tint", "type": "color", "default": [1, 1, 1, 1] } ])" + fallback + R"( }
+#stage fragment
+void main() { n2_FragColor = u_Tint; }
+)";
+        auto shader = Shader::FromSource(source, "levels.n2shader");
+        EXPECT_NE(shader, nullptr);
+        shaders.push_back(shader);
+        auto material = Material::Create();
+        material->SetShader(shader);
+        lines.clear();
+        handles.push_back(GpuCache::AcquireMaterial(renderer, material));
+        EXPECT_EQ(lines.size(), 1u);
+        return lines.empty() ? Logger::LogLevel::Info : lines.front().first;
+    };
+
+    EXPECT_EQ(levelFor(""), Logger::LogLevel::Error);
+    EXPECT_EQ(levelFor(R"(, "fallback": { "tint": "u_Tint" })"), Logger::LogLevel::Warn);
+    EXPECT_EQ(levelFor(R"(, "fallback": { "hidden": true })"), Logger::LogLevel::Warn);
+    EXPECT_EQ(levelFor(R"(, "fallback": {})"), Logger::LogLevel::Warn) << "an empty one is still declared";
+
+    Logger::logEvent -= listener;
+    for (GpuCache::Handle &handle : handles)
+    {
+        handle.Release(true);
+    }
 }
 
 // ===== Stage 9a: premultiplied and multiply blending =====

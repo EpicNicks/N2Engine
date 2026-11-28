@@ -14,6 +14,8 @@ namespace N2Engine::Physics2D
     Collider2D::Collider2D(GameObject &gameObject)
         : SerializableComponent(gameObject)
     {
+        // Here and not in OnAttach, so GetPositionable() works as soon as AddComponent returns
+        gameObject.CreatePositionable();
         RegisterMember(NAMEOF(_isTrigger), _isTrigger);
         RegisterMember(NAMEOF(_material), _material);
         RegisterMember(NAMEOF(_offset), _offset);
@@ -42,10 +44,6 @@ namespace N2Engine::Physics2D
         if (!world)
         {
             return; // a build without Box2D: the component keeps its data
-        }
-        if (!GetGameObject().GetPositionable())
-        {
-            GetGameObject().CreatePositionable();
         }
         _world = world;
 
