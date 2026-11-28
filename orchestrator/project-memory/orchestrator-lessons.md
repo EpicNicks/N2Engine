@@ -32,3 +32,6 @@ Lessons learned running the orchestrator (2026-10-10..13). Standing rules are in
 - C++ function-argument evaluation order is unspecified: never call a stateful function twice in one argument list/operator expression (broke PhysX determinism test scene across MSVC/Clang).
 - Review rounds are cheapest when the fixer is resumed (SendMessage) with the exact findings; verify docs against code; add a watchdog/ctest --timeout so a hang names itself.
 - ctest hides passing-test output: to read printed numbers add a dedicated CI step (e.g. the PhysX determinism numbers step).
+- PRs that each rewrite a generated file (`docs/assets/search-index.js`) conflict one after another. Stack them (merge each branch into the next, regenerate the file), let CI run on all heads in parallel, then merge in order.
+- The web release profiles link with LTO, so a wasm-ld map has one object for everything: sizes per source file do not exist; classify by mangled symbol name.
+- Splitting a test binary into ctest shards changes which tests run first in a process: a test that assumes creation order (physics handles) can start failing.

@@ -2,6 +2,18 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2026-11-28; read first)
+
+The run of `orchestrator/proposals/open-issues-plan-2026-11-28.md` (open issues #480, #478, #445, #424, #422, #149), with the user's go for every recommendation in it.
+
+- **Merged:** #482 (`engine_tests` in 4 shards on MSVC Debug), #485 (`CLAUDE.md`), #492 (design `proposals/native-plugins-480.md`).
+- **Approved by the user, waiting for CI, merge STRICTLY in this order** (each branch contains the one before it, because they all rewrite `docs/assets/search-index.js`): #490 (checklists), #483 (web budgets, size and speed), #484 (split of `LuaComponentBindings.cpp`), #486 (shader fallback log level), #487 (positionable on add), #488 (particle collision bench), #491 (Jolt worker scaling bench), #489 (Firefox and WebKit smoke), #493 (native plugins P1). Merge commit, only when every check on the head is green. A fix in one branch is merged into every later one.
+- **Accepted deviations (user, 2026-11-28):** #482 test-count CI step and an order-dependent raycast test fixed; #483 raises the speed budgets too; #486 an empty `fallback` counts as declared; #487 a new child given a collider before parenting keeps its world position; #488 and #491 skip Debug, #491 Jolt only; #489 non-required CI jobs; #493 bench on Linux Clang only, a Buffer loop is slower than a table, no player loads a plugin before P2.
+- **Issues:** #445 closed. Measurements posted on #424 (recommendation: no threaded web build now) and #478 (particle collision cost; Lua bindings in the web player). #149: `DeleteAsset` "do nothing" recorded.
+- **Not started:** plugin stages P2 to P6 of #480 (P3 needs the frontend repo). Plan item 2.4 is backlog; the candidate to do sooner is an opt-in "consume input while selected" for UI navigation (#476), offered to the user.
+- **The user's:** the hardware and browser passes of #422 and #149 (checklists in #490); rebuild the game with an engine from fdc953a7 or later and close frontend #88.
+- **Next free protocol minor: 1.36.0. Next free snapshot format: 4.**
+
 ## Current state (2026-11-23; read first)
 
 The goal run of 2026-11-22/23 is DONE: nine goals, one PR each, every code PR merged with a merge commit after all checks were green and a high `/code-review` whose findings were fixed before the merge. Nothing of the run is open.
