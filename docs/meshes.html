@@ -914,7 +914,7 @@ local copy = GameObject.Create("Copy"):AddComponent("MeshRenderer")
 copy:SetMesh("res://models/robot.glb#mesh/Body")
 copy:SetMaterial(1, "res://models/robot.glb#material/Red")
 </code></pre>
-<p class="src">Source: <code>engine/src/scripting/bindings/LuaUIBindings.cpp</code>; <code>engine/src/scripting/bindings/LuaComponentBindings.cpp</code> — <code>LoadTextureOrThrow</code>, <code>TexturePathForLua</code>, <code>LoadMaterialOrThrow</code>, <code>LoadMeshOrThrow</code>, <code>LoadSubAssetReference</code>, <code>MeshNameForLua</code>, <code>Model.Instantiate</code>; <code>engine/src/scripting/bindings/engine-api.lua</code>; tests: <code>LuaImageSpriteTest.*</code>, <code>LuaMeshRendererTest.*</code>, <code>LuaModelTest.*</code></p>
+<p class="src">Source: <code>engine/src/scripting/bindings/LuaUIBindings.cpp</code>; <code>engine/src/scripting/bindings/LuaAssetArguments.cpp</code> — <code>LoadTextureOrThrow</code>, <code>TexturePathForLua</code>, <code>LoadMaterialOrThrow</code>, <code>LoadMeshOrThrow</code>, <code>LoadSubAssetReference</code>, <code>MeshNameForLua</code>; <code>engine/src/scripting/bindings/LuaMaterialBindings.cpp</code> — <code>Model.Instantiate</code>; <code>engine/src/scripting/bindings/engine-api.lua</code>; tests: <code>LuaImageSpriteTest.*</code>, <code>LuaMeshRendererTest.*</code>, <code>LuaModelTest.*</code></p>
 
 <h2 id="tests">Tests</h2>
 <ul>
