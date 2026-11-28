@@ -402,6 +402,7 @@ namespace N2Engine::Rendering
             {
                 return fail("\"fallback\" must be an object");
             }
+            fallback.declared = true;
             const auto paramOfType = [&params](const std::string &paramName, const std::initializer_list<ShaderParamType> types)
             {
                 return std::ranges::any_of(params, [&](const ShaderParam &param)

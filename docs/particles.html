@@ -350,7 +350,7 @@ build\bin\Release\engine_tests.exe --gtest_filter=PhysXGpuParticlesGoldenTest.*<
 <li><strong>Left out:</strong> triggers, layers not in the mask, and any collider a particle is <em>inside</em> at the start of a step, so an emitter inside its own object's collider still emits; a particle spawned inside a wall leaves it. A ray is cast, not a shape: a particle with a radius can graze past a corner.</li>
 <li><strong>The CPU backend only.</strong> A system that has collision on when it starts runs on the CPU backend (with a warning if it asked for PhysX or WebGPU). Turned on later for a system on a GPU backend, it logs one warning and does nothing there. PhysX particles collide with the scene's colliders by themselves, whatever these fields say.</li>
 <li><strong>Moving colliders</strong> are cast against where they are in that step; a collider moving into a particle can swallow it, after which it is let go.</li>
-<li><strong>Cost.</strong> One cast per living particle per step (two with both kinds). Hundreds to a few thousand are fine; turn it on only where it shows.</li>
+<li><strong>Cost.</strong> One cast per living particle per step (two with both kinds). Turn it on only where it shows; CI times it at up to 10,000 particles (<a href="#collision-bench">below</a>).</li>
 <li><strong>Hits.</strong> <code>GetCollisionCount()</code> is how many the last fixed step had; <code>GetCollisions()</code> the first 64 of them, each <code>{ position, normal, gameObject }</code>, for sounds, splashes or damage. Read them in <code>OnFixedUpdate</code> to see every step's.</li>
 </ul>
 <pre class="lang-lua"><code>local sparks = go:AddComponent("ParticleSystem")
@@ -358,6 +358,7 @@ sparks:SetColliderCollision(true, false)       -- 2D colliders; set before the s
 sparks:SetCollisionResponse(0.05, 0.4, 0.2, 0.25) -- radius, bounce, dampen, lifetime lost per hit
 -- later, in OnFixedUpdate
 if sparks:GetCollisionCount() > 0 then self.tick:Play() end</code></pre>
+<p id="collision-bench"><strong>The bench in CI</strong> <span class="badge">issue #478</span>. <code>ParticleCollisionBenchTest</code> (<code>tests/engine/particles/ParticleCollisionBenchTests.cpp</code>) times one whole tick of a scene holding one system of 1,000, 5,000 and 10,000 particles that lie on a floor, so each casts and hits every tick: with a 2D floor (Box2D), with a 3D floor (Jolt) and, as the baseline, with collision off. It reports the median and worst of 60 ticks after 60 to settle, asserts only that the particles are alive and that more than half hit, and skips in a build with assertions. The <code>Physics bench numbers</code> steps print the table into the job summary beside the <a href="physics.html#physics-bench">physics bench</a>; a shared runner&rsquo;s timings are an order of magnitude, nothing judges them.</p>
 <p class="src">Source: <code>engine/src/rendering/ParticleSystem.cpp</code> (<code>SceneCollider</code>), <code>engine/src/particles/CpuParticleBackend.cpp</code> (<code>System::Collide</code>), <code>engine/include/engine/physics/IParticleBackend.hpp</code> (<code>IParticleCollider</code>); tests: <code>CpuParticleBackendTest.*Collider*</code>, <code>ParticleCollisionTest.*</code> (<code>tests/engine/particles/ParticleCollisionTests.cpp</code>), <code>LuaParticleSystemTest.SetsPerParticleCollision</code></p>
 
 <h2 id="lua">Lua</h2>
@@ -386,7 +387,7 @@ if sparks:GetCollisionCount() > 0 then self.tick:Play() end</code></pre>
 </table>
 </div>
 <p>A runnable example is the particle demo station of <code>lua_project</code> <span class="badge">PR #137</span> (key <kbd>8</kbd>: <a href="testing.html#gpu-smoke-demo">Demo stations</a>): a fountain, a sand burst and a smoke column, with signs showing <code>GetBackend()</code>, <code>GetActiveBackend()</code> and <code>GetAliveCount()</code> live, and a key (<kbd>K</kbd>) that cycles <code>SetBackend</code> through <code>Auto</code>, <code>CPU</code>, <code>PhysX</code> and <code>WebGPU</code> to compare them; its signs say <code>PhysX GPU</code>, <code>WebGPU compute</code> or <code>CPU</code> for what runs.</p>
-<p class="src">Source: <code>engine/src/scripting/bindings/LuaComponentBindings.cpp</code>, <code>engine/src/scripting/bindings/engine-api.lua</code>; tests: <code>LuaParticleSystemTest.*</code></p>
+<p class="src">Source: <code>engine/src/scripting/bindings/LuaEffectComponentBindings.cpp</code>, <code>engine/src/scripting/bindings/engine-api.lua</code>; tests: <code>LuaParticleSystemTest.*</code></p>
 
 <h2 id="leaving-it-out">Leaving it out of a game <span class="badge">PR #321</span></h2>
 <p>A game that has no particles can build with <code>-DN2ENGINE_USE_PARTICLES=OFF</code>, or list <code>"particles": false</code> in its project (<a href="project-modules.html">Project modules</a>):</p>
