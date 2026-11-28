@@ -1,9 +1,10 @@
 // Issue #445: samples/features-445, the sample project that uses the issue's features together, run headless for two
 // seconds with the software renderer. Its Director script checks what it built; this test fails on any of those checks,
-// on any logged error but the expected shader stand-in notice, and on a few pixels of the screen-space HUD.
+// on any logged error, unless the shader stand-in warning comes exactly once, and on a few pixels of the screen-space HUD.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -94,11 +95,16 @@ namespace
 TEST_F(Features445SampleTest, TheSampleRunsAndItsChecksPass)
 {
     std::vector<std::string> errors;
-    const auto listener = Logger::logEvent += [&errors](const std::string_view message, const Logger::LogLevel level)
+    std::vector<std::string> warnings;
+    const auto listener = Logger::logEvent += [&errors, &warnings](const std::string_view message, const Logger::LogLevel level)
     {
         if (level == Logger::LogLevel::Error)
         {
             errors.emplace_back(message);
+        }
+        else if (level == Logger::LogLevel::Warn)
+        {
+            warnings.emplace_back(message);
         }
     };
 
@@ -115,18 +121,16 @@ TEST_F(Features445SampleTest, TheSampleRunsAndItsChecksPass)
     }
     Logger::logEvent -= listener;
     ASSERT_TRUE(ran);
-    // The one error expected: the software renderer says, once, that it draws the lamp's user shader with its stand-in
-    int standInNotices = 0;
     for (const std::string &error : errors)
     {
-        if (error.find("pulse.n2shader") != std::string::npos &&
-            error.find("cannot draw user shaders") != std::string::npos)
-        {
-            ++standInNotices;
-            continue;
-        }
         ADD_FAILURE() << "logged: " << error;
     }
+    // The software renderer warns, once, that it draws the lamp's user shader with the stand-in its "fallback" declares
+    const auto standInNotices = std::ranges::count_if(warnings, [](const std::string &warning)
+    {
+        return warning.find("pulse.n2shader") != std::string::npos &&
+               warning.find("cannot draw user shaders") != std::string::npos;
+    });
     EXPECT_EQ(standInNotices, 1);
 
     const sol::protected_function_result result = LuaRuntime::Instance().GetState().safe_script(R"(
