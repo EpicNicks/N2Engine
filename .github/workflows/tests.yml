@@ -418,6 +418,28 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      # The player must start without PhysXGpu_64.dll, which a package of a game with physics.gpu off leaves out
+      # (docs/physics.html#physx-gpu-library). The n2build-packages job checks that for a Release package; the Debug leg
+      # keeps the PhysX Visual Debugger, whose SDK refers to the library, so it covers the delay load (engine/CMakeLists.txt).
+      # lua_project asks for physics.gpu auto, so the GPU probe runs here and must fail without ending the process
+      - name: Player without the PhysX GPU library
+        if: needs.changes.outputs.docs_only != 'true' && matrix.physx == 'ON' && !cancelled()
+        shell: pwsh
+        timeout-minutes: 5
+        env:
+          ALSOFT_DRIVERS: "null"
+        run: |
+          $bin = 'build/bin/${{ matrix.config }}'
+          $dir = Join-Path $env:RUNNER_TEMP 'no-physx-gpu'
+          New-Item -ItemType Directory -Force -Path "$dir/game" | Out-Null
+          Get-Content "$bin/n2player-files.txt" | Where-Object { $_ -and $_ -ne 'PhysXGpu_64.dll' } | ForEach-Object { Copy-Item "$bin/$_" $dir -ErrorAction Stop }
+          Copy-Item lua_project/project.n2proj, lua_project/assets "$dir/game" -Recurse -ErrorAction Stop
+          $log = & "$dir/n2player.exe" --headless --console-log --frames 60 | Out-String
+          $status = $LASTEXITCODE
+          Write-Host $log
+          if ($status -ne 0) { throw "The player exited with $status (a missing DLL stops it before it logs anything)" }
+          if ($log -notmatch 'PhysX initialized successfully') { throw 'PhysX did not start' }
+
       # Runs after a failed build or test too (not when cancelled): the hit rate of this run, from zeroed statistics
       - name: ccache statistics
         if: needs.changes.outputs.docs_only != 'true' && !cancelled()
@@ -807,8 +829,8 @@ jobs:
 
   # The Windows and web packages through n2build too (build targets follow-up): the same commands the editor's Build button
   # runs, so the packaging the other jobs do with CMake directly is also checked the way people get it. Windows: the
-  # package's files (no run: the runner has no OpenGL 3.3 context). Web: the size-profile package, then n2build run's node
-  # smoke for 30 frames.
+  # package's files, then a package without PhysX's GPU library run headless (no window run: the runner has no OpenGL 3.3
+  # context). Web: the size-profile package, then n2build run's node smoke for 30 frames.
   n2build-packages:
     name: n2build (${{ matrix.target }} package of lua_project)
     needs: changes
@@ -887,6 +909,34 @@ jobs:
             # The marker never holds local paths: the folder is uploaded as it is
             if grep -qF "$RUNNER_TEMP" "$pkg/.n2build-package.json"; then echo "::error::The web package marker names a local path"; exit 1; fi
           fi
+
+      # A game with physics.gpu off (the default) ships without PhysXGpu_64.dll. n2build's own tests package fake files, so
+      # only a real executable shows a load-time import of the library (editor issue #88: such a game did not start). The
+      # checked-out project is switched to physics.gpu off and packaged again from the same build tree, then the packaged
+      # player runs 60 frames with --headless (the software renderer, no window)
+      - name: Package without the PhysX GPU library (60 headless frames)
+        if: matrix.target == 'windows'
+        shell: bash
+        timeout-minutes: 15
+        env:
+          ALSOFT_DRIVERS: "null"
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs"); const file = process.argv[1]; const p = JSON.parse(fs.readFileSync(file, "utf8"));
+            p.settings = { ...p.settings, physics: { ...p.settings?.physics, gpu: "off" } };
+            fs.writeFileSync(file, JSON.stringify(p, null, 2));
+          ' lua_project/project.n2proj
+          pkg="$RUNNER_TEMP/package/LuaDemoNoGpu"
+          node tools/n2build/n2build.mjs build --target windows --project lua_project --build-dir "$RUNNER_TEMP/n2build" --out "$pkg"
+          ls -la "$pkg"
+          if [ ! -f "$pkg/PhysX_64.dll" ]; then echo "::error::The package has no PhysX at all, so this check would prove nothing"; exit 1; fi
+          if [ -e "$pkg/PhysXGpu_64.dll" ]; then echo "::error::physics.gpu is off, but the package holds PhysXGpu_64.dll"; exit 1; fi
+          status=0
+          "$pkg/lua_project.exe" --headless --console-log --frames 60 > run.log 2>&1 || status=$?
+          cat run.log
+          if [ "$status" -ne 0 ]; then echo "::error::The packaged player exited with $status (a missing DLL stops it before it logs anything)"; exit 1; fi
+          grep -q "PhysX initialized successfully" run.log
 
       - name: n2build run (web, node smoke, 30 frames)
         if: matrix.target == 'web'
