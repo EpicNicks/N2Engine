@@ -48,6 +48,20 @@
 #include <utility>
 #include <vector>
 
+// LoadLibraryW, for the Visual Debugger's connection (PvdInstrumentation, below)
+#if N2ENGINE_PHYSX_HAS_PVD && N2ENGINE_PHYSX_GPU_PROBE
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef NOGDI
+#define NOGDI
+#endif
+#include <windows.h>
+#endif
+
 using namespace physx;
 
 #endif
@@ -73,6 +87,24 @@ namespace N2Engine::Physics
         SoftBodies::DeformableSoftBodyBackend &AsDeformable(ISoftBodyBackend &backend)
         {
             return static_cast<SoftBodies::DeformableSoftBodyBackend &>(backend);
+        }
+#endif
+
+#if N2ENGINE_PHYSX_HAS_PVD
+        // What the Visual Debugger is sent. With ePROFILE, a PVD that connects calls PxSetPhysXGpuProfilerCallback, which
+        // PhysXGpu_64.dll exports. That DLL is delay-loaded (engine/CMakeLists.txt), so the call would end the process
+        // when the file is missing, as in a package of a game with physics.gpu off: profiling is asked for only once the
+        // library has loaded, and it then stays loaded
+        PxPvdInstrumentationFlags PvdInstrumentation()
+        {
+#if N2ENGINE_PHYSX_GPU_PROBE
+            if (!LoadLibraryW(L"PhysXGpu_64.dll"))
+            {
+                Logger::Info("PhysX Visual Debugger: no profiling data, because PhysXGpu_64.dll could not be loaded");
+                return PxPvdInstrumentationFlag::eDEBUG | PxPvdInstrumentationFlag::eMEMORY;
+            }
+#endif
+            return PxPvdInstrumentationFlag::eALL;
         }
 #endif
 
@@ -603,19 +635,21 @@ namespace N2Engine::Physics
             return false;
         }
 
-        // 2. Create PVD (PhysX Visual Debugger) - optional
+        // 2. Create PVD (PhysX Visual Debugger) - optional, Windows Debug builds only (PhysXBackend.hpp)
 #if N2ENGINE_PHYSX_HAS_PVD
         _pvd = PxCreatePvd(*_foundation);
         if (_pvd)
         {
             if (PxPvdTransport *transport = PxDefaultPvdSocketTransportCreate("127.0.0.1", 5425, 10))
             {
-                _pvd->connect(*transport, PxPvdInstrumentationFlag::eALL);
-                Logger::Info("PhysX Visual Debugger connected");
+                if (_pvd->connect(*transport, PvdInstrumentation()))
+                {
+                    Logger::Info("PhysX Visual Debugger connected");
+                }
             }
         }
 #else
-        Logger::Info("PhysX Visual Debugger not used (Windows builds only)");
+        Logger::Info("PhysX Visual Debugger not used (Windows Debug builds only)");
         physx::PxPvd *_pvd = nullptr; // Local variable for compatibility
 #endif
         // 3. Create physics SDK
