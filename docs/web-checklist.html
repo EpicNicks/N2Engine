@@ -205,6 +205,19 @@ Build the package with <code>-DN2_WEB_PROJECT_DIR=/path/to/the/copy</code> (the 
 </ul>
 <p>Report: browser and version, the results above, the frame rates per N, and any <code>PhysX</code> lines from the Console.</p>
 
+<h2 id="issue-445">10. Drawing and input since issue #445 <span class="badge">issue #478</span></h2>
+<p><strong>Everything in this section is unverified</strong> on a GPU and in a real browser. The test project is <code>samples/features-445</code>. The web player runs <code>assets/scene.lua</code>, so copy the folder, rename the copy&rsquo;s <code>assets/main.lua</code> to <code>assets/scene.lua</code> and build the package with <code>-DN2_WEB_PROJECT_DIR=/path/to/the/copy</code> (this route has not been tried). Run it once with the WebGPU renderer and once with <code>?renderer=software</code>.</p>
+<ul>
+<li>After about two seconds the status line reads <code>14 checks passed, 0 failed</code> and the Console shows no error. The software renderer logs one warning that it draws the lamp&rsquo;s shader with its stand-in.</li>
+<li><strong>Turned and masked UI:</strong> the panel is turned and its stripe is cut along the turned outline, not along an upright rectangle.</li>
+<li><strong>Text:</strong> the long title ends in an ellipsis; the synthetic bold and italic, the orange and the large run are readable.</li>
+<li><strong>Blur and warp:</strong> the scene is blurred, distorted and waving; the HUD is sharp and still. The wave moves smoothly.</li>
+<li><strong>Soft body and particles:</strong> the pink ball falls, squashes and rests on the floor; sparks bounce on the floor and none falls through.</li>
+<li><strong>User shader:</strong> with the shader cooked for WebGPU into the copy&rsquo;s <code>.import/shaders/</code> (<a href="user-shaders.html">User shaders</a>) the lamp pulses green; uncooked, or on software, it is a steady green stand-in.</li>
+<li><strong>Navigation:</strong> arrows and Enter, then a real gamepad (D-pad, stick and the South button), move the selection and press the buttons; on a touch device a tap presses them.</li>
+<li><strong>Pointer on turned elements:</strong> in a copy with a button as a child of the turned panel, clicks and taps hit it where it is drawn, also after a resize.</li>
+</ul>
+
 <h2 id="report">What to report</h2>
 <ul>
 <li>For each step: pass, fail, or not tried, with the browser and its version.</li>
