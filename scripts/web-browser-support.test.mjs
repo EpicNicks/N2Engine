@@ -14,6 +14,15 @@ test('SwiftShader is explicit, forces Dawn fallback, and unknown flags are refus
   assert.throws(() => browserOptions(['--swiftshder']));
 });
 
+test('Firefox and WebKit are picked by name, and take no Chromium WebGPU switch', () => {
+  assert.equal(browserOptions([]).browser, 'chromium');
+  assert.equal(browserOptions(['--browser=firefox', 'package']).browser, 'firefox');
+  assert.equal(browserOptions(['--browser=webkit', '--headed']).browser, 'webkit');
+  assert.throws(() => browserOptions(['--browser=safari']));
+  assert.throws(() => browserOptions(['--browser=firefox', '--swiftshader']));
+  assert.throws(() => browserOptions(['--browser=webkit', '--unsafe-webgpu']));
+});
+
 test('hardware and missing adapters cannot silently satisfy the SwiftShader CI gate', () => {
   assert.doesNotThrow(() => requireSwiftShader({ description: 'SwiftShader Device (Subzero)' }));
   assert.throws(() => requireSwiftShader({ vendor: 'Intel', description: 'hardware' }));
