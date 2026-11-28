@@ -27,9 +27,11 @@
 #include "engine/physics/physx/PhysXLoggerErrorCallback.hpp"
 #endif
 
-// The PhysX Visual Debugger connection is Windows-only: a Linux (server) build never opens the PVD socket, even though
-// the PVD SDK library is linked, so the backend has no PxPvd there
-#if defined(_WIN32) && __has_include(<pvd/PxPvd.h>)
+// The PhysX Visual Debugger connection is for Windows Debug builds only (N2ENGINE_DEBUG): a game that ships never dials
+// out to a debugger, and a Linux (server) build never opens the PVD socket, even though the PVD SDK library is linked,
+// so the backend has no PxPvd there. Compiling it out also keeps the PVD SDK, and with it the SDK's one reference to
+// PhysXGpu_64.dll (PxSetPhysXGpuProfilerCallback), out of a Release executable
+#if defined(_WIN32) && defined(N2ENGINE_DEBUG) && __has_include(<pvd/PxPvd.h>)
 #include <pvd/PxPvd.h>
 #define N2ENGINE_PHYSX_HAS_PVD 1
 #else

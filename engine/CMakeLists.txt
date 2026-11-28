@@ -214,6 +214,18 @@ if (N2ENGINE_PHYSX_AVAILABLE)
         target_link_directories(engine PUBLIC
             ${PHYSX_ROOT}/physx/bin/win.x86_64.vc143.mt/$<IF:$<CONFIG:Debug>,debug,release>
         )
+        # No executable may need PhysXGpu_64.dll to start: a package of a game with physics.gpu off leaves it out. The one
+        # symbol imported from it (PxSetPhysXGpuProfilerCallback) is referenced by the PVD SDK alone, which only a Debug
+        # build uses (N2ENGINE_PHYSX_HAS_PVD, PhysXBackend.hpp), so there the DLL is delay-loaded, and PhysXBackend lets
+        # PVD make the call only once the DLL has loaded. A Release build has no such import (CI runs a Release package
+        # without the DLL). PUBLIC: every executable that links the engine. LNK4199: one with no import from the DLL.
+        if (MSVC AND "PhysXGpu_64" IN_LIST PHYSX_LIBS)
+            target_link_libraries(engine PUBLIC $<$<CONFIG:Debug>:delayimp>)
+            target_link_options(engine PUBLIC
+                "$<$<CONFIG:Debug>:LINKER:/DELAYLOAD:PhysXGpu_64.dll>"
+                "$<$<CONFIG:Debug>:LINKER:/IGNORE:4199>"
+            )
+        endif ()
     elseif (UNIX AND NOT APPLE)
         # Static Release-only libraries (full paths in PHYSX_LIBS, from the root CMakeLists.txt): every configuration
         # links them. They are the NDEBUG flavour; the PhysX headers do not require NDEBUG on Linux (that check is
