@@ -180,6 +180,21 @@ namespace N2Engine::Plugins
                                                                      const std::filesystem::path &path)
     {
         auto record = std::make_unique<Record>();
+        // The host table's address is the plugin's to keep, and loading a loaded library again runs its entry again and
+        // may replace what it kept: the record of an entry that does not end in a loaded plugin is kept too
+        struct KeepRefused
+        {
+            std::unique_ptr<Record> &record;
+            std::vector<std::unique_ptr<Record>> &refused;
+            ~KeepRefused()
+            {
+                if (record)
+                {
+                    record->starting = false;
+                    refused.push_back(std::move(record));
+                }
+            }
+        } keep{record, _refused};
         record->plugin.path = path;
         record->starting = true;
         record->host.struct_size = static_cast<std::uint32_t>(sizeof(n2_host));

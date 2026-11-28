@@ -74,5 +74,7 @@ namespace N2Engine::Plugins
         std::expected<const Plugin *, std::string> Start(n2_plugin_init_function init, const std::filesystem::path &path);
 
         std::vector<std::unique_ptr<Record>> _records;
+        /// The host tables of entries that were refused: a plugin may still hold one
+        std::vector<std::unique_ptr<Record>> _refused;
     };
 }

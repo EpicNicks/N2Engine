@@ -100,6 +100,17 @@ namespace
 
     int Nothing(void *, const n2_value *, std::uint32_t, n2_value *, char *, std::uint32_t) { return 0; }
 
+    const n2_host *g_refusedHost = nullptr;
+
+    int KeepsTheHostAndRefuses(N2_PLUGIN_ENTRY_PARAMETERS)
+    {
+        (void)error;
+        (void)error_capacity;
+        g_refusedHost = host;
+        info->abi = N2_PLUGIN_ABI;
+        return 1;
+    }
+
     int SameFunctionTwice(N2_PLUGIN_ENTRY_PARAMETERS)
     {
         (void)error;
@@ -271,6 +282,17 @@ TEST_F(NativePluginTest, TheLoaderRefusesAPluginItCannotUseAndSaysWhy)
     EXPECT_EQ(PluginRegistry::Instance().Find("twice"), nullptr) << "nothing of a refused plugin stays";
     EXPECT_TRUE(Contains(ErrorOf(&n2_plugin_init_n2sample), "already loaded"));
     EXPECT_TRUE(Contains(ErrorOf(nullptr), "no entry function"));
+}
+
+// A second load of a loaded library runs its entry again, so a plugin can end up holding the table of a refused start
+TEST_F(NativePluginTest, TheHostTableOfARefusedPluginStaysUsable)
+{
+    EXPECT_TRUE(Contains(ErrorOf(&KeepsTheHostAndRefuses), "it refused to start"));
+    ASSERT_NE(g_refusedHost, nullptr);
+    EXPECT_EQ(g_refusedHost->struct_size, sizeof(n2_host));
+    EXPECT_EQ(g_refusedHost->abi, N2_PLUGIN_ABI);
+    g_refusedHost->log(g_refusedHost->context, N2_LOG_INFO, "after the refusal");
+    EXPECT_NE(g_refusedHost->register_function(g_refusedHost->context, "late", &Nothing, nullptr), 0);
 }
 
 #ifdef N2_SAMPLE_PLUGIN_PATH
