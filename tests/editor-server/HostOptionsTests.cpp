@@ -164,12 +164,13 @@ TEST(HostOptionsTest, TheReadyLineHasTheDocumentedFormat)
     EXPECT_EQ(FormatReadyLine(9999).rfind(ReadyLinePrefix, 0), 0u);
 }
 
-TEST(HostOptionsTest, ParseRendererTakesExactlyTheTwoNames)
+TEST(HostOptionsTest, ParseRendererTakesExactlyTheThreeNames)
 {
     EXPECT_EQ(ParseRenderer("opengl"), HostRenderer::OpenGL);
     EXPECT_EQ(ParseRenderer("software"), HostRenderer::Software);
+    EXPECT_EQ(ParseRenderer("vulkan"), HostRenderer::Vulkan);
 
-    for (const std::string_view other : {"", "OpenGL", "Software", "vulkan", "gl", "software "})
+    for (const std::string_view other : {"", "OpenGL", "Software", "Vulkan", "webgpu", "gl", "software "})
     {
         EXPECT_FALSE(ParseRenderer(other)) << other;
     }
@@ -177,9 +178,9 @@ TEST(HostOptionsTest, ParseRendererTakesExactlyTheTwoNames)
 
 TEST(HostOptionsTest, AnInvalidRendererIsAnErrorNamingIt)
 {
-    const auto parsed = ParseHostArguments({"--renderer", "vulkan"});
+    const auto parsed = ParseHostArguments({"--renderer", "directx"});
     ASSERT_FALSE(parsed);
-    EXPECT_EQ(parsed.error(), "Invalid renderer: vulkan (expected opengl or software)");
+    EXPECT_EQ(parsed.error(), "Invalid renderer: directx (expected opengl, vulkan or software)");
 }
 
 TEST(HostOptionsTest, ALaterRendererWins)

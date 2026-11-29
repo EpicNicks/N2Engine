@@ -24,6 +24,9 @@ namespace N2Engine::Editor
         OpenGL,
         /// The CPU renderer with no window at all (Window::UsesNoWindow), so frames render anywhere
         Software,
+        /// Vulkan with no window (Window::UsesNoWindow): needs a Vulkan driver, not a display. Fails in a build without
+        /// the Vulkan renderer
+        Vulkan,
     };
 
     /// N2EditorHost's command line, parsed. Kept in the library (not Main.cpp) so it can be unit tested.

@@ -140,6 +140,10 @@ namespace N2Engine::Platform
                     surface.makeContextCurrent = [window] { glfwMakeContextCurrent(window); };
                     surface.getProcAddress = [](const char *name) { return reinterpret_cast<void *>(glfwGetProcAddress(name)); };
                     surface.swapBuffers = [window] { glfwSwapBuffers(window); };
+                    surface.setSwapInterval = [window](const int interval) {
+                        glfwMakeContextCurrent(window);
+                        glfwSwapInterval(interval);
+                    };
                 }
 #if N2ENGINE_RENDERER_VULKAN
                 surface.vulkanInstanceExtensions = [] {
@@ -232,8 +236,8 @@ namespace N2Engine::Platform
                     break;
                 }
                 }
-                // Back to windowed from borderless: decorations return
-                if (mode == WindowMode::Windowed && _mode == WindowMode::BorderlessWindowed)
+                // Leaving borderless (to windowed, or to fullscreen and later windowed): decorations return
+                if (_mode == WindowMode::BorderlessWindowed)
                 {
                     glfwSetWindowAttrib(_window, GLFW_DECORATED, GLFW_TRUE);
                     glfwSetWindowAttrib(_window, GLFW_FLOATING, GLFW_FALSE);

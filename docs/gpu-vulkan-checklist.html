@@ -117,7 +117,7 @@ Remove-Item Env:N2_REQUIRE_VULKAN</code></pre>
 </ul>
 
 <h2 id="demo">3. Select the Vulkan backend and run the demo</h2>
-<p><code>lua_project</code> takes the renderer on its command line. A game selects Vulkan with <code>ApplicationOptions::renderBackend = RenderBackend::VULKAN</code> in <code>Application::Init</code>; OpenGL stays the default renderer, and the editor host does not offer Vulkan (it refuses <code>--renderer vulkan</code>).</p>
+<p><code>lua_project</code> takes the renderer on its command line. A game selects Vulkan with <code>ApplicationOptions::renderBackend = RenderBackend::VULKAN</code> in <code>Application::Init</code>; OpenGL stays the default renderer. A packaged game selects it with its <a href="build-targets.html#player-config">player config file</a> or its project's renderer setting, and the editor host takes <code>--renderer vulkan</code>.</p>
 <pre class="lang-shell"><code>$env:N2_VULKAN_VALIDATION='1'
 build\bin\Release\lua_project.exe --renderer vulkan
 Remove-Item Env:N2_VULKAN_VALIDATION</code></pre>

@@ -66,6 +66,10 @@ namespace N2Engine
         Vector2i _windowlessSize{0, 0};
 
         void OnWindowResize(int width, int height);
+        /// One attempt at options.renderBackend (InitWindow tries the fallbacks after it)
+        bool InitBackend(const Config::ApplicationOptions &options);
+        /// The backend InitWindow started, NONE before it succeeds
+        Config::ApplicationOptions::RenderBackend _renderBackend = Config::ApplicationOptions::RenderBackend::NONE;
 
     public:
         Common::Color clearColor;
@@ -80,12 +84,14 @@ namespace N2Engine
         static constexpr int FallbackHeight = 720;
 
         /**
-         * True when InitWindow creates no window: a headless application on the software renderer. That renderer
-         * draws into a CPU buffer, so a hidden window would only give it a GL context to blit to and nothing would
-         * ever see it. Without a window GLFW isn't initialised at all, so this works on a machine with no display
+         * True when InitWindow creates no window: a headless application on the software or Vulkan renderer. The
+         * software renderer draws into a CPU buffer, so a hidden window would only give it a GL context to blit to and
+         * nothing would ever see it. Vulkan always renders into its own offscreen image, so a headless one needs no
+         * surface or swapchain (and a hidden window's swapchain could stall on presents nobody sees). Without a window GLFW isn't initialised at all, so this works on a machine with no display
          * or GPU (the CI runner): frames are read back with IRenderer::ReadFramebuffer. Also true for a headless
          * application on WebGPU (stage G4 of #155), which has no window path at all: in the web build it renders offscreen
          * the same way (InitWindow refuses WebGPU with a window, and natively, where the backend is a CI harness only).
+         * Vulkan still needs a Vulkan driver, but no display; its GLFW is not initialised either.
          */
         [[nodiscard]] static bool UsesNoWindow(const Config::ApplicationOptions &options);
 
@@ -101,7 +107,14 @@ namespace N2Engine
         /// initialized headless the same way, which fails until the page hands its device in (stage G5). With
         /// RenderBackend::NONE there is neither a window nor a renderer: it succeeds, IsWindowless() is true,
         /// IsValid() is false and GetRenderer() is null.
+        ///
+        /// When options.renderBackend fails and options.renderFallbacks names others, they are tried in order (a warning
+        /// for each), unless the platform host was set with SetPlatformHost.
         bool InitWindow(const Config::ApplicationOptions &options);
+        /// The renderer backend InitWindow started (a fallback's, if the first one failed); NONE before that
+        [[nodiscard]] Config::ApplicationOptions::RenderBackend GetRenderBackend() const { return _renderBackend; }
+        /// Waits for the display's refresh to show a frame, or not. False without a window, or a renderer that cannot.
+        bool SetVSync(bool enabled);
         /// True once InitWindow has succeeded and until Shutdown: a window and a renderer, or (windowless) a
         /// renderer alone
         [[nodiscard]] bool IsValid() const { return (_windowed || _windowless) && _renderer != nullptr; }

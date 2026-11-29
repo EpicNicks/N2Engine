@@ -1353,6 +1353,16 @@ void SoftwareRenderer::Present()
 #endif
 }
 
+bool SoftwareRenderer::SetVSync(const bool enabled)
+{
+    if (!m_glReady || !m_window.setSwapInterval)
+    {
+        return false;
+    }
+    m_window.setSwapInterval(enabled ? 1 : 0);
+    return true;
+}
+
 IShader* SoftwareRenderer::CreateShaderProgram(const char *, const char *)
 {
     auto shader = std::make_unique<SWShader>(SWShaderType::Unlit);

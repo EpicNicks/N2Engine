@@ -12,6 +12,7 @@ import path from 'node:path';
 import { readModuleList } from '../../../scripts/project-modules.mjs';
 import { PACK_EXTENSION, cookPack } from './cook.mjs';
 import { PACK_KINDS } from './descriptors.mjs';
+import { iconResourcePath } from './icon.mjs';
 import { BuildError } from './report.mjs';
 
 export const PACKAGE_MARKER = '.n2build-package.json';
@@ -159,7 +160,7 @@ export function privatePath(descriptor, relative) {
 }
 
 /** Every path and command of a build, decided before anything runs (printed by --dry-run) */
-export function planBuild({ engineRoot, projectDir, descriptor, config, modules, present, toolchainFile, buildRoot, outDir, jobs, gameName, packFormat, strictFp = null, extraConfigureArgs = [] }) {
+export function planBuild({ engineRoot, projectDir, descriptor, config, modules, present, toolchainFile, buildRoot, outDir, jobs, gameName, packFormat, strictFp = null, icon = false, extraConfigureArgs = [] }) {
   const options = resolveOptions(descriptor, config, present);
   // The project's answer (scripts/project-modules.mjs resolveStrictFp) wins over the target's; null leaves the build's default
   if (strictFp !== null) options.N2ENGINE_STRICT_FP = strictFp ? 'ON' : 'OFF';
@@ -184,6 +185,9 @@ export function planBuild({ engineRoot, projectDir, descriptor, config, modules,
   for (const [name, value] of Object.entries(options).sort(([a], [b]) => a.localeCompare(b))) {
     configureArgs.push(`-D${name}=${value}`);
   }
+  // The Windows executable's icon (lib/icon.mjs): the resource n2build writes into the tree, or empty, which also clears
+  // the tree's cache when the project drops its icon
+  if (descriptor.name === 'windows') configureArgs.push(`-DN2ENGINE_ICON_RC=${icon ? iconResourcePath(treeDir).replaceAll('\\', '/') : ''}`);
   // Settings a target's own flow adds (iOS: the pack and the app's identity, lib/apple.mjs)
   configureArgs.push(...extraConfigureArgs);
   const buildArgs = ['--build', treeDir, '--target', descriptor.cmake.target];

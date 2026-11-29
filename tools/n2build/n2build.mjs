@@ -39,6 +39,7 @@ import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
 import { findTool } from '../n2shader/lib/tools.mjs';
 import { PACK_KINDS } from './lib/descriptors.mjs';
+import { loadIcon, writeIconResource } from './lib/icon.mjs';
 import { findTarget, loadDescriptors, readUserSettings, userSettingsFile } from './lib/descriptors.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
 import { serveFolder } from './lib/serve.mjs';
@@ -202,6 +203,14 @@ async function build(descriptor, options, ctx, reporter) {
     throw new BuildError(physicsProblem ?? `This machine cannot build the ${descriptor.name} target yet (see above, or run n2build doctor --target ${descriptor.name})`);
   }
 
+  // The icon is read before anything compiles, so a missing or unreadable one fails at once
+  const wantsIcon = project.settings.icon !== undefined;
+  if (wantsIcon && descriptor.name !== 'windows') {
+    reporter.warning(`build.targets.${descriptor.name}.icon: only the windows target applies an icon so far; this build has none`);
+  }
+  const icon = wantsIcon && descriptor.name === 'windows' ? loadIcon(projectDir, project.settings.icon) : null;
+  for (const warning of icon?.warnings ?? []) reporter.warning(warning);
+
   const packFormat = resolvePackFormat(descriptor, project.settings, options.pack);
   const sevenZip = packFormat === '7z' ? findSevenZip(toolchains.env ?? ctx.env, ctx) : null;
   if (packFormat === '7z' && descriptor.package.kind === 'web') {
@@ -224,6 +233,7 @@ async function build(descriptor, options, ctx, reporter) {
     present: toolchains.present, toolchainFile: toolchains.toolchainFile ?? (options.dryRun ? '<Emscripten.cmake from emsdk>' : null),
     buildRoot: options.buildDir ? path.resolve(options.buildDir) : null, outDir: options.out,
     jobs: options.jobs ?? os.availableParallelism(), gameName: project.name, packFormat, strictFp: strictFpFor(projectDir, descriptor.name, reporter),
+    icon: icon !== null,
   };
   let plan = planBuild(planOptions);
   if (descriptor.package.kind === 'ios') {
@@ -248,6 +258,7 @@ async function build(descriptor, options, ctx, reporter) {
     fs.mkdirSync(plan.treeDir, { recursive: true });
     cookPack({ projectDir, outFile: gamePack, format: packFormat, target: descriptor.name, game: project.name, sevenZip, env: toolchains.env, ...shaderOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) });
   }
+  if (icon) writeIconResource(plan.treeDir, icon.image);
   if (needsConfigure(plan.treeDir, plan.configureArgs)) {
     reporter.step('configure', `Configuring ${descriptor.displayName} (${config}) in ${plan.treeDir}`);
     const code = await runProcess(cmake, plan.configureArgs, { env: toolchains.env, cwd: ENGINE_ROOT, reporter });

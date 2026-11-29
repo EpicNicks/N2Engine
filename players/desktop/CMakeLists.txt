@@ -25,6 +25,16 @@ set_target_properties(n2player PROPERTIES
     CXX_EXTENSIONS OFF
 )
 
+# The game's icon (docs/build-targets.html#icon): n2build writes this .rc from build.targets.windows.icon. Its one resource
+# is named GLFW_ICON, so it is the executable's icon in Explorer and the one GLFW gives the window.
+set(N2ENGINE_ICON_RC "" CACHE FILEPATH "A .rc file holding the Windows player's icon (n2build writes it); empty: no icon")
+if(WIN32 AND N2ENGINE_ICON_RC)
+    if(NOT EXISTS "${N2ENGINE_ICON_RC}")
+        message(FATAL_ERROR "N2ENGINE_ICON_RC names a file that does not exist: ${N2ENGINE_ICON_RC}")
+    endif()
+    target_sources(n2player PRIVATE "${N2ENGINE_ICON_RC}")
+endif()
+
 # A game built with its module list checks the list against the game when the player links (docs/project-modules.html)
 n2_check_project_modules(n2player)
 

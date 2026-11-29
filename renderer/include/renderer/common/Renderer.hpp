@@ -89,6 +89,13 @@ namespace Renderer::Common
         virtual void OnSurfaceLost() {}
         virtual void OnSurfaceRecreated(const Surface &surface) { (void)surface; }
 
+        /// Presents wait for the display's refresh, or not. False when this backend (or its surface) can't choose.
+        virtual bool SetVSync(bool enabled)
+        {
+            (void)enabled;
+            return false;
+        }
+
         // Frame management
         virtual void BeginFrame() = 0;
         virtual void EndFrame() = 0;

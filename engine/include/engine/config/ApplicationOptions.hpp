@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 
 namespace N2Engine::Config
 {
@@ -42,5 +43,9 @@ namespace N2Engine::Config
         /// CUDA, and a network preset's requirements are then checked against a GPU that is off). The project's own
         /// setting is read otherwise.
         bool physicsGpu = true;
+        /// Tried in order when renderBackend's window or renderer does not start (a player's own renderer setting, which
+        /// must never stop the game from opening). Empty: a failure is a failure. Window::GetRenderBackend says which
+        /// one started.
+        std::vector<RenderBackend> renderFallbacks{};
     };
 }

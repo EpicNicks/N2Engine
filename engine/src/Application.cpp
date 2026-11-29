@@ -369,8 +369,15 @@ EngineHealth Application::Init(const Config::ApplicationOptions &options)
     Rendering::RenderSettings::SetColorSpace(Rendering::ColorSpace::Gamma);
     Rendering::RenderSettings::SetForceShaderEncode(false);
 
-    const std::string rendererName{RenderBackendName(options.renderBackend)};
-    if (_window.InitWindow(options) && options.renderBackend == Config::ApplicationOptions::RenderBackend::NONE)
+    const bool windowStarted = _window.InitWindow(options);
+    // The one that started: a fallback's when options.renderBackend failed (ApplicationOptions::renderFallbacks)
+    const auto activeBackend = windowStarted ? _window.GetRenderBackend() : options.renderBackend;
+    std::string rendererName{RenderBackendName(activeBackend)};
+    if (activeBackend != options.renderBackend)
+    {
+        rendererName += std::format(" ({} didn't start)", RenderBackendName(options.renderBackend));
+    }
+    if (windowStarted && options.renderBackend == Config::ApplicationOptions::RenderBackend::NONE)
     {
         // Deliberately no window and no renderer (a dedicated server): nothing failed, nothing is drawn
         windowStatus.state = SubsystemState::Disabled;
@@ -382,8 +389,10 @@ EngineHealth Application::Init(const Config::ApplicationOptions &options)
     {
         // Deliberately no window (Window::UsesNoWindow): healthy, and frames are read back instead
         windowStatus.state = SubsystemState::Disabled;
-        windowStatus.detail = options.renderBackend == Config::ApplicationOptions::RenderBackend::WEBGPU
+        windowStatus.detail = activeBackend == Config::ApplicationOptions::RenderBackend::WEBGPU
                                   ? "No window: the headless WebGPU renderer draws offscreen"
+                              : activeBackend == Config::ApplicationOptions::RenderBackend::VULKAN
+                                  ? "No window: the headless Vulkan renderer draws offscreen"
                                   : "No window: the headless software renderer draws offscreen";
         rendererStatus.state = SubsystemState::Running;
         rendererStatus.detail = rendererName + " (headless)";
