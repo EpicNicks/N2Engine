@@ -671,6 +671,14 @@ jobs:
       - name: PhysX determinism numbers
         run: ./build/bin/engine_tests --gtest_filter='*PhysXDeterminism*'
 
+      # Issue #480: one kernel in Lua (over a table and over a Buffer) and in a native plugin, in the job summary. Nothing
+      # judges a time; the step fails when the three disagree or no number is printed
+      - name: Native plugin bench numbers
+        run: |
+          set -o pipefail
+          ./build/bin/engine_tests --gtest_filter='NativePluginTest.BenchSumOfSquares' | tee plugin-bench.log
+          { echo; echo "${{ github.job }} (native plugin bench):"; echo; grep '^\[BENCH-PLUGIN\]' plugin-bench.log | sed 's/^/    /'; echo; } >> "$GITHUB_STEP_SUMMARY"
+
       # The real host, end to end (tests/smoke/editor_host_smoke.py, standard library only): create a project, serve it
       # on the software renderer, and the --exit-on-* flags; then the --tls host, its certificate and key file mode.
       - name: Editor host smoke test

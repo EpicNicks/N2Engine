@@ -87,6 +87,7 @@
 <p class="toc-title">On this page</p>
 <ol>
 <li><a href="#runtime">LuaRuntime</a></li>
+<li><a href="#native-plugins">Native plugins and <code>Buffer</code></a></li>
 <li><a href="#modules">Modules and <code>require</code></a></li>
 <li><a href="#luacomponent">LuaComponent and the script table</a></li>
 <li><a href="#lifecycle">Lifecycle callbacks and their order</a></li>
@@ -134,7 +135,7 @@
 <h3 id="sandbox">What scripts cannot reach <span class="badge">PR #34</span></h3>
 <p>Scripts are project content, so they get no way around the asset pipeline. The constructor enforces this:</p>
 <ul>
-<li><strong>No <code>package</code> library.</strong> That removes <code>package.loadlib</code>, <code>package.searchpath</code> and the C and file searchers, so scripts cannot load native code or open arbitrary paths. The engine's own <code>require</code> (<a href="#modules">below</a>) still works.</li>
+<li><strong>No <code>package</code> library.</strong> That removes <code>package.loadlib</code>, <code>package.searchpath</code> and the C and file searchers, so scripts cannot load native code or open arbitrary paths (a <a href="#native-plugins">native plugin</a> is loaded by the program, never by a script). The engine's own <code>require</code> (<a href="#modules">below</a>) still works.</li>
 <li><strong>No <code>dofile</code> or <code>loadfile</code>.</strong> Both are set to <code>nil</code> after <code>base</code> is opened.</li>
 <li><strong><code>load</code> takes source text only.</strong> It is wrapped so the underlying call always uses mode <code>"t"</code>. A binary chunk returns <code>nil</code> plus an error, whatever mode is asked for, and a mode without <code>"t"</code> (for example <code>"b"</code>) loads nothing, as in standard Lua. An explicit <code>env</code> argument is passed through; an omitted one keeps the globals.</li>
 <li><strong>The engine's own loading is text-only too.</strong> <code>LuaRuntime::RunSource</code> runs source with <code>sol::load_mode::text</code>, and <code>RunFile</code>, <code>require</code> and <code>LuaComponent::SetScript</code> all go through it. A <code>.lua</code> asset that contains precompiled bytecode is rejected with a load error instead of running. Crafted bytecode could otherwise corrupt the VM.</li>
@@ -601,6 +602,54 @@ end
 </code></pre>
 <div class="callout note"><p class="callout-title">Note</p><p>On the web build <code>user://</code> is kept in IndexedDB (Emscripten&rsquo;s IDBFS), so saves survive a reload; when IndexedDB is unavailable the folder stays in memory for that page and one <code>saves:</code> line is logged. Details: <a href="web-build.html#saves">Web build: persistent saves</a>.</p></div>
 <p class="src">Source: <code>engine/src/scripting/bindings/LuaSaveDataBindings.cpp</code> (<code>BindSaveData</code>, <code>JsonToLua</code>); <code>engine/src/scripting/LuaJson.cpp</code> (<code>LuaToJson</code>); limits <code>SaveDataMaxNameLength</code>, <code>SaveDataMaxBytes</code>, <code>JsonMaxDepth</code> in <code>LuaBindings.hpp</code>; tests: <code>LuaSaveDataTest.*</code> (<code>tests/engine/scripting/LuaSaveDataTests.cpp</code>)</p>
+
+<h2 id="native-plugins">Native plugins and <code>Buffer</code> <span class="badge">issue #480</span></h2>
+<p>A native plugin is a shared library of kernels that a script calls, built without the engine: it needs one C header, <code>plugins/include/n2plugin.h</code>, and links nothing of the engine. <strong>Stage 1 of the design</strong> (<code>orchestrator/proposals/native-plugins-480.md</code>) is built: the header, the loader, the Lua functions and a sample (<code>samples/native-plugin</code>). <strong>No player and no editor host loads a plugin yet</strong>: only C++ that calls <code>Plugins::PluginRegistry::Instance().Load(absolutePath)</code> (or <code>Register</code> for an entry function linked into the program) loads one. A project setting, packaging and an opt-in for the editor host are later stages.</p>
+<div class="callout warning"><p class="callout-title">A plugin is native code</p><p>It runs with the process&rsquo;s full rights, outside the Lua sandbox, and a call into it costs one instruction of the script&rsquo;s budget however long it runs, so a plugin can hang a frame. Load only libraries you trust. Its state is not part of rollback snapshots or state hashes.</p></div>
+<h3 id="native-plugins-lua">From Lua</h3>
+<pre class="lang-lua"><code>local sample = Plugins.Get("n2sample")     -- nil when it is not loaded
+if sample then
+    local values = Buffer.New("f32", 1000)
+    values:Fill(2)
+    print(sample.sum(values))              --> 2000.0
+end</code></pre>
+<ul>
+<li><code>Buffer.New(type, count)</code>: a zero-filled flat array of <code>"f32"</code>, <code>"f64"</code>, <code>"i32"</code> or <code>"u8"</code>, at most 1 GiB. It is one Lua userdata, so it counts against the state&rsquo;s memory cap (256&nbsp;MiB by default) and is collected like any value.</li>
+<li><code>b:Get(i)</code>, <code>b:Set(i, v)</code> (1-based; outside the buffer is a Lua error), <code>#b</code>, <code>b:Fill(v)</code>, <code>b:FromTable(t)</code> (exactly <code>#b</code> numbers), <code>b:ToTable()</code>, <code>b:Type()</code>. An <code>i32</code> or <code>u8</code> takes only a whole number in its range; an <code>f32</code> rounds, and a value past its range becomes an infinity.</li>
+<li><code>Plugins.Get(name)</code>: a new table of the plugin&rsquo;s functions, or nil. <code>Plugins.IsLoaded(name)</code>.</li>
+<li>A plugin function takes at most 16 arguments, each nil, a boolean, a number (integer or float, as Lua holds it) or a <code>Buffer</code>, which it reads and writes in place: nothing is copied. It returns nil, a boolean or a number. Another argument type, or the plugin&rsquo;s own failure, is a Lua error naming <code>plugin.function</code>.</li>
+</ul>
+<h3 id="native-plugins-writing">Writing one</h3>
+<pre class="lang-cpp"><code>#include &lt;n2plugin.h&gt;
+
+static int answer(void *user, const n2_value *args, uint32_t count, n2_value *result, char *error, uint32_t capacity)
+{
+    result-&gt;type = N2_TYPE_INT;
+    result-&gt;as.integer = 42;
+    return 0;
+}
+
+N2_PLUGIN_ENTRY(mine)
+{
+    info-&gt;abi = N2_PLUGIN_ABI;
+    info-&gt;name = "mine";
+    info-&gt;version = "1.0";
+    return host-&gt;register_function(host-&gt;context, "answer", answer, NULL);
+}</code></pre>
+<ul>
+<li><code>N2_PLUGIN_ENTRY(name)</code> exports <code>n2_plugin_init</code> from a shared library; with <code>N2_PLUGIN_STATIC</code> defined it is <code>n2_plugin_init_name</code>, for a plugin linked into a program.</li>
+<li>Names: a plugin&rsquo;s is letters, digits, <code>-</code> and <code>_</code>; a function&rsquo;s letters, digits and <code>_</code>, not first a digit; both at most 64. Functions are registered only while the entry function runs, at most 1024.</li>
+<li>The rules of the boundary are in the header: each side frees what it allocated, pointers live for the call, no C++ exception or <code>longjmp</code> leaves a function, the host calls on its main thread.</li>
+<li>The host log function writes <code>Plugin &lt;name&gt;: &lt;text&gt;</code> at info, warning or error level.</li>
+</ul>
+<h3 id="native-plugins-loading">Loading</h3>
+<ul>
+<li><code>Load</code> takes only an absolute path of an existing file. On Windows its dependencies are searched in its own folder and the system&rsquo;s default folders (<code>LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS</code>); elsewhere it is <code>dlopen</code> with <code>RTLD_NOW | RTLD_LOCAL</code>. The web and iOS load no libraries; <code>Register</code> works everywhere.</li>
+<li>A refusal returns a message and leaves nothing loaded: the file is missing or not a library, it does not export the entry, it was built for a higher ABI than the engine&rsquo;s (both numbers are named), it set no ABI or no valid name, a function name is invalid or repeated, the plugin refused (its message), or a plugin of that name is loaded.</li>
+<li>A loaded plugin is never unloaded; a changed library needs a restart.</li>
+</ul>
+<p id="native-plugins-bench"><strong>The bench in CI.</strong> <code>NativePluginTest.BenchSumOfSquares</code> sums the squares of 100,000 numbers three ways: a Lua loop over a table, a Lua loop over a <code>Buffer</code> (a <code>Get</code> call per element, so slower than the table), and the sample plugin over the same buffer. The step <code>Native plugin bench numbers</code> of the <code>linux (Release, x86_64, Clang)</code> job puts the medians in the job summary. A <code>Buffer</code> is for handing data to native code, not for faster Lua loops.</p>
+<p class="src">Source: <code>plugins/include/n2plugin.h</code>; <code>engine/src/plugins/PluginRegistry.cpp</code>; <code>engine/src/scripting/bindings/LuaPluginBindings.cpp</code> (<code>BindPlugins</code>); tests: <code>NativePluginTest.*</code> (<code>tests/engine/scripting/NativePluginTests.cpp</code>).</p>
 
 <h2 id="modules">Modules and <code>require</code></h2>
 <p><code>Initialize</code> replaces the global <code>require</code> with an engine version:</p>
