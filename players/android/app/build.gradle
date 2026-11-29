@@ -52,7 +52,7 @@ android {
         }
     }
 
-    // The pack is stored as it is (already compressed where it helps): the player seeks in it (AndroidMain.cpp, SamePack)
+    // The pack is stored as it is (already compressed where it helps): the player seeks in it (AndroidPlayer.cpp, SamePack)
     androidResources {
         noCompress 'n2pack'
     }

@@ -8,20 +8,31 @@ if(NOT game-activity_FOUND)
     return()
 endif()
 
-add_library(n2game SHARED
-    src/AndroidMain.cpp
+# The player as a library (AndroidPlayer.hpp: RunPlayer and its hooks), for libn2game.so and for another app's native
+# code, built from an N2ENGINE_EXTRA_TARGET_DIR folder with its own android_main. Its headers use engine and GameActivity
+# types, so those links are PUBLIC. Such a folder cannot see this folder's imported GameActivity target: it calls
+# find_package(game-activity) itself, and keeps GameActivity's native entry point with the link option below
+add_library(n2androidplayer STATIC
+    src/AndroidPlayer.cpp
     src/AndroidHost.cpp
 )
-target_include_directories(n2game PRIVATE src)
-target_link_libraries(n2game PRIVATE
-    engine
-    renderer
-    MathCore::math
-    game-activity::game-activity_static
-    android
-    log
+target_include_directories(n2androidplayer PUBLIC src)
+target_link_libraries(n2androidplayer
+    PUBLIC
+        engine
+        renderer
+        MathCore::math
+        game-activity::game-activity_static
+    PRIVATE
+        android
+        log
 )
-set_target_properties(n2game PROPERTIES
+
+add_library(n2game SHARED
+    src/AndroidMain.cpp
+)
+target_link_libraries(n2game PRIVATE n2androidplayer)
+set_target_properties(n2androidplayer n2game PROPERTIES
     CXX_STANDARD 23
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
