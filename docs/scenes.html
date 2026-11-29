@@ -293,7 +293,7 @@ player-&gt;Destroy();                  // queued; OnDisable/OnDestroy run in Pro
 </div>
 
 <h2 id="adding-scenes">Adding scenes</h2>
-<p><code>RegisterSceneFile("res://scenes/Main.scene")</code> (<code>engine/sceneManagement/ProjectScenes.hpp</code>) stores a scene file's data under the name it declares, so <code>LoadScene</code> reaches it. A stored scene with that name is left as it is, and a file that can't be read or names no scene is a warning. The desktop player calls it for every scene in the project's <code>scenes</code> but the startup one, and the editor's play host for each after the playing scene is loaded; without it, only the scene a host started could be loaded by name.</p>
+<p><code>RegisterSceneFile("res://scenes/Main.scene")</code> (<code>engine/sceneManagement/ProjectScenes.hpp</code>) stores a scene file's data under the name it declares, so <code>LoadScene</code> reaches it. A stored scene with that name is left as it is, and a file that can't be read or names no scene is a warning. The desktop and Android players call it for every scene in the project's <code>scenes</code> but the startup one (when the project names a startup scene), and the editor's play host for each after the playing scene is loaded; without it, only the scene a host started could be loaded by name.</p>
 <h3 id="add-scene-object">AddScene(std::unique_ptr&lt;Scene&gt; scene, bool loadAdded = false) <span class="badge">PR #28</span></h3>
 <ul>
 <li>Takes the pointer by value, so the scene is always consumed, even when it isn't loaded.</li>
