@@ -84,6 +84,8 @@ namespace N2Engine::Scripting
         void BindScreen(LuaRuntime& runtime);
         void BindCamera(LuaRuntime& runtime);
 
+        // Buffer (flat numeric arrays) and Plugins (the functions of the loaded native plugins), docs/scripting-lua.html#native-plugins
+        void BindPlugins(LuaRuntime& runtime);
         // Components that scripts can add to GameObjects by name (renderers, physics, audio, LuaComponent)
         void BindComponents(LuaRuntime& runtime);
         // Screen-space UI: RectTransform, Canvas, Image, UIText, Rect and the UI table

@@ -17,6 +17,8 @@ namespace N2Engine::Physics
         : SerializableComponent(gameObject),
           _handle(INVALID_PHYSICS_HANDLE)
     {
+        // Here and not in OnAttach, so GetPositionable() works as soon as AddComponent returns
+        gameObject.CreatePositionable();
         RegisterMember(NAMEOF(_bodyType), _bodyType);
         RegisterMember(NAMEOF(_mass), _mass);
         RegisterMember(NAMEOF(_gravityEnabled), _gravityEnabled);
@@ -40,11 +42,6 @@ namespace N2Engine::Physics
         }
 
         const Positionable *positionable = GetGameObject().GetPositionable();
-        if (!positionable)
-        {
-            GetGameObject().CreatePositionable();
-            positionable = GetGameObject().GetPositionable();
-        }
 
         // Create physics body based on type
         if (_bodyType == BodyType::Dynamic || _bodyType == BodyType::Kinematic)
@@ -339,11 +336,6 @@ namespace N2Engine::Physics
         }
 
         auto positionable = GetGameObject().GetPositionable();
-        if (!positionable)
-        {
-            GetGameObject().CreatePositionable();
-            positionable = GetGameObject().GetPositionable();
-        }
 
         const Transform &globalTransform = positionable->GetGlobalTransform();
 

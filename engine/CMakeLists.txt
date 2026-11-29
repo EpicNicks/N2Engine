@@ -155,6 +155,8 @@ add_library(engine STATIC
 target_include_directories(engine
     PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    # n2plugin.h, the whole interface a native plugin is written against (src/plugins, issue #480)
+    $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/plugins/include>
     $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/external/nlohmann/include>
     $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/external/dr_libs/include>
     $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/external/stb_vorbis/include>
@@ -290,6 +292,9 @@ if (NOT "${N2_PRELUDE_OLD}" STREQUAL "${N2_PRELUDE_TEXT}")
     file(WRITE ${N2_PRELUDE_INC} "${N2_PRELUDE_TEXT}")
 endif ()
 target_include_directories(engine PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+
+# dlopen, for the native plugin loader (src/plugins/PluginRegistry.cpp); empty on Windows and where libc holds it
+target_link_libraries(engine PRIVATE ${CMAKE_DL_LIBS})
 
 # The runtime shader compiler: glslang, linked only into a build that asks for it (cmake/Glslang.cmake)
 if (N2ENGINE_RUNTIME_SHADER_COMPILER)

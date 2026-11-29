@@ -18,6 +18,8 @@ namespace N2Engine::Physics2D
     Rigidbody2D::Rigidbody2D(GameObject &gameObject)
         : SerializableComponent(gameObject)
     {
+        // Here and not in OnAttach, so GetPositionable() works as soon as AddComponent returns
+        gameObject.CreatePositionable();
         RegisterMember(NAMEOF(_bodyType), _bodyType);
         RegisterMember(NAMEOF(_useAutoMass), _useAutoMass);
         RegisterMember(NAMEOF(_mass), _mass);
@@ -52,11 +54,6 @@ namespace N2Engine::Physics2D
             return;
         }
         DestroyBody(); // it had a body in another scene's world
-
-        if (!GetGameObject().GetPositionable())
-        {
-            GetGameObject().CreatePositionable();
-        }
 
         BodyDesc2D desc;
         desc.type = _bodyType;
