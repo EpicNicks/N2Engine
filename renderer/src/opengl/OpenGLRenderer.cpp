@@ -263,6 +263,16 @@ void OpenGLRenderer::EndFrame()
     }
 }
 
+bool OpenGLRenderer::SetVSync(const bool enabled)
+{
+    if (!m_window.setSwapInterval)
+    {
+        return false;
+    }
+    m_window.setSwapInterval(enabled ? 1 : 0);
+    return true;
+}
+
 void OpenGLRenderer::Present()
 {
     if (m_window.swapBuffers)

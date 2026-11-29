@@ -23,6 +23,7 @@
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/ResourceUUID.hpp"
 #include "engine/rendering/RenderSettings.hpp"
+#include "engine/sceneManagement/ProjectScenes.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
@@ -108,8 +109,13 @@ namespace N2Engine::Editor
 
         Config::ApplicationOptions::RenderBackend ToRenderBackend(const HostRenderer renderer)
         {
-            return renderer == HostRenderer::Software ? Config::ApplicationOptions::RenderBackend::SOFTWARE
-                                                      : Config::ApplicationOptions::RenderBackend::OPENGL;
+            switch (renderer)
+            {
+            case HostRenderer::Software: return Config::ApplicationOptions::RenderBackend::SOFTWARE;
+            case HostRenderer::Vulkan: return Config::ApplicationOptions::RenderBackend::VULKAN;
+            case HostRenderer::OpenGL: break;
+            }
+            return Config::ApplicationOptions::RenderBackend::OPENGL;
         }
     }
 
@@ -280,7 +286,7 @@ namespace N2Engine::Editor
 
         try
         {
-            // Headless: a hidden window (OpenGL), or no window at all (the software renderer, Window::UsesNoWindow),
+            // Headless: a hidden window (OpenGL), or no window at all (software and Vulkan, Window::UsesNoWindow),
             // and audio on a loopback device streamed to the client
             // Constructed (not started) before Application::Init: it subscribes its event ring to the Logger, so every
             // startup line is kept for a client that connects later (PollEvents from 0). Not broadcastUnbroadcastLogs:
@@ -485,6 +491,14 @@ namespace N2Engine::Editor
                         playError = entered.error();
                     }
                 }
+                // The running game can load the project's other scenes by name, as in a packaged player
+                if (playError.empty() && project)
+                {
+                    for (const std::string &scene : project->scenes)
+                    {
+                        RegisterSceneFile(scene);
+                    }
+                }
                 if (!playError.empty())
                 {
                     std::println(stderr, "N2EditorHost --play: {}", playError);
@@ -622,7 +636,9 @@ namespace N2Engine::Editor
             }
             else if (window.IsWindowless())
             {
-                ServerLog::Info("Rendering with the software renderer, without a window");
+                ServerLog::Info(options.renderer == HostRenderer::Vulkan
+                                    ? "Rendering with the Vulkan renderer, without a window"
+                                    : "Rendering with the software renderer, without a window");
             }
 
             // --exit-on-stdin-eof: the flag turns true when stdin ends or fails (a launcher that died)

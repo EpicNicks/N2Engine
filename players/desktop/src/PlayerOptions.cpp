@@ -71,10 +71,13 @@ namespace N2Engine::Player
     std::string PlayerUsage(const std::string_view programName)
     {
         return std::format(
-            "Usage: {} [game folder] [--renderer opengl|vulkan|software] [--console-log] [--frames N] [--headless]\n"
+            "Usage: {} [game folder] [--renderer opengl|vulkan|software] [--config FILE] [--console-log] [--frames N]\n"
+            "          [--headless]\n"
             "  game folder     the folder holding project.n2proj and assets/, or a game.n2pack (default: the 'game'\n"
             "                  folder beside the player, else game.n2pack there)\n"
-            "  --renderer      the renderer (default: software)\n"
+            "  --renderer      the renderer, over the config file and the project (default: the config file's, else the\n"
+            "                  project's build.targets renderer, else software)\n"
+            "  --config FILE   the player config file (default: player.json in the game's user data folder)\n"
             "  --console-log   print log lines on the console in a Release build too\n"
             "  --frames N      run N frames, then quit (smoke runs)\n"
             "  --headless      no window: the software renderer draws offscreen (no display or no GPU)",
@@ -105,6 +108,16 @@ namespace N2Engine::Player
                     return std::unexpected(std::format("Unknown renderer '{}': expected opengl, vulkan or software", *value));
                 }
                 options.renderBackend = *parsed;
+                options.rendererGiven = true;
+            }
+            else if (IsOption(arg, "--config"))
+            {
+                const auto value = OptionValue(args, i, "--config");
+                if (!value || value->empty() || value->starts_with("--"))
+                {
+                    return std::unexpected("--config needs a value: a player config file");
+                }
+                options.configFile = std::filesystem::path(*value);
             }
             else if (arg == "--console-log")
             {

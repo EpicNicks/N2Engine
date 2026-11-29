@@ -65,6 +65,10 @@ namespace N2Engine::Editor
         {
             return HostRenderer::Software;
         }
+        if (text == "vulkan")
+        {
+            return HostRenderer::Vulkan;
+        }
         return std::nullopt;
     }
 
@@ -232,7 +236,7 @@ namespace N2Engine::Editor
                 const std::optional<HostRenderer> renderer = ParseRenderer(value);
                 if (!renderer)
                 {
-                    return std::unexpected("Invalid renderer: " + value + " (expected opengl or software)");
+                    return std::unexpected("Invalid renderer: " + value + " (expected opengl, vulkan or software)");
                 }
                 options.renderer = *renderer;
             }
@@ -513,7 +517,8 @@ Options:
                             Unsafe: the access token can be read off the network, or there is none
   --project <path>          Project folder, holding project.n2proj (see --create): res:// assets
                             load from <path>/assets, and its startup scene opens
-  --renderer <name>         opengl (default: a hidden window, needs a GPU) or
+  --renderer <name>         opengl (default: a hidden window, needs a GPU),
+                            vulkan (no window; needs a Vulkan driver) or
                             software (no window at all; renders without a GPU or display)
   --token-env <variable>    Read the access token from this environment variable (then removed
                             from the host's environment): every connection must send Hello with it

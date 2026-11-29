@@ -98,6 +98,8 @@ namespace Renderer::Software
         void EndFrame() override;
         /// Waits for the frame EndFrame submitted, then blits it to the window. Headless it only waits.
         void Present() override;
+        /// Through the surface's swap interval (the window's GL blit); false headless or where it has none
+        bool SetVSync(bool enabled) override;
 
         // Shaders
         Common::IShader* CreateShaderProgram(const char *vs, const char *fs) override;

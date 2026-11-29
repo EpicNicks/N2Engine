@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,12 +24,16 @@
 #include "engine/Application.hpp"
 #include "engine/Logger.hpp"
 #include "engine/ProjectSettings.hpp"
+#include "engine/Window.hpp"
+#include "engine/config/PlayerConfig.hpp"
+#include "engine/io/BuildTargets.hpp"
 #include "engine/io/ProjectFile.hpp"
 #include "engine/io/Vfs.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/ResourcePath.hpp"
 #include "engine/io/ResourceUUID.hpp"
 #include "engine/sceneManagement/Scene.hpp"
+#include "engine/sceneManagement/ProjectScenes.hpp"
 #include "engine/sceneManagement/SceneFile.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
 #ifdef N2ENGINE_SCRIPTING_ENABLED
@@ -77,11 +82,55 @@ namespace
         return error2 ? std::filesystem::current_path() : absolute.parent_path();
     }
 
-    /// The project's first scene: its startupScene when it names one, else what assets/scene.lua builds
+    /// build.targets.<this platform>.renderer, when the project names one
+    std::optional<std::string> ProjectRenderer(const IO::ProjectFile &project)
+    {
+#if defined(_WIN32)
+        constexpr const char *target = "windows";
+#elif defined(__APPLE__)
+        constexpr const char *target = "macos";
+#else
+        constexpr const char *target = "linux";
+#endif
+        const nlohmann::json targets = IO::BuildTargets::Of(project);
+        if (const auto settings = targets.find(target); settings != targets.end() && settings->is_object())
+        {
+            if (const auto renderer = settings->find("renderer"); renderer != settings->end() && renderer->is_string())
+            {
+                return renderer->get<std::string>();
+            }
+        }
+        return std::nullopt;
+    }
+
+    /// The config file's window mode and vsync (neither means anything without a window)
+    void ApplyDisplaySettings(Window &window, const Config::PlayerConfig &config)
+    {
+        if (config.windowMode)
+        {
+            window.SetWindowMode(*config.windowMode == "fullscreen" ? WindowMode::Fullscreen
+                                 : *config.windowMode == "borderless" ? WindowMode::BorderlessWindowed
+                                                                      : WindowMode::Windowed);
+        }
+        if (config.vsync)
+        {
+            window.SetVSync(*config.vsync);
+        }
+    }
+
+    /// The project's first scene: its startupScene when it names one, else what assets/scene.lua builds. The project's
+    /// other scenes are registered, for SceneManager.LoadScene
     bool StartGame(const IO::ProjectFile &project)
     {
         if (!project.startupScene.empty())
         {
+            for (const std::string &other : project.scenes)
+            {
+                if (other != project.startupScene)
+                {
+                    RegisterSceneFile(other);
+                }
+            }
             const auto file = IO::ResourceLoader::Instance().Load<SceneFile>(IO::ResourcePath(project.startupScene));
             if (file == nullptr)
             {
@@ -186,14 +235,65 @@ int main(int argc, char *argv[])
         Logger::InitializeDebugConsoleHelper();
     }
 
+    // The player config file (--config, else the game's user data folder) and, with the project, the renderer
+    std::error_code configError;
+    const std::filesystem::path configFile =
+        options.configFile ? std::filesystem::absolute(*options.configFile, configError)
+                           : project->UserDataPath() / Config::PlayerConfig::FileName;
+    if (options.configFile && !isFile(configFile))
+    {
+        Report(std::format("--config: {} is not a file", options.configFile->string()));
+        return 1;
+    }
+    Config::PlayerConfig config;
+    std::vector<std::string> configWarnings;
+    if (auto loaded = Config::PlayerConfig::Load(configFile))
+    {
+        config = std::move(loaded->config);
+        for (const std::string &warning : loaded->warnings)
+        {
+            configWarnings.push_back(std::format("Player config: {}", warning));
+        }
+    }
+    else if (options.configFile)
+    {
+        // Named on the command line: running on other settings would hide the mistake
+        Report(std::format("--config: {} could not be read: {}", options.configFile->string(), loaded.error()));
+        return 1;
+    }
+    else
+    {
+        configWarnings.push_back(std::format("Player config could not be read ({}): it is ignored", loaded.error()));
+    }
+
+    const std::optional<std::string> projectRenderer = ProjectRenderer(*project);
+    Config::RendererChoice choice;
+    if (options.headless || options.rendererGiven)
+    {
+        // --headless is the software renderer (the options say so); --renderer is taken as it is, with no fallback
+        choice.backend = options.renderBackend;
+        choice.source = Config::RendererSource::CommandLine;
+    }
+    else
+    {
+        choice = Config::ChooseRenderer(config.renderer, projectRenderer, Config::VulkanRendererBuilt());
+    }
+    Config::SetPlayerStartup({
+        .configFile = configFile,
+        .projectRenderer = projectRenderer,
+        .source = choice.source,
+        .requested = choice.backend,
+    });
+
     Application &application = Application::GetInstance();
     application.Init({
         // Init reads the project's own settings (physics.backend among them); AUTO: no preference of the player's
         .projectPath = options.projectDir.string(),
         .physicsBackend = Config::ApplicationOptions::PhysicsBackend::AUTO,
-        .renderBackend = options.renderBackend,
+        .renderBackend = choice.backend,
         // --headless: no window at all, the software renderer offscreen (Window::UsesNoWindow)
         .isHeadless = options.headless,
+        .renderFallbacks = choice.fallbacks,
     });
     if (!application.GetWindow().IsValid())
     {
@@ -202,10 +302,21 @@ int main(int argc, char *argv[])
     }
     const std::string title = project->name.empty() ? std::string("N2Engine") : project->name;
 #if defined(N2ENGINE_DEBUG)
-    application.GetWindow().SetTitle(std::format("{} ({})", title, Player::RenderBackendTitle(options.renderBackend)));
+    application.GetWindow().SetTitle(
+        std::format("{} ({})", title, Player::RenderBackendTitle(application.GetWindow().GetRenderBackend())));
 #else
     application.GetWindow().SetTitle(title);
 #endif
+    // After Init, so the lines reach the console it installs
+    for (const std::string &warning : configWarnings)
+    {
+        Logger::Warn(warning);
+    }
+    for (const std::string &warning : choice.warnings)
+    {
+        Logger::Warn(warning);
+    }
+    ApplyDisplaySettings(application.GetWindow(), config);
 
     // As the editor host opens a project: its projectId is the asset UUID namespace, user:// is the project's own
     // folder, and its settings apply

@@ -17,6 +17,9 @@ import {
   androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath,
 } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
+import {
+  decodePng, encodeIco, encodePng, iconFile, iconResourcePath, loadIcon, resized, writeIconResource,
+} from './lib/icon.mjs';
 import { ACTIVITY, findAdb, parseDevices, pickDevice, runOnDevice } from './lib/adb.mjs';
 import { ANDROID_SIGNING_ENV, androidSigningEnv, resolveAndroidSigning, signingProfileName, withoutSigningEnv } from './lib/signing.mjs';
 import { MANIFEST_NAME, cookPack, crc32, findSevenZip, packFiles, writeZip } from './lib/cook.mjs';
@@ -1398,4 +1401,91 @@ test('build turns strict floating point on for a networked game, and warns when 
   const off = await dry({ name: 'Net', build: { strictFp: false } });
   assert.ok(off.logs.some((t) => t.includes('-DN2ENGINE_STRICT_FP=OFF')), off.logs.join('\n'));
   assert.equal(off.warned, true);
+});
+
+// ---- the desktop icon (lib/icon.mjs)
+
+function solid(width, height, rgba) {
+  return { width, height, rgba: Buffer.concat(Array.from({ length: width * height }, () => Buffer.from(rgba))) };
+}
+
+test('icon: a PNG round-trips, and the filters and a palette decode', () => {
+  const image = solid(3, 2, [10, 200, 30, 128]);
+  assert.deepEqual(decodePng(encodePng(image)), image);
+  assert.throws(() => decodePng(Buffer.from('GIF89a')), /no PNG signature/);
+});
+
+test('icon: shrinking weighs colour by alpha, so transparent pixels lend none', () => {
+  const rgba = Buffer.from([255, 0, 0, 255, 0, 255, 0, 0, 255, 0, 0, 255, 0, 255, 0, 0]);
+  assert.deepEqual([...resized({ width: 2, height: 2, rgba }, 1).rgba], [255, 0, 0, 128]);
+});
+
+test('icon: the .ico holds every size up to the image, bitmaps below 256 and a PNG at 256', () => {
+  const ico = encodeIco(solid(256, 256, [1, 2, 3, 255]));
+  assert.equal(ico.readUInt16LE(2), 1);
+  const count = ico.readUInt16LE(4);
+  assert.equal(count, 7);
+  let end = 6 + 16 * count;
+  for (let i = 0; i < count; ++i) {
+    const at = 6 + 16 * i;
+    const size = ico.readUInt8(at) || 256;
+    const length = ico.readUInt32LE(at + 8);
+    const offset = ico.readUInt32LE(at + 12);
+    assert.equal(offset, end);
+    end += length;
+    const data = ico.subarray(offset, offset + length);
+    if (size === 256) assert.equal(decodePng(data).width, 256);
+    else {
+      assert.equal(data.readUInt32LE(0), 40);
+      assert.equal(data.readInt32LE(8), size * 2);
+      assert.deepEqual([...data.subarray(40, 44)], [3, 2, 1, 255], 'BGRA');
+    }
+  }
+  assert.equal(end, ico.length);
+  assert.equal(encodeIco(solid(40, 40, [0, 0, 0, 255])).readUInt16LE(4), 3, '16, 24 and 32');
+  assert.equal(encodeIco(solid(4, 4, [0, 0, 0, 255])).readUInt16LE(4), 1);
+});
+
+test('icon: the setting must name a PNG that exists inside assets; a wide one is squared with a warning', () => {
+  const project = makeProject({ name: 'Tri' });
+  fs.mkdirSync(path.join(project, 'assets', 'art'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'assets', 'art', 'icon.png'), encodePng(solid(300, 200, [9, 9, 9, 255])));
+  const { image, warnings } = loadIcon(project, 'res://art/icon.png');
+  assert.equal(image.width, 300);
+  assert.equal(image.height, 300);
+  assert.equal(image.rgba[3], 0, 'the padding is transparent');
+  assert.equal(warnings.length, 1);
+  assert.throws(() => iconFile(project, 'res://art/missing.png'), /there is no file/);
+  assert.throws(() => iconFile(project, 'res://../outside.png'), /leaves the assets folder/);
+  assert.throws(() => iconFile(project, 'art/icon.png'), /res:\/\//);
+  assert.throws(() => iconFile(project, 'res://art/icon.jpg'), /res:\/\//);
+  fs.writeFileSync(path.join(project, 'assets', 'art', 'broken.png'), 'not a picture');
+  assert.throws(() => loadIcon(project, 'res://art/broken.png'), BuildError);
+});
+
+test('icon: the tree resource names GLFW_ICON, changes with the picture and is left alone otherwise', () => {
+  const tree = fs.mkdtempSync(path.join(os.tmpdir(), 'n2build-icon-'));
+  const rc = writeIconResource(tree, solid(32, 32, [1, 1, 1, 255]));
+  assert.equal(rc, iconResourcePath(tree));
+  const first = fs.readFileSync(rc, 'utf8');
+  assert.match(first, /^GLFW_ICON ICON "app\.ico"$/m);
+  const past = new Date(Date.now() - 60000);
+  fs.utimesSync(rc, past, past);
+  writeIconResource(tree, solid(32, 32, [1, 1, 1, 255]));
+  assert.ok(Math.abs(fs.statSync(rc).mtimeMs - past.getTime()) < 2000, 'unchanged');
+  writeIconResource(tree, solid(32, 32, [2, 2, 2, 255]));
+  assert.notEqual(fs.readFileSync(rc, 'utf8'), first);
+  fs.rmSync(tree, { recursive: true, force: true });
+});
+
+test('icon: the windows plan passes the resource, empty without one, and other targets nothing', () => {
+  const projectDir = makeProject({ name: 'Tri' });
+  const descriptors = loadDescriptors(ENGINE_ROOT);
+  const plan = (target, icon) => planBuild({ engineRoot: '/engine', projectDir, descriptor: descriptors.get(target), config: 'release', modules: null, present: new Set(), gameName: 'Tri', icon });
+  const argument = (p) => p.configureArgs.find((a) => a.startsWith('-DN2ENGINE_ICON_RC='));
+  const withIcon = plan('windows', true);
+  assert.equal(argument(withIcon), `-DN2ENGINE_ICON_RC=${iconResourcePath(withIcon.treeDir).replaceAll('\\', '/')}`);
+  assert.equal(argument(plan('windows', false)), '-DN2ENGINE_ICON_RC=');
+  assert.equal(withIcon.key, plan('windows', false).key, 'an icon never starts a new build tree');
+  assert.equal(argument(plan('linux', true)), undefined);
 });
