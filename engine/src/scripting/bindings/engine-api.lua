@@ -4231,6 +4231,64 @@ function SaveData.Delete(name) end
 ---@return number|nil seconds nil when the file does not exist
 function SaveData.GetModifiedTime(name) end
 
+-- ===== PLAYER CONFIG =====
+
+---This player's start-up settings: player.json in the project's user:// folder, or the file the desktop player's
+-----config names (docs/build-targets.html#player-config). The player reads it before the window opens.
+---@class PlayerConfig
+PlayerConfig = {}
+
+---@class PlayerSettings
+---@field renderer "auto"|"opengl"|"vulkan"|"software"|nil
+---@field windowMode "windowed"|"fullscreen"|"borderless"|nil
+---@field vsync boolean|nil
+
+---The saved settings; a key the file does not set is nil
+---@return PlayerSettings
+function PlayerConfig.Get() end
+
+---Save the renderer to start with next time (nil: back to the project's setting). It applies after a restart.
+---@param name "auto"|"opengl"|"vulkan"|"software"|nil
+---@return boolean ok
+---@return string|nil message
+function PlayerConfig.SetRenderer(name) end
+
+---Save the window mode, and apply it now when one is given
+---@param name "windowed"|"fullscreen"|"borderless"|nil
+---@return boolean ok
+---@return string|nil message
+function PlayerConfig.SetWindowMode(name) end
+
+---Save vsync, and apply it now when a value is given
+---@param enabled boolean|nil
+---@return boolean ok
+---@return string|nil message
+function PlayerConfig.SetVSync(enabled) end
+
+---The names SetRenderer takes in this build
+---@return string[]
+function PlayerConfig.GetRendererOptions() end
+
+---The renderer drawing now
+---@return "opengl"|"vulkan"|"software"|"webgpu"|"none"
+function PlayerConfig.GetActiveRenderer() end
+
+---What chose the renderer. "host": the program running the game decides (the editor's play mode, lua_project)
+---@return "commandLine"|"config"|"project"|"default"|"host"
+function PlayerConfig.GetRendererSource() end
+
+---True when the renderer asked for did not start and another one is drawing
+---@return boolean
+function PlayerConfig.DidRendererFallBack() end
+
+---True when a restart would start another renderer than this run asked for (never with --renderer, or on a host)
+---@return boolean
+function PlayerConfig.IsRestartRequired() end
+
+---The config file's path
+---@return string
+function PlayerConfig.GetPath() end
+
 ---@class Json
 Json = {}
 

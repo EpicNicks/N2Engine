@@ -62,6 +62,8 @@ namespace N2Engine::Scripting
 
         // SaveData (text files in user://saves) and Json (Encode, Decode)
         void BindSaveData(LuaRuntime& runtime);
+        // PlayerConfig: the player's start-up settings (player.json: renderer, window mode, vsync)
+        void BindPlayerConfig(LuaRuntime& runtime);
         /// The longest save name SaveData accepts
         inline constexpr std::size_t SaveDataMaxNameLength = 64;
         /// The largest save file SaveData writes or reads (1 MiB)

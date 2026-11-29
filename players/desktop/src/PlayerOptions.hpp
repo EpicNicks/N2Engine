@@ -22,6 +22,10 @@ namespace N2Engine::Player
         /// executable in a package).
         std::filesystem::path projectDir;
         RenderBackend renderBackend = RenderBackend::SOFTWARE;
+        /// --renderer was given: it wins over the config file and the project, and has no fallback
+        bool rendererGiven = false;
+        /// --config: the player config file to use instead of user://player.json; it must exist
+        std::optional<std::filesystem::path> configFile;
         /// Log lines on stdout in a Release build too (Application::Init installs the console only under N2ENGINE_DEBUG)
         bool consoleLog = false;
         /// Run this many frames, then quit as if the window closed (smoke runs). Absent: until the window closes.

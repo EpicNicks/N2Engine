@@ -745,6 +745,7 @@ namespace N2Engine::Scripting
 #endif
         Bindings::BindAudio(*this);
         Bindings::BindSaveData(*this);
+        Bindings::BindPlayerConfig(*this);
         Bindings::BindPlugins(*this);
 
         // Input & Events

@@ -78,15 +78,41 @@ namespace
     };
 }
 
-TEST_F(WindowlessWindowTest, OnlyAHeadlessSoftwareApplicationHasNoWindow)
+TEST_F(WindowlessWindowTest, OnlyHeadlessSoftwareAndVulkanApplicationsHaveNoWindow)
 {
     EXPECT_TRUE(Window::UsesNoWindow(Options(RenderBackend::SOFTWARE, true)));
 
-    // A visible software window presents its frames; the GPU backends need a window for their context
+    // Vulkan renders offscreen, so headless it needs no surface either
+    EXPECT_TRUE(Window::UsesNoWindow(Options(RenderBackend::VULKAN, true)));
+
+    // A visible window presents its frames; OpenGL needs a window for its context even when it is hidden
     EXPECT_FALSE(Window::UsesNoWindow(Options(RenderBackend::SOFTWARE, false)));
+    EXPECT_FALSE(Window::UsesNoWindow(Options(RenderBackend::VULKAN, false)));
     EXPECT_FALSE(Window::UsesNoWindow(Options(RenderBackend::OPENGL, true)));
-    EXPECT_FALSE(Window::UsesNoWindow(Options(RenderBackend::VULKAN, true)));
     EXPECT_FALSE(Window::UsesNoWindow(Options(RenderBackend::OPENGL, false)));
+}
+
+// A fallback is tried when the first backend does not start (WebGPU never does natively), and the window says which
+TEST_F(WindowlessWindowTest, AFallbackRendererStartsWhenTheFirstDoesNot)
+{
+    Window window;
+    EXPECT_EQ(window.GetRenderBackend(), RenderBackend::NONE);
+    auto options = Options(RenderBackend::WEBGPU, true);
+    options.renderFallbacks = {RenderBackend::SOFTWARE};
+    ASSERT_TRUE(window.InitWindow(options)) << window.GetInitError();
+    EXPECT_EQ(window.GetRenderBackend(), RenderBackend::SOFTWARE);
+    EXPECT_TRUE(window.IsValid());
+    EXPECT_FALSE(window.SetVSync(true)) << "there is no window to wait for";
+    window.Shutdown();
+    EXPECT_EQ(window.GetRenderBackend(), RenderBackend::NONE);
+}
+
+TEST_F(WindowlessWindowTest, WithoutAFallbackTheFailureStands)
+{
+    Window window;
+    EXPECT_FALSE(window.InitWindow(Options(RenderBackend::WEBGPU, true)));
+    EXPECT_EQ(window.GetRenderBackend(), RenderBackend::NONE);
+    window.Shutdown();
 }
 
 // Stage G4 of #155: WebGPU has no window path, so a headless WebGPU application takes the no-window path too

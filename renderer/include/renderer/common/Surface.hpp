@@ -43,6 +43,8 @@ namespace Renderer::Common
         std::function<void *(const char *name)> getProcAddress;
         /// Shows the frame drawn into the context
         std::function<void()> swapBuffers;
+        /// Sets how many display refreshes a swap waits for (0: none). Empty: the platform can't say.
+        std::function<void(int interval)> setSwapInterval;
 
         // ---- A CPU frame (the software renderer's present per platform)
         /// Shows a finished frame from the CPU: RGBA8, width x height, rows bottom to top (ReadFramebuffer's layout). Set
