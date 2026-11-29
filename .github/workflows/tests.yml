@@ -1061,6 +1061,17 @@ jobs:
           cp -r tests/projects/android_scene_load "$RUNNER_TEMP/lua_project_vk"
           node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/lua_project_vk" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/SceneLoad"
 
+      # Android guarantees an x86_64 app SSE4.2, not AVX: a build with AVX dies as its library loads on an emulator or
+      # device without it. This runner's emulator has AVX, so only the compiler's flags can show it
+      - name: No AVX in the x86_64 builds
+        run: |
+          files="$(find "$RUNNER_TEMP/n2build" -name build.ninja -path '*x86_64*')"
+          test -n "$files" || { echo "::error::No x86_64 build.ninja under $RUNNER_TEMP/n2build"; exit 1; }
+          if grep -nE -m5 -- '(^| )-m(avx|arch=)' $files; then
+            echo "::error::An Android x86_64 build compiles with AVX (see the lines above)"
+            exit 1
+          fi
+
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
