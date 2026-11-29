@@ -140,7 +140,7 @@ namespace
 // Settings and test hooks
 // ---------------------------------------------------------------------------------------------------------------------
 
-void VulkanRenderer::SetVSync(bool enabled)
+bool VulkanRenderer::SetVSync(bool enabled)
 {
     std::lock_guard lock(_mutex);
     _vsyncSetting = enabled;
@@ -149,6 +149,7 @@ void VulkanRenderer::SetVSync(bool enabled)
         _vsync = enabled;
         _swapchain->recreatePending = true; // the present mode changes with the next swapchain
     }
+    return true;
 }
 
 bool VulkanRenderer::GetVSync() const

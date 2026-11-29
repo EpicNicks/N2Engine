@@ -7,6 +7,7 @@
 #include "engine/Logger.hpp"
 #include "engine/Application.hpp"
 
+#include "engine/config/PlayerConfig.hpp"
 #include "engine/input/InputSystem.hpp"
 #include "platform/DesktopGlfwHost.hpp"
 #include "engine/input/ActionMap.hpp"
@@ -77,10 +78,46 @@ void Window::ConnectLifecycle()
 bool Window::UsesNoWindow(const Config::ApplicationOptions &options)
 {
     return options.isHeadless && (options.renderBackend == Config::ApplicationOptions::RenderBackend::SOFTWARE ||
+                                  options.renderBackend == Config::ApplicationOptions::RenderBackend::VULKAN ||
                                   options.renderBackend == Config::ApplicationOptions::RenderBackend::WEBGPU);
 }
 
 bool Window::InitWindow(const Config::ApplicationOptions &options)
+{
+    _renderBackend = Config::ApplicationOptions::RenderBackend::NONE;
+    // A host handed in by SetPlatformHost is taken by the first attempt: another would silently run on the desktop's
+    const bool platformHost = _pendingHost != nullptr;
+    if (InitBackend(options))
+    {
+        _renderBackend = options.renderBackend;
+        return true;
+    }
+    if (platformHost)
+    {
+        return false;
+    }
+    Config::ApplicationOptions attempt = options;
+    for (const auto fallback : options.renderFallbacks)
+    {
+        Logger::Warn(std::format("The {} renderer didn't start ({}): trying {}",
+                                 Config::RenderBackendKey(attempt.renderBackend), _initError,
+                                 Config::RenderBackendKey(fallback)));
+        attempt.renderBackend = fallback;
+        if (InitBackend(attempt))
+        {
+            _renderBackend = fallback;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Window::SetVSync(const bool enabled)
+{
+    return _windowed && _renderer && _renderer->SetVSync(enabled);
+}
+
+bool Window::InitBackend(const Config::ApplicationOptions &options)
 {
     _initError.clear();
     _rendererFailed = false;
@@ -113,8 +150,8 @@ bool Window::InitWindow(const Config::ApplicationOptions &options)
     if (UsesNoWindow(options))
     {
         // No GLFW at all (glfwInit needs a display on some platforms): the renderer draws offscreen (the software renderer
-        // into its CPU buffer, WebGPU into its offscreen target), and frames are read back rather than shown. Window-only
-        // calls (SetTitle, SetWindowMode) do nothing.
+        // into its CPU buffer, Vulkan and WebGPU into their offscreen targets), and frames are read back rather than shown.
+        // Window-only calls (SetTitle, SetWindowMode) do nothing.
         std::unique_ptr<Renderer::Common::IRenderer> renderer;
         if (webGpu)
         {
@@ -123,6 +160,14 @@ bool Window::InitWindow(const Config::ApplicationOptions &options)
 #else
             return FailInit("The WebGPU renderer can only be chosen in the web build (natively it is the CI test harness of "
                             "the backend, not a renderer an application can run)");
+#endif
+        }
+        else if (options.renderBackend == Config::ApplicationOptions::RenderBackend::VULKAN)
+        {
+#if N2ENGINE_RENDERER_VULKAN
+            renderer = std::make_unique<Renderer::Vulkan::VulkanRenderer>();
+#else
+            return FailInit("This build has no Vulkan renderer (N2ENGINE_RENDERER_VULKAN is OFF, or the game's build.modules.vulkan is false)");
 #endif
         }
         else
@@ -141,7 +186,10 @@ bool Window::InitWindow(const Config::ApplicationOptions &options)
         ConnectLifecycle();
         _windowless = true;
         _windowlessSize = {FallbackWidth, FallbackHeight};
-        Logger::Log(webGpu ? "Using WebGPU renderer, headless (no window)" : "Using Software renderer, headless (no window)",
+        Logger::Log(webGpu ? "Using WebGPU renderer, headless (no window)"
+                    : options.renderBackend == Config::ApplicationOptions::RenderBackend::VULKAN
+                        ? "Using Vulkan renderer, headless (no window)"
+                        : "Using Software renderer, headless (no window)",
                     Logger::LogLevel::Info);
         // Keyboard and mouse bindings read nothing without a window (InputBinding, Mouse), as on a failed one
         _inputSystem = std::make_unique<Input::InputSystem>(*this);
@@ -272,6 +320,7 @@ void Window::Shutdown()
     _windowed = false;
     _windowless = false;
     _windowlessSize = {0, 0};
+    _renderBackend = Config::ApplicationOptions::RenderBackend::NONE;
 }
 
 bool Window::ShouldClose() const

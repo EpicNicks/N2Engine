@@ -63,6 +63,8 @@ namespace Renderer::OpenGL
         void BeginFrame() override;
         void EndFrame() override;
         void Present() override;
+        /// Through the surface's swap interval; false where it has none
+        bool SetVSync(bool enabled) override;
 
         // Resource management
         Common::IMesh* CreateMesh(const Common::MeshData& meshData) override;

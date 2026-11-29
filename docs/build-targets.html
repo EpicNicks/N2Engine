@@ -168,17 +168,57 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 
 <h2 id="player">The desktop player</h2>
 <p><code>players/desktop</code> builds <code>n2player</code>, the program a desktop package ships. <code>lua_project</code> stays a demo project with its own executable; the player takes what it solved (decision D4).</p>
-<pre class="lang-text"><code>n2player [game folder] [--renderer opengl|vulkan|software] [--console-log] [--frames N] [--help]</code></pre>
+<pre class="lang-text"><code>n2player [game folder] [--renderer opengl|vulkan|software] [--config FILE] [--console-log] [--frames N] [--headless] [--help]</code></pre>
 <ul>
 <li><strong>The game folder</strong> defaults to <code>game/</code> beside the executable (found from the executable's own path, not the working directory). A folder without <code>project.n2proj</code> is refused with the reason and the usage. When the folder is not there and <code>game.n2pack</code> is, the pack is mounted where the folder would be; a pack can also be named directly (<a href="packs.html#players">How a player finds its game</a>).</li>
-<li><strong>Start:</strong> the project's <code>startupScene</code> (a <code>.scene</code> file) when it names one, else <code>assets/scene.lua</code> in an empty scene named after the game, as <code>lua_project</code> and the web player start.</li>
+<li><strong>Start:</strong> the project's <code>startupScene</code> (a <code>.scene</code> file) when it names one, else <code>assets/scene.lua</code> in an empty scene named after the game, as <code>lua_project</code> and the web player start. The project's other <code>scenes</code> are registered too (<code>RegisterSceneFile</code>), so <code>SceneManager.LoadScene</code> reaches them by name; the editor's play host does the same. The Android and web players register only the startup scene.</li>
 <li><strong>The project</strong> is opened as the editor host opens it: its <code>projectId</code> is the asset UUID namespace, <code>user://</code> is its own folder, and its settings apply (<code>physics.backend</code> among them; the player itself asks for no backend).</li>
-<li><strong>The window's title</strong> is the game's name; a Debug build adds the renderer.</li>
+<li><strong>The window's title</strong> is the game's name; a Debug build adds the renderer that started.</li>
+<li><strong>The renderer</strong> is <code>--renderer</code>'s; without it, the <a href="#player-config">player config file</a>'s, else the project's, else the software renderer.</li>
 <li><strong>Windows:</strong> a Release player is a windowed program, with no console window behind the game. <code>--console-log</code> still prints the log when it is started from a console or by <code>n2build run</code>. Debug keeps the console.</li>
 <li><strong><code>--frames N</code></strong> runs N frames through <code>Application::BeginRun</code>/<code>RunFrame</code>/<code>EndRun</code> and quits, for smoke runs.</li>
 <li><strong><code>--headless</code></strong> runs with no window: the software renderer draws offscreen. It is for machines with no display or no GPU, such as CI runners. With any other <code>--renderer</code> it is refused.</li>
 </ul>
 <p class="src">Source: <code>players/desktop/src/Main.cpp</code>, <code>players/desktop/src/PlayerOptions.cpp</code>; tests: <code>tests/players/PlayerOptionsTests.cpp</code></p>
+
+<h3 id="player-config">The player config file</h3>
+<p>A player's own start-up settings live in <code>player.json</code> in the game's <code>user://</code> folder (on Windows <code>%APPDATA%\N2Engine\&lt;name&gt;-&lt;id&gt;\player.json</code>). <code>--config FILE</code> names another file, which must exist and be readable, or the player stops with the reason. Every key is optional.</p>
+<pre class="lang-json"><code>{
+  "renderer": "vulkan",
+  "windowMode": "borderless",
+  "vsync": true
+}</code></pre>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Key</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td><code>renderer</code></td><td><code>auto</code> (OpenGL), <code>opengl</code>, <code>vulkan</code> or <code>software</code>. Read at start-up only</td></tr>
+<tr><td><code>windowMode</code></td><td><code>windowed</code>, <code>fullscreen</code> or <code>borderless</code>, applied after the window opens</td></tr>
+<tr><td><code>vsync</code></td><td><code>true</code> or <code>false</code>. Absent: the renderer's own default (Vulkan waits for the display; OpenGL and software leave the driver's setting)</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Which renderer starts</strong>, first match wins:</p>
+<ol>
+<li><code>--renderer</code> (or <code>--headless</code>, which is the software renderer), with no fallback: if it does not start, the player fails.</li>
+<li>The config file's <code>renderer</code>.</li>
+<li>The project's <code>build.targets.&lt;windows|linux|macos&gt;.renderer</code> for the platform the player runs on.</li>
+<li>The software renderer.</li>
+</ol>
+<p>A renderer from the file or the project falls back when it does not start, with a warning: Vulkan to OpenGL, then software; OpenGL (and <code>auto</code>) to software. A name a desktop player cannot run (<code>webgpu</code>, or <code>vulkan</code> in a build without it) is a warning and <code>auto</code>. A file that is not a JSON object is ignored with a warning (unless <code>--config</code> named it), and a known key with a bad value is ignored on its own. The file is at most 64 KiB; a game's writes keep keys the engine does not know.</p>
+<p><strong>From the game:</strong> the Lua <code>PlayerConfig</code> table reads and writes the same file, the one <code>--config</code> named when given. <code>SetRenderer</code> takes effect at the next start (<code>IsRestartRequired</code> says whether a restart would change anything); <code>SetWindowMode</code> and <code>SetVSync</code> also apply at once. <code>GetActiveRenderer</code>, <code>GetRendererSource</code> and <code>DidRendererFallBack</code> describe this run. In the editor's play mode the host's <code>--renderer</code> decides, the source reads <code>host</code>, and writes go to <code>user://player.json</code>.</p>
+<div class="callout note" id="design-player-config"><p class="callout-title">Design decision: a saved renderer falls back, a typed one does not</p><p>A setting a player picked in a menu must never leave the game unable to open the menu again, so a renderer from the file or the project tries the others. <code>--renderer</code> is a developer asking for one backend, often to test it, so silently running another would hide the failure. A project with no renderer setting keeps the software renderer it had before.</p></div>
+<p class="src">Source: <code>engine/src/config/PlayerConfig.cpp</code>, <code>engine/src/Window.cpp</code> &mdash; <code>Window::InitWindow</code>, <code>engine/src/scripting/bindings/LuaPlayerConfigBindings.cpp</code>; tests: <code>PlayerConfigTest.*</code>, <code>RendererChoiceTest.*</code>, <code>LuaPlayerConfigTest.*</code>, <code>WindowlessWindowTest.AFallbackRendererStartsWhenTheFirstDoesNot</code></p>
+
+<h3 id="icon">The game's icon</h3>
+<p><code>build.targets.windows.icon</code> names a PNG in the project's assets, and a Windows build puts it in the executable: Explorer shows it for the file, and the window takes it for its title bar and the taskbar (the resource is named <code>GLFW_ICON</code>). The editor's Build Settings panel picks it, and the MCP bridge's <code>n2_set_game_icon</code> sets it.</p>
+<ul>
+<li><strong>The picture:</strong> square, 256 pixels or more, with transparency where wanted. A picture that isn't square is centred on a transparent square, and one under 256 pixels is used as it is: both are warnings. At most 4096 pixels a side and 32 MiB. Any bit depth and colour type PNG has, but not interlaced.</li>
+<li><strong>What n2build does</strong> (<code>lib/icon.mjs</code>, node only): before compiling, it reads the PNG, writes <code>n2icon/app.ico</code> (16, 24, 32, 48, 64, 128 and 256 pixels, up to the picture's own) and <code>n2icon/app.rc</code> in the build tree, and passes <code>N2ENGINE_ICON_RC</code> to CMake, which compiles the resource into <code>n2player</code>. A setting that names no readable PNG stops the build at once.</li>
+<li><strong>Changing it</strong> compiles the resource again and relinks the player in the same build tree; removing the setting builds a player with no icon.</li>
+<li><strong>Other targets</strong> don't apply an icon yet: a build for one that sets it warns.</li>
+</ul>
+<p class="src">Source: <code>tools/n2build/lib/icon.mjs</code>, <code>players/desktop/CMakeLists.txt</code>; tests: the <code>icon:</code> tests in <code>tools/n2build/n2build.test.mjs</code></p>
 
 <h2 id="physics">The physics check per target</h2>
 <p>A target lists the 3D physics values it can build (<code>physics3d</code> in its descriptor). A project whose <code>build.modules.physics3d</code> asks for one the target cannot build fails before configuring, with the target's list. A project without a list gets every backend the target has. <code>windows</code>, <code>linux</code> and <code>web</code> list <code>none</code>, <code>physx</code>, <code>jolt</code> and <code>both</code>; <code>android</code>, <code>ios</code> and <code>macos</code> list <code>none</code> and <code>jolt</code> only: no PhysX there (decision D8). Test: <code>build refuses a project whose physics the target cannot build, before compiling anything</code>.</p>
@@ -206,7 +246,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <tr><td><code>orientation</code></td><td><code>any</code>, <code>landscape</code> or <code>portrait</code></td></tr>
 <tr><td><code>renderer</code></td><td><code>auto</code>, <code>software</code>, <code>opengl</code>, <code>vulkan</code> or <code>webgpu</code></td></tr>
 <tr><td><code>config</code></td><td>The default configuration: <code>debug</code> or <code>release</code></td></tr>
-<tr><td><code>icon</code></td><td>A <code>res://</code> path to a <code>.png</code> inside the assets folder</td></tr>
+<tr><td><code>icon</code></td><td>A <code>res://</code> path to a <code>.png</code> inside the assets folder: the game's <a href="#icon">icon</a> (Windows only so far)</td></tr>
 <tr><td><code>modules</code></td><td>The engine modules for this target, over <code>build.modules</code>: the same keys and values (<a href="project-modules.html">Project modules</a>)</td></tr>
 <tr><td><code>signing</code></td><td><code>{"profile": "&lt;name&gt;"}</code> only: the name of a signing profile kept in the user's own <code>n2build.json</code>, 1 to 64 letters, digits, <code>.</code>, <code>_</code> or <code>-</code></td></tr>
 </tbody>
@@ -215,7 +255,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <p>Target names follow the descriptor rule (a lowercase letter, then lowercase letters, digits and <code>-</code>, at most 32), and a name need not be a target this machine knows, so a private target's settings can live in a shared project. At most 32 targets and 64 KiB of settings. A key this version does not know is kept, so a newer editor's setting survives an older one.</p>
 <div class="callout guarantee" id="design-no-secrets"><p class="callout-title">Guarantee: no signing secret is ever stored in the project</p><p>Project files are committed and shared, so a target refers to its signing material only by a profile's name. <code>SetBuildTargets</code> refuses, at any depth of a target, a key whose name looks like a secret (it contains <code>password</code>, <code>passwd</code>, <code>passphrase</code>, <code>secret</code>, <code>token</code>, <code>privatekey</code>, <code>credential</code>, <code>apikey</code>, <code>storepass</code>, <code>keypass</code> or <code>certificatedata</code>, ignoring case, <code>_</code>, <code>-</code>, <code>.</code> and spaces) and any string holding a PEM block (<code>-----BEGIN</code>). The error names the key and never echoes the value. Tests: <code>BuildTargetsTest.NoSecretCanBeStoredAtAnyDepth</code>, <code>EditorProjectTest.SetBuildTargetsRefusesBadSettingsAndSecretsAndSavesNothing</code>.</p></div>
 <h3 id="settings-n2build">What n2build reads <span class="badge">stage 3</span></h3>
-<p>A build for target <em>T</em> reads <code>build.targets.<em>T</em></code>; the other targets' settings are not looked at. The rest of the keys (<code>appId</code>, <code>orientation</code>, <code>renderer</code>, <code>icon</code>, <code>signing</code>) belong to the stages that need them (Android, iOS).</p>
+<p>A build for target <em>T</em> reads <code>build.targets.<em>T</em></code>; the other targets' settings are not looked at. <code>icon</code> is <a href="#icon">the Windows executable's</a>. The rest of the keys (<code>appId</code>, <code>orientation</code>, <code>renderer</code>, <code>signing</code>) belong to the stages that need them (Android, iOS). The desktop player itself reads <code>renderer</code> from the packaged project file when it starts (<a href="#player-config">the player config file</a>), so a change needs the game packaged again, not the engine rebuilt.</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th>Key</th><th>What n2build does with it</th></tr></thead>

@@ -351,7 +351,7 @@ namespace Renderer
             /// Vsync: on (the default) presents with FIFO, off with MAILBOX if the surface offers it, else IMMEDIATE, else
             /// FIFO. Unless this was called, the environment variable N2_VULKAN_VSYNC=0 (or 1) decides at Initialize.
             /// After Initialize it takes effect at the next Present (the swapchain is recreated)
-            void SetVSync(bool enabled);
+            bool SetVSync(bool enabled) override;
             [[nodiscard]] bool GetVSync() const;
 
             /// The unlit built-in; nullptr when the build has no shaders (HasBuiltInShaders), logged once

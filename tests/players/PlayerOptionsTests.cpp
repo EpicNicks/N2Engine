@@ -109,6 +109,32 @@ TEST(PlayerOptionsTest, RendererTitles)
     EXPECT_EQ(RenderBackendTitle(RenderBackend::SOFTWARE), "software");
 }
 
+TEST(PlayerOptionsTest, ARendererGivenIsRemembered)
+{
+    EXPECT_FALSE(Parse({})->rendererGiven);
+    // Naming the default still counts: it wins over the config file
+    EXPECT_TRUE(Parse({"--renderer", "software"})->rendererGiven);
+}
+
+TEST(PlayerOptionsTest, ReadsTheConfigFile)
+{
+    EXPECT_FALSE(Parse({})->configFile.has_value());
+    const auto spaced = Parse({"--config", "my.json"});
+    ASSERT_TRUE(spaced.has_value()) << spaced.error();
+    EXPECT_EQ(*spaced->configFile, std::filesystem::path("my.json"));
+    const auto joined = Parse({"--config=dir/my.json"});
+    ASSERT_TRUE(joined.has_value()) << joined.error();
+    EXPECT_EQ(*joined->configFile, std::filesystem::path("dir/my.json"));
+    EXPECT_NE(PlayerUsage("n2player").find("--config"), std::string::npos);
+}
+
+TEST(PlayerOptionsTest, RejectsAConfigWithoutAFile)
+{
+    EXPECT_FALSE(Parse({"--config"}).has_value());
+    EXPECT_FALSE(Parse({"--config="}).has_value());
+    EXPECT_FALSE(Parse({"--config", "--console-log"}).has_value());
+}
+
 // Where the game is (build targets stage 4; docs/packs.html): a folder, a pack named directly, or the pack beside a
 // missing folder
 namespace
