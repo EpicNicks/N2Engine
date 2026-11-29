@@ -729,7 +729,7 @@
 <li>Setters called before attach (<code>SetMass</code>, <code>SetGravityEnabled</code>, <code>SetBodyType</code>, <code>SetIsTrigger</code>, <code>SetSize</code>, <code>SetOffset</code>, <code>SetMaterial</code>) only store the value; it is applied when the body or shape is created.</li>
 <li>Calls that need a body (<code>AddForce</code>, <code>SetVelocity</code>, raycasts against the new object) do nothing until then. <code>GetVelocity</code> returns zero and <code>GetHandle()</code> is invalid.</li>
 <li><code>Rigidbody::OnAttach</code> returns immediately if the Rigidbody is already initialised, so re-queuing it (for example after a scene change of its object) does not create a second body.</li>
-<li>If the GameObject has no <code>Positionable</code>, <code>Rigidbody::OnAttach</code> and <code>ICollider::OnAttach</code> create one. The body starts at the object's world position and rotation.</li>
+<li>A <code>Rigidbody</code> or a collider gives its GameObject a <code>Positionable</code> in its constructor, so the object has one as soon as <code>AddComponent</code> returns <span class="badge">issue #478</span> (before, <code>OnAttach</code> created it). The body starts at the object's world position and rotation when the component attaches.</li>
 <li>Attaching happens whether or not the object is active. A Rigidbody attached while it is disabled or its object is inactive creates its body out of the scene, and such a collider registers with its body but adds no shapes, until they are enabled (see <a href="#active-state">Inactive objects and disabled components</a>) <span class="badge">PR #37</span>.</li>
 </ul>
 <pre class="lang-cpp"><code>auto ball = GameObject::Create("Ball");
