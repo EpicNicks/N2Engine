@@ -418,7 +418,7 @@ jobs:
         env:
           ALSOFT_DRIVERS: "null"
         run: |
-          & "./build/bin/Release/engine_tests.exe" --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*' | Tee-Object -FilePath physics-bench.log
+          & "./build/bin/Release/engine_tests.exe" --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*' | Tee-Object -FilePath physics-bench.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/physics-bench-summary.py --leg windows-release physics-bench.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -671,6 +671,14 @@ jobs:
       - name: PhysX determinism numbers
         run: ./build/bin/engine_tests --gtest_filter='*PhysXDeterminism*'
 
+      # Issue #480: one kernel in Lua (over a table and over a Buffer) and in a native plugin, in the job summary. Nothing
+      # judges a time; the step fails when the three disagree or no number is printed
+      - name: Native plugin bench numbers
+        run: |
+          set -o pipefail
+          ./build/bin/engine_tests --gtest_filter='NativePluginTest.BenchSumOfSquares' | tee plugin-bench.log
+          { echo; echo "${{ github.job }} (native plugin bench):"; echo; grep '^\[BENCH-PLUGIN\]' plugin-bench.log | sed 's/^/    /'; echo; } >> "$GITHUB_STEP_SUMMARY"
+
       # The real host, end to end (tests/smoke/editor_host_smoke.py, standard library only): create a project, serve it
       # on the software renderer, and the --exit-on-* flags; then the --tls host, its certificate and key file mode.
       - name: Editor host smoke test
@@ -728,7 +736,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-x86_64-clang physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -1485,7 +1493,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-arm64-clang physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -1761,7 +1769,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-x86_64-gcc physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -2131,7 +2139,7 @@ jobs:
         run: |
           set -eo pipefail
           . "$HOME/emsdk/emsdk_env.sh"
-          node build-web/bin/engine_tests.js --gtest_filter='PhysicsBackendBenchTest.*' | tee physics-bench.log
+          node build-web/bin/engine_tests.js --gtest_filter='PhysicsBackendBenchTest.*:*ParticleCollisionBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg web-node physics-bench.log
 
       # The golden replay corpus (netcode C2): three physics-free scenes (transforms, a Lua sim script, Lua-steered transforms)
@@ -2494,6 +2502,51 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: webgpu-browser-evidence
+          path: browser-evidence
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Issue #422: the software renderer in Firefox and in WebKit (Playwright's builds, headless), on the size package of this
+  # run: load, Start, visible pixels on every station, a resize and quit with no page error
+  # (scripts/web-browser-smoke.mjs --browser=...). Not covered: sound, touch, gamepads, real devices, Safari itself.
+  browser-compat:
+    name: web (${{ matrix.browser }} browser, software renderer)
+    needs: [changes, web]
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.browser-cache
+      N2_BROWSER_EVIDENCE_DIR: ${{ github.workspace }}/browser-evidence
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/browser-tools/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: webgpu-browser-inputs-package
+          path: browser-inputs/build-web-size/web-package
+      - name: Install the pinned browser and tools
+        run: |
+          npm ci --prefix scripts/browser-tools --ignore-scripts
+          node scripts/browser-tools/node_modules/playwright/cli.js install --with-deps ${{ matrix.browser }}
+      - name: Run the browser smoke
+        run: |
+          set -euo pipefail
+          mkdir -p browser-evidence
+          node scripts/web-browser-smoke.mjs browser-inputs/build-web-size/web-package scripts/browser-tools --browser=${{ matrix.browser }} 2>&1 | tee browser-evidence/runner.log
+      - name: Retain browser diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-evidence-${{ matrix.browser }}
           path: browser-evidence
           if-no-files-found: warn
           retention-days: 14

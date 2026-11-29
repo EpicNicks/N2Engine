@@ -6,12 +6,14 @@
 // --swiftshader --headed is the G6 CI gate under Xvfb (requires N2_READBACK_DIR).
 // --unsafe-webgpu only enables blocked adapters. Default remains headless browser defaults.
 // Default runs browser defaults. Evidence is retained on failures, including browser launch failures.
+// --browser=firefox or --browser=webkit runs the software-renderer part alone (softwareSmoke below; install that browser).
 import { createRequire } from 'node:module';
 import { browserOptions, browserLaunchArgs, requireBrowserInputs, requireSwiftShader, requireVisibleCanvas } from './web-browser-support.mjs';
 const options = browserOptions(process.argv.slice(2));
 const require = createRequire(import.meta.url);
 const playwrightRequire = createRequire(require('node:path').join(options.tools, 'package.json'));
-const { chromium } = playwrightRequire('playwright');
+const playwright = playwrightRequire('playwright');
+const { chromium } = playwright;
 const { PNG } = playwrightRequire('pngjs');
 const http = require('node:http');
 const fs = require('node:fs');
@@ -65,6 +67,11 @@ function writeEvidence() {
   fs.writeFileSync(path.join(evidenceDir, 'browser.log'), messages.join('\n'));
   fs.writeFileSync(path.join(evidenceDir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
 }
+function watchPage() {
+  page.on('console', msg => { messages.push(msg.type() + ': ' + msg.text()); });
+  page.on('pageerror', error => { report.pageErrors.push(String(error)); messages.push('PAGE ERROR: ' + error); });
+  page.on('requestfailed', request => messages.push('REQUEST FAILED: ' + request.url() + ': ' + request.failure()?.errorText));
+}
 async function screenshot(name, visible = false) {
   const file = path.join(evidenceDir, name);
   if (visible) {
@@ -72,14 +79,88 @@ async function screenshot(name, visible = false) {
     report.screenshots.push({ name, ...requireVisibleCanvas(PNG.sync.read(png)) });
   } else { await page.screenshot({ path: file }); report.screenshots.push({ name }); }
 }
+// Issue #422: the part of the gate that needs no WebGPU, for Firefox and WebKit: the package loads, Start runs the player,
+// the software renderer draws every station of the default project, follows a resize and quits, with no page error. It
+// checks the default page (whatever renderer the loader picks there) and ?renderer=software. Not covered: sound, touch,
+// gamepads, a real device, or Safari itself (Playwright's WebKit is not Safari).
+async function softwareSmoke(browserType) {
+  browser = await browserType.launch({ headless: !options.headed, executablePath: process.env.N2_BROWSER_EXECUTABLE || undefined });
+  report.browser = options.browser + ' ' + browser.version();
+  messages.push('Browser: ' + report.browser + '; Playwright: ' + report.playwright + '; platform: ' + process.platform);
+  page = await browser.newPage({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 2 });
+  await page.context().tracing.start({ screenshots: true, snapshots: true });
+  watchPage();
+  // Frames: the shell hands every software frame to the 2D context's putImageData
+  await page.addInitScript(() => {
+    window.__frames = 0;
+    const put = CanvasRenderingContext2D.prototype.putImageData;
+    CanvasRenderingContext2D.prototype.putImageData = function (...args) {
+      window.__frames++;
+      return put.apply(this, args);
+    };
+  });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const slow = { timeout: 120000 };
+  const framesAfter = async (more) => {
+    const frame = await page.evaluate(() => window.__frames);
+    await page.waitForFunction(n => window.__frames > n, frame + more, slow);
+  };
+  const noError = async () => assert.equal(await page.locator('#error').isVisible(), false, messages.join('\n'));
+  const start = async (query) => {
+    await page.goto(base + '/' + query);
+    await page.waitForFunction(() => !document.querySelector('#start').disabled, null, slow);
+    await noError();
+    await page.click('#start');
+  };
+
+  stage('default page');
+  await start('');
+  // The default page may pick WebGPU where the browser has it; either way the player must run without an error
+  await page.waitForTimeout(5000);
+  await noError();
+  report.defaultPageSoftwareFrames = await page.evaluate(() => window.__frames);
+  await screenshot('default.png');
+
+  stage('software renderer');
+  await start('?renderer=software');
+  await page.waitForFunction(() => document.querySelector('#canvas').width === 1280, null, slow);
+  await framesAfter(10);
+  await noError();
+  await screenshot('software.png', true);
+  stage('resize');
+  await page.setViewportSize({ width: 480, height: 270 });
+  await page.waitForFunction(() => document.querySelector('#canvas').width === 960, null, slow);
+  await framesAfter(3);
+  await screenshot('software-resized.png', true);
+  stage('stations');
+  for (const key of ['2', '3', '4', '5', '6', '7', '8', '0', '-', '1']) {
+    await page.keyboard.down(key);
+    await framesAfter(3);
+    await page.keyboard.up(key);
+    await noError();
+    await screenshot('station-' + key + '.png', true);
+  }
+  stage('quit');
+  await page.keyboard.down('Escape');
+  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('has ended'), null, slow);
+  await page.keyboard.up('Escape');
+  assert.deepEqual(report.pageErrors, [], messages.join('\n'));
+  report.status = 'passed';
+  await page.context().tracing.stop();
+  console.log(report.browser + ': Browser smoke OK: load, software pixels, resize, stations, quit');
+}
 (async () => {
   try {
     stage('inputs and browser launch');
     requireBrowserInputs(root, readbackRoot, options.swiftshader);
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+    report.playwright = playwrightRequire('playwright/package.json').version;
+    if (options.browser !== 'chromium') {
+      await softwareSmoke(playwright[options.browser]);
+      return;
+    }
     const browserArgs = browserLaunchArgs(options);
     report.arguments = browserArgs;
-    report.playwright = playwrightRequire('playwright/package.json').version;
     // The GPU process loads the system Vulkan loader, which finds no driver on a runner without a Vulkan ICD (the loader log
     // says "Found no files"): ANGLE then fails VK_KHR_surface, the compositor falls back, and the WebGPU swap chain texture
     // cannot be created, which destroys the device. Point the loader at the SwiftShader ICD that ships with the browser.
@@ -96,9 +177,7 @@ async function screenshot(name, visible = false) {
     messages.push('Browser: ' + report.browser + '; Playwright: ' + report.playwright + '; platform: ' + process.platform);
     page = await browser.newPage({ viewport: { width: 800, height: 450 }, deviceScaleFactor: 2 });
     await page.context().tracing.start({ screenshots: true, snapshots: true });
-    page.on('console', msg => { messages.push(msg.type() + ': ' + msg.text()); });
-    page.on('pageerror', error => { report.pageErrors.push(String(error)); messages.push('PAGE ERROR: ' + error); });
-    page.on('requestfailed', request => messages.push('REQUEST FAILED: ' + request.url() + ': ' + request.failure()?.errorText));
+    watchPage();
     await page.addInitScript(() => {
       let api;
       window.__gpuFrames = 0;
