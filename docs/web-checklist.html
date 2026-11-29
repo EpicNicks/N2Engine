@@ -97,6 +97,7 @@
 
 <h2 id="webgpu">WebGPU (G5): selection, drawing and recovery</h2>
 <p>Run these checks on available Chrome/Edge, Firefox, Safari and mobile devices, recording browser, OS and renderer. Mock tests do not establish browser compatibility.</p>
+<p>Since <span class="badge">issue #422</span> CI loads the size package in Playwright&rsquo;s Firefox and WebKit and checks, on the software renderer, that every station draws, a resize is followed and Escape quits with no page error (<a href="testing.html#browser-compat-ci">the jobs</a>). Sound, touch, gamepads, real devices, Safari and WebGPU outside Chromium are still checked only here.</p>
 <p>A local headless Chrome/Edge run has exercised the G5 browser smoke (automatic selection, HiDPI, resize, forced loss/recovery and software fallback). It does not close this checklist across devices. See <a href="web-build.html#webgpu-browser-smoke">the reproducible command and verification limits</a>.</p>
 <ul>
 <li>On HTTPS or localhost, load normally and with <code>?renderer=webgpu</code>. On a supported device the scene should draw with WebGPU. Compare with <code>?renderer=software</code>: orientation, colours, lighting, text, transparency and particles should agree with the intended GPU rendering semantics. Software text and blending have known differences.</li>

@@ -2498,6 +2498,51 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # Issue #422: the software renderer in Firefox and in WebKit (Playwright's builds, headless), on the size package of this
+  # run: load, Start, visible pixels on every station, a resize and quit with no page error
+  # (scripts/web-browser-smoke.mjs --browser=...). Not covered: sound, touch, gamepads, real devices, Safari itself.
+  browser-compat:
+    name: web (${{ matrix.browser }} browser, software renderer)
+    needs: [changes, web]
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.browser-cache
+      N2_BROWSER_EVIDENCE_DIR: ${{ github.workspace }}/browser-evidence
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/browser-tools/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: webgpu-browser-inputs-package
+          path: browser-inputs/build-web-size/web-package
+      - name: Install the pinned browser and tools
+        run: |
+          npm ci --prefix scripts/browser-tools --ignore-scripts
+          node scripts/browser-tools/node_modules/playwright/cli.js install --with-deps ${{ matrix.browser }}
+      - name: Run the browser smoke
+        run: |
+          set -euo pipefail
+          mkdir -p browser-evidence
+          node scripts/web-browser-smoke.mjs browser-inputs/build-web-size/web-package scripts/browser-tools --browser=${{ matrix.browser }} 2>&1 | tee browser-evidence/runner.log
+      - name: Retain browser diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-evidence-${{ matrix.browser }}
+          path: browser-evidence
+          if-no-files-found: warn
+          retention-days: 14
+
   # The cross-leg determinism comparison of the Jolt backend (stage J7, docs/physics.html "Determinism proof in CI"). Every leg
   # (windows Release, linux x86_64 Clang, linux arm64 Clang, linux x86_64 GCC 14, web under node) ran the physics scene corpus
   # on a strict floating-point build and uploaded determinism-hashes-<leg>; this job needs all of them, downloads the files and
