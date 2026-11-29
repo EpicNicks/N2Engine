@@ -52,7 +52,7 @@ namespace N2Engine::Android
 
     /**
      * The Android platform backend: GameActivity's window (an ANativeWindow), lifecycle and input. The OS owns the loop
-     * (android_main in AndroidMain.cpp calls Application::RunFrame once a frame). The software renderer presents by copying
+     * (RunPlayer in AndroidPlayer.cpp calls Application::RunFrame once a frame). The software renderer presents by copying
      * its frame into the window's buffer (Surface::presentPixels), so no EGL context is needed. user:// is the app's files
      * folder, the game's pack is extracted there from the APK's assets on first start.
      */
@@ -84,7 +84,7 @@ namespace N2Engine::Android
         Input::InputDevice *Input() override { return &_input; }
         Platform::HostPaths Paths() const override { return _paths; }
 
-        // ---- from android_main
+        // ---- from RunPlayer
         /// The window came (APP_CMD_INIT_WINDOW) or went (APP_CMD_TERM_WINDOW); the size may have changed
         void OnWindowChanged();
         void OnLifecycle(Platform::LifecycleEvent event);

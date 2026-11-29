@@ -1,0 +1,18 @@
+{
+  "build": {
+    "targets": {
+      "android": {
+        "abis": ["x86_64"],
+        "appId": "com.n2engine.sceneload",
+        "renderer": "vulkan"
+      }
+    }
+  },
+  "engineVersion": "1.0.0",
+  "formatVersion": 1,
+  "name": "android_scene_load",
+  "projectId": "7c9e2f41-3b8a-4d17-9a52-6e1f0c4b8d23",
+  "scenes": ["res://scenes/First.scene", "res://scenes/Second.scene"],
+  "settings": {},
+  "startupScene": "res://scenes/First.scene"
+}
