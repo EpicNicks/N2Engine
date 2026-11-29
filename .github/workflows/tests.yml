@@ -1052,6 +1052,15 @@ jobs:
           node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/lua_project_vk" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/LuaDemoVk"
           unzip -l "$RUNNER_TEMP/package/LuaDemoVk/"*.apk | grep " lib/x86_64/libn2game.so$"
 
+      # A project of two scenes (tests/projects/android_scene_load): the first loads the second by name, which works only
+      # when the player registered it. It is built where the Vulkan game was, with the same ABI, renderer and modules, so
+      # n2build reuses that build tree and the engine is not compiled again
+      - name: n2build build (android, debug APK, two scenes)
+        run: |
+          rm -rf "$RUNNER_TEMP/lua_project_vk"
+          cp -r tests/projects/android_scene_load "$RUNNER_TEMP/lua_project_vk"
+          node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/lua_project_vk" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/SceneLoad"
+
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -1074,6 +1083,7 @@ jobs:
             bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/LuaDemoVk" 90
             adb logcat -d | grep -E "N2Engine Android player: the (Vulkan|software) renderer|Using Vulkan renderer|Vulkan renderer:" | tail -5
             bash scripts/android-resume-check.sh com.n2engine.luademovk
+            bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/SceneLoad" 90 "android_scene_load: the second scene is running"
 
       # Stage 9: a release build signed with a signing profile, made here with a throwaway keystore. The password goes to
       # keytool and to n2build only through environment variables (keytool's -storepass:env), never a command line; the

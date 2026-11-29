@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # The Android emulator smoke test (build targets stage 8; docs/android.html): installs an APK n2build made, starts the
 # game, and passes when the player logs its first frame and then a frame-rate line, with no crash of the app's process,
-# and its audio started (OpenAL Soft opened an output).
+# and its audio started (OpenAL Soft opened an output). With a third argument, the game must also have logged a line
+# holding that text.
 #
-#   scripts/android-emulator-smoke.sh <package folder> [seconds]
+#   scripts/android-emulator-smoke.sh <package folder> [seconds] [text the game must log]
 #
 # The package folder is n2build's (it holds .n2build-package.json, whose appId and entry name the app and the APK).
 # Needs adb on PATH and one running device or emulator.
 set -euo pipefail
 
-package="${1:?usage: android-emulator-smoke.sh <package folder> [seconds]}"
+package="${1:?usage: android-emulator-smoke.sh <package folder> [seconds] [text the game must log]}"
 seconds="${2:-45}"
+expected="${3:-}"
 marker="$package/.n2build-package.json"
 test -f "$marker" || { echo "::error::$marker is missing: not a package n2build made"; exit 1; }
 app_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).appId)' "$marker")"
@@ -34,7 +36,8 @@ passed=0
 for _ in $(seq 1 "$seconds"); do
   sleep 1
   adb logcat -d -v brief > "$log" || true
-  if grep -q "N2Engine Android player: first frame" "$log" && grep -Eq "N2Engine Android player: [0-9]+ frames, [0-9.]+ fps" "$log"; then
+  if grep -q "N2Engine Android player: first frame" "$log" && grep -Eq "N2Engine Android player: [0-9]+ frames, [0-9.]+ fps" "$log" \
+    && { [ -z "$expected" ] || grep -qF -- "$expected" "$log"; }; then
     passed=1
     break
   fi
@@ -49,7 +52,7 @@ pid="$(adb shell pidof "$app_id" | tr -d '\r' || true)"
 if [ "$passed" != 1 ]; then
   echo "--- crashes and the runtime's errors ---"
   grep -E "FATAL|Fatal signal|AndroidRuntime|DEBUG|libc|$app_id" "$log" | tail -200 || true
-  echo "::error::The game did not log a first frame and a frame rate within ${seconds}s (process: ${pid:-not running})"
+  echo "::error::The game did not log a first frame and a frame rate${expected:+ and '$expected'} within ${seconds}s (process: ${pid:-not running})"
   exit 1
 fi
 if [ -z "$pid" ]; then
