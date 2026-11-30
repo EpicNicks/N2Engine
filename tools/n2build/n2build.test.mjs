@@ -1302,10 +1302,14 @@ test('the workflow run: dispatched with plain inputs, found, followed, its artif
 test('the workflow template: dispatch inputs only, a pinned macOS runner, n2build build and the simulator run, the artifact', () => {
   const text = workflowTemplate();
   assert.ok(text.startsWith('# Written by n2build apple-workflow'));
-  for (const piece of ['workflow_dispatch:', 'runs-on: macos-15', 'n2build.mjs build --target', '--allow-plugins', 'n2build.mjs run --target ios',
+  for (const piece of ['workflow_dispatch:', 'runs-on: macos-15', 'n2build.mjs build --target', 'n2build.mjs run --target ios',
     "name: 'n2build-${{ inputs.target }}'", 'repository: EpicNicks/N2Engine', 'include-hidden-files: true']) {
     assert.ok(text.includes(piece), piece);
   }
+  // Each step that builds or runs the game passes the consent flag (a comment that names it is not enough)
+  const steps = text.split('\n').filter((line) => /^\s*run: .*n2build\.mjs (build|run) /.test(line));
+  assert.equal(steps.length, 2);
+  for (const step of steps) assert.ok(step.includes(' --allow-plugins'), step);
   assert.ok(!/\$\{\{\s*secrets\./.test(text), 'no secret is used by the simulator workflow');
 });
 
@@ -1909,6 +1913,13 @@ test('build and run: a project that lists plugins needs --allow-plugins, before 
   assert.ok(!fs.existsSync(path.join(project, '.n2')), 'nothing was built');
   // A dry run runs nothing; a project without plugins needs no flag
   assert.equal((await call('build', '--dry-run')).code, 0);
+  // So run, which would start the game, has no dry run, with the flag or without
+  for (const args of [['run'], ['run', '--no-build'], ['run', '--allow-plugins']]) {
+    assert.throws(() => parseArguments([...args, '--target', 'linux', '--project', project, '--dry-run']), UsageError, args.join(' '));
+    const refused = await call(...args, '--dry-run');
+    assert.equal(refused.code, 2, args.join(' '));
+    assert.match(refused.result.error, /run takes no --dry-run/, args.join(' '));
+  }
   assert.doesNotThrow(() => requirePluginConsent([], {}));
   assert.doesNotThrow(() => requirePluginConsent(['a'], { allowPlugins: true }));
   assert.deepEqual(parseArguments(['build', '--target', 'linux', '--project', 'p', '--allow-plugins']).options.allowPlugins, true);
