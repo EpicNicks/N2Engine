@@ -201,7 +201,8 @@ namespace N2Engine::Plugins
                 break;
             default:
                 info.kind = FieldKind::Enum;
-                info.typeName = component + "." + *name;
+                // "<plugin>.<component>.<field>" once the plugin has loaded (NamePluginComponentType)
+                info.typeName = "enum";
                 break;
             }
 
@@ -351,6 +352,18 @@ namespace N2Engine::Plugins
         type.functions.name = nullptr;
         type.functions.fields = nullptr;
         return type;
+    }
+
+    void NamePluginComponentType(PluginComponentType &type, const std::string_view plugin)
+    {
+        type.typeName = std::format("{}.{}", plugin, type.name);
+        for (PluginField &field : type.fields)
+        {
+            if (field.kind == N2_FIELD_ENUM)
+            {
+                field.info.typeName = std::format("{}.{}", type.typeName, field.info.name);
+            }
+        }
     }
 
     bool IsPluginComponentTypeName(const std::string_view typeName)

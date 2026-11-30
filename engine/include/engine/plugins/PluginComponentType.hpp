@@ -63,6 +63,10 @@ namespace N2Engine::Plugins
      */
     [[nodiscard]] std::expected<PluginComponentType, std::string> ReadPluginComponentType(const n2_component *component);
 
+    /// Sets the type's name, "<plugin>.<component>", and each enum field's type name, "<plugin>.<component>.<field>":
+    /// two dots, so no enum is ever taken for a component type (IsPluginComponentTypeName)
+    void NamePluginComponentType(PluginComponentType &type, std::string_view plugin);
+
     /// Whether `typeName` has the form of a plugin component's, "<plugin>.<component>". No component type of the engine,
     /// and none REGISTER_COMPONENT makes, has a '.' in its name.
     [[nodiscard]] bool IsPluginComponentTypeName(std::string_view typeName);

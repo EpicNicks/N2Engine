@@ -375,6 +375,9 @@ TEST_F(PluginComponentTest, ALoadedPluginsComponentsAreRegisteredTypes)
     EXPECT_EQ(schema->fields[kRatio].tooltip, "a ratio");
     EXPECT_TRUE(schema->fields[kThree].hidden);
     EXPECT_EQ(schema->fields[kMode].enumOptions, (std::vector<std::string>{"Off", "On", "Auto"}));
+    // Plugin-qualified, and never of a component type's form
+    EXPECT_EQ(schema->fields[kMode].typeName, "p4kinds.Probe.mode");
+    EXPECT_FALSE(Plugins::IsPluginComponentTypeName(schema->fields[kMode].typeName));
     EXPECT_EQ(schema->defaults,
               (json{{"isActive", true}, {"flag", true}, {"count", 3}, {"ratio", 0.5}, {"name", "abc"},
                     {"two", {{"x", 1.0}, {"y", 2.0}}}, {"three", {{"x", 0.0}, {"y", 0.0}, {"z", 0.0}}},
