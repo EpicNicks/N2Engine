@@ -476,7 +476,7 @@ TEST(RollbackPluginTest, ALinkedInPluginOfTheProcessIsCoveredWithoutBeingAskedFo
         ASSERT_TRUE(arena.rollback.Restore(snapshot).has_value());
         EXPECT_EQ(arena.Root(), root);
     }
-    EXPECT_TRUE(registry.Forget("n2stateful"));
+    EXPECT_TRUE(registry.ForgetForTesting("n2stateful"));
     Arena after(2, layout);
     EXPECT_TRUE(after.rollback.StatePlugins().empty());
 }

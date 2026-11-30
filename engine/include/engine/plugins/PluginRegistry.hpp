@@ -80,9 +80,10 @@ namespace N2Engine::Plugins
 
         /**
          * Takes a plugin out of Find and Loaded; false when there is none of that name. Nothing is freed or unloaded, so
-         * pointers to it and to its functions stay usable. For a test that must leave the process's list as it found it.
+         * pointers to it and to its functions stay usable. TESTS ONLY: a test that must leave the process's list as it
+         * found it. A plugin is never unloaded in a running game or editor, and nothing outside the tests calls this.
          */
-        bool Forget(std::string_view name);
+        bool ForgetForTesting(std::string_view name);
 
         PluginRegistry(const PluginRegistry &) = delete;
         PluginRegistry &operator=(const PluginRegistry &) = delete;
@@ -97,7 +98,7 @@ namespace N2Engine::Plugins
                                                          std::string_view expectedName);
 
         std::vector<std::unique_ptr<Record>> _records;
-        /// The host tables of entries that were refused (and of plugins Forget took out): a plugin may still hold one
+        /// The host tables of entries that were refused (and of plugins ForgetForTesting took out): a plugin may still hold one
         std::vector<std::unique_ptr<Record>> _refused;
     };
 }

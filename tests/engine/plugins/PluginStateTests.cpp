@@ -112,7 +112,7 @@ namespace
         {
             for (const std::string &name : g_registered)
             {
-                PluginRegistry::Instance().Forget(name);
+                PluginRegistry::Instance().ForgetForTesting(name);
             }
             g_registered.clear();
         }
@@ -241,7 +241,7 @@ TEST_F(PluginStateTest, APluginWithCallbacksNeedsABoundedVersion)
     g_plan.version = longest.c_str();
     ASSERT_EQ(LoadPlan(), "(loaded)");
     EXPECT_EQ(PluginRegistry::Instance().Find("state-plan")->version, longest);
-    ASSERT_TRUE(PluginRegistry::Instance().Forget("state-plan"));
+    ASSERT_TRUE(PluginRegistry::Instance().ForgetForTesting("state-plan"));
 
     g_plan.version = nullptr;
     ASSERT_EQ(LoadPlan(), "(loaded)");
@@ -266,10 +266,10 @@ TEST_F(PluginStateTest, OnlySoManyPluginsMayHaveCallbacks)
     EXPECT_EQ(Plugins::LoadedStatefulPlugins().size(), PluginRegistry::MaxStatePlugins);
     for (const std::string &name : names)
     {
-        EXPECT_TRUE(registry.Forget(name));
+        EXPECT_TRUE(registry.ForgetForTesting(name));
     }
     EXPECT_EQ(Plugins::LoadedStatefulPlugins().size(), before);
-    EXPECT_FALSE(registry.Forget("state-many-never"));
+    EXPECT_FALSE(registry.ForgetForTesting("state-many-never"));
 }
 
 TEST_F(PluginStateTest, ForgettingTakesAPluginOutOfTheListAndLeavesItUsable)
@@ -280,11 +280,11 @@ TEST_F(PluginStateTest, ForgettingTakesAPluginOutOfTheListAndLeavesItUsable)
     ASSERT_NE(plugin, nullptr);
     const std::size_t count = registry.Loaded().size();
     EXPECT_EQ(registry.Loaded().back(), plugin) << "in the order they were loaded";
-    ASSERT_TRUE(registry.Forget("state-plan"));
+    ASSERT_TRUE(registry.ForgetForTesting("state-plan"));
     EXPECT_EQ(registry.Find("state-plan"), nullptr);
     EXPECT_EQ(registry.Loaded().size(), count - 1);
     EXPECT_EQ(plugin->name, "state-plan") << "nothing is freed";
-    EXPECT_FALSE(registry.Forget("state-plan"));
+    EXPECT_FALSE(registry.ForgetForTesting("state-plan"));
 }
 
 TEST_F(PluginStateTest, TheStatefulOnesAreOrderedByName)
