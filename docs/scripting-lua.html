@@ -638,14 +638,82 @@ N2_PLUGIN_ENTRY(mine)
 }</code></pre>
 <ul>
 <li><code>N2_PLUGIN_ENTRY(name)</code> exports <code>n2_plugin_init</code> from a shared library; with <code>N2_PLUGIN_STATIC</code> defined it is <code>n2_plugin_init_name</code>, for a plugin linked into a program.</li>
-<li>Names: a plugin&rsquo;s is letters, digits, <code>-</code> and <code>_</code>; a function&rsquo;s letters, digits and <code>_</code>, not first a digit; both at most 64. Functions are registered only while the entry function runs, at most 1024.</li>
+<li>Names: a plugin&rsquo;s is letters, digits, <code>-</code> and <code>_</code>; a function&rsquo;s letters, digits and <code>_</code>, not first a digit; both at most 64. Functions and <a href="#native-components">components</a> are registered only while the entry function runs; at most 1024 functions.</li>
 <li>The rules of the boundary are in the header: each side frees what it allocated, pointers live for the call, no C++ exception or <code>longjmp</code> leaves a function, the host calls on its main thread.</li>
 <li>The host log function writes <code>Plugin &lt;name&gt;: &lt;text&gt;</code> at info, warning or error level.</li>
 </ul>
+<h3 id="native-components">Components <span class="badge">issue #480</span></h3>
+<p>A plugin can also offer component types for objects. It describes each one (a name, fields and lifecycle callbacks) and registers it with <code>host-&gt;register_component</code> from its entry function. The engine adds the type to its <a href="serialization.html#component-registry"><code>ComponentRegistry</code></a> as <code>&lt;plugin&gt;.&lt;component&gt;</code> (the sample&rsquo;s is <code>n2sample.Spinner</code>), and one C++ class, <code>Plugins::PluginComponent</code>, stands for every such type. So a scene, a prefab and a prefab link save and load it, <code>GetComponentTypes</code>, <code>AddComponent</code> and <code>SetComponentFields</code> of the <a href="editor.html#components">editor protocol</a> handle it, and <a href="netcode.html#replication">replication</a> sends its replicated fields, all as for an engine component. <code>register_component</code> was appended to the host&rsquo;s table without raising <code>N2_PLUGIN_ABI</code>, so call it only when <code>host-&gt;struct_size</code> covers it.</p>
+<pre class="lang-cpp"><code>static int turn(void *instance, const n2_component_call *call, char *error, uint32_t capacity)
+{
+    call-&gt;fields[0].number[0] += 90.0 * call-&gt;delta_time;   /* the first field declared */
+    return 0;
+}
+
+static int add_turner(const n2_host *host)
+{
+    n2_field angle;
+    n2_component turner;
+    if (host-&gt;struct_size &lt; offsetof(n2_host, register_component) + sizeof(host-&gt;register_component))
+    {
+        return 1;                                            /* an older engine */
+    }
+    memset(&amp;angle, 0, sizeof(angle));
+    angle.name = "angle";
+    angle.kind = N2_FIELD_FLOAT;
+    angle.flags = N2_FIELD_REPLICATED;
+    memset(&amp;turner, 0, sizeof(turner));
+    turner.struct_size = sizeof(turner);
+    turner.field_size = sizeof(n2_field);
+    turner.name = "Turner";
+    turner.fields = &amp;angle;
+    turner.field_count = 1;
+    turner.on_update = turn;
+    return host-&gt;register_component(host-&gt;context, &amp;turner); /* everything described is copied */
+}</code></pre>
+<h4>The description</h4>
+<p>A field&rsquo;s <code>name</code> is its key in the saved data and its label in the inspector (<code>maxSpeed</code> shows as "Max Speed"). Names are letters, digits and <code>_</code>, not first a digit, at most 64, once in a component, and not <code>uuid</code>, <code>isActive</code>, <code>resourcePath</code>, <code>scriptData</code> or <code>scriptUUID</code>.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th><code>kind</code></th><th><code>n2_field_value</code> member</th><th>Saved as</th></tr></thead>
+<tbody>
+<tr><td><code>N2_FIELD_BOOL</code></td><td><code>integer</code>, 0 or 1 (a callback&rsquo;s other value is 1)</td><td>a boolean</td></tr>
+<tr><td><code>N2_FIELD_INT</code></td><td><code>integer</code>, 64-bit</td><td>an integer</td></tr>
+<tr><td><code>N2_FIELD_FLOAT</code></td><td><code>number[0]</code>, a double</td><td>a number</td></tr>
+<tr><td><code>N2_FIELD_STRING</code></td><td><code>text</code>: UTF-8, <code>length</code> bytes of at most <code>capacity</code> (0 means 256, at most 4096)</td><td>a string</td></tr>
+<tr><td><code>N2_FIELD_VECTOR2</code>, <code>VECTOR3</code>, <code>VECTOR4</code></td><td><code>number</code>: x, y, z, w; each within a float&rsquo;s range</td><td><code>{"x","y"}</code>, <code>{"x","y","z"}</code>, <code>{"w","x","y","z"}</code></td></tr>
+<tr><td><code>N2_FIELD_QUATERNION</code></td><td><code>number</code>: x, y, z, w; not of length zero (a default of all zeros is the identity); stored as written, not normalised</td><td><code>{"w","x","y","z"}</code></td></tr>
+<tr><td><code>N2_FIELD_COLOR</code></td><td><code>number</code>: r, g, b, a</td><td><code>{"r","g","b","a"}</code> (alpha may be left out when set: 1)</td></tr>
+<tr><td><code>N2_FIELD_ENUM</code></td><td><code>integer</code>: the index of an option (1 to 256 options, each 1 to 64 bytes)</td><td>the option&rsquo;s name</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><code>default_value</code> is what a new component has. <code>N2_FIELD_RANGE</code> with <code>minimum</code> and <code>maximum</code> (int and float only, the default inside them) shows a range in the inspector. As for an engine component&rsquo;s <code>Range</code>, a value set by the editor or applied from the network is clamped to it; loading a scene and a callback&rsquo;s writes are not.</li>
+<li><code>N2_FIELD_REPLICATED</code> sends the field from a server to its clients with the engine&rsquo;s <a href="netcode.html#replication">codecs and limits</a> (a string is cut at 128 bytes, an object has at most 64 replicated fields and 900 bytes of them); <code>replication_step</code> (float and vectors) sends whole steps.</li>
+<li><code>N2_FIELD_READ_ONLY</code>, <code>N2_FIELD_HIDDEN</code> and <code>tooltip</code> (at most 1024 bytes) are the inspector&rsquo;s. <code>N2_COMPONENT_SINGLETON</code> allows one per object in the editor.</li>
+<li>A plugin registers at most 256 components of at most 64 fields each. A description that breaks a rule, an unknown kind or flag, or a component registered twice makes the whole plugin fail to load, with the reason, even when the plugin ignores the returned error. The host copies the description before <code>register_component</code> returns; only <code>user</code> and the function pointers are kept.</li>
+</ul>
+<h4>Callbacks and the instance</h4>
+<ul>
+<li>The engine keeps the field values. A callback gets them as an array in the order they were declared (<code>call-&gt;fields</code>), reads and writes them, and the engine checks what it left. To change a string, write at most <code>capacity</code> bytes into <code>data</code> and set <code>length</code>; the pointer is the engine&rsquo;s and replacing it has no effect.</li>
+<li>A callback that returns non-zero changes nothing. A value its field cannot take (a number that is not finite, an index outside the options, a string over its capacity or not UTF-8) is dropped while the other fields are taken. The first failure of each component is logged.</li>
+<li><code>create_instance(user)</code> runs when the component first attaches to a running scene, then <code>on_attach</code>. A null result means no instance: the component gets no callback. Without <code>create_instance</code> the instance is null.</li>
+<li><code>on_enable</code> and <code>on_disable</code> follow the engine&rsquo;s <a href="gameobjects-components.html">component rules</a> (the object&rsquo;s active state, not the component&rsquo;s own flag); <code>on_update</code>, <code>on_fixed_update</code> and <code>on_late_update</code> get <code>delta_time</code> (the frame&rsquo;s, or the fixed step&rsquo;s); <code>on_destroy</code> is the last, followed by <code>free_instance</code>. Nothing is delivered before <code>on_attach</code>, so a scene opened for editing and an object in no scene run no plugin code.</li>
+<li><code>free_instance</code> is not called for a component the engine drops without destroying it, such as one still alive when the process ends.</li>
+<li>Every function is optional, runs on the main thread and may only call the host&rsquo;s <code>log</code>.</li>
+</ul>
+<div class="callout warning"><p class="callout-title">What a plugin component cannot do yet</p><p>It sees its own fields and nothing else: no transform, no other component, no physics or pointer events, no references to objects or assets, and no RPCs. Scripts cannot read it (<code>GetComponent</code> takes only the engine&rsquo;s type names). Under rollback its replicated fields are in the world snapshot as any component&rsquo;s are, but its other fields and its instance are not.</p></div>
+<h4 id="native-components-missing">A missing plugin</h4>
+<p>Data naming a <code>&lt;plugin&gt;.&lt;component&gt;</code> type that no loaded plugin offers (the plugin is not loaded, or has no such component) still loads, with one warning per type. The component keeps every key and saves it as it was, in scenes, prefabs, prefab links and their overrides, duplicates and undo. It runs nothing and replicates nothing. Its fields are described read-only, with kinds read from the saved values (four numbers <code>w, x, y, z</code> read as a <code>Vector4</code>), at most 256 of them. The type is not registered: <code>GetComponentTypes</code> does not list it, it cannot be added, and <code>SetComponentFields</code> refuses to change it, <code>isActive</code> included. A plugin loaded after the data was read changes nothing until it is read again. The editor frontend of today shows such a component by its type name with "isn&rsquo;t a registered component type" and no fields: the protocol sends a schema only for a registered type or a <code>LuaComponent</code>.</p>
+<p>The same keeping applies with the plugin loaded: a saved key that is no field (a field a newer or older version had) is saved again, and so is a value its field cannot take (another JSON type, a string over the capacity, a vector with another set of keys, an unknown option) until that field is set; the plugin sees the default meanwhile.</p>
+<h4 id="native-components-fingerprint">Network games</h4>
+<p>Each plugin with components adds its name, its version and every component&rsquo;s fields (name, kind, replication and step, range, options, string capacity and default) to the <a href="netcode.html#world-fingerprint">registry hash</a> of the join fingerprint, so peers that differ in them refuse each other. A plugin with only functions adds nothing, and so do tooltips and the inspector&rsquo;s flags.</p>
+<p class="src">Source: <code>plugins/include/n2plugin.h</code>; <code>engine/src/plugins/PluginComponentType.cpp</code> (<code>ReadPluginComponentType</code>, the value checks); <code>engine/src/plugins/PluginComponent.cpp</code>; <code>engine/src/serialization/ComponentRegistry.cpp</code> (<code>CreateForData</code>); <code>engine/src/network/NetworkFingerprint.cpp</code> (<code>HashPluginComponents</code>); tests: <code>PluginComponentTest.*</code> (<code>tests/engine/plugins/PluginComponentTests.cpp</code>), <code>PluginComponentReplicationTest.*</code>, <code>EditorPluginComponentTest.*</code>.</p>
 <h3 id="native-plugins-loading">Loading</h3>
 <ul>
 <li><code>Load</code> takes only an absolute path of an existing file. On Windows its dependencies are searched in its own folder and the system&rsquo;s default folders (<code>LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS</code>); elsewhere it is <code>dlopen</code> with <code>RTLD_NOW | RTLD_LOCAL</code>. The web and iOS load no libraries; <code>Register</code> works everywhere.</li>
-<li>A refusal returns a message and leaves nothing loaded: the file is missing or not a library, it does not export the entry, it was built for a higher ABI than the engine&rsquo;s (both numbers are named), it set no ABI or no valid name, a function name is invalid or repeated, the plugin refused (its message), or a plugin of that name is loaded.</li>
+<li>A refusal returns a message and leaves nothing loaded: the file is missing or not a library, it does not export the entry, it was built for a higher ABI than the engine&rsquo;s (both numbers are named), it set no ABI or no valid name, a function name is invalid or repeated, a <a href="#native-components">component description</a> is refused, the plugin refused (its message), or a plugin of that name is loaded.</li>
 <li>A loaded plugin is never unloaded; a changed library needs a restart.</li>
 </ul>
 <p id="native-plugins-bench"><strong>The bench in CI.</strong> <code>NativePluginTest.BenchSumOfSquares</code> sums the squares of 100,000 numbers three ways: a Lua loop over a table, a Lua loop over a <code>Buffer</code> (a <code>Get</code> call per element, so slower than the table), and the sample plugin over the same buffer. The step <code>Native plugin bench numbers</code> of the <code>linux (Release, x86_64, Clang)</code> job puts the medians in the job summary. A <code>Buffer</code> is for handing data to native code, not for faster Lua loops.</p>

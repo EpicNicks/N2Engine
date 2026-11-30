@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -10,8 +11,15 @@
 #include "engine/network/InputLayout.hpp"
 #include "engine/network/PrefabTable.hpp"
 
+namespace N2Engine::Plugins
+{
+    struct Plugin;
+}
+
 namespace N2Engine::Network
 {
+    class Fnv1a64;
+
     /// The longest engine version text a fingerprint carries
     inline constexpr std::size_t kMaxEngineVersionLength = 32;
     /// The longest scene path a fingerprint carries (informational: it is not compared)
@@ -48,7 +56,8 @@ namespace N2Engine::Network
      *
      * The fingerprint covers: the engine version text; the content of the scene (SceneHash: HashSceneJson of the scene
      * file's parsed JSON, so line endings and key order do not matter); the registered component type names, the
-     * replicated fields of each and how they are encoded, the prefab table and the networked input layout (RegistryHash;
+     * replicated fields of each and how they are encoded, the name, version and component fields of each native plugin
+     * that has components, the prefab table and the networked input layout (RegistryHash;
      * the input layout enters as InputLayout::Hash(), so a client whose controls or their quantisation differ refuses to
      * join); the number of
      * NetworkObjects in the scene. It does not cover Lua script sources,
@@ -96,9 +105,19 @@ namespace N2Engine::Network
 
     /// FNV-1a over the sorted names of every registered component type (ComponentRegistry), for each the replicated fields
     /// its schema lists with everything that decides their bytes on the wire (HashFieldFormat: name, kind, step, range,
-    /// enum options), `prefabs.Hash()` and `inputLayout.Hash()` (an empty layout hashes too). A server and a client that replicate other fields, or the same fields another
-    /// way, refuse each other (Registry).
+    /// enum options), the loaded native plugins' components (HashPluginComponents), `prefabs.Hash()` and
+    /// `inputLayout.Hash()` (an empty layout hashes too). A server and a client that replicate other fields, or the same
+    /// fields another way, or run another plugin version with components, refuse each other (Registry).
     [[nodiscard]] std::uint64_t HashRegistry(const PrefabTable &prefabs, const InputLayout &inputLayout = InputLayout());
+
+    /**
+     * Feeds `hash` what two peers must agree on about native plugin components (issue #480): for every plugin of
+     * `plugins` that has components, by name, its name and version, and by name each component with its fields in their
+     * declared order (name, kind, replication and step, range, enum options, a string's capacity and the default).
+     * Plugins without components, functions, tooltips and the inspector's flags add nothing: with no plugin component,
+     * nothing is fed.
+     */
+    void HashPluginComponents(Fnv1a64 &hash, std::span<const Plugins::Plugin *const> plugins);
 
     /// `text` cut to `maxLength` bytes with every byte outside printable ASCII (0x20 to 0x7E) replaced by '?': what
     /// goes on the wire and into log lines

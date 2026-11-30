@@ -9,6 +9,8 @@
 
 #include <n2plugin.h>
 
+#include "engine/plugins/PluginComponentType.hpp"
+
 namespace N2Engine::Plugins
 {
     /// A function a plugin registered. Its address is stable for the life of the process: Lua holds it.
@@ -28,6 +30,9 @@ namespace N2Engine::Plugins
         std::filesystem::path path;
         /// In the order they were registered; unchanged once the plugin is loaded
         std::vector<PluginFunction> functions;
+        /// The component types it registered, in that order; unchanged once the plugin is loaded (its components point
+        /// at them). Each is in the ComponentRegistry under its typeName.
+        std::vector<PluginComponentType> components;
     };
 
     /**
@@ -67,6 +72,9 @@ namespace N2Engine::Plugins
 
         /// The plugin of that name, or null
         [[nodiscard]] const Plugin *Find(std::string_view name) const;
+
+        /// Every loaded plugin, in the order they loaded
+        [[nodiscard]] std::vector<const Plugin *> GetPlugins() const;
 
         PluginRegistry(const PluginRegistry &) = delete;
         PluginRegistry &operator=(const PluginRegistry &) = delete;

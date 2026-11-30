@@ -3,6 +3,10 @@
 A sample native plugin (issue #480): `sum`, `sum_squares` and `saxpy` over the `f32` buffers a script makes with
 `Buffer.New`. Reference: [`docs/scripting-lua.html#native-plugins`](../../docs/scripting-lua.html#native-plugins).
 
+It also registers a component, `n2sample.Spinner`, which turns an `angle` by `speed` degrees a second and counts the
+whole `turns`; the other fields show the remaining kinds. Add it to an object by that type name once the plugin is
+loaded. Reference: [`docs/scripting-lua.html#native-components`](../../docs/scripting-lua.html#native-components).
+
 ## Building it
 
 It needs a C compiler and `plugins/include/n2plugin.h`, nothing else of the engine:

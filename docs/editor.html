@@ -367,6 +367,8 @@
 </table>
 </div>
 
+<p id="plugin-components"><span class="badge">issue #480</span> A <a href="scripting-lua.html#native-components">native plugin&rsquo;s components</a> need no command of their own. With the plugin loaded in the host, <code>&lt;plugin&gt;.&lt;component&gt;</code> is a type like any other: listed, added and edited, its fields without a <code>container</code>; a value the component cannot take (a string over its capacity) is an <code>Error</code>. A scene opened for editing runs none of its code. Without the plugin, <code>GetEntity</code> and <code>GetComponent</code> return the saved data, the type is not listed, <code>AddComponent</code> answers "Unknown component type", and <code>SetComponentFields</code> is refused (a field is "read-only"; <code>isActive</code> "isn't registered"). Such a component can be removed, duplicated, copied and undone without losing data. The protocol carries no schema for it, so a client that shows its fields takes them from <code>values</code>. Which plugins a host loads is on <a href="scripting-lua.html#native-plugins">Native plugins</a>. Tests: <code>EditorPluginComponentTest.*</code>.</p>
+
 <h3 id="component-schema">What a type is: ComponentSchema and FieldSchema</h3>
 <pre class="lang-json"><code>{"typeName": "Light", "singleton": false,
  "defaults": {"isActive": true, "type": "Directional", "color": {"x": 1, "y": 1, "z": 1}, "intensity": 1, "range": 10, ...},

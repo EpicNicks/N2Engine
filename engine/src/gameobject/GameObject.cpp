@@ -1092,7 +1092,8 @@ GameObject::Ptr GameObject::DeserializeSelf(const json &j, ReferenceResolver *re
             const std::string typeName = compJson.at("type").get<std::string>();
             const json &data = compJson.at("data");
 
-            if (auto component = ComponentRegistry::Instance().Create(typeName, *go))
+            // A native plugin's component whose plugin isn't loaded comes back as one that keeps its data
+            if (auto component = ComponentRegistry::Instance().CreateForData(typeName, *go))
             {
                 if (resolver && data.contains("uuid"))
                 {
