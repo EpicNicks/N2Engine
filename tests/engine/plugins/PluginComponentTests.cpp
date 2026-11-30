@@ -600,6 +600,34 @@ TEST_F(PluginComponentTest, TheCallbacksFollowTheComponentsLife)
     EXPECT_TRUE(g_userSeen);
 }
 
+TEST_F(PluginComponentTest, ASceneTornDownFreesItsInstances)
+{
+    const auto attachedIn = [](Scene &scene, const char *name)
+    {
+        const GameObject::Ptr object = GameObject::Create(name);
+        PluginComponent *probe = Add(*object, "p4kinds.Probe");
+        scene.AddRootGameObject(object);
+        scene.ProcessAttachQueue();
+        return probe;
+    };
+    const std::vector<std::string> lifetime{"create", "attach", "disable", "destroy", "free"};
+
+    // Cleared, as a scene change and an unload clear it
+    const std::unique_ptr<Scene> cleared = Scene::Create("plugin-clear");
+    ASSERT_NE(attachedIn(*cleared, "Cleared"), nullptr);
+    EXPECT_EQ(g_events, (std::vector<std::string>{"create", "attach"}));
+    cleared->Clear();
+    EXPECT_EQ(g_events, lifetime);
+
+    // Dropped after it ran, without a Clear
+    g_events.clear();
+    std::unique_ptr<Scene> dropped = Scene::Create("plugin-drop");
+    ASSERT_NE(attachedIn(*dropped, "Dropped"), nullptr);
+    dropped.reset();
+    EXPECT_EQ(g_events, lifetime);
+    EXPECT_TRUE(g_userSeen);
+}
+
 TEST_F(PluginComponentTest, AComponentThatNeverAttachedRunsNothing)
 {
     // A scene opened for editing attaches nothing
