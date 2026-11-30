@@ -37,6 +37,8 @@ namespace Renderer::Vulkan
         VkExtent2D extent{0, 0};
         VkExtent2D framebuffer{0, 0}; // the framebuffer size the swapchain was made for
         uint32_t requestedImageCount = 0;
+        /// Its preTransform is not the transform the surface had: SUBOPTIMAL results are expected (DecideAfterPresent)
+        bool transformDiffers = false;
 
         bool recreatePending = false; // a resize, a vsync change or a SUBOPTIMAL / OUT_OF_DATE result
         bool minimised = false;       // the last recreate found a 0 extent: no swapchain change, nothing presented
