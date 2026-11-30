@@ -415,6 +415,8 @@ TEST_F(PluginComponentTest, ABadDescriptionIsRefusedWithTheReasonAndNothingStays
     };
     static const char *const kTwice[] = {"a", "a"};
     static char kLong[] = "123456789";
+    static const char *const kNotUtf8[] = {"Off", "\xE9t\xE9", "Auto"}; // Latin-1
+    static char kSurrogate[] = "\xED\xA0\x80";                          // U+D800
     const std::vector<std::pair<std::function<int(const n2_host *, Description &)>, std::string>> cases = {
         {[](const n2_host *host, Description &) { return host->register_component(host->context, nullptr); },
          "struct_size"},
@@ -448,6 +450,11 @@ TEST_F(PluginComponentTest, ABadDescriptionIsRefusedWithTheReasonAndNothingStays
         {edit([](Description &d) { d.fields[kName].default_value.text = {kLong, 9, 8}; }), "longer than the capacity"},
         {edit([](Description &d) { d.fields[kName].default_value.text = {nullptr, 2, 8}; }), "longer than the capacity"},
         {edit([](Description &d) { d.fields[kName].default_value.text.capacity = N2_PLUGIN_MAX_TEXT + 1; }), "4096"},
+        // Not UTF-8: a stray continuation byte, an overlong form, a surrogate
+        {edit([](Description &d) { d.fields[kRatio].tooltip = "a \x80 ratio"; }), "the tooltip is not UTF-8"},
+        {edit([](Description &d) { d.fields[kRatio].tooltip = "\xC0\xAF"; }), "the tooltip is not UTF-8"},
+        {edit([](Description &d) { d.fields[kMode].options = kNotUtf8; }), "an option is not UTF-8"},
+        {edit([](Description &d) { d.fields[kName].default_value.text = {kSurrogate, 3, 8}; }), "the default"},
         {[](const n2_host *host, Description &d)
          {
              (void)host->register_component(host->context, &d.component);
