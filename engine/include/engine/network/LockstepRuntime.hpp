@@ -257,7 +257,9 @@ namespace N2Engine::Network
      * a relay that knows identities hands it the slot its token's user played.
      *
      * Native plugins (issue #480): at construction each loaded plugin without state callbacks is named in a warning,
-     * since nothing of what it keeps is in a snapshot or a state hash (RollbackWorld covers those that have them).
+     * since nothing of what it keeps is in a snapshot or a state hash (RollbackWorld covers those that have them). The
+     * list is the process's (PluginRegistry::Loaded): the runtime reaches the world only through the host's callbacks,
+     * so a host that narrows a RollbackWorld's list (SetStatePlugins) is not warned about the plugins it left out.
      *
      * Single-threaded. The SimulationClock's tick counter is Time::GetTick(), process-wide; the runtime touches it only
      * with ownsTickCounter.
