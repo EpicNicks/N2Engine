@@ -9,12 +9,13 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {
-  archivePackage, buildKey, checkPhysics, needsConfigure, packageDesktop, packageWeb, planBuild, preparePackageDir,
+  archivePackage, buildKey, checkPhysics, checkPluginFileNames, needsConfigure, packageDesktop, packageWeb, planBuild, preparePackageDir,
   packPath, readProject, readTargetSettings, recordConfigure, resolveOptions, resolvePackFormat, runtimeFilesFor, safeName, writeMarker, PACKAGE_MARKER,
 } from './lib/build.mjs';
 import { loadDescriptors, readUserSettings, userSettingsFile, validateDescriptor } from './lib/descriptors.mjs';
 import { androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath, screenOrientation } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
+import { buildPlugins, debugRuntimeImports, importedDlls, planPlugins, pluginCmake, pluginLibraryName, pluginPlatform, readPluginList } from './lib/plugins.mjs';
 import {
   ANDROID_FOREGROUNDS, WEB_ICONS, androidIconDir, appliesIcon, centred, decodePng, effectiveIcon, encodeIco, encodePng,
   flattened, iconFile, iconResourcePath, iosIconCatalog, loadIcon, resized, webIconDir, writeAndroidIcon, writeIconResource,
@@ -1651,4 +1652,209 @@ test('icon: a build reads build.icon, and warns only about a target\'s own icon 
   const again = capture();
   assert.equal(await main(['build', '--target', 'android', '--project', projectDir, '--dry-run', '--json'], { ctx: androidProbe(), reporter: again.reporter }), 0);
   assert.ok(again.lines.some((l) => l.type === 'log' && l.text.includes('-Pn2.iconResDir=')));
+});
+
+// --- native plugins (#480; docs/scripting-lua.html#native-plugins-packaging) --------------------------------------
+
+/** A project listing `names`, each with the given files under plugins/ */
+function pluginProject(names, files = {}) {
+  return makeProject({ name: 'Plug', build: { plugins: names } }, files);
+}
+
+const targets = loadDescriptors(ENGINE_ROOT);
+
+/** The smallest PE32+ image importing these DLLs (and delay-loading those): one section, as importedDlls reads it */
+function fakeDll(imports, delayed = []) {
+  const data = Buffer.alloc(0x600);
+  data.write('MZ', 0, 'latin1');
+  data.writeUInt32LE(0x40, 0x3c);
+  data.write('PE\0\0', 0x40, 'latin1');
+  data.writeUInt16LE(1, 0x46); // sections
+  data.writeUInt16LE(240, 0x54); // the optional header's size
+  const optional = 0x58;
+  data.writeUInt16LE(0x20b, optional);
+  data.writeUInt32LE(16, optional + 108); // data directories
+  const section = optional + 240;
+  data.writeUInt32LE(0x400, section + 8);
+  data.writeUInt32LE(0x1000, section + 12);
+  data.writeUInt32LE(0x400, section + 16);
+  data.writeUInt32LE(0x200, section + 20);
+  let text = 0x1200;
+  const table = (names, address, index, entrySize, nameAt) => {
+    if (!names.length) return;
+    data.writeUInt32LE(address, optional + 112 + index * 8);
+    names.forEach((name, i) => {
+      data.writeUInt32LE(text, 0x200 + address - 0x1000 + i * entrySize + nameAt);
+      data.write(`${name}\0`, 0x200 + text - 0x1000, 'latin1');
+      text += name.length + 1;
+    });
+  };
+  table(imports, 0x1000, 1, 20, 12);
+  table(delayed, 0x1100, 13, 32, 4);
+  return data;
+}
+
+test('the plugin list: read by the engine\'s rules', () => {
+  assert.deepEqual(readPluginList({}), []);
+  assert.deepEqual(readPluginList({ build: { modules: {} } }), []);
+  assert.deepEqual(readPluginList({ build: { plugins: null } }), []);
+  assert.deepEqual(readPluginList({ build: { plugins: ['b', 'a-1_x'] } }), ['b', 'a-1_x']);
+  const bad = ['text', [1], { plugins: 'a' }, { plugins: [1] }, { plugins: ['../x'] }, { plugins: [''] }, { plugins: ['a'.repeat(65)] },
+    { plugins: ['a', 'A'] }, { plugins: Array.from({ length: 65 }, (_, i) => `p${i}`) }];
+  for (const build of bad) assert.throws(() => readPluginList({ build }), /^Error: build/, JSON.stringify(build));
+});
+
+test('plugin platforms come from target.json: desktop targets only, this machine\'s architecture when none is named', () => {
+  assert.deepEqual(pluginPlatform(targets.get('windows'), 'x64'), { system: 'windows', folder: 'windows-x86_64' });
+  assert.deepEqual(pluginPlatform(targets.get('linux'), 'x64'), { system: 'linux', folder: 'linux-x86_64' });
+  assert.deepEqual(pluginPlatform(targets.get('linux'), 'arm64'), { system: 'linux', folder: 'linux-arm64' });
+  assert.deepEqual(pluginPlatform(targets.get('macos'), 'x64'), { system: 'macos', folder: 'macos-arm64' });
+  assert.equal(pluginPlatform(targets.get('linux'), 'riscv64'), null);
+  for (const name of ['web', 'android', 'ios']) assert.equal(pluginPlatform(targets.get(name), 'x64'), null, name);
+  assert.equal(pluginLibraryName('windows', 'a-b'), 'a-b.dll');
+  assert.equal(pluginLibraryName('linux', 'a-b'), 'liba-b.so');
+  assert.equal(pluginLibraryName('macos', 'a'), 'liba.so');
+  assert.throws(() => descriptor({ package: { kind: 'desktop', from: 'bin', plugins: { system: 'plan9' } } }), /package\.plugins\.system/);
+  assert.throws(() => descriptor({ package: { kind: 'desktop', from: 'bin', plugins: { system: 'linux', arch: 'mips' } } }), /package\.plugins\.arch/);
+  assert.throws(() => descriptor({ package: { kind: 'web', from: 'bin', plugins: { system: 'linux' } } }), /desktop package/);
+});
+
+test('planning plugins: a CMakeLists.txt is built, else the prebuilt library of the platform is taken', () => {
+  const projectDir = pluginProject([], {
+    'plugins/built/CMakeLists.txt': 'x',
+    'plugins/built/bin/linux-x86_64/libbuilt.so': 'stale',
+    'plugins/ready/bin/linux-x86_64/libready.so': 'ready',
+    'plugins/windowsonly/bin/windows-x86_64/windowsonly.dll': 'dll',
+  });
+  const plan = (names) => planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor: targets.get('linux'), names, config: 'release',
+    options: { CMAKE_BUILD_TYPE: 'Release', N2ENGINE_BUILD_TESTS: 'OFF' }, treeDir: path.join(projectDir, 'tree'), jobs: 4, hostArch: 'x64' });
+  assert.deepEqual(plan([]), []);
+  const [built, ready] = plan(['built', 'ready']);
+  assert.equal(built.kind, 'build');
+  assert.equal(built.library, path.join(projectDir, 'tree', 'n2plugins', 'built', 'n2out', 'libbuilt.so'));
+  assert.deepEqual(built.configureArgs.slice(0, 6), ['-S', path.join(projectDir, 'plugins', 'built'), '-B', path.join(projectDir, 'tree', 'n2plugins', 'built'), '-G', 'Ninja']);
+  assert.deepEqual(built.buildArgs, ['--build', built.buildDir, '--config', 'Release', '-j', '4']);
+  assert.equal(ready.kind, 'prebuilt');
+  assert.equal(ready.library, path.join(projectDir, 'plugins', 'ready', 'bin', 'linux-x86_64', 'libready.so'));
+  assert.throws(() => plan(['absent']), /no plugins\/absent folder/);
+  assert.throws(() => plan(['windowsonly']), /no CMakeLists\.txt.*bin\/linux-x86_64\/libwindowsonly\.so/);
+  assert.throws(() => planPlugins({ descriptor: targets.get('web'), names: ['built'] }), /packages no native plugins for the web target/);
+});
+
+test('a plugin\'s own CMake build: the target\'s CMake settings, the plugin header, n2build\'s output folder', () => {
+  const args = (system, config, buildType) => pluginCmake({ engineRoot: '/engine', descriptor: targets.get(system),
+    platform: { system, folder: `${system}-x86_64` }, sourceDir: '/p/plugins/a', buildDir: '/t/a', outDir: '/t/a/n2out', config,
+    options: { CMAKE_BUILD_TYPE: buildType, CMAKE_C_COMPILER: 'cc-of-the-target', N2ENGINE_RENDERER_VULKAN: 'ON' } });
+  const linux = args('linux', 'debug', 'Debug').configureArgs;
+  assert.ok(linux.includes('-DCMAKE_BUILD_TYPE=Debug'));
+  assert.ok(linux.includes('-DCMAKE_C_COMPILER=cc-of-the-target'));
+  assert.ok(linux.includes('-DN2_PLUGIN_INCLUDE_DIR=/engine/plugins/include'), linux.join(' '));
+  assert.ok(linux.includes('-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=/t/a/n2out'));
+  assert.ok(linux.includes('-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=/t/a/n2out'));
+  assert.ok(!linux.some((a) => a.includes('N2ENGINE_') || a.includes('MSVC_RUNTIME')), 'the engine\'s own options stay out');
+  // Windows: never the debug runtime, and the runtime linked in as the player links it
+  const windows = args('windows', 'debug', 'Debug');
+  assert.ok(windows.configureArgs.includes('-DCMAKE_BUILD_TYPE=RelWithDebInfo'));
+  assert.ok(windows.configureArgs.includes('-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded'));
+  assert.ok(windows.configureArgs.includes('-DCMAKE_POLICY_DEFAULT_CMP0091=NEW'));
+  assert.ok(windows.buildArgs.includes('RelWithDebInfo'));
+  const toolchain = pluginCmake({ engineRoot: '/engine', descriptor: targets.get('linux'), platform: { system: 'linux' }, sourceDir: 's', buildDir: 'b',
+    outDir: 'o', config: 'release', options: {}, toolchainFile: '/private/toolchain.cmake' });
+  assert.ok(toolchain.configureArgs.includes('-DCMAKE_TOOLCHAIN_FILE=/private/toolchain.cmake'));
+  assert.ok(toolchain.configureArgs.includes('-DCMAKE_BUILD_TYPE=Release'));
+});
+
+test('a Windows library that uses the MSVC debug runtime is recognised', () => {
+  const dir = tmp('n2build-pe-');
+  const check = (name, bytes) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, bytes);
+    return debugRuntimeImports(file);
+  };
+  const both = path.join(dir, 'both.dll');
+  fs.writeFileSync(both, fakeDll(['KERNEL32.dll'], ['USER32.dll']));
+  assert.deepEqual(importedDlls(both), ['KERNEL32.dll', 'USER32.dll']);
+  assert.deepEqual(check('release.dll', fakeDll(['KERNEL32.dll', 'VCRUNTIME140.dll', 'VCRUNTIME140_1.dll', 'MSVCP140.dll', 'MSVCP140_ATOMIC_WAIT.dll',
+    'vcruntime140_threads.dll', 'api-ms-win-crt-runtime-l1-1-0.dll', 'ucrtbase.dll'])), []);
+  for (const dll of ['VCRUNTIME140D.dll', 'vcruntime140_1d.dll', 'MSVCP140D.dll', 'msvcp140_1d.dll', 'ucrtbased.dll', 'CONCRT140D.dll', 'vcomp140d.dll', 'mfc140ud.dll']) {
+    assert.deepEqual(check('debug.dll', fakeDll(['KERNEL32.dll', dll])), [dll], dll);
+  }
+  assert.deepEqual(check('delayed.dll', fakeDll(['KERNEL32.dll'], ['ucrtbased.dll'])), ['ucrtbased.dll']);
+  assert.equal(check('text.dll', Buffer.from('not a library')), null);
+  assert.equal(check('empty.dll', Buffer.alloc(0)), null);
+  assert.equal(check('short.dll', fakeDll(['KERNEL32.dll']).subarray(0, 0x100)), null);
+});
+
+test('building plugins: configure and build, the library checked; any failure fails the build', async () => {
+  const projectDir = pluginProject([], { 'plugins/a/CMakeLists.txt': 'x', 'plugins/w/bin/windows-x86_64/w.dll': 'placeholder' });
+  const treeDir = path.join(projectDir, 'tree');
+  const plans = planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor: targets.get('linux'), names: ['a'], config: 'release', options: {}, treeDir, hostArch: 'x64' });
+  const { reporter } = capture();
+  const calls = [];
+  const cmake = (makes, codes = []) => async (command, args) => {
+    calls.push([command, ...args]);
+    if (args[0] === '--build' && makes) write(plans[0].library, 'library');
+    if (args[0] === '-S') write(path.join(plans[0].buildDir, 'CMakeCache.txt'), 'cache');
+    return codes.shift() ?? 0;
+  };
+  const build = (run) => buildPlugins({ plans, cmake: 'cmake', env: {}, reporter, run });
+  assert.deepEqual(await build(cmake(true)), [{ name: 'a', file: 'liba.so', source: plans[0].library }]);
+  assert.deepEqual(calls.map((call) => call[1]), ['-S', '--build']);
+  // Again: configured already; and the library of the last run does not count
+  calls.length = 0;
+  await assert.rejects(build(cmake(false)), /made no liba\.so/);
+  assert.deepEqual(calls.map((call) => call[1]), ['--build']);
+  await assert.rejects(build(cmake(false, [1])), /'a' failed to build \(exit code 1/);
+  fs.rmSync(plans[0].buildDir, { recursive: true });
+  await assert.rejects(build(cmake(false, [2])), /could not configure the plugin 'a'/);
+
+  const windows = () => planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor: targets.get('windows'), names: ['w'], config: 'release', options: {}, treeDir });
+  const library = path.join(projectDir, 'plugins', 'w', 'bin', 'windows-x86_64', 'w.dll');
+  const never = async () => assert.fail('a prebuilt library runs nothing');
+  await assert.rejects(buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter, run: never }), /not a Windows library/);
+  fs.writeFileSync(library, fakeDll(['KERNEL32.dll', 'ucrtbased.dll']));
+  await assert.rejects(buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter, run: never }), /'w' is not packaged.*ucrtbased\.dll/);
+  fs.writeFileSync(library, fakeDll(['KERNEL32.dll']));
+  assert.deepEqual(await buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter, run: never }), [{ name: 'w', file: 'w.dll', source: library }]);
+});
+
+test('a desktop package carries the plugins beside the player and lists them; without plugins it has no list', () => {
+  const projectDir = pluginProject(['a'], { 'plugins/a/bin/windows-x86_64/a.dll': 'plugin' });
+  const tree = fakeTree({ 'n2player-files.txt': 'n2player.exe\nOpenAL32.dll\nPhysXGpu_64.dll\n', 'n2player.exe': 'exe', 'OpenAL32.dll': 'dll', 'PhysXGpu_64.dll': 'gpu' });
+  const source = path.join(projectDir, 'plugins', 'a', 'bin', 'windows-x86_64', 'a.dll');
+  const pack = (plugins, gameName = 'Tri') => {
+    const packageDir = path.join(tmp('n2build-out-'), 'Tri');
+    preparePackageDir(packageDir);
+    packageDesktop({ treeDir: tree, descriptor: descriptor(), projectDir, packageDir, gameName, platform: 'win32', plugins });
+    return packageDir;
+  };
+  const withPlugin = pack([{ name: 'a', file: 'a.dll', source }]);
+  assert.deepEqual(fs.readdirSync(withPlugin).sort(), ['OpenAL32.dll', 'Tri.exe', 'a.dll', 'game', 'n2player-files.txt']);
+  assert.equal(fs.readFileSync(path.join(withPlugin, 'n2player-files.txt'), 'utf8'), 'Tri.exe\nOpenAL32.dll\na.dll\n');
+  assert.ok(!fs.existsSync(path.join(withPlugin, 'game', 'plugins')), 'the plugins folder is not part of the game\'s files');
+  assert.deepEqual(fs.readdirSync(pack([])).sort(), ['OpenAL32.dll', 'Tri.exe', 'game']);
+  // A name another packaged file has, in any case; the runtime file left out of this package counts too
+  for (const [name, file] of [['openal32', 'openal32.dll'], ['PhysXGpu_64', 'PhysXGpu_64.dll']]) {
+    assert.throws(() => pack([{ name, file, source }]), /the name of another file of the package/, file);
+  }
+  assert.throws(() => checkPluginFileNames([{ name: 'a', file: 'a.dll' }, { name: 'A', file: 'A.dll' }], []), /another file/);
+});
+
+test('build: the plugins are in the dry run\'s plan; a target that packages none, a bad list and a missing plugin fail', async () => {
+  const ctx = () => fakeProbe({ files: ['/usr/bin/cmake', '/usr/bin/ninja', '/usr/bin/c++'], env: { HOME: tmp('n2build-home-') }, commands: { cmake: 'cmake version 3.30.0', ninja: '1.12', 'c++': 'g++ 14.2.0' } });
+  const run = async (projectDir, target) => {
+    const { reporter, lines } = capture();
+    const code = await main(['build', '--target', target, '--project', projectDir, '--dry-run', '--json'], { ctx: ctx(), reporter });
+    return { code, lines, result: lines.at(-1) };
+  };
+  const good = pluginProject(['a'], { 'plugins/a/CMakeLists.txt': 'x' });
+  const planned = await run(good, 'linux');
+  assert.equal(planned.code, 0, planned.result.error);
+  assert.ok(planned.lines.some((l) => l.type === 'log' && l.text.startsWith('plugin a: cmake -S ')));
+  assert.ok(!fs.existsSync(path.join(good, '.n2')));
+  const web = await run(good, 'web');
+  assert.equal(web.code, 1);
+  assert.match(web.result.error, /packages no native plugins for the web target/);
+  assert.match((await run(pluginProject('a'), 'linux')).result.error, /build\.plugins: not an array/);
+  assert.match((await run(pluginProject(['gone']), 'linux')).result.error, /no plugins\/gone folder/);
 });
