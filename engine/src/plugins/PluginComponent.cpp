@@ -15,6 +15,7 @@
 #include "engine/GameObject.hpp"
 #include "engine/Logger.hpp"
 #include "engine/Time.hpp"
+#include "engine/network/ReplicationCodec.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 #include "engine/serialization/ComponentRegistry.hpp"
 #include "engine/serialization/JsonLimits.hpp"
@@ -59,6 +60,35 @@ namespace N2Engine::Plugins
                 }
             }
             return true;
+        }
+
+        /// An object's replicated fields share one layout (at most kMaxReplicatedFieldsPerObject fields and
+        /// kMaxReplicatedEntryBytes at their longest, or the object replicates nothing), and a plugin may declare as
+        /// many replicated fields as that on its own: said when the type takes more than half of either
+        void WarnOfAFullLayout(const PluginComponentType &type)
+        {
+            std::size_t count = 0;
+            std::size_t bytes = 0;
+            for (const PluginField &field : type.fields)
+            {
+                if (field.info.replicated)
+                {
+                    ++count;
+                    bytes += Network::MaxEncodedBytes(field.info);
+                }
+            }
+            bytes += (count + 7) / 8;
+            if (count * 2 <= Network::kMaxReplicatedFieldsPerObject && bytes * 2 <= Network::kMaxReplicatedEntryBytes)
+            {
+                return;
+            }
+            Logger::Warn(std::format(
+                "Component type '{}' replicates {} field(s) of up to {} bytes together. An object replicates at most {} "
+                "fields of at most {} bytes in all, and nothing past that: {}",
+                type.typeName, count, bytes, Network::kMaxReplicatedFieldsPerObject, Network::kMaxReplicatedEntryBytes,
+                bytes > Network::kMaxReplicatedEntryBytes
+                    ? "an object with this component replicates nothing"
+                    : "an object with this component has little room for other replicated fields"));
         }
 
         /// What a missing component's saved value looks like
@@ -537,6 +567,7 @@ namespace N2Engine::Plugins
     {
         for (const PluginComponentType &type : plugin.components)
         {
+            WarnOfAFullLayout(type);
             ComponentRegistry::Instance().Register(
                 type.typeName,
                 [&type](GameObject &gameObject) -> std::unique_ptr<Component>
