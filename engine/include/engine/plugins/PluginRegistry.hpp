@@ -73,8 +73,8 @@ namespace N2Engine::Plugins
         /// The plugin of that name, or null
         [[nodiscard]] const Plugin *Find(std::string_view name) const;
 
-        /// Every loaded plugin, in the order they loaded
-        [[nodiscard]] std::vector<const Plugin *> GetPlugins() const;
+        /// Every loaded plugin, in the order they were loaded
+        [[nodiscard]] std::vector<const Plugin *> Loaded() const;
 
         PluginRegistry(const PluginRegistry &) = delete;
         PluginRegistry &operator=(const PluginRegistry &) = delete;

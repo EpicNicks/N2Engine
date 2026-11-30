@@ -229,7 +229,7 @@ namespace N2Engine::Network
         // The C++ RPCs: which each type declares, who may call them, their delivery and parameters
         RpcRegistry::Instance().HashInto(hash);
         // The native plugins that have components; nothing without one
-        const std::vector<const Plugins::Plugin *> plugins = Plugins::PluginRegistry::Instance().GetPlugins();
+        const std::vector<const Plugins::Plugin *> plugins = Plugins::PluginRegistry::Instance().Loaded();
         HashPluginComponents(hash, plugins);
         hash.U64(prefabs.Hash());
         hash.U64(inputLayout.Hash());
