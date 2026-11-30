@@ -825,6 +825,15 @@ jobs:
           path: external/PhysX/physx/bin
           key: physx-bin-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/PhysXLinuxHashes.cmake') }}
 
+      # The game's icon (docs/build-targets.html#icon), in this checkout only: the player reads it from the pack
+      - name: Give lua_project an icon
+        run: |
+          node -e '
+            const fs = require("fs"); const file = process.argv[1]; const p = JSON.parse(fs.readFileSync(file, "utf8"));
+            p.build = { ...p.build, icon: "res://ui/icon.png" };
+            fs.writeFileSync(file, JSON.stringify(p, null, 2));
+          ' lua_project/project.n2proj
+
       - name: n2build doctor
         run: node tools/n2build/n2build.mjs doctor --target linux --project lua_project
 
@@ -849,7 +858,10 @@ jobs:
           if grep -q "not found" ldd.txt; then echo "::error::The packaged player is missing a shared library"; exit 1; fi
 
       - name: n2build run (60 frames under Xvfb)
-        run: xvfb-run -a node tools/n2build/n2build.mjs run --target linux --project lua_project --out "$RUNNER_TEMP/package/LuaDemo" --no-build --frames 60
+        run: |
+          set -o pipefail
+          xvfb-run -a node tools/n2build/n2build.mjs run --target linux --project lua_project --out "$RUNNER_TEMP/package/LuaDemo" --no-build --frames 60 | tee run.txt
+          if grep -q "The icon res://" run.txt; then echo "::error::The player could not use the game's icon"; exit 1; fi
       # Build targets stage 11 (docs/private-targets.html): the sample private target, added from its own folder with
       # --targets-dir. Its CMake folder, platform backend and renderer come from samples/private-targets, not the engine.
       # It has no window, so no Xvfb: the run must say the platform's own renderer drew, and summarise its frames.
@@ -918,6 +930,16 @@ jobs:
             ~/emsdk/upstream/emscripten/cache/ports
           key: dawn-downloads-web-emsdk-${{ env.EMSCRIPTEN_VERSION }}-${{ hashFiles('cmake/EmdawnwebgpuPort.cmake') }}
 
+      # The game's icon (docs/build-targets.html#icon), in this checkout only
+      - name: Give lua_project an icon
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs"); const file = process.argv[1]; const p = JSON.parse(fs.readFileSync(file, "utf8"));
+            p.build = { ...p.build, icon: "res://ui/icon.png" };
+            fs.writeFileSync(file, JSON.stringify(p, null, 2));
+          ' lua_project/project.n2proj
+
       - name: n2build doctor
         shell: bash
         run: node tools/n2build/n2build.mjs doctor --target ${{ matrix.target }} --project lua_project
@@ -938,7 +960,18 @@ jobs:
             test -f "$pkg/OpenAL32.dll"
             # The game: a pack beside the player once packs are in (stage 4), the folder before
             test -f "$pkg/game.n2pack" || test -d "$pkg/game"
+            # The icon is in the executable: the .ico's first picture, byte for byte, as a resource holds it
+            ico="$(ls "$RUNNER_TEMP"/n2build/*/n2icon/app.ico)"
+            node -e '
+              const fs = require("fs"); const [ico, exe] = process.argv.slice(1).map((f) => fs.readFileSync(f));
+              const first = ico.subarray(ico.readUInt32LE(18), ico.readUInt32LE(18) + ico.readUInt32LE(14));
+              if (!exe.includes(first)) { console.log("::error::The executable does not hold the icon"); process.exit(1); }
+            ' "$ico" "$pkg/lua_project.exe"
           else
+            for icon in favicon.png apple-touch-icon.png icon-192.png; do
+              test -f "$pkg/$icon"
+              grep -q "href=\"$icon\"" "$pkg/index.html"
+            done
             test -f "$pkg/index.html"
             test -f "$pkg/index.wasm"
             # The marker never holds local paths: the folder is uploaded as it is
@@ -1017,6 +1050,7 @@ jobs:
             const fs = require("fs"); const file = process.argv[1];
             const p = JSON.parse(fs.readFileSync(file, "utf8"));
             p.build = p.build ?? {}; p.build.targets = p.build.targets ?? {};
+            p.build.icon = "res://ui/icon.png";
             p.build.targets.android = { ...(p.build.targets.android ?? {}), appId: "com.n2engine.luademo", abis: ["x86_64"] };
             fs.writeFileSync(file, JSON.stringify(p, null, 2));
           ' "$RUNNER_TEMP/lua_project/project.n2proj"
@@ -1037,6 +1071,12 @@ jobs:
           grep -q " assets/game.n2pack$" apk.txt
           grep -q " lib/x86_64/libn2game.so$" apk.txt
           grep -q " lib/x86_64/libc++_shared.so$" apk.txt
+          # The launcher icon n2build wrote from build.icon is the application's
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          "${tools}aapt2" dump resources "$apk" > resources.txt
+          grep -q "mipmap/n2_icon_foreground" resources.txt
+          "${tools}aapt2" dump badging "$apk" | tee badging.txt
+          grep -Eq "^application: .*icon='[^']+'" badging.txt
 
       # Stage 12: the same game with the Vulkan renderer built in (build.targets.android.renderer "vulkan"); on the
       # emulator it draws with Vulkan when the emulator offers a Vulkan device, else with the software renderer. The log
@@ -1248,6 +1288,15 @@ jobs:
           ls MoltenVK/MoltenVK/static/MoltenVK.xcframework
           echo "N2_MOLTENVK_IOS=$RUNNER_TEMP/moltenvk/MoltenVK/MoltenVK" >> "$GITHUB_ENV"
 
+      # The game's icon (docs/build-targets.html#icon), in this checkout only
+      - name: Give lua_project an icon
+        run: |
+          node -e '
+            const fs = require("fs"); const file = process.argv[1]; const p = JSON.parse(fs.readFileSync(file, "utf8"));
+            p.build = { ...p.build, icon: "res://ui/icon.png" };
+            fs.writeFileSync(file, JSON.stringify(p, null, 2));
+          ' lua_project/project.n2proj
+
       - name: n2build doctor
         run: node tools/n2build/n2build.mjs doctor --target ${{ matrix.target }} --project lua_project
 
@@ -1264,6 +1313,9 @@ jobs:
             test -f "$app/game.n2pack"
             plutil -p "$app/Info.plist" | tee plist.txt
             grep -q '"CFBundleIdentifier" => "com.n2engine.lua_project"' plist.txt
+            # Xcode compiled the asset catalog and named the icon
+            test -f "$app/Assets.car"
+            grep -q '"CFBundleIconName" => "AppIcon"' plist.txt
           else
             test -x "$pkg/lua_project"
             test -f "$pkg/game.n2pack"
@@ -1289,6 +1341,8 @@ jobs:
           grep -q "@executable_path/libMoltenVK.dylib" otool.txt
           "$pkg/lua_project" --console-log --renderer vulkan --frames 60 | tee vk.txt
           grep -q "Using Vulkan renderer" vk.txt
+          # A window run gives the Dock the game's icon
+          if grep -q "The icon res://" vk.txt; then echo "::error::The player could not use the game's icon"; exit 1; fi
 
       - name: Run in the simulator (first frame and a frame rate)
         if: matrix.target == 'ios'

@@ -1,7 +1,10 @@
 // Finishes the web package folder after emcc has linked it (the web-package target runs this).
 // Usage: node scripts/web-package-finalize.mjs <package folder> --loader <n2-loader.js> --profile dev|size|speed [--precompress]
+//        [--late-packs <list.json>] [--icon-dir <folder>]
 //
 //   * copies the loader (web/n2-loader.js) next to index.html
+//   * with --icon-dir (the game's icon, tools/n2build): copies its PNGs into the package and links them from the page; an
+//     earlier build's icons and links are removed either way
 //   * versions the page's script tags: index.js?v=<hash> and n2-loader.js?v=<hash> (first 12 hex digits of sha256)
 //   * with --precompress: writes index.<ext>.br and index.<ext>.gz next to each compressible file (the plain files stay:
 //     the package works on a host that does neither); stale .br/.gz files are removed first either way
@@ -24,8 +27,15 @@ const loader = option('--loader');
 const profile = option('--profile') ?? 'dev';
 const precompress = args.includes('--precompress');
 const latePacksFile = option('--late-packs');
+const iconDir = option('--icon-dir');
+// The names tools/n2build/lib/icon.mjs writes (WEB_ICONS) and how the page links each
+const icons = [
+  { name: 'favicon.png', rel: 'icon', sizes: '32x32' },
+  { name: 'apple-touch-icon.png', rel: 'apple-touch-icon', sizes: '180x180' },
+  { name: 'icon-192.png', rel: 'icon', sizes: '192x192' },
+];
 if (!fs.existsSync(dir) || !loader || !fs.existsSync(loader)) {
-  console.error('usage: web-package-finalize.mjs <package folder> --loader <n2-loader.js> [--profile dev|size|speed] [--precompress]');
+  console.error('usage: web-package-finalize.mjs <package folder> --loader <n2-loader.js> [--profile dev|size|speed] [--precompress] [--late-packs <list.json>] [--icon-dir <folder>]');
   process.exit(2);
 }
 
@@ -60,6 +70,28 @@ for (const script of ['index.js', 'n2-loader.js']) {
     process.exit(1);
   }
   page = page.replace(tag, `$1"${script}?v=${version}"`);
+}
+
+// The icons: index.html is only rewritten by a relink, but this runs on every build, so the last run's files and links go
+// first. The links carry data-n2-icon (minifying drops comments, so no comment can mark them)
+for (const { name } of icons) fs.rmSync(path.join(dir, name), { force: true });
+page = page.replace(/<link\b[^>]*\bdata-n2-icon\b[^>]*>/g, '');
+if (iconDir) {
+  const links = icons.map(({ name, rel, sizes }) => {
+    const source = path.join(iconDir, name);
+    if (!fs.existsSync(source)) {
+      console.error(`web-package-finalize: --icon-dir ${iconDir} has no ${name}`);
+      process.exit(1);
+    }
+    fs.copyFileSync(source, path.join(dir, name));
+    return `<link rel="${rel}" sizes="${sizes}" href="${name}" data-n2-icon>`;
+  });
+  // After the title, which every page has (a minifier may drop </head>)
+  if (!page.includes('</title>')) {
+    console.error('web-package-finalize: index.html has no </title> to link the icons after');
+    process.exit(1);
+  }
+  page = page.replace('</title>', () => `</title>${links.join('')}`);
 }
 fs.writeFileSync(pagePath, page);
 

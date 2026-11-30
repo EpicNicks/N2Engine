@@ -108,7 +108,9 @@ TEST_F(EditorShaderStateTest, TheHostSaysItTakesShaderState)
 {
     const std::vector<std::string> capabilities = EditorServer::Capabilities();
     EXPECT_NE(std::ranges::find(capabilities, "shaderState"), capabilities.end());
-    EXPECT_EQ(ProtocolVersion, "1.35.0");
+    const auto version = ParseProtocolVersion(ProtocolVersion);
+    ASSERT_TRUE(version);
+    EXPECT_TRUE(version->majorVersion > 1 || version->minorVersion >= 35) << ProtocolVersion;
 }
 
 TEST_F(EditorShaderStateTest, AWrongShaderStateIsRefusedAndChangesNothing)

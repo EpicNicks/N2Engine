@@ -27,7 +27,7 @@ namespace N2Engine::IO
      *                   points), each once. Neither key: every direction
      *     renderer      "auto", "software", "opengl", "vulkan" or "webgpu"
      *     config        the default configuration: "debug" or "release"
-     *     icon          a res:// path to a .png inside the assets folder
+     *     icon          a res:// path to a .png inside the assets folder, over the project's build.icon
      *     modules       the engine modules for this target, over build.modules (the same keys and values)
      *     signing       {"profile": "<name>"}: the NAME of a signing profile kept in the user's own settings, never the
      *                   key, certificate or password itself
@@ -48,6 +48,14 @@ namespace N2Engine::IO
 
         /// Whether text is a target name: a lowercase letter, then lowercase letters, digits and '-', at most 32
         [[nodiscard]] bool IsTargetName(std::string_view text);
+
+        /// Whether text is an icon setting: res://, then a path inside the assets folder (no empty or ".." segment, no
+        /// backslash) ending in .png (any case), at most 512 characters
+        [[nodiscard]] bool IsIconPath(std::string_view text);
+
+        /// The icon the project's game takes on a target (docs/build-targets.html#icon): build.targets.<target>.icon, else
+        /// build.icon. Empty when neither is set, or the one that stands is not an icon setting
+        [[nodiscard]] std::string IconOf(const ProjectFile &project, std::string_view target);
 
         /// Every rule above: an error naming the key at fault ("build.targets.android.version: ...")
         [[nodiscard]] std::expected<void, std::string> Validate(const nlohmann::json &targets);

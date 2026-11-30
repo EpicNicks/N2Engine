@@ -14,6 +14,7 @@ import path from 'node:path';
 
 import { buildKey, safeName } from './build.mjs';
 import { PACK_EXTENSION } from './cook.mjs';
+import { androidIconDir } from './icon.mjs';
 import { allowedDirections } from './orientations.mjs';
 import { BuildError } from './report.mjs';
 import { cmdSafe, commandInvocation } from './toolchains.mjs';
@@ -97,7 +98,7 @@ export function propertiesPath(file) {
  * Every path and argument of an Android build. info is checkToolchains' (androidSdk, androidNdk, gradle); cmakeDir is
  * the folder holding bin/cmake of a CMake 3.25 or newer (the SDK's own CMake 3.22 is too old for the engine).
  */
-export function planAndroid({ engineRoot, projectDir, descriptor, config, modules, settings, info, cmakeDir, buildRoot, outDir, gameName, signingProfile = null, strictFp = null }) {
+export function planAndroid({ engineRoot, projectDir, descriptor, config, modules, settings, info, cmakeDir, buildRoot, outDir, gameName, signingProfile = null, strictFp = null, icon = false }) {
   if (!['debug', 'release'].includes(config)) throw new BuildError(`The android target builds debug or release, not '${config}'`);
   const android = androidSettings(settings ?? {}, gameName);
   const options = { ...descriptor.cmake.options, ...descriptor.cmake.configs[config] };
@@ -118,6 +119,8 @@ export function planAndroid({ engineRoot, projectDir, descriptor, config, module
     orientations: android.orientations.join(','),
     abis: android.abis.join(','),
     assetsDir,
+    // The launcher icon's resources (lib/icon.mjs writeAndroidIcon); left out without an icon
+    ...(icon ? { iconResDir: androidIconDir(treeDir) } : {}),
     nativeBuildDir: path.join(treeDir, 'native'),
     ndkVersion: info?.androidNdk ?? descriptor.pins?.['android-ndk'] ?? '',
     cmakeBuildType: options.CMAKE_BUILD_TYPE ?? (config === 'debug' ? 'Debug' : 'Release'),

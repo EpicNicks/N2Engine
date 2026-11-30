@@ -576,7 +576,7 @@ namespace N2Engine::Editor::Protocol
 
     struct SetBuildSettingsCmd
     {
-        /// A JSON merge patch (RFC 7386) for the project's build-wide settings; only strictFp (bool, or null for auto) (since 1.30.0)
+        /// A JSON merge patch (RFC 7386) for the project's build-wide settings; strictFp (bool, or null for auto; since 1.30.0) and icon (a res:// .png path, or null; since 1.36.0)
         nlohmann::json settings;
 
         static SetBuildSettingsCmd Deserialize(BufferReader &r)

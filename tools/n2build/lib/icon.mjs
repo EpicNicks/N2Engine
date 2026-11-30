@@ -1,7 +1,11 @@
-// A desktop build's icon (build.targets.<target>.icon, a res:// .png; docs/build-targets.html#icon). Windows takes it as a
-// resource of the executable, so n2build turns the PNG into an .ico of the usual sizes and a one-line .rc naming it
-// GLFW_ICON: Explorer shows it for the file, and GLFW gives it to the window (title bar and taskbar). No image library:
-// the PNG is read here with node's zlib.
+// The game's icon (docs/build-targets.html#icon): build.icon, a res:// .png, or a target's own build.targets.<target>.icon
+// over it. n2build turns it into what each platform takes, in the build tree's n2icon folder:
+//   windows         app.ico and a one-line app.rc naming it GLFW_ICON, compiled into the executable
+//   android         an adaptive launcher icon's resources (res/mipmap-*)
+//   ios             an asset catalog with the AppIcon set
+//   web             the page's PNGs, which scripts/web-package-finalize.mjs puts in the package
+//   linux, macos    nothing: the player reads the PNG from the game's own files and gives it to the window or the Dock
+// No image library: the PNG is read and written here with node's zlib.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,13 +14,42 @@ import zlib from 'node:zlib';
 import { BuildError } from './report.mjs';
 
 export const ICON_SIZES = [16, 24, 32, 48, 64, 128, 256];
+/** The pixels an icon needs to look sharp everywhere a target shows it */
+const SHARP_PIXELS = { windows: 256, linux: 256, macos: 512, android: 432, ios: 1024, web: 192 };
+/** Android's launcher icon layers, 108dp a side, by density */
+export const ANDROID_FOREGROUNDS = { mdpi: 108, hdpi: 162, xhdpi: 216, xxhdpi: 324, xxxhdpi: 432 };
+/** The part of the 108dp layer every launcher mask keeps: the picture is drawn this wide */
+const ANDROID_CONTENT_DP = 66;
+export const IOS_ICON_PIXELS = 1024;
+/** The web package's icon files (scripts/web-package-finalize.mjs takes the same names) */
+export const WEB_ICONS = [
+  { name: 'favicon.png', size: 32, opaque: false },
+  { name: 'apple-touch-icon.png', size: 180, opaque: true },
+  { name: 'icon-192.png', size: 192, opaque: false },
+];
 export const MAX_ICON_PIXELS = 4096;
 const MAX_ICON_BYTES = 32 * 1024 * 1024;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/** The file a project's icon setting names: a .png inside the assets folder. Throws a BuildError saying what is wrong. */
-export function iconFile(projectDir, icon) {
-  const where = 'build.targets.<target>.icon';
+/**
+ * The icon a target's build takes: build.targets.<target>.icon, else build.icon, else null. {value, key, own}: key names
+ * the setting for messages, own whether it is the target's. The value is unchecked (iconFile checks it).
+ */
+export function effectiveIcon(project, settings, target) {
+  if (settings?.icon !== undefined && settings.icon !== null) return { value: settings.icon, key: `build.targets.${target}.icon`, own: true };
+  const shared = project?.build?.icon;
+  return shared === undefined || shared === null ? null : { value: shared, key: 'build.icon', own: false };
+}
+
+/** Whether n2build and the players put an icon on this target's builds (a private target's own platform may not) */
+export function appliesIcon(descriptor) {
+  const kind = descriptor.package.kind;
+  if (kind === 'desktop') return ['windows', 'linux', 'macos'].includes(descriptor.name);
+  return ['android', 'ios', 'web'].includes(kind);
+}
+
+/** The file an icon setting names: a .png inside the assets folder. Throws a BuildError saying what is wrong. */
+export function iconFile(projectDir, icon, where = 'build.icon') {
   if (typeof icon !== 'string' || !icon.startsWith('res://') || !icon.toLowerCase().endsWith('.png')) {
     throw new BuildError(`${where} must be a res:// path to a .png inside the assets folder`);
   }
@@ -196,8 +229,8 @@ function crc32(data) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/** An RGBA image as a PNG */
-export function encodePng({ width, height, rgba }) {
+/** An RGBA image as a PNG; opaque: as RGB, with no alpha channel (flattened images only) */
+export function encodePng({ width, height, rgba }, { opaque = false } = {}) {
   const chunk = (type, body) => {
     const out = Buffer.alloc(12 + body.length);
     out.writeUInt32BE(body.length, 0);
@@ -209,9 +242,13 @@ export function encodePng({ width, height, rgba }) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
-  header.set([8, 6, 0, 0, 0], 8);
-  const rows = Buffer.alloc((width * 4 + 1) * height);
-  for (let y = 0; y < height; ++y) rgba.copy(rows, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
+  header.set([8, opaque ? 2 : 6, 0, 0, 0], 8);
+  const channels = opaque ? 3 : 4;
+  const stride = width * channels + 1;
+  const rows = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; ++y) {
+    for (let x = 0; x < width; ++x) rgba.copy(rows, y * stride + 1 + x * channels, (y * width + x) * 4, (y * width + x) * 4 + channels);
+  }
   return Buffer.concat([PNG_SIGNATURE, chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 
@@ -262,43 +299,130 @@ export function encodeIco(image) {
   return Buffer.concat([directory, ...entries.map((e) => e.data)]);
 }
 
-/** The project's icon read and checked: {file, image (square), warnings} */
-export function loadIcon(projectDir, icon) {
-  const file = iconFile(projectDir, icon);
-  if (fs.statSync(file).size > MAX_ICON_BYTES) throw new BuildError(`${icon} is over ${MAX_ICON_BYTES} bytes`);
+/** The image over an opaque white background (an iOS or home-screen icon may not be see-through) */
+export function flattened({ width, height, rgba }) {
+  const out = Buffer.alloc(rgba.length);
+  for (let i = 0; i < rgba.length; i += 4) {
+    const alpha = rgba[i + 3] / 255;
+    for (let c = 0; c < 3; ++c) out[i + c] = Math.round(rgba[i + c] * alpha + 255 * (1 - alpha));
+    out[i + 3] = 255;
+  }
+  return { width, height, rgba: out };
+}
+
+/** A square image drawn content pixels wide in the middle of a transparent canvas x canvas square */
+export function centred(image, canvas, content) {
+  const scaled = resized(image, content);
+  const out = Buffer.alloc(canvas * canvas * 4);
+  const at = (canvas - content) >> 1;
+  for (let row = 0; row < content; ++row) {
+    scaled.rgba.copy(out, ((row + at) * canvas + at) * 4, row * content * 4, (row + 1) * content * 4);
+  }
+  return { width: canvas, height: canvas, rgba: out };
+}
+
+/**
+ * The icon read and checked: {file, image (square), warnings}. where names the setting in messages; target is the build's,
+ * for the size it wants
+ */
+export function loadIcon(projectDir, icon, { where = 'build.icon', target = 'windows' } = {}) {
+  const file = iconFile(projectDir, icon, where);
+  if (fs.statSync(file).size > MAX_ICON_BYTES) throw new BuildError(`${where}: ${icon} is over ${MAX_ICON_BYTES} bytes`);
   let source;
   try {
     source = decodePng(fs.readFileSync(file));
   } catch (error) {
-    throw new BuildError(`${icon}: ${error.message}`);
+    throw new BuildError(`${where}: ${icon}: ${error.message}`);
   }
   const warnings = [];
   if (source.width !== source.height) warnings.push(`The icon ${icon} is ${source.width}x${source.height}: it is centred on a transparent square`);
   const image = squared(source);
-  if (image.width < 256) warnings.push(`The icon ${icon} is ${image.width} pixels: 256 or more looks sharp at every size Windows shows`);
+  const sharp = SHARP_PIXELS[target] ?? 256;
+  if (image.width < sharp) warnings.push(`The icon ${icon} is ${image.width} pixels: ${sharp} or more looks sharp on ${target}`);
   return { file, image, warnings };
 }
 
-/** Where a build tree keeps its icon resource */
-export function iconResourcePath(treeDir) {
-  return path.join(treeDir, 'n2icon', 'app.rc');
+/** Where a build tree keeps what n2build makes of the icon */
+export function iconTreeDir(treeDir) {
+  return path.join(treeDir, 'n2icon');
 }
 
-function writeIfChanged(file, data) {
+/** Where a build tree keeps its icon resource (windows) */
+export function iconResourcePath(treeDir) {
+  return path.join(iconTreeDir(treeDir), 'app.rc');
+}
+
+export const androidIconDir = (treeDir) => path.join(iconTreeDir(treeDir), 'res');
+export const iosIconCatalog = (treeDir) => path.join(iconTreeDir(treeDir), 'Assets.xcassets');
+export const webIconDir = (treeDir) => path.join(iconTreeDir(treeDir), 'web');
+
+// Unchanged files are left alone, so a build tool that goes by timestamps redoes nothing for nothing
+function writeIfChanged(file, content) {
+  const data = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
   if (fs.existsSync(file) && fs.readFileSync(file).equals(data)) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, data);
 }
 
 /**
  * Writes the tree's app.ico and app.rc. The .rc carries the icon's hash, so a new picture under the same name is
- * compiled again; unchanged files are left alone, so nothing is relinked for nothing.
+ * compiled again.
  */
 export function writeIconResource(treeDir, image) {
   const rc = iconResourcePath(treeDir);
-  fs.mkdirSync(path.dirname(rc), { recursive: true });
   const ico = encodeIco(image);
   writeIfChanged(path.join(path.dirname(rc), 'app.ico'), ico);
   const hash = crypto.createHash('sha256').update(ico).digest('hex');
-  writeIfChanged(rc, Buffer.from(`// Written by n2build from the project's icon (${hash})\nGLFW_ICON ICON "app.ico"\n`, 'utf8'));
+  writeIfChanged(rc, `// Written by n2build from the project's icon (${hash})\nGLFW_ICON ICON "app.ico"\n`);
   return rc;
+}
+
+/**
+ * Android's launcher icon, @mipmap/n2_icon: an adaptive icon (every device the player runs on, Android 8 or newer, takes
+ * one) of the picture on white. Written only when the project has an icon; the folder of a dropped one is removed.
+ */
+export function writeAndroidIcon(treeDir, image) {
+  const dir = androidIconDir(treeDir);
+  if (!image) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    return null;
+  }
+  for (const [density, size] of Object.entries(ANDROID_FOREGROUNDS)) {
+    const layer = centred(image, size, Math.round((size * ANDROID_CONTENT_DP) / 108));
+    writeIfChanged(path.join(dir, `mipmap-${density}`, 'n2_icon_foreground.png'), encodePng(layer));
+  }
+  writeIfChanged(path.join(dir, 'mipmap-anydpi-v26', 'n2_icon.xml'), [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<!-- Written by n2build from the project\'s icon -->',
+    '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">',
+    '    <background android:drawable="@android:color/white" />',
+    '    <foreground android:drawable="@mipmap/n2_icon_foreground" />',
+    '</adaptive-icon>',
+    '',
+  ].join('\n'));
+  return dir;
+}
+
+/** iOS's asset catalog with one 1024 pixel AppIcon, which Xcode scales to every size; opaque, as app icons must be */
+export function writeIosIcon(treeDir, image) {
+  const catalog = iosIconCatalog(treeDir);
+  const info = { author: 'xcode', version: 1 };
+  const set = path.join(catalog, 'AppIcon.appiconset');
+  const scaled = image.width === IOS_ICON_PIXELS ? image : resized(image, IOS_ICON_PIXELS);
+  writeIfChanged(path.join(catalog, 'Contents.json'), `${JSON.stringify({ info }, null, 2)}\n`);
+  writeIfChanged(path.join(set, 'icon-1024.png'), encodePng(flattened(scaled), { opaque: true }));
+  writeIfChanged(path.join(set, 'Contents.json'), `${JSON.stringify({
+    images: [{ filename: 'icon-1024.png', idiom: 'universal', platform: 'ios', size: '1024x1024' }], info,
+  }, null, 2)}\n`);
+  return catalog;
+}
+
+/** The web page's icons, for web-package-finalize to copy into the package */
+export function writeWebIcons(treeDir, image) {
+  const dir = webIconDir(treeDir);
+  for (const { name, size, opaque } of WEB_ICONS) {
+    const scaled = size === image.width ? image : resized(image, size);
+    writeIfChanged(path.join(dir, name), encodePng(opaque ? flattened(scaled) : scaled, { opaque }));
+  }
+  return dir;
 }

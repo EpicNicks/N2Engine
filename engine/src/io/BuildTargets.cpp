@@ -154,41 +154,6 @@ namespace N2Engine::IO::BuildTargets
             return characters <= 64;
         }
 
-        /// res://, then a path inside the assets folder (no empty or ".." segment, no backslash) ending in .png (any case)
-        bool IsIconPath(const std::string_view text)
-        {
-            constexpr std::string_view prefix = "res://";
-            if (!text.starts_with(prefix) || text.size() > 512 || text.find('\\') != std::string_view::npos)
-            {
-                return false;
-            }
-            const std::string_view rest = text.substr(prefix.size());
-            std::size_t start = 0;
-            while (start <= rest.size())
-            {
-                const std::size_t end = std::min(rest.find('/', start), rest.size());
-                const std::string_view segment = rest.substr(start, end - start);
-                if (segment.empty() || segment == "..")
-                {
-                    return false;
-                }
-                start = end + 1;
-            }
-            // A file name before the extension, and .png in any case
-            const std::size_t lastSlash = rest.rfind('/');
-            const std::string_view fileName = lastSlash == std::string_view::npos ? rest : rest.substr(lastSlash + 1);
-            if (fileName.size() <= 4)
-            {
-                return false;
-            }
-            std::string extension(fileName.substr(fileName.size() - 4));
-            for (char &c : extension)
-            {
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            }
-            return extension == ".png";
-        }
-
         bool IsProfileName(const std::string_view text)
         {
             if (text.empty() || text.size() > 64 || !(IsLetter(text.front()) || IsDigit(text.front())))
@@ -357,6 +322,68 @@ namespace N2Engine::IO::BuildTargets
             return false;
         }
         return std::ranges::all_of(text, [](const char c) { return (c >= 'a' && c <= 'z') || IsDigit(c) || c == '-'; });
+    }
+
+    bool IsIconPath(const std::string_view text)
+    {
+        constexpr std::string_view prefix = "res://";
+        if (!text.starts_with(prefix) || text.size() > 512 || text.find('\\') != std::string_view::npos)
+        {
+            return false;
+        }
+        const std::string_view rest = text.substr(prefix.size());
+        std::size_t start = 0;
+        while (start <= rest.size())
+        {
+            const std::size_t end = std::min(rest.find('/', start), rest.size());
+            const std::string_view segment = rest.substr(start, end - start);
+            if (segment.empty() || segment == "..")
+            {
+                return false;
+            }
+            start = end + 1;
+        }
+        // A file name before the extension, and .png in any case
+        const std::size_t lastSlash = rest.rfind('/');
+        const std::string_view fileName = lastSlash == std::string_view::npos ? rest : rest.substr(lastSlash + 1);
+        if (fileName.size() <= 4)
+        {
+            return false;
+        }
+        std::string extension(fileName.substr(fileName.size() - 4));
+        for (char &c : extension)
+        {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return extension == ".png";
+    }
+
+    std::string IconOf(const ProjectFile &project, const std::string_view target)
+    {
+        const auto valid = [](const json &value) {
+            return value.is_string() && IsIconPath(value.get_ref<const std::string &>())
+                       ? value.get<std::string>()
+                       : std::string{};
+        };
+        const json targets = Of(project);
+        if (targets.is_object())
+        {
+            if (const auto settings = targets.find(target); settings != targets.end() && settings->is_object())
+            {
+                // The target's own icon stands, even a mistaken one: tools/n2build refuses that build
+                if (const auto icon = settings->find("icon"); icon != settings->end() && !icon->is_null())
+                {
+                    return valid(*icon);
+                }
+            }
+        }
+        const auto build = project.unknownKeys.find("build");
+        if (build == project.unknownKeys.end() || !build->is_object())
+        {
+            return {};
+        }
+        const auto icon = build->find("icon");
+        return icon == build->end() ? std::string{} : valid(*icon);
     }
 
     std::expected<void, std::string> Validate(const json &targets)

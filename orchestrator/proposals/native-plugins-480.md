@@ -103,7 +103,7 @@ it arrives as appended host functions.
 |---|---|---|
 | P1 | the header, the loader, Lua function registration, `Buffer`, a sample plugin, a Lua-against-plugin benchmark | the sample loads and is called from Lua on Windows and Linux; a wrong version and a missing entry point give clear errors |
 | P2 | `build.plugins`, players load them, n2build builds and packages | a packaged Windows and Linux game runs its plugin; a project without plugins is unchanged |
-| P3 | editor host `--allow-plugins` and the gate; protocol 1.36.0; the frontend prompt | without the flag nothing loads and the editor says why |
+| P3 | editor host `--allow-plugins` and the gate; protocol 1.37.0 (1.36.0 went to build.icon); the frontend prompt | without the flag nothing loads and the editor says why |
 | P4 | native components | save, load, inspect and replicate; a missing plugin loses no data |
 | P5 | Android `.so`, static linking for web and iOS | the sample runs under the web and Android CI jobs |
 | P6 | rollback hooks | a rollback test with a stateful plugin |

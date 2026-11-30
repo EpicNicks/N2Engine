@@ -5,6 +5,8 @@
 #   N2ENGINE_IOS_BUNDLE_ID    build.targets.ios.appId (com.n2engine.game by default)
 #   N2ENGINE_IOS_NAME         the name under the icon (build.targets.ios.displayName, else the project's name)
 #   N2ENGINE_IOS_VERSION, N2ENGINE_IOS_BUILD   CFBundleShortVersionString and CFBundleVersion
+#   N2ENGINE_IOS_ICON_ASSETS  the asset catalog holding the AppIcon set (n2build writes it from the project's icon);
+#                             empty: no icon
 #   N2ENGINE_IOS_ORIENTATIONS the directions allowed, separated by commas (build.targets.ios.orientations): portrait,
 #                             landscape-left, portrait-upside-down, landscape-right (where the top of the device points)
 set(N2ENGINE_IOS_PACK "" CACHE FILEPATH "The game's pack, put in the app bundle as game.n2pack")
@@ -42,12 +44,22 @@ if(N2ENGINE_IOS_PACK)
     set(_n2_ios_resources "${CMAKE_CURRENT_BINARY_DIR}/bundle/game.n2pack")
 endif()
 
+set(N2ENGINE_IOS_ICON_ASSETS "" CACHE PATH "The asset catalog with the app's icon (AppIcon); empty: no icon")
+if(N2ENGINE_IOS_ICON_ASSETS)
+    if(NOT IS_DIRECTORY "${N2ENGINE_IOS_ICON_ASSETS}")
+        message(FATAL_ERROR "N2ENGINE_IOS_ICON_ASSETS names a folder that does not exist: ${N2ENGINE_IOS_ICON_ASSETS}")
+    endif()
+    list(APPEND _n2_ios_resources "${N2ENGINE_IOS_ICON_ASSETS}")
+endif()
+
 add_executable(n2ios MACOSX_BUNDLE
     src/IosMain.mm
     src/IosHost.hpp
     ${_n2_ios_resources}
 )
-set_source_files_properties(${_n2_ios_resources} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+if(_n2_ios_resources)
+    set_source_files_properties(${_n2_ios_resources} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+endif()
 target_include_directories(n2ios PRIVATE src)
 target_link_libraries(n2ios PRIVATE
     engine
@@ -74,4 +86,8 @@ set_target_properties(n2ios PROPERTIES
     XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC "YES"
 )
 target_compile_options(n2ios PRIVATE -fobjc-arc)
+if(N2ENGINE_IOS_ICON_ASSETS)
+    # Xcode compiles the catalog into the app and writes the icon's keys into its Info.plist
+    set_target_properties(n2ios PROPERTIES XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME "AppIcon")
+endif()
 n2_check_project_modules(n2ios)
