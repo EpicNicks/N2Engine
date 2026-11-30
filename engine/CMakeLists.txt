@@ -152,7 +152,8 @@ add_library(engine STATIC
     ${ENGINE_SOURCES}
 )
 
-# macOS: the Dock icon is Cocoa's (the root CMakeLists.txt enables Objective-C++ there)
+# macOS: the Dock icon is Cocoa's. OBJCXX is not enabled as a language: that would make CMake compile GLFW's .m files as
+# Objective-C++, which they are not. The .mm file is a C++ source to CMake, and the compiler reads it by its extension
 if (APPLE AND NOT N2ENGINE_NO_GLFW)
     target_sources(engine PRIVATE src/platform/MacDockIcon.mm)
     set_source_files_properties(src/platform/MacDockIcon.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
