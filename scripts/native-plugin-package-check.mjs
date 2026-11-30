@@ -6,6 +6,7 @@
 // --project is changed while this runs (build.plugins, plugins/n2sample, assets/scene.lua) and put back afterwards.
 // Giving the folder and --build-dir of a build made before reuses its tree, so the engine is not compiled again.
 //
+//   0. Without --allow-plugins, n2build refuses to build the project.
 //   1. The plugin is built from its sources; the package holds the library and lists it; the packaged game calls it.
 //   2. The build tree's player, given the project folder, loads it from plugins/n2sample/bin/<system>-<arch>/ only.
 //   3. Without sources, that prebuilt library is packaged, with the game as a folder; the game calls it.
@@ -63,7 +64,7 @@ function run(command, args, { cwd, env = process.env } = {}) {
 /** n2build build into `folder`; the result's status and output */
 function n2build(folder, ...extra) {
   return run(process.execPath, [path.join(root, 'tools', 'n2build', 'n2build.mjs'), 'build', '--target', options.target, '--project', project,
-    '--build-dir', buildDir, '--out', folder, ...extra]);
+    '--build-dir', buildDir, '--out', folder, '--allow-plugins', ...extra]);
 }
 
 /** The game, headless, started from a folder that is neither the package nor the project */
@@ -97,6 +98,12 @@ try {
   fs.writeFileSync(sceneFile, SCENE);
   fs.mkdirSync(plugin, { recursive: true });
   for (const part of ['CMakeLists.txt', 'src']) fs.cpSync(path.join(root, 'samples', 'native-plugin', part), path.join(plugin, part), { recursive: true });
+
+  console.log('== 0. not built without --allow-plugins');
+  const refusedConsent = run(process.execPath, [path.join(root, 'tools', 'n2build', 'n2build.mjs'), 'build', '--target', options.target, '--project', project,
+    '--build-dir', buildDir, '--out', path.join(out, 'refused')]);
+  assert.equal(refusedConsent.status, 1, 'n2build built a project with plugins without --allow-plugins');
+  assert.match(refusedConsent.output, /--allow-plugins/);
 
   console.log('== 1. built from its sources, packaged with a pack');
   const built = path.join(out, 'built');

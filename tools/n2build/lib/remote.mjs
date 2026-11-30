@@ -136,8 +136,10 @@ jobs:
         run: brew install ninja
       - name: n2build doctor
         run: node engine/tools/n2build/n2build.mjs doctor --target "\${{ inputs.target }}" --project "game/\${{ inputs.project }}"
+      # --allow-plugins: this repository's own native plugins (build.plugins) build and package here; the n2build that
+      # started this run already asked for it on the machine where it was started
       - name: n2build build
-        run: node engine/tools/n2build/n2build.mjs build --target "\${{ inputs.target }}" --project "game/\${{ inputs.project }}" --config "\${{ inputs.config }}" --out "$RUNNER_TEMP/package"
+        run: node engine/tools/n2build/n2build.mjs build --target "\${{ inputs.target }}" --project "game/\${{ inputs.project }}" --config "\${{ inputs.config }}" --out "$RUNNER_TEMP/package" --allow-plugins
       - name: Run in the simulator (30 seconds)
         if: inputs.target == 'ios'
         run: node engine/tools/n2build/n2build.mjs run --target ios --project "game/\${{ inputs.project }}" --config "\${{ inputs.config }}" --out "$RUNNER_TEMP/package" --no-build --seconds 30
