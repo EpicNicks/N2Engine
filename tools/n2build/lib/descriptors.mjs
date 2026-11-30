@@ -14,6 +14,9 @@ export const RUN_KINDS = ['executable', 'web-server', 'android-device', 'ios-sim
 export const REMOTE_KINDS = ['github-actions'];
 export const PACK_KINDS = ['zip', 'stored', '7z', 'folder'];
 export const PHYSICS3D_VALUES = ['none', 'physx', 'jolt', 'both'];
+// What a desktop target's native plugin libraries are for (package.plugins; lib/plugins.mjs)
+export const PLUGIN_SYSTEMS = ['windows', 'linux', 'macos'];
+export const PLUGIN_ARCHITECTURES = ['x86_64', 'arm64'];
 const NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const CMAKE_VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -95,6 +98,17 @@ export function validateDescriptor(raw, file) {
   // The game's pack (docs/packs.html): zip, stored (an uncompressed zip), 7z, or folder (the project folder as it is).
   // Absent: zip for a desktop package, stored for the web (its server compresses the download)
   if (pack.pack !== undefined && !PACK_KINDS.includes(pack.pack)) fail(`package.pack must be one of ${PACK_KINDS.join(', ')}`);
+  // package.plugins: the target packages native plugins, built for this system and architecture (absent: this machine's)
+  if (pack.plugins !== undefined) {
+    const plugins = pack.plugins;
+    if (pack.kind !== 'desktop') fail('package.plugins is for a desktop package');
+    if (plugins === null || typeof plugins !== 'object' || !PLUGIN_SYSTEMS.includes(plugins.system)) {
+      fail(`package.plugins.system must be one of ${PLUGIN_SYSTEMS.join(', ')}`);
+    }
+    if (plugins.arch !== undefined && !PLUGIN_ARCHITECTURES.includes(plugins.arch)) {
+      fail(`package.plugins.arch must be one of ${PLUGIN_ARCHITECTURES.join(', ')}`);
+    }
+  }
   const run = raw.run;
   if (run === null || typeof run !== 'object' || !RUN_KINDS.includes(run.kind)) fail(`run.kind must be one of ${RUN_KINDS.join(', ')}`);
   // remote: where the target builds when this machine's system is not in hostSystems (docs/apple.html#remote)

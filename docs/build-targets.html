@@ -130,7 +130,8 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 </div>
 <p>Exit codes: 0 done, 1 a check or the build failed (the last line says why), 2 wrong usage.</p>
 <ol class="steps">
-<li><strong>Checks</strong>, before anything compiles: the project file and its module list, the <a href="#physics">physics check</a>, and the target's toolchains (the same report as <code>doctor</code>). A missing required tool stops here with how to fix it. A missing optional one (the Vulkan SDK) is a warning, and the build leaves that part out.</li>
+<li><strong>Checks</strong>, before anything compiles: the project file, its module list and its plugin list, the <a href="#physics">physics check</a>, and the target's toolchains (the same report as <code>doctor</code>). A missing required tool stops here with how to fix it. A missing optional one (the Vulkan SDK) is a warning, and the build leaves that part out.</li>
+<li><strong>Plugins</strong>, when the project lists <a href="scripting-lua.html#native-plugins-packaging">native plugins</a> (desktop targets only): each is built with its own CMake build, or its prebuilt library is checked. One that fails stops the build before the engine compiles.</li>
 <li><strong>Configure</strong> the build tree with CMake, only when the tree is new or its arguments changed. <code>-DN2ENGINE_PROJECT</code> is the project, so its module list applies (<a href="project-modules.html">Project modules</a>).</li>
 <li><strong>Compile</strong> the target's CMake target. Ninja rebuilds only what changed.</li>
 <li><strong>Package</strong> into the package folder, then write the archive when asked.</li>
@@ -160,6 +161,8 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <pre class="lang-text"><code>&lt;game&gt;/                    a desktop package
   &lt;game&gt;.exe               n2player, named after the game (no .exe on Linux)
   OpenAL32.dll             and any other file players/desktop lists in n2player-files.txt
+  &lt;plugin&gt;.dll             the libraries of the project's native plugins (lib&lt;plugin&gt;.so elsewhere), when it lists any
+  n2player-files.txt       only with plugins: the executable, the runtime files shipped and the plugins' libraries
   game.n2pack             the game: project.n2proj, assets/ and .import/ in one zip (stage 4; docs/packs.html)
   game.n2pack.manifest.json  every file's size and SHA-256
   .n2build-package.json    what was built: target, configuration, game, engine commit, time (no local paths:
@@ -171,6 +174,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <pre class="lang-text"><code>n2player [game folder] [--renderer opengl|vulkan|software] [--config FILE] [--console-log] [--frames N] [--headless] [--help]</code></pre>
 <ul>
 <li><strong>The game folder</strong> defaults to <code>game/</code> beside the executable (found from the executable's own path, not the working directory). A folder without <code>project.n2proj</code> is refused with the reason and the usage. When the folder is not there and <code>game.n2pack</code> is, the pack is mounted where the folder would be; a pack can also be named directly (<a href="packs.html#players">How a player finds its game</a>).</li>
+<li><strong>Native plugins:</strong> the ones the project lists in <code>build.plugins</code> are loaded before any of its scripts run, in a packaged game from beside the executable (<a href="scripting-lua.html#native-plugins-folders">where the player looks</a>).</li>
 <li><strong>Start:</strong> the project's <code>startupScene</code> (a <code>.scene</code> file) when it names one, else <code>assets/scene.lua</code> in an empty scene named after the game, as <code>lua_project</code> and the web player start. The project's other <code>scenes</code> are registered too (<code>RegisterSceneFile</code>), so <code>SceneManager.LoadScene</code> reaches them by name; the editor's play host does the same. The <a href="android.html#player">Android player</a> registers them too; the web player registers only the startup scene.</li>
 <li><strong>The project</strong> is opened as the editor host opens it: its <code>projectId</code> is the asset UUID namespace, <code>user://</code> is its own folder, and its settings apply (<code>physics.backend</code> among them; the player itself asks for no backend).</li>
 <li><strong>The window's title</strong> is the game's name; a Debug build adds the renderer that started.</li>
@@ -323,7 +327,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <tr><td><code>cmake.sourceDir</code>, <code>cmake.toolchainFile</code></td><td>A private target's own CMake folder and toolchain file, inside its folder (<a href="private-targets.html">private targets</a>)</td></tr>
 <tr><td><code>cmake.options</code>, <code>cmake.configs.&lt;config&gt;</code></td><td>CMake options for every build, and per configuration</td></tr>
 <tr><td><code>cmake.toolchainOptions.&lt;id&gt;</code></td><td>Options when an optional toolchain is <code>present</code> or <code>absent</code></td></tr>
-<tr><td><code>package</code></td><td><code>kind</code> (<code>desktop</code>, <code>web</code>, <code>android</code> or <code>ios</code>), <code>pack</code> (the default pack format), <code>from</code> (the folder in the build tree), <code>fileList</code> (desktop: the list of files to ship, which the player's CMake writes)</td></tr>
+<tr><td><code>package</code></td><td><code>kind</code> (<code>desktop</code>, <code>web</code>, <code>android</code> or <code>ios</code>), <code>pack</code> (the default pack format), <code>from</code> (the folder in the build tree), <code>fileList</code> (desktop: the list of files to ship, which the player's CMake writes), <code>plugins</code> (desktop, optional: the target packages <a href="scripting-lua.html#native-plugins-packaging">native plugins</a> built for <code>system</code> <code>windows</code>, <code>linux</code> or <code>macos</code> and <code>arch</code> <code>x86_64</code> or <code>arm64</code>; without <code>arch</code>, the building machine's)</td></tr>
 <tr><td><code>run</code></td><td><code>kind</code>: <code>executable</code>, <code>web-server</code>, <code>android-device</code> or <code>ios-simulator</code></td></tr>
 <tr><td><code>remote</code></td><td>Where the target builds when this machine is not one of its <code>hostSystems</code>: <code>{"kind": "github-actions", "workflow", "artifact", "toolchains"}</code> (<a href="apple.html#remote">remote builds</a>)</td></tr>
 </tbody>
@@ -336,7 +340,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <table>
 <thead><tr><th><code>type</code></th><th>Fields</th></tr></thead>
 <tbody>
-<tr><td><code>step</code></td><td><code>id</code> (<code>configure</code>, <code>compile</code>, <code>cook</code>, <code>package</code>, <code>archive</code>, <code>run</code>, <code>serve</code>, <code>plan</code>), <code>title</code></td></tr>
+<tr><td><code>step</code></td><td><code>id</code> (<code>plugin</code>, <code>configure</code>, <code>compile</code>, <code>cook</code>, <code>package</code>, <code>archive</code>, <code>run</code>, <code>serve</code>, <code>plan</code>), <code>title</code></td></tr>
 <tr><td><code>log</code></td><td><code>stream</code> (<code>stdout</code>, <code>stderr</code>, or <code>logcat</code>: the game on an Android device), <code>text</code>: one line from a tool n2build runs, or from the game. A signing password never appears in one (<a href="android.html#signing">signing</a>)</td></tr>
 <tr><td><code>warning</code></td><td><code>text</code></td></tr>
 <tr><td><code>doctor</code></td><td><code>target</code>, <code>displayName</code>, <code>ok</code>, <code>checks</code> (each: <code>id</code>, <code>title</code>, <code>required</code>, <code>ok</code>, <code>version</code>, <code>detail</code>, <code>fix</code>)</td></tr>

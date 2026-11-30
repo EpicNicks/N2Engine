@@ -108,7 +108,7 @@
 <tr><td><code>cmake.toolchainFile</code></td><td>The target SDK's CMake toolchain file, also inside the target's folder. It is passed as <code>CMAKE_TOOLCHAIN_FILE</code>.</td></tr>
 </tbody>
 </table>
-<p>Both must be relative paths without <code>..</code>: the target's files stay in its folder. <code>cmake.target</code> names the player the folder builds, and <code>package</code> works as for the desktop targets: a file list beside the player names what a package ships.</p>
+<p>Both must be relative paths without <code>..</code>: the target's files stay in its folder. <code>cmake.target</code> names the player the folder builds, and <code>package</code> works as for the desktop targets: a file list beside the player names what a package ships. A target that should package a project's <a href="scripting-lua.html#native-plugins-packaging">native plugins</a> adds <code>package.plugins</code> (<a href="build-targets.html#descriptors">descriptors</a>), and its player loads them with <code>Plugins::LoadGamePlugins</code>; without it, n2build refuses a project that lists any.</p>
 
 <h2 id="code">Its code: player, backend, renderer</h2>
 <ul>

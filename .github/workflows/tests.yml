@@ -849,6 +849,8 @@ jobs:
           test -f "$pkg/game.n2pack"
           test -f "$pkg/game.n2pack.manifest.json"
           test ! -e "$pkg/game"
+          # A project that lists no native plugins is packaged as before: no plugin list beside the player
+          test ! -e "$pkg/n2player-files.txt"
           unzip -l "$pkg/game.n2pack" | tee pack.txt
           grep -q " project.n2proj$" pack.txt
           grep -q " assets/scene.lua$" pack.txt
@@ -873,6 +875,12 @@ jobs:
           node tools/n2build/n2build.mjs run --targets-dir samples/private-targets --target sample-console --project lua_project --out "$RUNNER_TEMP/package/Sample" --no-build --frames 90 | tee sample.txt
           grep -q "sample-console: the platform's own renderer" sample.txt
           grep -Eq "sample-console: frame 90, 640x360, pixels [0-9a-f]{16}" sample.txt
+
+      # Native plugins (issue #480, docs/testing.html#ci-native-plugins): a packaged game calls the sample plugin, built by
+      # n2build and then prebuilt; lua_project's build tree is reused, and the checkout put back afterwards
+      - name: Native plugins in a package (build, package, run)
+        timeout-minutes: 15
+        run: node scripts/native-plugin-package-check.mjs --target linux --project lua_project --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/plugin-packages"
 
   # The Windows and web packages through n2build too (build targets follow-up): the same commands the editor's Build button
   # runs, so the packaging the other jobs do with CMake directly is also checked the way people get it. Windows: the
@@ -1005,6 +1013,14 @@ jobs:
           cat run.log
           if [ "$status" -ne 0 ]; then echo "::error::The packaged player exited with $status (a missing DLL stops it before it logs anything)"; exit 1; fi
           grep -q "PhysX initialized successfully" run.log
+
+      # Native plugins (issue #480, docs/testing.html#ci-native-plugins): a packaged game calls the sample plugin, built by
+      # n2build and then prebuilt, and a debug runtime build of it is refused; the same build tree again
+      - name: Native plugins in a package (build, package, run)
+        if: matrix.target == 'windows'
+        shell: bash
+        timeout-minutes: 20
+        run: node scripts/native-plugin-package-check.mjs --target windows --project lua_project --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/plugin-packages"
 
       - name: n2build run (web, node smoke, 30 frames)
         if: matrix.target == 'web'

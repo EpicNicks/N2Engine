@@ -27,7 +27,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   archivePackage, checkPhysics, engineRevision, needsConfigure, packageDesktop, packageWeb, packBeforeConfigure, packPath, planBuild, safeName,
-  preparePackageDir, readMarker, readProject, recordConfigure, resolvePackFormat, runProcess, writeMarker,
+  preparePackageDir, privatePath, readMarker, readProject, recordConfigure, resolvePackFormat, runProcess, writeMarker,
 } from './lib/build.mjs';
 import { findAdb, parseDevices, pickDevice, runOnDevice, streamLines } from './lib/adb.mjs';
 import { captureProcess, iosConfigureArgs, iosSettings, packageIos, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
@@ -36,6 +36,7 @@ import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepare
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
 import { PACK_EXTENSION, cookPack, findSevenZip } from './lib/cook.mjs';
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
+import { buildPlugins, planPlugins, readPluginList, requirePluginPlatform } from './lib/plugins.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
 import { findTool } from '../n2shader/lib/tools.mjs';
 import { PACK_KINDS } from './lib/descriptors.mjs';
@@ -123,6 +124,15 @@ function camel(flag) {
   return flag.replace(/^--/, '').replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 }
 
+/** The project's build.plugins; a list the player could not read fails the build */
+function pluginList(project) {
+  try {
+    return readPluginList(project.project);
+  } catch (error) {
+    throw new BuildError(`${project.file}: ${error.message}`);
+  }
+}
+
 /** The configuration to build: --config, else the target's settings in the project, else release */
 export function resolveConfig(options, settings) {
   return options.config ?? settings?.config ?? 'release';
@@ -192,6 +202,10 @@ async function build(descriptor, options, ctx, reporter) {
   if (project.settings.enabled === false) {
     reporter.warning(`The ${descriptor.name} target is turned off in this project (build.targets.${descriptor.name}.enabled); building it anyway`);
   }
+  // The project's native plugins (docs/scripting-lua.html#native-plugins-packaging). A target that packages none refuses
+  // the list here, before it builds anything, here or in GitHub Actions
+  const pluginNames = pluginList(project);
+  if (pluginNames.length) requirePluginPlatform(descriptor, pluginNames);
   const physicsProblem = checkPhysics(project.modules, descriptor);
   const toolchains = checkedToolchains(descriptor, ctx);
   const report = doctorReport(descriptor, toolchains, ctx.platform, physicsProblem);
@@ -242,6 +256,8 @@ async function build(descriptor, options, ctx, reporter) {
     plan = planBuild({ ...planOptions, extraConfigureArgs: iosConfigureArgs({ settings: project.settings, gameName: project.name, packFile: treeForPack(plan) }) });
   }
   const gamePack = packFormat === 'folder' ? null : packPath({ descriptor, packageDir: plan.packageDir, treeDir: plan.treeDir });
+  const plugins = planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor, names: pluginNames, config, options: plan.options, treeDir: plan.treeDir,
+    toolchainFile: descriptor.cmake.toolchainFile ? privatePath(descriptor, descriptor.cmake.toolchainFile) : null, jobs: planOptions.jobs });
   if (options.dryRun) {
     reporter.step('plan', `Plan for ${descriptor.name} (${config})`);
     reporter.log('stdout', `build tree: ${plan.treeDir}`);
@@ -249,10 +265,15 @@ async function build(descriptor, options, ctx, reporter) {
     reporter.log('stdout', `cmake ${plan.buildArgs.join(' ')}`);
     reporter.log('stdout', `package: ${plan.packageDir}`);
     reporter.log('stdout', `game: ${gamePack ? `${packFormat} pack ${gamePack}` : 'the project folder, copied'}`);
+    for (const plugin of plugins) {
+      reporter.log('stdout', plugin.kind === 'build' ? `plugin ${plugin.name}: cmake ${plugin.configureArgs.join(' ')}` : `plugin ${plugin.name}: prebuilt ${plugin.library}`);
+    }
     return { ok: report.ok, dryRun: true, output: plan.packageDir, treeDir: plan.treeDir, ...(report.ok ? {} : { error: 'Not ready (see the doctor report)' }) };
   }
 
   const cmake = findOnPath('cmake', toolchains.env, ctx) ?? 'cmake';
+  // Before the engine: a plugin that can't be built fails the build while that is cheap
+  const pluginLibraries = await buildPlugins({ plans: plugins, cmake, env: toolchains.env, reporter });
   // The web package preloads the pack (N2ENGINE_WEB_PACK) and the iOS app bundles it, so it is cooked before CMake runs
   if (packBeforeConfigure(descriptor) && gamePack) {
     await prepareShaderTools({ descriptor, projectDir, env: toolchains.env, reporter });
@@ -281,6 +302,7 @@ async function build(descriptor, options, ctx, reporter) {
     ? packageDesktop({ treeDir: plan.treeDir, descriptor, projectDir, packageDir: plan.packageDir, gameName: project.name, platform: ctx.platform,
       pack: { format: packFormat, sevenZip, env: toolchains.env, ...shaderOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) },
       physicsGpu: project.project.settings?.physics?.gpu,
+      plugins: pluginLibraries,
       onLeftOut: (left) => reporter.log('stdout', `Not packaged: ${left.join(', ')} (the project's physics.gpu is off; set it to on or auto for GPU physics)`) })
     : descriptor.package.kind === 'ios'
       ? packageIos({ treeDir: plan.treeDir, config, packageDir: plan.packageDir, gameName: project.name })
