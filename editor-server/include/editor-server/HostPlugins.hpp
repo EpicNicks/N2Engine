@@ -17,19 +17,19 @@ namespace N2Engine::Editor
     /**
      * The editor host's gate for a project's native plugins (issue #480, protocol 1.37.0;
      * docs/logging-and-editor.html#host-plugins). A plugin is arbitrary native code in a process that otherwise sandboxes
-     * project Lua, so a host loads none unless whoever started it said so (--allow-plugins). The gate is decided once,
-     * from the command line and the kind of host, and nothing a client sends reaches it.
+     * project Lua, so a host loads none unless whoever started it said so (--allow-plugins), and a --read-only host never
+     * does. The gate is decided once, from the command line, and nothing a client sends reaches it. A host that edits loads
+     * them as a play host does, so what a plugin registers is there in the editor; it runs no script, so nothing calls a
+     * plugin's Lua functions there.
      */
     enum class HostPluginGate
     {
-        /// A host that runs scripts (--play), started with --allow-plugins and not read-only: the listed plugins load
+        /// Started with --allow-plugins and not read-only: the listed plugins load (a host that edits and a play host alike)
         Open,
         /// --read-only: never loads a plugin, with or without --allow-plugins
         ReadOnly,
         /// Started without --allow-plugins
         NotAllowed,
-        /// Allowed, but the host runs no scripts (a host that edits), so it loads none
-        NoScripts,
     };
 
     /// What the gate is decided from; every default is the closed one
@@ -39,13 +39,11 @@ namespace N2Engine::Editor
         bool allowPlugins = false;
         /// --read-only
         bool readOnly = false;
-        /// Whether this host runs the project's scripts (--play)
-        bool runsScripts = false;
     };
 
-    /// The first that applies of ReadOnly, NotAllowed and NoScripts; Open when none does
+    /// The first that applies of ReadOnly and NotAllowed; Open when neither does
     [[nodiscard]] HostPluginGate DecideHostPluginGate(const HostPluginMode &mode);
-    /// "open", "readOnly", "notAllowed" or "noScripts": PluginsInfo's gate
+    /// "open", "readOnly" or "notAllowed": PluginsInfo's gate
     [[nodiscard]] std::string_view HostPluginGateName(HostPluginGate gate);
     /// Why a closed gate loads nothing, as one sentence without a full stop; empty for Open
     [[nodiscard]] std::string_view HostPluginGateReason(HostPluginGate gate);

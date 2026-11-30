@@ -401,11 +401,11 @@ namespace N2Engine::Editor
                 // The project's native plugins, before anything of the project can run a script (the startup scene
                 // below, and --play's snapshot further on). After SetProject, so a plugin's own log lines are scrubbed
                 // of host paths for a non-admin. A plugin that fails is left out and the host starts all the same: a
-                // script that can run without it checks Plugins.Get for nil. Only here: nothing a client sends loads one.
+                // script that can run without it checks Plugins.Get for nil. A host that edits loads them too (what they
+                // register exists in the editor) and calls none of their Lua functions: it runs no script. Only here:
+                // nothing a client sends loads one.
                 HostPlugins plugins = LoadHostPlugins(*project, projectDir,
-                                                      {.allowPlugins = options.allowPlugins,
-                                                       .readOnly = options.readOnly,
-                                                       .runsScripts = !options.playScene.empty()});
+                                                      {.allowPlugins = options.allowPlugins, .readOnly = options.readOnly});
                 LogHostPlugins(plugins);
                 server.SetPlugins(std::move(plugins));
 

@@ -88,7 +88,7 @@ namespace N2Engine::Editor
         {
             return HostPluginGate::NotAllowed;
         }
-        return mode.runsScripts ? HostPluginGate::Open : HostPluginGate::NoScripts;
+        return HostPluginGate::Open;
     }
 
     std::string_view HostPluginGateName(const HostPluginGate gate)
@@ -98,7 +98,6 @@ namespace N2Engine::Editor
         case HostPluginGate::Open: return "open";
         case HostPluginGate::ReadOnly: return "readOnly";
         case HostPluginGate::NotAllowed: return "notAllowed";
-        case HostPluginGate::NoScripts: return "noScripts";
         }
         return "notAllowed";
     }
@@ -110,9 +109,6 @@ namespace N2Engine::Editor
         case HostPluginGate::Open: return "";
         case HostPluginGate::ReadOnly: return "a --read-only host never loads plugins";
         case HostPluginGate::NotAllowed: return "the host was started without --allow-plugins";
-        case HostPluginGate::NoScripts:
-            return "this host edits the project and runs no scripts, so it loads no plugins (a play host started with "
-                   "--allow-plugins does)";
         }
         return "";
     }
@@ -165,17 +161,7 @@ namespace N2Engine::Editor
             {
                 names += (names.empty() ? "" : ", ") + plugin.name;
             }
-            const std::string line =
-                std::format("Native plugins left out: {}: {}", names, HostPluginGateReason(plugins.gate));
-            // A host that edits with the flag is how an editor starts every host once plugins are trusted: nothing to warn
-            if (plugins.gate == HostPluginGate::NoScripts)
-            {
-                ServerLog::Info(line);
-            }
-            else
-            {
-                ServerLog::Warn(line);
-            }
+            ServerLog::Warn(std::format("Native plugins left out: {}: {}", names, HostPluginGateReason(plugins.gate)));
             return;
         }
         for (const HostPlugin &plugin : plugins.plugins)

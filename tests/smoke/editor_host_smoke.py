@@ -419,8 +419,9 @@ def plugins_info(hosts, project, name, extra, version):
 
 
 def scenario_plugins(hosts, work, version, library):
-    """--allow-plugins end to end (issue #480): only a play host started with it loads the project's plugin; without the
-    flag, with --read-only and on a host that edits, nothing loads, and GetPlugins and the log say why."""
+    """--allow-plugins end to end (issue #480): a host that edits and a play host started with it load the project's
+    plugin; without the flag and with --read-only (with or without it) nothing loads, and GetPlugins and the log say
+    why."""
     library = Path(library).resolve()
     check(library.is_file(), "No sample plugin library at %s" % library)
     project = work / "n2 plugin project"
@@ -439,7 +440,7 @@ def scenario_plugins(hosts, work, version, library):
     play = ["--play", "res://scenes/Main.scene"]
     cases = [
         ("plugins-edit", [], False, "notAllowed"),
-        ("plugins-edit-allowed", ["--allow-plugins"], True, "noScripts"),
+        ("plugins-edit-allowed", ["--allow-plugins"], True, "open"),
         ("plugins-read-only", ["--read-only"], False, "readOnly"),
         ("plugins-read-only-allowed", ["--read-only", "--allow-plugins"], True, "readOnly"),
         ("plugins-play", play, False, "notAllowed"),
@@ -472,7 +473,7 @@ def scenario_plugins(hosts, work, version, library):
             # The engine's own line for a loaded plugin must not be there either
             check(loaded_line not in log and "Native plugin %s 1.0 loaded" % SAMPLE_PLUGIN not in log,
                   "%s: a plugin was loaded through a closed gate" % name)
-    say("--allow-plugins: only the play host that was given it loaded the plugin")
+    say("--allow-plugins: only the hosts that were given it, and not --read-only, loaded the plugin")
 
 
 def scenario_host(hosts, work, config, version, expect_physics):
