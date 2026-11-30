@@ -7,6 +7,11 @@
 
 #include <array>
 #include <cstdint>
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -19,6 +24,38 @@ extern "C" int n2_plugin_init_n2stateful(const n2_host *host, n2_plugin_info *in
 
 namespace N2Engine::Plugins::Testing
 {
+    /**
+     * Takes the plugins of these names out of the registry when the scope ends, however it ends: a failed ASSERT returns
+     * from the test early, and a stateful plugin left registered would be covered by every later RollbackWorld of the
+     * process (every rollback test after it would fail for nothing it did). A name that is not registered then is skipped.
+     */
+    class ForgetOnExit
+    {
+    public:
+        ForgetOnExit() = default;
+        ForgetOnExit(const std::initializer_list<std::string_view> names)
+        {
+            for (const std::string_view name : names)
+            {
+                _names.emplace_back(name);
+            }
+        }
+        ~ForgetOnExit()
+        {
+            for (const std::string &name : _names)
+            {
+                PluginRegistry::Instance().Forget(name);
+            }
+        }
+        ForgetOnExit(const ForgetOnExit &) = delete;
+        ForgetOnExit &operator=(const ForgetOnExit &) = delete;
+
+        void Add(std::string name) { _names.push_back(std::move(name)); }
+
+    private:
+        std::vector<std::string> _names;
+    };
+
     struct StatefulPeer
     {
         n2_stateful_instance instance{};
