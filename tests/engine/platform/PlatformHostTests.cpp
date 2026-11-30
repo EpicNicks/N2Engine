@@ -205,6 +205,10 @@ TEST(PlatformHostTest, APlatformThatBringsItsOwnRendererGetsItInsteadOfTheConfig
     ASSERT_TRUE(window.InitWindow(options)) << window.GetInitError();
     ASSERT_NE(dynamic_cast<PrivateRenderer *>(window.GetRenderer()), nullptr);
     EXPECT_FALSE(Window::HasGlfw()) << "a private backend never starts GLFW";
+    // A host without window units of its own: the window is its surface, which the UI is laid out in
+    EXPECT_EQ(window.GetWindowDimensions()[0], 320);
+    EXPECT_EQ(window.GetWindowDimensions()[1], 180);
+    EXPECT_EQ(window.GetRenderDimensions()[0], 320);
 
     window.GetRenderer()->Clear(0.1f, 0.2f, 0.3f, 1.0f);
     window.GetRenderer()->Present();

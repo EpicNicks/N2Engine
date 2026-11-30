@@ -266,7 +266,7 @@ Vector2i Window::GetWindowDimensions() const
     {
         return _windowless ? _windowlessSize : Vector2i{0, 0};
     }
-    const auto [width, height] = Platform::DesktopWindowSize(*_host);
+    const auto [width, height] = _host->WindowSize();
     return {width, height};
 }
 

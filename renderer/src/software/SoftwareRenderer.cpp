@@ -1316,10 +1316,16 @@ void SoftwareRenderer::Present()
     // Wait for the render thread to finish rasterizing into m_colorBuffer
     m_renderThread.WaitForFrame();
 
-    // The platform copies the frame itself (Android's window buffer)
+    // The platform copies the frame itself (Android's window buffer), bottom row first (Surface::presentPixels): the
+    // colour buffer holds the top row first
     if (m_window.presentPixels)
     {
-        m_window.presentPixels(reinterpret_cast<const std::uint8_t *>(m_colorBuffer.data()), static_cast<int>(m_width),
+        m_presentRows.resize(m_colorBuffer.size());
+        for (std::size_t y = 0; y < m_height; ++y)
+        {
+            std::copy_n(m_colorBuffer.data() + (m_height - 1 - y) * m_width, m_width, m_presentRows.data() + y * m_width);
+        }
+        m_window.presentPixels(reinterpret_cast<const std::uint8_t *>(m_presentRows.data()), static_cast<int>(m_width),
                                static_cast<int>(m_height));
         return;
     }
