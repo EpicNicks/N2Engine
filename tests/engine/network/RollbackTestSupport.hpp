@@ -232,7 +232,7 @@ namespace N2Engine::Network::Testing::Rollback
 
         [[nodiscard]] std::uint64_t Root(const std::uint32_t tick = 0)
         {
-            const auto tree = BuildStateHashTree(world, rollback.Layouts(), tick);
+            const auto tree = BuildStateHashTree(world, rollback.Layouts(), tick, nullptr, rollback.StatePlugins());
             EXPECT_TRUE(tree.has_value());
             return tree.has_value() ? tree->Root() : 0;
         }

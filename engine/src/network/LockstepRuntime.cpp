@@ -13,6 +13,7 @@
 
 #include "engine/Logger.hpp"
 #include "engine/network/LockstepInputMapping.hpp"
+#include "engine/plugins/PluginState.hpp"
 #include "engine/replay/GoldenReplay.hpp"
 
 namespace N2Engine::Network
@@ -223,6 +224,11 @@ namespace N2Engine::Network
         // Lockstep paces itself: a tick that waits for an input resets the accumulator, so a "behind" report is not an
         // error here; with a handler installed the clock never drops time on its own
         clock_.SetBehindHandler([this](const SimulationBehind &) { ++stats_.framesBehind; });
+        // A native plugin without state callbacks is outside the snapshots and the state hash: named once per session
+        for (const std::string &line : Plugins::MissingStateWarnings(Plugins::PluginRegistry::Instance().Loaded()))
+        {
+            Logger::Warn("network session: " + line);
+        }
     }
 
     LockstepRuntime::~LockstepRuntime()

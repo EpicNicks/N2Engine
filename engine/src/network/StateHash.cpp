@@ -1,14 +1,17 @@
 #include "engine/network/StateHash.hpp"
 
 #include <array>
+#include <format>
 #include <vector>
 
 #include "engine/GameObjectScene.hpp"
+#include "engine/Logger.hpp"
 #include "engine/network/NetworkObject.hpp"
 #include "engine/network/NetworkWorld.hpp"
 #include "engine/network/ReplicationLayout.hpp"
 #include "engine/physics/IPhysicsBackend.hpp"
 #include "engine/physics2d/Physics2DWorld.hpp"
+#include "engine/plugins/PluginState.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 
 namespace N2Engine::Network
@@ -20,6 +23,14 @@ namespace N2Engine::Network
 
     std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t tick,
                                                       const Physics::IPhysicsBackend *const physics)
+    {
+        const std::vector<const Plugins::Plugin *> plugins = Plugins::LoadedStatefulPlugins();
+        return BuildStateHashTree(world, layouts, tick, physics, plugins);
+    }
+
+    std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t tick,
+                                                      const Physics::IPhysicsBackend *const physics,
+                                                      const std::span<const Plugins::Plugin *const> plugins)
     {
         N2Net::HashTreeBuilder builder(tick);
         const WorldReferences references(world);
@@ -47,7 +58,7 @@ namespace N2Engine::Network
                 physics2DHash = world2D->HashSimulatedState();
             }
         }
-        if (physicsHash.has_value() || physics2DHash.has_value())
+        if (physicsHash.has_value() || physics2DHash.has_value() || !plugins.empty())
         {
             if (!builder.AddObject(kPhysicsObjectId))
             {
@@ -60,6 +71,28 @@ namespace N2Engine::Network
             if (physics2DHash.has_value() && !builder.AddField(kPhysicsObjectId, kPhysics2DFieldId, leaf(*physics2DHash)))
             {
                 return std::nullopt;
+            }
+            for (std::size_t i = 0; i < plugins.size(); ++i)
+            {
+                const Plugins::Plugin &plugin = *plugins[i];
+                // The version too: players who start together with different ones differ at the first checkpoint
+                std::vector<std::uint8_t> bytes(plugin.name.begin(), plugin.name.end());
+                bytes.push_back(0);
+                bytes.insert(bytes.end(), plugin.version.begin(), plugin.version.end());
+                bytes.push_back(0);
+                if (const auto hash = Plugins::HashState(plugin); hash.has_value())
+                {
+                    const auto encoded = leaf(*hash);
+                    bytes.insert(bytes.end(), encoded.begin(), encoded.end());
+                }
+                else
+                {
+                    Logger::Error(std::format("State hash of tick {}: {}", tick, hash.error()));
+                }
+                if (!builder.AddField(kPhysicsObjectId, static_cast<std::uint16_t>(kPluginFieldId + i), bytes))
+                {
+                    return std::nullopt;
+                }
             }
         }
 
@@ -110,6 +143,19 @@ namespace N2Engine::Network
     std::string DescribeHashedField(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t objectId,
                                     const std::uint16_t fieldId)
     {
+        const std::vector<const Plugins::Plugin *> plugins = Plugins::LoadedStatefulPlugins();
+        return DescribeHashedField(world, layouts, objectId, fieldId, plugins);
+    }
+
+    std::string DescribeHashedField(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t objectId,
+                                    const std::uint16_t fieldId,
+                                    const std::span<const Plugins::Plugin *const> plugins)
+    {
+        if (objectId == kPhysicsObjectId && fieldId >= kPluginFieldId &&
+            static_cast<std::size_t>(fieldId - kPluginFieldId) < plugins.size())
+        {
+            return "<plugin " + plugins[fieldId - kPluginFieldId]->name + ">";
+        }
         if (objectId == kPhysicsObjectId && fieldId == kPhysicsFieldId)
         {
             return "<physics>";

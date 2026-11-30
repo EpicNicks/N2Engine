@@ -3,6 +3,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,8 @@ namespace N2Engine::Plugins
         std::filesystem::path path;
         /// In the order they were registered; unchanged once the plugin is loaded
         std::vector<PluginFunction> functions;
+        /// The simulation state callbacks it registered (all three set), for rollback netcode (PluginState.hpp)
+        std::optional<n2_state_hooks> state;
     };
 
     /**
@@ -43,6 +46,10 @@ namespace N2Engine::Plugins
         static constexpr std::size_t MaxFunctions = 1024;
         /// The longest plugin or function name
         static constexpr std::size_t MaxNameLength = 64;
+        /// The most loaded plugins that may have simulation state callbacks
+        static constexpr std::size_t MaxStatePlugins = 64;
+        /// The longest version of a plugin with simulation state callbacks (it travels in a rollback snapshot)
+        static constexpr std::size_t MaxStateVersionLength = 128;
 
         static PluginRegistry &Instance();
 
@@ -68,6 +75,15 @@ namespace N2Engine::Plugins
         /// The plugin of that name, or null
         [[nodiscard]] const Plugin *Find(std::string_view name) const;
 
+        /// Every loaded plugin, in the order they were loaded
+        [[nodiscard]] std::vector<const Plugin *> Loaded() const;
+
+        /**
+         * Takes a plugin out of Find and Loaded; false when there is none of that name. Nothing is freed or unloaded, so
+         * pointers to it and to its functions stay usable. For a test that must leave the process's list as it found it.
+         */
+        bool Forget(std::string_view name);
+
         PluginRegistry(const PluginRegistry &) = delete;
         PluginRegistry &operator=(const PluginRegistry &) = delete;
 
@@ -81,7 +97,7 @@ namespace N2Engine::Plugins
                                                          std::string_view expectedName);
 
         std::vector<std::unique_ptr<Record>> _records;
-        /// The host tables of entries that were refused: a plugin may still hold one
+        /// The host tables of entries that were refused (and of plugins Forget took out): a plugin may still hold one
         std::vector<std::unique_ptr<Record>> _refused;
     };
 }

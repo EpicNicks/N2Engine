@@ -605,7 +605,7 @@ end
 
 <h2 id="native-plugins">Native plugins and <code>Buffer</code> <span class="badge">issue #480</span></h2>
 <p>A native plugin is a shared library of kernels that a script calls, built without the engine: it needs one C header, <code>plugins/include/n2plugin.h</code>, and links nothing of the engine. <strong>Stage 1 of the design</strong> (<code>orchestrator/proposals/native-plugins-480.md</code>) is built: the header, the loader, the Lua functions and a sample (<code>samples/native-plugin</code>). <strong>No player and no editor host loads a plugin yet</strong>: only C++ that calls <code>Plugins::PluginRegistry::Instance().Load(absolutePath)</code> (or <code>Register</code> for an entry function linked into the program) loads one. A project setting, packaging and an opt-in for the editor host are later stages.</p>
-<div class="callout warning"><p class="callout-title">A plugin is native code</p><p>It runs with the process&rsquo;s full rights, outside the Lua sandbox, and a call into it costs one instruction of the script&rsquo;s budget however long it runs, so a plugin can hang a frame. Load only libraries you trust. Its state is not part of rollback snapshots or state hashes.</p></div>
+<div class="callout warning"><p class="callout-title">A plugin is native code</p><p>It runs with the process&rsquo;s full rights, outside the Lua sandbox, and a call into it costs one instruction of the script&rsquo;s budget however long it runs, so a plugin can hang a frame. Load only libraries you trust. Its state is part of rollback snapshots and state hashes only when it registers <a href="netcode.html#plugin-state">state callbacks</a>.</p></div>
 <h3 id="native-plugins-lua">From Lua</h3>
 <pre class="lang-lua"><code>local sample = Plugins.Get("n2sample")     -- nil when it is not loaded
 if sample then
@@ -641,15 +641,16 @@ N2_PLUGIN_ENTRY(mine)
 <li>Names: a plugin&rsquo;s is letters, digits, <code>-</code> and <code>_</code>; a function&rsquo;s letters, digits and <code>_</code>, not first a digit; both at most 64. Functions are registered only while the entry function runs, at most 1024.</li>
 <li>The rules of the boundary are in the header: each side frees what it allocated, pointers live for the call, no C++ exception or <code>longjmp</code> leaves a function, the host calls on its main thread.</li>
 <li>The host log function writes <code>Plugin &lt;name&gt;: &lt;text&gt;</code> at info, warning or error level.</li>
+<li>A plugin that keeps simulation state registers save, load and hash callbacks (<code>register_state</code>) for <a href="netcode.html#plugin-state">deterministic and rollback netcode</a>, which describes their rules and limits.</li>
 </ul>
 <h3 id="native-plugins-loading">Loading</h3>
 <ul>
 <li><code>Load</code> takes only an absolute path of an existing file. On Windows its dependencies are searched in its own folder and the system&rsquo;s default folders (<code>LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS</code>); elsewhere it is <code>dlopen</code> with <code>RTLD_NOW | RTLD_LOCAL</code>. The web and iOS load no libraries; <code>Register</code> works everywhere.</li>
-<li>A refusal returns a message and leaves nothing loaded: the file is missing or not a library, it does not export the entry, it was built for a higher ABI than the engine&rsquo;s (both numbers are named), it set no ABI or no valid name, a function name is invalid or repeated, the plugin refused (its message), or a plugin of that name is loaded.</li>
+<li>A refusal returns a message and leaves nothing loaded: the file is missing or not a library, it does not export the entry, it was built for a higher ABI than the engine&rsquo;s (both numbers are named), it set no ABI or no valid name, a function name is invalid or repeated, its <a href="netcode.html#plugin-state">state callbacks</a> were refused, the plugin refused (its message), or a plugin of that name is loaded.</li>
 <li>A loaded plugin is never unloaded; a changed library needs a restart.</li>
 </ul>
 <p id="native-plugins-bench"><strong>The bench in CI.</strong> <code>NativePluginTest.BenchSumOfSquares</code> sums the squares of 100,000 numbers three ways: a Lua loop over a table, a Lua loop over a <code>Buffer</code> (a <code>Get</code> call per element, so slower than the table), and the sample plugin over the same buffer. The step <code>Native plugin bench numbers</code> of the <code>linux (Release, x86_64, Clang)</code> job puts the medians in the job summary. A <code>Buffer</code> is for handing data to native code, not for faster Lua loops.</p>
-<p class="src">Source: <code>plugins/include/n2plugin.h</code>; <code>engine/src/plugins/PluginRegistry.cpp</code>; <code>engine/src/scripting/bindings/LuaPluginBindings.cpp</code> (<code>BindPlugins</code>); tests: <code>NativePluginTest.*</code> (<code>tests/engine/scripting/NativePluginTests.cpp</code>).</p>
+<p class="src">Source: <code>plugins/include/n2plugin.h</code>; <code>engine/src/plugins/PluginRegistry.cpp</code>; <code>engine/src/scripting/bindings/LuaPluginBindings.cpp</code> (<code>BindPlugins</code>); tests: <code>NativePluginTest.*</code> (<code>tests/engine/scripting/NativePluginTests.cpp</code>), <code>PluginStateTest.*</code> (<code>tests/engine/plugins/PluginStateTests.cpp</code>).</p>
 
 <h2 id="modules">Modules and <code>require</code></h2>
 <p><code>Initialize</code> replaces the global <code>require</code> with an engine version:</p>
