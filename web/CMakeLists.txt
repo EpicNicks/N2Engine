@@ -220,6 +220,12 @@ endif()
 if(N2_WEB_LATE_FOLDERS)
     list(APPEND N2_WEB_FINALIZE_ARGS --late-packs "${CMAKE_BINARY_DIR}/web/late-packs.json")
 endif()
+# The page's icons (tools/n2build writes them from the project's icon); empty: the package has none, and an earlier
+# build's are removed
+set(N2ENGINE_WEB_ICON_DIR "" CACHE PATH "A folder holding the web page's icon PNGs (n2build writes it); empty: no icon")
+if(N2ENGINE_WEB_ICON_DIR)
+    list(APPEND N2_WEB_FINALIZE_ARGS --icon-dir "${N2ENGINE_WEB_ICON_DIR}")
+endif()
 set(N2_WEB_LATE_COMMAND "")
 if(N2_WEB_LATE_FOLDERS)
     list(JOIN N2_WEB_LATE_FOLDERS "," _n2_late_arg)

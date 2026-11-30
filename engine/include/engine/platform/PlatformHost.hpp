@@ -5,9 +5,11 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <renderer/common/Surface.hpp>
 
@@ -122,6 +124,14 @@ namespace N2Engine::Platform
         BorderlessWindowed,
     };
 
+    /// A picture for an icon: 8-bit RGBA, 4 * width * height bytes, the top row first
+    struct IconImage
+    {
+        int width = 0;
+        int height = 0;
+        std::vector<std::uint8_t> rgba;
+    };
+
     /**
      * Everything the engine asks of the platform, one backend per platform: desktop-glfw (Windows, Linux, macOS), headless
      * (no window: the editor host, n2server, the tests, the replay legs), web, and later android, ios and private targets.
@@ -162,6 +172,9 @@ namespace N2Engine::Platform
 
         // ---- the window (no-ops where there is none)
         virtual void SetTitle(const std::string &title) = 0;
+        /// The window's icon (the Dock's on macOS): one picture at one or more sizes, smallest first. Does nothing by
+        /// default: a Windows, Android, iOS or web game's icon is part of its package (docs/build-targets.html#icon)
+        virtual void SetIcon(std::span<const IconImage> images) { (void)images; }
         virtual void SetWindowMode(WindowMode mode) = 0;
         [[nodiscard]] virtual WindowMode GetWindowMode() const = 0;
         virtual void SetCursorVisible(bool visible) { (void)visible; }

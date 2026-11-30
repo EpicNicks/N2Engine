@@ -18,6 +18,9 @@
 
 #include "engine/input/InputDevice.hpp"
 #include "input/GlfwInputDevice.hpp"
+#if defined(__APPLE__)
+#include "platform/MacDockIcon.hpp"
+#endif
 
 namespace N2Engine::Platform
 {
@@ -198,6 +201,28 @@ namespace N2Engine::Platform
                 {
                     glfwSetWindowTitle(_window, title.c_str());
                 }
+            }
+
+            void SetIcon(const std::span<const IconImage> images) override
+            {
+                if (!_window || images.empty())
+                {
+                    return;
+                }
+#if defined(__APPLE__)
+                // The largest: the Dock scales it
+                const IconImage &largest = images.back();
+                SetDockIcon(largest.rgba.data(), largest.width, largest.height);
+#else
+                std::vector<GLFWimage> icons;
+                icons.reserve(images.size());
+                for (const IconImage &image : images)
+                {
+                    // GLFW copies the pixels and does not write to them
+                    icons.push_back({image.width, image.height, const_cast<unsigned char *>(image.rgba.data())});
+                }
+                glfwSetWindowIcon(_window, static_cast<int>(icons.size()), icons.data());
+#endif
             }
 
             void SetWindowMode(const WindowMode mode) override

@@ -16,7 +16,9 @@ import { loadDescriptors, readUserSettings, userSettingsFile, validateDescriptor
 import { androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath, screenOrientation } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
 import {
-  decodePng, encodeIco, encodePng, iconFile, iconResourcePath, loadIcon, resized, writeIconResource,
+  ANDROID_FOREGROUNDS, WEB_ICONS, androidIconDir, appliesIcon, centred, decodePng, effectiveIcon, encodeIco, encodePng,
+  flattened, iconFile, iconResourcePath, iosIconCatalog, loadIcon, resized, webIconDir, writeAndroidIcon, writeIconResource,
+  writeIosIcon, writeWebIcons,
 } from './lib/icon.mjs';
 import { ACTIVITY, findAdb, parseDevices, pickDevice, runOnDevice } from './lib/adb.mjs';
 import { ANDROID_SIGNING_ENV, androidSigningEnv, resolveAndroidSigning, signingProfileName, withoutSigningEnv } from './lib/signing.mjs';
@@ -24,7 +26,7 @@ import { MANIFEST_NAME, cookPack, crc32, findSevenZip, packFiles, writeZip } fro
 import { resolveRequest } from './lib/serve.mjs';
 import { applyEnv, checkToolchains, commandInvocation, findOnPath, parseVersion, systemProbe, versionAtLeast } from './lib/toolchains.mjs';
 import { buildsRemotely, checkedToolchains, ENGINE_ROOT, main, markerInfo, parseArguments, resolveConfig, UsageError } from './n2build.mjs';
-import { findAppBundle, iosConfigureArgs, iosSettings, packageIos, pickSimulator, runInSimulator } from './lib/apple.mjs';
+import { findAppBundle, iosConfigureArgs, iosSettings, packageIos, pickSimulator, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
 import { DIRECTIONS, allowedDirections } from './lib/orientations.mjs';
 import { checkPushed, dispatchAndFollow, gitState, pickRun, workflowInputs, workflowTemplate } from './lib/remote.mjs';
 
@@ -1499,7 +1501,7 @@ test('icon: the tree resource names GLFW_ICON, changes with the picture and is l
   fs.rmSync(tree, { recursive: true, force: true });
 });
 
-test('icon: the windows plan passes the resource, empty without one, and other targets nothing', () => {
+test('icon: the windows, ios and web plans pass what n2build writes, empty without an icon; other targets nothing', () => {
   const projectDir = makeProject({ name: 'Tri' });
   const descriptors = loadDescriptors(ENGINE_ROOT);
   const plan = (target, icon) => planBuild({ engineRoot: '/engine', projectDir, descriptor: descriptors.get(target), config: 'release', modules: null, present: new Set(), gameName: 'Tri', icon });
@@ -1509,4 +1511,144 @@ test('icon: the windows plan passes the resource, empty without one, and other t
   assert.equal(argument(plan('windows', false)), '-DN2ENGINE_ICON_RC=');
   assert.equal(withIcon.key, plan('windows', false).key, 'an icon never starts a new build tree');
   assert.equal(argument(plan('linux', true)), undefined);
+  for (const [target, name, file] of [['ios', 'N2ENGINE_IOS_ICON_ASSETS', iosIconCatalog], ['web', 'N2ENGINE_WEB_ICON_DIR', webIconDir]]) {
+    const planFor = (icon) => planBuild({ engineRoot: '/engine', projectDir, descriptor: descriptors.get(target), config: 'release',
+      modules: null, present: new Set(), gameName: 'Tri', icon, toolchainFile: '/emsdk/Emscripten.cmake' });
+    const find = (p) => p.configureArgs.find((a) => a.startsWith(`-D${name}=`));
+    const on = planFor(true);
+    assert.equal(find(on), `-D${name}=${file(on.treeDir).replaceAll('\\', '/')}`);
+    assert.equal(find(planFor(false)), `-D${name}=`);
+    assert.equal(find(plan('windows', true)), undefined);
+  }
+});
+
+test('icon: a target\'s own icon wins over build.icon; a private target applies none', () => {
+  const project = { build: { icon: 'res://shared.png' } };
+  assert.deepEqual(effectiveIcon(project, {}, 'web'), { value: 'res://shared.png', key: 'build.icon', own: false });
+  assert.deepEqual(effectiveIcon(project, { icon: 'res://web.png' }, 'web'), { value: 'res://web.png', key: 'build.targets.web.icon', own: true });
+  assert.equal(effectiveIcon({}, {}, 'web'), null);
+  assert.equal(effectiveIcon({ build: { icon: null } }, {}, 'web'), null);
+  const descriptors = loadDescriptors(ENGINE_ROOT);
+  for (const name of ['windows', 'linux', 'macos', 'android', 'ios', 'web']) assert.ok(appliesIcon(descriptors.get(name)), name);
+  assert.equal(appliesIcon({ name: 'sample-console', package: { kind: 'desktop' } }), false);
+});
+
+test('icon: an error names the setting the icon came from; each target says the size it wants', () => {
+  const project = makeProject({ name: 'Tri' });
+  assert.throws(() => iconFile(project, 42), /^.*build\.icon must be/);
+  assert.throws(() => loadIcon(project, 'res://no.png', { where: 'build.targets.web.icon' }), /build\.targets\.web\.icon: there is no file/);
+  fs.writeFileSync(path.join(project, 'assets', 'i.png'), encodePng(solid(256, 256, [9, 9, 9, 255])));
+  assert.deepEqual(loadIcon(project, 'res://i.png', { target: 'windows' }).warnings, []);
+  assert.match(loadIcon(project, 'res://i.png', { target: 'ios' }).warnings[0], /1024 or more looks sharp on ios/);
+});
+
+test('icon: flattening puts the picture on white; centring leaves a transparent border; an opaque PNG has no alpha', () => {
+  const half = flattened(solid(1, 1, [0, 0, 0, 128]));
+  assert.deepEqual([...half.rgba], [127, 127, 127, 255]);
+  const middle = centred(solid(2, 2, [5, 6, 7, 255]), 4, 2);
+  assert.equal(middle.rgba[3], 0);
+  assert.deepEqual([...middle.rgba.subarray((4 + 1) * 4, (4 + 1) * 4 + 4)], [5, 6, 7, 255]);
+  const png = encodePng(solid(3, 2, [1, 2, 3, 255]), { opaque: true });
+  assert.equal(png[25], 2, 'colour type RGB');
+  assert.deepEqual(decodePng(png), solid(3, 2, [1, 2, 3, 255]));
+});
+
+test('icon: android gets an adaptive icon in every density, and a dropped icon removes it', () => {
+  const tree = tmp('n2build-icon-');
+  const dir = writeAndroidIcon(tree, solid(64, 64, [200, 0, 0, 255]));
+  assert.equal(dir, androidIconDir(tree));
+  for (const [density, size] of Object.entries(ANDROID_FOREGROUNDS)) {
+    const layer = decodePng(fs.readFileSync(path.join(dir, `mipmap-${density}`, 'n2_icon_foreground.png')));
+    assert.equal(layer.width, size, density);
+    assert.equal(layer.rgba[3], 0, 'the border the launcher masks is transparent');
+    const mid = ((size >> 1) * size + (size >> 1)) * 4;
+    assert.deepEqual([...layer.rgba.subarray(mid, mid + 4)], [200, 0, 0, 255]);
+  }
+  const xml = fs.readFileSync(path.join(dir, 'mipmap-anydpi-v26', 'n2_icon.xml'), 'utf8');
+  assert.match(xml, /<foreground android:drawable="@mipmap\/n2_icon_foreground" \/>/);
+  assert.equal(writeAndroidIcon(tree, null), null);
+  assert.ok(!fs.existsSync(dir));
+});
+
+test('icon: the android plan names the resources only with an icon, and the template reads them', () => {
+  const projectDir = makeProject({ name: 'Tri' });
+  const plan = (icon) => planAndroid({ engineRoot: ENGINE_ROOT, projectDir, descriptor: androidDescriptor(), config: 'debug',
+    modules: undefined, settings: {}, info: {}, cmakeDir: null, gameName: 'Tri', icon });
+  const on = plan(true);
+  assert.ok(on.gradleArgs.includes(`-Pn2.iconResDir=${androidIconDir(on.treeDir)}`));
+  assert.ok(!plan(false).gradleArgs.some((a) => a.startsWith('-Pn2.iconResDir')));
+  assert.equal(on.key, plan(false).key);
+  const app = path.join(ENGINE_ROOT, 'players', 'android', 'app');
+  assert.match(fs.readFileSync(path.join(app, 'build.gradle'), 'utf8'), /findProperty\('n2\.iconResDir'\)/);
+  assert.match(fs.readFileSync(path.join(app, 'src', 'main', 'AndroidManifest.xml'), 'utf8'), /android:icon="\$\{n2Icon\}"/);
+});
+
+test('icon: the ios catalog holds one opaque 1024 pixel AppIcon', () => {
+  const tree = tmp('n2build-icon-');
+  const catalog = writeIosIcon(tree, solid(8, 8, [0, 0, 0, 0]));
+  assert.equal(catalog, iosIconCatalog(tree));
+  const set = path.join(catalog, 'AppIcon.appiconset');
+  const png = fs.readFileSync(path.join(set, 'icon-1024.png'));
+  assert.equal(png[25], 2);
+  const image = decodePng(png);
+  assert.equal(image.width, 1024);
+  assert.deepEqual([...image.rgba.subarray(0, 4)], [255, 255, 255, 255]);
+  const contents = JSON.parse(fs.readFileSync(path.join(set, 'Contents.json'), 'utf8'));
+  assert.equal(contents.images[0].filename, 'icon-1024.png');
+  assert.ok(fs.existsSync(path.join(catalog, 'Contents.json')));
+});
+
+test('icon: an app that still holds a dropped icon is removed before the next ios build', () => {
+  const tree = tmp('n2build-icon-');
+  const app = path.join(tree, 'players', 'ios', 'Release-iphonesimulator', 'N2Game.app');
+  write(path.join(app, 'N2Game'), 'binary');
+  assert.equal(removeStaleIosIcon(tree, 'release'), false);
+  assert.ok(fs.existsSync(app));
+  write(path.join(app, 'Assets.car'), 'catalog');
+  assert.equal(removeStaleIosIcon(tree, 'release'), true);
+  assert.ok(!fs.existsSync(app));
+});
+
+test('icon: web-package-finalize copies and links the page\'s icons, once, and removes a dropped icon', () => {
+  const tree = tmp('n2build-icon-');
+  const icons = writeWebIcons(tree, solid(64, 64, [1, 2, 3, 255]));
+  assert.deepEqual(fs.readdirSync(icons).sort(), WEB_ICONS.map((i) => i.name).sort());
+  const dir = tmp('n2build-web-');
+  write(path.join(dir, 'index.html'), '<html><head><title>N2Engine</title></head><body><script src="n2-loader.js"></script><script src=index.js></script></body></html>');
+  write(path.join(dir, 'index.js'), 'js');
+  const finalize = (...extra) => {
+    const result = spawnSync(process.execPath, [path.join(ENGINE_ROOT, 'scripts', 'web-package-finalize.mjs'), dir,
+      '--loader', path.join(ENGINE_ROOT, 'web', 'n2-loader.js'), ...extra], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return {
+      page: fs.readFileSync(path.join(dir, 'index.html'), 'utf8'),
+      files: Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).files),
+    };
+  };
+  finalize('--icon-dir', icons);
+  const twice = finalize('--icon-dir', icons);
+  assert.equal(twice.page.match(/data-n2-icon/g).length, WEB_ICONS.length);
+  for (const { name } of WEB_ICONS) {
+    assert.ok(twice.page.includes(`href="${name}"`), name);
+    assert.ok(twice.files.includes(name), name);
+    assert.ok(fs.existsSync(path.join(dir, name)), name);
+  }
+  const without = finalize();
+  assert.ok(!without.page.includes('data-n2-icon'));
+  for (const { name } of WEB_ICONS) {
+    assert.ok(!without.files.includes(name), name);
+    assert.ok(!fs.existsSync(path.join(dir, name)), name);
+  }
+});
+
+test('icon: a build reads build.icon, and warns only about a target\'s own icon that nothing applies', async () => {
+  const projectDir = makeProject({ name: 'Tri', build: { icon: 'res://missing.png' } });
+  const { reporter, lines } = capture();
+  const code = await main(['build', '--target', 'android', '--project', projectDir, '--dry-run', '--json'], { ctx: androidProbe(), reporter });
+  assert.equal(code, 1);
+  assert.match(lines.at(-1).error, /build\.icon: there is no file res:\/\/missing\.png/);
+  fs.writeFileSync(path.join(projectDir, 'assets', 'missing.png'), encodePng(solid(432, 432, [1, 1, 1, 255])));
+  const again = capture();
+  assert.equal(await main(['build', '--target', 'android', '--project', projectDir, '--dry-run', '--json'], { ctx: androidProbe(), reporter: again.reporter }), 0);
+  assert.ok(again.lines.some((l) => l.type === 'log' && l.text.includes('-Pn2.iconResDir=')));
 });

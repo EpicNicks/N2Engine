@@ -182,3 +182,39 @@ TEST(BuildTargetsTest, StoredInTheProjectFilesBuildBlockBesideTheModuleList)
     BuildTargets::Set(project, json::object());
     EXPECT_FALSE(project.ToJson().contains("build"));
 }
+
+TEST(BuildTargetsTest, IconSettings)
+{
+    for (const char *good : {"res://icon.png", "res://ui/Icon.PNG", "res://a/b/c.png"})
+    {
+        EXPECT_TRUE(BuildTargets::IsIconPath(good)) << good;
+    }
+    for (const char *bad : {"", "icon.png", "res://", "res://.png", "res://../icon.png", "res://ui//icon.png",
+                            "res://ui\\icon.png", "res://icon.jpg", "user://icon.png"})
+    {
+        EXPECT_FALSE(BuildTargets::IsIconPath(bad)) << bad;
+    }
+    EXPECT_FALSE(BuildTargets::IsIconPath("res://" + std::string(600, 'a') + ".png"));
+}
+
+TEST(BuildTargetsTest, ATargetsOwnIconStandsOverTheProjects)
+{
+    ProjectFile project;
+    EXPECT_EQ(BuildTargets::IconOf(project, "linux"), "");
+
+    project.unknownKeys["build"] = json{{"icon", "res://shared.png"}};
+    EXPECT_EQ(BuildTargets::IconOf(project, "linux"), "res://shared.png");
+
+    project.unknownKeys["build"]["targets"] = json{{"linux", {{"icon", "res://linux.png"}}}, {"macos", json::object()},
+                                                   {"windows", {{"icon", "not an icon"}}}};
+    EXPECT_EQ(BuildTargets::IconOf(project, "linux"), "res://linux.png");
+    EXPECT_EQ(BuildTargets::IconOf(project, "macos"), "res://shared.png");
+    EXPECT_EQ(BuildTargets::IconOf(project, "web"), "res://shared.png");
+    // A target's mistaken icon is not replaced by the project's
+    EXPECT_EQ(BuildTargets::IconOf(project, "windows"), "");
+
+    project.unknownKeys["build"] = json{{"icon", 7}};
+    EXPECT_EQ(BuildTargets::IconOf(project, "linux"), "");
+    project.unknownKeys["build"] = "not an object";
+    EXPECT_EQ(BuildTargets::IconOf(project, "linux"), "");
+}

@@ -32,6 +32,9 @@
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/ResourcePath.hpp"
 #include "engine/io/ResourceUUID.hpp"
+#if !defined(_WIN32)
+#include "engine/platform/WindowIcon.hpp"
+#endif
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/sceneManagement/ProjectScenes.hpp"
 #include "engine/sceneManagement/SceneFile.hpp"
@@ -82,18 +85,20 @@ namespace
         return error2 ? std::filesystem::current_path() : absolute.parent_path();
     }
 
+    /// The build target this player is
+#if defined(_WIN32)
+    constexpr const char *PlatformTarget = "windows";
+#elif defined(__APPLE__)
+    constexpr const char *PlatformTarget = "macos";
+#else
+    constexpr const char *PlatformTarget = "linux";
+#endif
+
     /// build.targets.<this platform>.renderer, when the project names one
     std::optional<std::string> ProjectRenderer(const IO::ProjectFile &project)
     {
-#if defined(_WIN32)
-        constexpr const char *target = "windows";
-#elif defined(__APPLE__)
-        constexpr const char *target = "macos";
-#else
-        constexpr const char *target = "linux";
-#endif
         const nlohmann::json targets = IO::BuildTargets::Of(project);
-        if (const auto settings = targets.find(target); settings != targets.end() && settings->is_object())
+        if (const auto settings = targets.find(PlatformTarget); settings != targets.end() && settings->is_object())
         {
             if (const auto renderer = settings->find("renderer"); renderer != settings->end() && renderer->is_string())
             {
@@ -102,6 +107,33 @@ namespace
         }
         return std::nullopt;
     }
+
+#if !defined(_WIN32)
+    /// The project's icon on the window (Linux) or the Dock (macOS), read from the game's own files
+    /// (docs/build-targets.html#icon). A Windows player has it in its executable. One that can't be read is a warning
+    void ApplyProjectIcon(Window &window, const IO::ProjectFile &project)
+    {
+        const std::string icon = IO::BuildTargets::IconOf(project, PlatformTarget);
+        if (icon.empty())
+        {
+            return;
+        }
+        const std::filesystem::path file = IO::ResourceLoader::Instance().Resolve(IO::ResourcePath(icon));
+        const auto bytes = IO::Vfs::Instance().ReadBytesCapped(file, Platform::MaxIconFileBytes);
+        if (!bytes)
+        {
+            Logger::Warn(std::format("The icon {} could not be read: {}", icon, bytes.error()));
+            return;
+        }
+        const auto images = Platform::MakeWindowIcons(*bytes);
+        if (!images)
+        {
+            Logger::Warn(std::format("The icon {} is not a picture the player reads: {}", icon, images.error()));
+            return;
+        }
+        window.SetIcon(*images);
+    }
+#endif
 
     /// The config file's window mode and vsync (neither means anything without a window)
     void ApplyDisplaySettings(Window &window, const Config::PlayerConfig &config)
@@ -326,6 +358,13 @@ int main(int argc, char *argv[])
     {
         Logger::Warn("Project settings: " + problem);
     }
+
+#if !defined(_WIN32)
+    if (!options.headless)
+    {
+        ApplyProjectIcon(application.GetWindow(), *project);
+    }
+#endif
 
     if (!StartGame(*project))
     {

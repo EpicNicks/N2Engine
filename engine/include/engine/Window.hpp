@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 
 #include <renderer/opengl/OpenGLRenderer.hpp>
@@ -176,6 +177,8 @@ namespace N2Engine
 
         [[nodiscard]] std::string GetTitle() const { return _title; }
         void SetTitle(const std::string &title);
+        /// The game's icon on the window, or the Dock (IPlatformHost::SetIcon); nothing without a window
+        void SetIcon(std::span<const Platform::IconImage> images);
 
     private:
         bool FailInit(const std::string &error);
