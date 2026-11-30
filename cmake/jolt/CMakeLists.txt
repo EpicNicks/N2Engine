@@ -62,6 +62,12 @@ set(USE_TZCNT OFF)
 set(USE_F16C OFF)
 # Fused multiply-add changes results, so never (Jolt.cmake also drops it under CROSS_PLATFORM_DETERMINISTIC)
 set(USE_FMADD OFF)
+# Android is the exception to the AVX floor: its x86_64 ABI guarantees SSE4.2, not AVX, and Jolt's options are PUBLIC,
+# so -mavx here would reach the engine and the player (math/CMakeLists.txt leaves it out there for the same reason). A
+# build with it dies with an illegal instruction while the library loads, on an emulator or device without AVX
+if(ANDROID)
+    set(USE_AVX OFF)
+endif()
 # Web: scalar, as the rest of the web build (docs/web-build.html), and 32-bit wasm
 set(USE_WASM_SIMD OFF)
 set(JPH_USE_WASM64 OFF)
