@@ -27,13 +27,16 @@ namespace N2Engine::Player
         return {folderOrPack, {}};
     }
 
-    PluginFolders ResolvePluginFolders(const GameLocation &game, const std::filesystem::path &executableDir)
+    PluginFolders ResolvePluginFolders(const GameLocation &game, const std::filesystem::path &executableDir,
+                                       const std::filesystem::path &defaultGameDir)
     {
         // equivalent: the same folder however it was spelled (relative, a trailing slash, a link, Windows' letter case)
-        std::error_code error;
-        const bool packaged = !game.pack.empty() ||
-                              (!executableDir.empty() &&
-                               std::filesystem::equivalent(game.projectDir, executableDir / "game", error));
+        const auto isGameFolder = [&game](const std::filesystem::path &folder) {
+            std::error_code error;
+            return !folder.empty() && std::filesystem::equivalent(game.projectDir, folder, error);
+        };
+        const bool packaged = !game.pack.empty() || isGameFolder(defaultGameDir) ||
+                              (!executableDir.empty() && isGameFolder(executableDir / "game"));
         if (packaged)
         {
             return {executableDir, {}};
