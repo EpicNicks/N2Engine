@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -124,6 +125,56 @@ namespace
         EXPECT_EQ(report.failed[0].name, "../escape");
         EXPECT_EQ(report.failed[1].name, "nowhere-to-be-found");
         EXPECT_FALSE(report.failed[1].reason.empty());
+    }
+
+    // Owner decision 6 (2026-11-30) and review finding: names that are no file name on Windows, or that would shadow a
+    // system or engine library beside a packaged game, are refused wherever a plugin name is checked
+    TEST(ProjectPluginsTest, DeviceAndSystemLibraryNamesAreRefusedWithTheReason)
+    {
+        for (const std::string name : {"CON", "con", "Prn", "AUX", "nul", "COM0", "com1", "Com9", "LPT1", "lpt9"})
+        {
+            EXPECT_FALSE(PluginRegistry::IsPluginName(name)) << name;
+            EXPECT_NE(PluginRegistry::ReservedNameReason(name).find("Windows device name"), std::string_view::npos)
+                << name;
+        }
+        for (const std::string name :
+             {"version", "WinMM", "dbghelp", "dxgi", "d3d11", "D3D12", "opengl32", "vulkan-1", "xinput1_3", "xinput1_4",
+              "dinput8", "kernel32", "user32", "ntdll", "msvcrt", "vcruntime140", "ucrtbase", "libc", "libm", "libdl",
+              "libpthread", "c", "m", "PhysX_64", "OpenAL32"})
+        {
+            EXPECT_FALSE(PluginRegistry::IsPluginName(name)) << name;
+            EXPECT_NE(PluginRegistry::ReservedNameReason(name).find("system or engine library"), std::string_view::npos)
+                << name;
+        }
+        for (const std::string name : {"console", "com10", "com", "lpt", "nullable", "versions", "my-version", "d3d11x",
+                                       "n2sample", "a", "kernel"})
+        {
+            EXPECT_TRUE(PluginRegistry::IsPluginName(name)) << name;
+            EXPECT_TRUE(PluginRegistry::ReservedNameReason(name).empty()) << name;
+        }
+        // The list is lower-case plugin names, so comparing without case finds each
+        for (const std::string_view library : PluginRegistry::ReservedLibraryNames())
+        {
+            EXPECT_TRUE(std::ranges::none_of(library, [](const char c) { return c >= 'A' && c <= 'Z'; })) << library;
+            EXPECT_FALSE(PluginRegistry::IsPluginName(library)) << library;
+        }
+
+        // A project's list names the entry and the reason
+        const auto listed =
+            ReadProjectPluginList(ProjectWithBuild({{"plugins", nlohmann::json::array({"fine", "Kernel32"})}}));
+        ASSERT_FALSE(listed.has_value());
+        EXPECT_NE(listed.error().find("build.plugins: 'Kernel32'"), std::string::npos) << listed.error();
+        EXPECT_NE(listed.error().find("shadow"), std::string::npos) << listed.error();
+        const auto device = ReadProjectPluginList(ProjectWithBuild({{"plugins", nlohmann::json::array({"nul"})}}));
+        ASSERT_FALSE(device.has_value());
+        EXPECT_NE(device.error().find("device name"), std::string::npos) << device.error();
+
+        // The loader refuses one too, whoever made the list
+        const std::vector<std::string> names = {"NUL"};
+        const auto report =
+            LoadProjectPlugins(names, {.projectDirectory = std::filesystem::temp_directory_path() / "n2-no-such-project"});
+        ASSERT_EQ(report.failed.size(), 1u);
+        EXPECT_NE(report.failed[0].reason.find("device name"), std::string::npos) << report.failed[0].reason;
     }
 
     /// A file where a plugin's library belongs that is no library: the loader fails on it, after the path checks
