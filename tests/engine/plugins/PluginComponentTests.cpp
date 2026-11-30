@@ -25,6 +25,7 @@
 #include <n2plugin.h>
 
 #include "engine/GameObjectScene.hpp"
+#include "engine/Logger.hpp"
 #include "engine/Time.hpp"
 #include "engine/network/NetworkFingerprint.hpp"
 #include "engine/network/NetworkHash.hpp"
@@ -1026,4 +1027,64 @@ TEST_F(PluginComponentTest, APluginsVersionIsReadBoundedAndMustBePrintable)
     const auto loaded = PluginRegistry::Instance().Register(&Versioned);
     ASSERT_TRUE(loaded.has_value()) << loaded.error();
     EXPECT_EQ((*loaded)->version, longest);
+}
+
+namespace
+{
+    const char *const kWideNames[] = {"f0",  "f1",  "f2",  "f3",  "f4",  "f5",  "f6",  "f7",  "f8",  "f9",
+                                      "f10", "f11", "f12", "f13", "f14", "f15", "f16", "f17", "f18", "f19",
+                                      "f20", "f21", "f22", "f23", "f24", "f25", "f26", "f27", "f28", "f29",
+                                      "f30", "f31", "f32", "f33", "f34", "f35", "f36", "f37", "f38", "f39"};
+
+    /// `count` replicated fields of one kind
+    int RegisterReplicated(const n2_host *host, const char *name, const std::uint32_t kind, const std::uint32_t count)
+    {
+        std::vector<n2_field> fields(count);
+        for (std::uint32_t i = 0; i < count; ++i)
+        {
+            Describe(fields[i], kWideNames[i], kind, N2_FIELD_REPLICATED);
+        }
+        n2_component component{};
+        component.struct_size = sizeof(n2_component);
+        component.field_size = sizeof(n2_field);
+        component.name = name;
+        component.fields = fields.data();
+        component.field_count = count;
+        return host->register_component(host->context, &component);
+    }
+
+    int Wide(N2_PLUGIN_ENTRY_PARAMETERS)
+    {
+        (void)error;
+        (void)error_capacity;
+        info->abi = N2_PLUGIN_ABI;
+        info->name = "p4wide";
+        return RegisterReplicated(host, "Strings", N2_FIELD_STRING, 8) +  // 8 x 130 bytes: over 900
+               RegisterReplicated(host, "Flags", N2_FIELD_BOOL, 40) +     // 40 of the 64 fields
+               RegisterReplicated(host, "Small", N2_FIELD_FLOAT, 4);
+    }
+}
+
+TEST_F(PluginComponentTest, AComponentThatFillsMuchOfAnObjectsReplicationIsWarnedOfAtLoading)
+{
+    if (PluginRegistry::Instance().Find("p4wide") != nullptr)
+    {
+        GTEST_SKIP() << "the plugin stays loaded: this test runs once in a process";
+    }
+    std::vector<std::string> warnings;
+    const std::size_t id = Logger::logEvent += [&warnings](const std::string_view message, Logger::LogLevel)
+    {
+        if (message.find("Component type 'p4wide.") != std::string_view::npos)
+        {
+            warnings.emplace_back(message);
+        }
+    };
+    const auto loaded = PluginRegistry::Instance().Register(&Wide);
+    Logger::logEvent -= id;
+    ASSERT_TRUE(loaded.has_value()) << loaded.error() << ": a warning, not a refusal";
+    ASSERT_EQ(warnings.size(), 2u);
+    EXPECT_NE(warnings[0].find("'p4wide.Strings'"), std::string::npos) << warnings[0];
+    EXPECT_NE(warnings[0].find("replicates nothing"), std::string::npos) << warnings[0];
+    EXPECT_NE(warnings[1].find("'p4wide.Flags' replicates 40 field(s)"), std::string::npos) << warnings[1];
+    EXPECT_NE(warnings[1].find("little room"), std::string::npos) << warnings[1];
 }

@@ -114,7 +114,8 @@ typedef int (*n2_function)(void *user, const n2_value *args, uint32_t argument_c
 
 /* Limits of a description */
 #define N2_PLUGIN_MAX_COMPONENTS 256u /* of one plugin */
-#define N2_PLUGIN_MAX_FIELDS 64u      /* of one component */
+#define N2_PLUGIN_MAX_FIELDS 64u      /* of one component. An object replicates at most 64 fields (900 bytes) of all its
+                                         components together: loading warns of a component that takes over half */
 #define N2_PLUGIN_MAX_OPTIONS 256u    /* of an enum field; each at most 64 bytes */
 #define N2_PLUGIN_MAX_TEXT 4096u      /* the most bytes a string field can hold */
 #define N2_PLUGIN_DEFAULT_TEXT 256u   /* what a string field holds when its capacity is given as 0 */
