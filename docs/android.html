@@ -147,15 +147,14 @@ node tools/n2build/n2build.mjs build  --target android --project path/to/game [-
 </table>
 
 <h3 id="orientations">Orientations</h3>
-<p><a href="build-targets.html#orientations">The allowed directions</a> become the activity's behaviour:</p>
+<p><a href="build-targets.html#orientations">The allowed directions</a> become the activity's behaviour. The directions are shapes of the screen. On a phone, landscape left has the top of the device on the left. On a device whose natural orientation is landscape (many tablets), landscape left is that natural orientation, as Android's own <code>landscape</code> is.</p>
 <table>
 <thead><tr><th>Allowed</th><th>The activity</th></tr></thead>
 <tbody>
 <tr><td>All four</td><td><code>fullUser</code>: the system follows the device, within the user's rotation lock</td></tr>
-<tr><td>Both landscapes</td><td><code>sensorLandscape</code></td></tr>
-<tr><td>Both portraits</td><td><code>sensorPortrait</code></td></tr>
+<tr><td>Both landscapes, or both portraits</td><td><code>sensorLandscape</code> or <code>sensorPortrait</code>, which ignore the user's rotation lock. Android's sensor modes leave out the device's half turn from its natural orientation (unless the device is set to allow it), so the pair that holds it (both portraits on a phone, both landscapes on a landscape tablet) is followed by the activity itself, as below, also ignoring the lock.</td></tr>
 <tr><td>One direction</td><td><code>portrait</code>, <code>landscape</code>, <code>reversePortrait</code> or <code>reverseLandscape</code></td></tr>
-<tr><td>Any other set</td><td>Android has no screen orientation for it, so the activity follows the orientation sensor itself and asks for one allowed direction at a time. It starts in the screen's direction when that is allowed, else in the first allowed of upright, landscape left, landscape right and upside down. It turns when the device is held within 30 degrees of another allowed direction, only while auto-rotate is on.</td></tr>
+<tr><td>Any other set</td><td>Android has no screen orientation for it, so the activity follows the orientation sensor itself and asks for one allowed direction at a time. It starts in the screen's direction when that is allowed, else in the first allowed of upright, landscape left, landscape right and upside down. It turns when the device is held within 30 degrees of another allowed direction. A mixed set turns only while auto-rotate is on.</td></tr>
 </tbody>
 </table>
 <p>Android 16 and later ignore an app's orientation on large screens (600 dp and wider) for apps that target API 36; the player targets 35.</p>

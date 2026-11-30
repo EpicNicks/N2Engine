@@ -268,7 +268,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 </tbody>
 </table>
 <pre class="lang-json"><code>"android": { "orientations": ["landscape-left", "landscape-right", "portrait"] }</code></pre>
-<p>On a device whose natural orientation is landscape (some tablets), the names are relative to that orientation as they are to a phone held upright. Many iPhones never turn upside down, whatever an app allows.</p>
+<p>On a device whose natural orientation is landscape (some tablets), Android holds the names to the shape of the screen: <code>portrait</code> is taller than wide, and <code>landscape-left</code> is the natural orientation (<a href="android.html#orientations">Android</a>). Many iPhones never turn upside down, whatever an app allows.</p>
 <p class="src">Source: <code>tools/n2build/lib/orientations.mjs</code>; <code>IO::BuildTargets::Validate</code> (<code>BuildTargetsTests</code>); <code>n2build.test.mjs</code></p>
 
 <p>A build for target <em>T</em> reads <code>build.targets.<em>T</em></code>; the other targets' settings are not looked at. <code>icon</code> is <a href="#icon">the Windows executable's</a>. The rest of the keys (<code>appId</code>, <code>orientation</code>, <code>orientations</code>, <code>renderer</code>, <code>signing</code>) belong to the stages that need them (Android, iOS). The desktop player itself reads <code>renderer</code> from the packaged project file when it starts (<a href="#player-config">the player config file</a>), so a change needs the game packaged again, not the engine rebuilt.</p>
