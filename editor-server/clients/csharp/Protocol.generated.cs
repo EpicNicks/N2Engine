@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.36.0";
+        public const string ProtocolVersion = "1.37.0";
     }
 
     public enum CommandType : byte
@@ -112,6 +112,7 @@ namespace N2Engine.Editor.Protocol
         GetPrefabOverrides = 0x2F,
         GetEngineStats = 0x54,
         GetShaderInfo = 0xB5,
+        GetPlugins = 0x55,
     }
 
     public enum ResponseType : byte
@@ -166,6 +167,7 @@ namespace N2Engine.Editor.Protocol
         EngineStats = 0x27,
         ShaderInfo = 0x28,
         PrefabOverrides = 0x29,
+        Plugins = 0x2A,
     }
 
     public struct Vec3
@@ -1196,6 +1198,32 @@ namespace N2Engine.Editor.Protocol
         public ShaderCookInfo Cook { get; set; }
     }
 
+    public class PluginStatus
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("loaded")]
+        public bool Loaded { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("version")]
+        public string? Version { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("reason")]
+        public string? Reason { get; set; }
+    }
+
+    public class PluginsInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("allowed")]
+        public bool Allowed { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("gate")]
+        public string Gate { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("reason")]
+        public string Reason { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("listError")]
+        public string? ListError { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("plugins")]
+        public PluginStatus[] Plugins { get; set; }
+    }
+
     public struct SetViewportSizeRequest
     {
         public int Width;
@@ -1955,6 +1983,12 @@ namespace N2Engine.Editor.Protocol
     public struct ShaderInfoResponse
     {
         /// <summary>JSON text: ShaderInfo</summary>
+        public string Info;
+    }
+
+    public struct PluginsResponse
+    {
+        /// <summary>JSON text: PluginsInfo</summary>
         public string Info;
     }
 

@@ -648,6 +648,46 @@ TEST(HostOptionsTest, TheUsageNamesThePreAuthSlots)
     EXPECT_NE(usage.find("The host is serving another session"), std::string_view::npos) << "the Busy answer is documented";
 }
 
+// ==================== --allow-plugins ====================
+
+TEST(HostOptionsTest, AllowPluginsIsAFlagAndOffByDefault)
+{
+    const auto defaults = ParseHostArguments({"--project", "proj"});
+    ASSERT_TRUE(defaults) << defaults.error();
+    EXPECT_FALSE(defaults->allowPlugins);
+
+    // A flag: the argument after it is not its value
+    const auto parsed = ParseHostArguments({"--allow-plugins", "--project", "proj", "--port", "0"});
+    ASSERT_TRUE(parsed) << parsed.error();
+    EXPECT_TRUE(parsed->allowPlugins);
+    EXPECT_EQ(parsed->projectPath, "proj");
+    EXPECT_EQ(parsed->port, 0);
+
+    // Only the exact spelling turns it on: another is an unknown argument, which is ignored
+    const auto spelled = ParseHostArguments({"--allow-plugins=true", "--allow-plugin"});
+    ASSERT_TRUE(spelled) << spelled.error();
+    EXPECT_FALSE(spelled->allowPlugins);
+}
+
+TEST(HostOptionsTest, AllowPluginsGoesToEveryKindOfHost)
+{
+    // The play host an editor starts gets the flag the editing host got; a read-only host accepts it and loads none
+    const auto play = ParseHostArguments({"--allow-plugins", "--play", "snapshot.json", "--project", "proj"});
+    ASSERT_TRUE(play) << play.error();
+    EXPECT_TRUE(play->allowPlugins);
+    const auto readOnly = ParseHostArguments({"--allow-plugins", "--read-only"});
+    ASSERT_TRUE(readOnly) << readOnly.error();
+    EXPECT_TRUE(readOnly->allowPlugins);
+    EXPECT_TRUE(readOnly->readOnly);
+}
+
+TEST(HostOptionsTest, TheUsageNamesAllowPlugins)
+{
+    const std::string_view usage = HostUsage();
+    EXPECT_NE(usage.find("--allow-plugins"), std::string_view::npos);
+    EXPECT_NE(usage.find("OFF by default"), std::string_view::npos);
+}
+
 // ==================== --read-only ====================
 
 TEST(HostOptionsTest, ReadOnlyIsAFlagAndOffByDefault)

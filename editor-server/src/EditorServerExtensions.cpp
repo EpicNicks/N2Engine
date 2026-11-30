@@ -177,6 +177,8 @@ namespace N2Engine::Editor
             {CommandType::GetEngineStats, false},
             // Shaders (1.32.0): the inspector's read
             {CommandType::GetShaderInfo, false},
+            // Native plugins (1.37.0): about the host itself, the user's to see
+            {CommandType::GetPlugins, false},
         };
     }
 

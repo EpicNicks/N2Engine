@@ -48,6 +48,13 @@ target_compile_definitions(editor_server_tests PRIVATE
         N2_EDITOR_TOOLING_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tooling"
 )
 
+# HostPluginsTests loads the sample native plugin into a project folder, where tests/engine builds it as a library
+# (the platforms that load plugin libraries)
+if (TARGET n2_sample_plugin)
+    add_dependencies(editor_server_tests n2_sample_plugin)
+    target_compile_definitions(editor_server_tests PRIVATE N2_SAMPLE_PLUGIN_PATH="$<TARGET_FILE:n2_sample_plugin>")
+endif()
+
 # ExtensionApiAnnotationTests checks the LuaLS annotations of the Editor API of editor extensions against what the host
 # registers
 target_compile_definitions(editor_server_tests PRIVATE

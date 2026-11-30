@@ -172,6 +172,11 @@ namespace N2Engine::Editor
                 options.editorExtensionsWatch = true;
                 continue;
             }
+            if (arg == "--allow-plugins")
+            {
+                options.allowPlugins = true;
+                continue;
+            }
             if (arg == "--no-rate-limit")
             {
                 options.noRateLimit = true;
@@ -567,6 +572,14 @@ Options:
                             size, then a content hash) and reload only the extension file that changed, or
                             load one that was added and drop one that was removed; each change tells the
                             clients with extensionsChanged. OFF by default. Needs --editor-extensions
+  --allow-plugins           Load the project's native plugins: the names in project.n2proj's build.plugins,
+                            each from <project>/plugins/<name>/bin/<system>-<arch>/ and nowhere else, before
+                            any script runs. A plugin is native code with every right this host's process has,
+                            so this is OFF by default and a decision of whoever starts the host; no client
+                            command turns it on. Only a host that runs scripts (--play) loads them: a host
+                            that edits accepts the flag and loads none, and a --read-only host loads none with
+                            or without it. The host says what it left out, and why, in its log and to
+                            GetPlugins. Pass it to the editing host and to its play hosts alike
   --no-rate-limit           Turn off the failed-Hello rate limiting. By default, with --token-env or
                             --tokens-file, an address that fails 3 Hellos is backed off (1 s, doubling to
                             5 min; its connections are closed at once, before any TLS handshake), and with

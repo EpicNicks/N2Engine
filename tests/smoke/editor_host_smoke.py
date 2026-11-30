@@ -8,7 +8,9 @@ Runs the real N2EditorHost end to end. Scenarios:
   mcp   the n2-mcp bridge (built from the commit in tests/smoke/mcp-bridge-ref.txt; needs git, node 22+ and npm) driven
         over stdio as an MCP client against a real --tls --tokens-file host: tools, read and write flows with undo, the
         refused irreversible tier, bad credentials, and the yield rules; then --launch unless --no-launch (docs/mcp.html)
-  all   host and tls (the default; not mcp)
+  plugins  a project that lists a native plugin (--plugin-library: the sample, as tests/engine builds it): which hosts
+        load it with and without --allow-plugins and --read-only, edit and play hosts, as GetPlugins and the log say
+  all   host and tls (the default; not mcp or plugins)
 
 --expect-physics on|off|any (default any) says whether the host under test was built with PhysX: on requires the
 Physics subsystem to be Running (the Linux PhysX legs and the Docker image), off requires Disabled, any (Windows legs
@@ -25,6 +27,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import stat
@@ -376,6 +379,100 @@ def scenario_network_presets(hosts, work, version):
         check("N2EditorHost ready" not in out, "A refused deterministic %s printed a ready line" % what)
         check("refused to start" in err, "A refused deterministic %s did not say so on stderr" % what)
     say("network.preset deterministic: the host and the --play child are refused before they serve")
+
+
+# ---- Scenario: plugins ----
+
+GET_PLUGINS = 0x55
+PLUGINS = 0x2A
+# The name the test build of the sample plugin calls itself (tests/engine/CMakeLists.txt)
+SAMPLE_PLUGIN = "n2sample_shared"
+
+
+def plugin_platform():
+    """The folder under plugins/<name>/bin/ this machine's libraries are in, and a library's file name."""
+    machine = platform.machine().lower()
+    arch = {"amd64": "x86_64", "x86_64": "x86_64", "arm64": "arm64", "aarch64": "arm64"}.get(machine)
+    system = {"win32": "windows", "linux": "linux", "darwin": "macos"}.get(sys.platform)
+    check(system and arch, "No plugin platform folder for %s %s" % (sys.platform, machine))
+    name = SAMPLE_PLUGIN + ".dll" if system == "windows" else "lib" + SAMPLE_PLUGIN + ".so"
+    return "%s-%s" % (system, arch), name
+
+
+def plugins_info(hosts, project, name, extra, version):
+    """A fresh host on the project with `extra` arguments: (Hello's capabilities, GetPlugins's PluginsInfo, the host's
+    stderr once it has exited)."""
+    proc = hosts.start(name, ["--port", "0", "--project", str(project), "--renderer", "software",
+                              "--exit-on-disconnect"] + extra)
+    port = int(wait_ready_line(proc, what="Editor host (%s)" % name).group(1))
+    conn = f.connect(port)
+    hello = f.Reader(conn.expect(f.HELLO, f.hello_payload("CI smoke test", version, ""), f.SERVER_INFO,
+                                 "Hello (%s)" % name))
+    hello.string()  # protocolVersion
+    hello.string()  # engineVersion
+    capabilities = json.loads(hello.string())
+    info = json.loads(f.Reader(conn.expect(GET_PLUGINS, b"", PLUGINS, "GetPlugins (%s)" % name)).string())
+    conn.close()
+    check_exit_zero(proc, 30, "Editor host (%s, client left)" % name)
+    say("  %s: %s" % (name, json.dumps(info)))
+    return capabilities, info, read_text(proc.n2_err)
+
+
+def scenario_plugins(hosts, work, version, library):
+    """--allow-plugins end to end (issue #480): only a play host started with it loads the project's plugin; without the
+    flag, with --read-only and on a host that edits, nothing loads, and GetPlugins and the log say why."""
+    library = Path(library).resolve()
+    check(library.is_file(), "No sample plugin library at %s" % library)
+    project = work / "n2 plugin project"
+    shutil.rmtree(project, ignore_errors=True)
+    created = hosts.run(["--create", str(project), "--name", "Plugin Smoke"])
+    check(created.returncode == 0, "--create of the plugin project exited with %d" % created.returncode)
+    path = project / "project.n2proj"
+    data = json.loads(read_text(path))
+    data.setdefault("build", {})["plugins"] = [SAMPLE_PLUGIN, "missing-plugin"]
+    path.write_bytes(json.dumps(data, indent=2).encode("utf-8"))
+    folder, file_name = plugin_platform()
+    target = project / "plugins" / SAMPLE_PLUGIN / "bin" / folder
+    target.mkdir(parents=True)
+    shutil.copyfile(library, target / file_name)
+
+    play = ["--play", "res://scenes/Main.scene"]
+    cases = [
+        ("plugins-edit", [], False, "notAllowed"),
+        ("plugins-edit-allowed", ["--allow-plugins"], True, "noScripts"),
+        ("plugins-read-only", ["--read-only"], False, "readOnly"),
+        ("plugins-read-only-allowed", ["--read-only", "--allow-plugins"], True, "readOnly"),
+        ("plugins-play", play, False, "notAllowed"),
+        ("plugins-play-allowed", play + ["--allow-plugins"], True, "open"),
+    ]
+    loaded_line = "Native plugin %s of the project is loaded" % SAMPLE_PLUGIN
+    for name, extra, allowed, gate in cases:
+        capabilities, info, log = plugins_info(hosts, project, name, extra, version)
+        check("plugins" in capabilities, "%s: Hello doesn't list the plugins capability: %s" % (name, capabilities))
+        check(info["allowed"] is allowed and info["gate"] == gate,
+              "%s: expected allowed %s, gate %s, got: %s" % (name, allowed, gate, info))
+        by_name = {entry["name"]: entry for entry in info["plugins"]}
+        check([entry["name"] for entry in info["plugins"]] == [SAMPLE_PLUGIN, "missing-plugin"],
+              "%s: the plugins aren't the project's list: %s" % (name, info))
+        if gate == "open":
+            check(by_name[SAMPLE_PLUGIN] == {"name": SAMPLE_PLUGIN, "loaded": True, "version": "1.0"},
+                  "%s: the sample plugin isn't loaded: %s" % (name, info))
+            missing = by_name["missing-plugin"]
+            check(not missing["loaded"] and "missing-plugin" in missing["reason"],
+                  "%s: the missing plugin isn't reported: %s" % (name, info))
+            check(loaded_line in log, "%s: the log doesn't say the plugin loaded" % name)
+            check("Native plugin missing-plugin left out" in log, "%s: the log doesn't say what was left out" % name)
+        else:
+            check(info["reason"], "%s: a closed gate has no reason" % name)
+            for entry in info["plugins"]:
+                check(not entry["loaded"] and entry["reason"] == info["reason"],
+                      "%s: a plugin of a closed gate: %s" % (name, entry))
+            check("Native plugins left out: %s, missing-plugin: %s" % (SAMPLE_PLUGIN, info["reason"]) in log,
+                  "%s: the log doesn't say which plugins were left out and why" % name)
+            # The engine's own line for a loaded plugin must not be there either
+            check(loaded_line not in log and "Native plugin %s 1.0 loaded" % SAMPLE_PLUGIN not in log,
+                  "%s: a plugin was loaded through a closed gate" % name)
+    say("--allow-plugins: only the play host that was given it loaded the plugin")
 
 
 def scenario_host(hosts, work, config, version, expect_physics):
@@ -1044,7 +1141,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--exe", help="path to N2EditorHost (N2EditorHost.exe on Windows); not used by --scenario attach")
     parser.add_argument("--config", default="Release", help="Debug or Release: Debug builds log to the console")
-    parser.add_argument("--scenario", choices=("host", "tls", "attach", "mcp", "all"), default="all")
+    parser.add_argument("--scenario", choices=("host", "tls", "attach", "mcp", "plugins", "all"), default="all")
+    parser.add_argument("--plugin-library", help="plugins: the sample plugin built as n2sample_shared (tests/engine)")
     parser.add_argument("--bridge", help="mcp: a built n2-mcp.mjs to use instead of building the pinned commit")
     parser.add_argument("--node", default="node", help="mcp: the node executable (22 or later)")
     parser.add_argument("--no-launch", action="store_true", help="mcp: skip the --launch part")
@@ -1068,6 +1166,8 @@ def main():
         return 0
 
     check(args.exe, "--exe is required")
+    if args.scenario == "plugins":
+        check(args.plugin_library, "--scenario plugins needs --plugin-library")
     exe = Path(args.exe).resolve()
     check(exe.is_file(), "No editor host at %s" % exe)
     base = args.work_dir or os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()
@@ -1078,6 +1178,8 @@ def main():
             scenario_host(hosts, work, args.config, version, args.expect_physics)
         if args.scenario in ("tls", "all"):
             scenario_tls(hosts, version)
+        if args.scenario == "plugins":
+            scenario_plugins(hosts, work, version, args.plugin_library)
         if args.scenario == "mcp":
             scenario_mcp(hosts, work, version, args.bridge, args.node, not args.no_launch)
     except Exception as error:  # noqa: BLE001

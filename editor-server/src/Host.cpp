@@ -31,6 +31,7 @@
 
 #include "editor-server/EditorServer.hpp"
 #include "editor-server/EditorTls.hpp"
+#include "editor-server/HostPlugins.hpp"
 #include "editor-server/LogSink.hpp"
 #include "editor-server/ServerLog.hpp"
 
@@ -397,6 +398,17 @@ namespace N2Engine::Editor
                 server.SetScenesDirectory(projectDir / "scenes");
                 server.SetProject(projectDir, *project);
 
+                // The project's native plugins, before anything of the project can run a script (the startup scene
+                // below, and --play's snapshot further on). After SetProject, so a plugin's own log lines are scrubbed
+                // of host paths for a non-admin. A plugin that fails is left out and the host starts all the same: a
+                // script that can run without it checks Plugins.Get for nil. Only here: nothing a client sends loads one.
+                HostPlugins plugins = LoadHostPlugins(*project, projectDir,
+                                                      {.allowPlugins = options.allowPlugins,
+                                                       .readOnly = options.readOnly,
+                                                       .runsScripts = !options.playScene.empty()});
+                LogHostPlugins(plugins);
+                server.SetPlugins(std::move(plugins));
+
                 // The startup scene, or an empty one with no file yet (so entity commands have a scene). An exception
                 // (a scene whose loading throws) is a warning like any other failure, never the end of the host.
                 // A play host (--play) opens its snapshot below instead.
@@ -434,6 +446,10 @@ namespace N2Engine::Editor
             else
             {
                 ServerLog::Info("No --project given: assets and asset references are unavailable");
+                if (options.allowPlugins)
+                {
+                    ServerLog::Warn("--allow-plugins without --project: there is no project whose plugins to load");
+                }
             }
 
             // --editor-extensions: the project's Lua editor extensions, read once here (never as a side effect of loading a
