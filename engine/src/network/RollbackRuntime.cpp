@@ -84,9 +84,9 @@ namespace N2Engine::Network
             return CheckJoinPhysics(*joined, snapshot.hasPhysics, allowInexact, snapshot.hasPhysics2d);
         };
         session.buildTree = [this](const std::uint32_t tick)
-        { return BuildStateHashTree(_world, _rollback.Layouts(), tick, _physics); };
+        { return BuildStateHashTree(_world, _rollback.Layouts(), tick, _physics, _rollback.StatePlugins()); };
         session.describeField = [this](const std::uint32_t objectId, const std::uint16_t fieldId)
-        { return DescribeHashedField(_world, _rollback.Layouts(), objectId, fieldId); };
+        { return DescribeHashedField(_world, _rollback.Layouts(), objectId, fieldId, _rollback.StatePlugins()); };
 
         _runtime = std::make_unique<LockstepRuntime>(transport, std::move(session));
 

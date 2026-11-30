@@ -21,6 +21,7 @@
 #include "engine/physics2d/Physics2DWorld.hpp"
 #include "engine/physics2d/Rigidbody2D.hpp"
 #include "engine/physics2d/SoftBody2D.hpp"
+#include "engine/plugins/PluginState.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/serialization/ReferenceResolver.hpp"
 
@@ -217,8 +218,8 @@ namespace N2Engine::Network
 
         constexpr std::uint32_t kSnapshotMagic = 0x5357324Eu; // "N2WS" little-endian
         /// 2: each object carries its bodies' handles (a late joiner creates the same ones). 3: the 2D (Box2D) part and
-        /// each object's 2D bodies
-        constexpr std::uint32_t kSnapshotFormat = 3;
+        /// each object's 2D bodies. 4: the state of the native plugins with state callbacks
+        constexpr std::uint32_t kSnapshotFormat = 4;
         /// The most body handles one object's record carries (a hierarchy with more Rigidbodies is cut there; the rest
         /// get handles as usual on a joiner)
         constexpr std::size_t kMaxBodyHandlesPerObject = 1024;
@@ -429,6 +430,64 @@ namespace N2Engine::Network
             return Math::Vector3(x, y, z);
         }
 
+        /// The plugin states (format 4), each length checked before it is taken; the error names what is wrong
+        std::expected<void, std::string> ReadPluginStates(Reader &reader, std::vector<WorldSnapshot::PluginState> &out)
+        {
+            const std::uint32_t count = reader.U32();
+            if (!reader.Ok())
+            {
+                return std::unexpected(std::string("the snapshot is cut short before its plugin states"));
+            }
+            if (count > Plugins::PluginRegistry::MaxStatePlugins)
+            {
+                return std::unexpected(std::string("the snapshot holds the state of more plugins than there may be"));
+            }
+            std::size_t total = 0;
+            for (std::uint32_t i = 0; i < count; ++i)
+            {
+                WorldSnapshot::PluginState plugin;
+                const std::uint16_t nameBytes = reader.U16();
+                if (nameBytes > Plugins::PluginRegistry::MaxNameLength)
+                {
+                    return std::unexpected(std::format("the snapshot's plugin state {}: its name is too long", i));
+                }
+                const std::span<const std::uint8_t> name = reader.Bytes(nameBytes);
+                plugin.name.assign(reinterpret_cast<const char *>(name.data()), name.size());
+                const std::uint16_t versionBytes = reader.U16();
+                if (versionBytes > Plugins::PluginRegistry::MaxStateVersionLength)
+                {
+                    return std::unexpected(std::format("the snapshot's plugin state {}: its version is too long", i));
+                }
+                const std::span<const std::uint8_t> version = reader.Bytes(versionBytes);
+                plugin.version.assign(reinterpret_cast<const char *>(version.data()), version.size());
+                const std::uint32_t stateBytes = reader.U32();
+                if (stateBytes > Plugins::MaxStateBytes || stateBytes > Plugins::MaxTotalStateBytes - total)
+                {
+                    return std::unexpected(std::format("the snapshot's plugin state {}: it is larger than a plugin's state "
+                                                       "may be",
+                                                       i));
+                }
+                const std::span<const std::uint8_t> state = reader.Bytes(stateBytes);
+                if (!reader.Ok())
+                {
+                    return std::unexpected(std::format("the snapshot is cut short in plugin state {}", i));
+                }
+                if (!Plugins::PluginRegistry::IsPluginName(plugin.name) || (i > 0 && plugin.name <= out.back().name))
+                {
+                    return std::unexpected(std::string("the snapshot's plugin states are not plugin names in ascending "
+                                                       "order"));
+                }
+                total += state.size();
+                plugin.bytes.resize(state.size());
+                if (!state.empty())
+                {
+                    std::memcpy(plugin.bytes.data(), state.data(), state.size());
+                }
+                out.push_back(std::move(plugin));
+            }
+            return {};
+        }
+
         void RegisterObjects(const NetworkWorld &world, ReferenceResolver &resolver)
         {
             for (const auto &entry : world.Objects())
@@ -439,9 +498,49 @@ namespace N2Engine::Network
         }
     }
 
-    RollbackWorld::RollbackWorld(NetworkWorld &world, Physics::IPhysicsBackend *physics) noexcept
-        : _world(world), _physics(physics)
+    RollbackWorld::RollbackWorld(NetworkWorld &world, Physics::IPhysicsBackend *physics)
+        : _world(world), _physics(physics), _statePlugins(Plugins::LoadedStatefulPlugins())
     {
+    }
+
+    void RollbackWorld::SetStatePlugins(const std::span<const Plugins::Plugin *const> plugins)
+    {
+        _statePlugins = Plugins::StatefulPlugins(plugins);
+    }
+
+    std::expected<void, std::string> RollbackWorld::CheckPluginStates(const WorldSnapshot &snapshot) const
+    {
+        for (const WorldSnapshot::PluginState &saved : snapshot.plugins)
+        {
+            const auto here = std::ranges::find_if(
+                _statePlugins, [&saved](const Plugins::Plugin *plugin) { return plugin->name == saved.name; });
+            if (here == _statePlugins.end())
+            {
+                return std::unexpected(std::format("the snapshot holds the state of native plugin '{}' (version '{}') and "
+                                                   "this peer has no such plugin with state callbacks",
+                                                   saved.name, saved.version));
+            }
+            if ((*here)->version != saved.version)
+            {
+                return std::unexpected(std::format("native plugin '{}' is version '{}' here and '{}' in the snapshot",
+                                                   saved.name, (*here)->version, saved.version));
+            }
+        }
+        for (const Plugins::Plugin *const plugin : _statePlugins)
+        {
+            if (std::ranges::none_of(snapshot.plugins, [plugin](const WorldSnapshot::PluginState &saved)
+                                     { return saved.name == plugin->name; }))
+            {
+                return std::unexpected(std::format("native plugin '{}' has state callbacks here and the snapshot holds no "
+                                                   "state for it (the peer that saved it does not run that plugin)",
+                                                   plugin->name));
+            }
+        }
+        if (snapshot.plugins.size() != _statePlugins.size())
+        {
+            return std::unexpected(std::string("the snapshot holds a plugin's state twice"));
+        }
+        return {};
     }
 
     bool RollbackWorld::PhysicsActive() const
@@ -536,6 +635,29 @@ namespace N2Engine::Network
             }
             out.hasPhysics2d = true;
         }
+        // Resized rather than cleared: a ring slot keeps its byte buffers from the save before
+        out.plugins.resize(_statePlugins.size());
+        std::size_t pluginBytes = 0;
+        for (std::size_t i = 0; i < _statePlugins.size(); ++i)
+        {
+            const Plugins::Plugin &plugin = *_statePlugins[i];
+            WorldSnapshot::PluginState &saved = out.plugins[i];
+            saved.name = plugin.name;
+            saved.version = plugin.version;
+            const std::size_t room = std::min(Plugins::MaxStateBytes, Plugins::MaxTotalStateBytes - pluginBytes);
+            if (const auto written = Plugins::SaveState(plugin, saved.bytes, room); !written.has_value())
+            {
+                _lastError = written.error();
+                if (_lastError != _loggedPluginError)
+                {
+                    Logger::Error("Rollback snapshot: " + _lastError);
+                    _loggedPluginError = _lastError;
+                }
+                return false;
+            }
+            pluginBytes += saved.bytes.size();
+        }
+        _loggedPluginError.clear();
         ++_stats.saves;
         return true;
     }
@@ -567,6 +689,10 @@ namespace N2Engine::Network
         if (snapshot.streams.size() != _streams.size())
         {
             return std::unexpected(std::string("the snapshot holds a different number of random streams than are registered"));
+        }
+        if (auto plugins = CheckPluginStates(snapshot); !plugins.has_value())
+        {
+            return plugins;
         }
 
         std::set<std::uint32_t> wanted;
@@ -672,6 +798,18 @@ namespace N2Engine::Network
             if (!world2D->RestoreState(std::span<const std::byte>(snapshot.physics2d.data(), snapshot.physics2d.size())))
             {
                 return std::unexpected(std::string("the 2D physics world refused RestoreState (see the log)"));
+            }
+        }
+        // The plugins last: whatever the objects' callbacks above did to their state is replaced
+        for (const Plugins::Plugin *const plugin : _statePlugins)
+        {
+            const auto saved = std::ranges::find_if(
+                snapshot.plugins, [plugin](const WorldSnapshot::PluginState &state) { return state.name == plugin->name; });
+            // CheckPluginStates above found one for each
+            if (const auto loaded = Plugins::LoadState(*plugin, saved->bytes); !loaded.has_value())
+            {
+                Logger::Error("Rollback restore: " + loaded.error());
+                return std::unexpected(loaded.error());
             }
         }
         ForgetStalePristine();
@@ -880,6 +1018,10 @@ namespace N2Engine::Network
         {
             return std::unexpected(std::string("this scene has a 2D physics world and the snapshot has none (the other peer "
                                                "made its scene without one): it is not this scene"));
+        }
+        if (auto plugins = CheckPluginStates(snapshot); !plugins.has_value())
+        {
+            return std::unexpected(plugins.error());
         }
         std::set<std::uint32_t> wanted;
         for (const WorldSnapshot::Object &saved : snapshot.objects)
@@ -1281,6 +1423,19 @@ namespace N2Engine::Network
         writer.U32(static_cast<std::uint32_t>(snapshot.physics2d.size()));
         writer.Bytes(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(snapshot.physics2d.data()),
                                                    snapshot.physics2d.size()));
+        writer.U32(static_cast<std::uint32_t>(snapshot.plugins.size()));
+        for (const WorldSnapshot::PluginState &plugin : snapshot.plugins)
+        {
+            for (const std::string *const text : {&plugin.name, &plugin.version})
+            {
+                const std::size_t textBytes = std::min<std::size_t>(text->size(), 0xFFFFu);
+                writer.U16(static_cast<std::uint16_t>(textBytes));
+                writer.Bytes(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(text->data()), textBytes));
+            }
+            writer.U32(static_cast<std::uint32_t>(plugin.bytes.size()));
+            writer.Bytes(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(plugin.bytes.data()),
+                                                       plugin.bytes.size()));
+        }
         writer.U64(Fnv1a(out));
         return out;
     }
@@ -1443,9 +1598,13 @@ namespace N2Engine::Network
         snapshot.hasPhysics2d = reader.U8() != 0;
         const std::uint32_t physics2dBytes = reader.U32();
         const std::span<const std::uint8_t> physics2d = reader.Bytes(physics2dBytes);
+        if (auto plugins = ReadPluginStates(reader, snapshot.plugins); !plugins.has_value())
+        {
+            return std::unexpected(plugins.error());
+        }
         if (!reader.Ok() || reader.Remaining() != 0)
         {
-            return std::unexpected(std::string("the snapshot is cut short or has bytes after its 2D physics part"));
+            return std::unexpected(std::string("the snapshot is cut short or has bytes after its plugin states"));
         }
         if (snapshot.hasPhysics2d == physics2d.empty())
         {

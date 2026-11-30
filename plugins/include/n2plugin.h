@@ -80,6 +80,47 @@ typedef int (*n2_function)(void *user, const n2_value *args, uint32_t argument_c
 #define N2_LOG_ERROR 2
 
 /*
+ * Simulation state, for deterministic and rollback netcode (docs/netcode.html#plugin-state). Optional: a plugin whose
+ * results depend on something it keeps between calls registers these with n2_host.register_state, and the engine then
+ * puts that state in its rollback snapshots and its state hash. Such state must change only inside the simulation's ticks.
+ * The callbacks follow the rules above: the main thread, nothing thrown, pointers valid during the call only. Each
+ * returns 0, or any other value with a message in `error` (zero-terminated, at most `error_capacity` bytes). A failed
+ * load ends the session that asked for it, and so does a failed save of a rollback session's own snapshot.
+ */
+
+/* The most bytes one save may write. The saves of all plugins in one snapshot are limited to twice this together. */
+#define N2_PLUGIN_MAX_STATE_BYTES (4u * 1024u * 1024u)
+
+/* Given to a save callback: appends `size` bytes to what is saved. `writer` is the pointer the callback received, valid
+ * during that call only. Returns 0, or non-zero when refused (a null `data`, or more than the limit in all); the save has
+ * then failed whatever the callback returns. */
+typedef int (*n2_state_write_function)(void *writer, const void *data, uint64_t size);
+
+/* Writes the whole state through `write`, in as many pieces as suits it (none for an empty state). The bytes may travel to
+ * a player who joins late, so they hold no pointers. It must not change the state. */
+typedef int (*n2_state_save_function)(void *user, n2_state_write_function write, void *writer, char *error,
+                                      uint32_t error_capacity);
+
+/* Replaces the whole state with what a save wrote, in this process or in another one running the same plugin. The bytes
+ * may come over the network: check them. `data` may be null when `size` is 0. After a failure the session ends, so the
+ * state need not be put back. */
+typedef int (*n2_state_load_function)(void *user, const void *data, uint64_t size, char *error, uint32_t error_capacity);
+
+/* A hash of everything of the state the simulation depends on, equal on peers whose state is equal, on every platform
+ * they run on. Peers compare it to find a desync. It must not change the state. */
+typedef int (*n2_state_hash_function)(void *user, uint64_t *hash, char *error, uint32_t error_capacity);
+
+typedef struct n2_state_hooks
+{
+    uint32_t struct_size; /* sizeof(n2_state_hooks) */
+    uint32_t reserved;
+    void *user; /* passed back to the three callbacks */
+    n2_state_save_function save;
+    n2_state_load_function load;
+    n2_state_hash_function hash;
+} n2_state_hooks;
+
+/*
  * What the host offers. The pointer stays valid until the process ends. Fields are only ever appended: read one that is
  * not in ABI 1 only when struct_size covers it.
  */
@@ -92,6 +133,14 @@ typedef struct n2_host
     /* Only while the entry function runs. Names are letters, digits and '_', not starting with a digit, at most 64
      * characters, each once. Returns 0, or non-zero when refused (the plugin then fails to load). */
     int (*register_function)(void *context, const char *name, n2_function function, void *user);
+
+    /* ----- Simulation state. Appended after ABI 1's first fields: read it only when struct_size covers it, that is when
+     * struct_size >= offsetof(n2_host, register_state) + sizeof(host->register_state). ----- */
+
+    /* Only while the entry function runs, at most once. The hooks are copied; all three callbacks are required. A plugin
+     * that registers them must give a version of at most 128 bytes, and at most 64 loaded plugins may have them.
+     * Returns 0, or non-zero when refused (the plugin then fails to load). */
+    int (*register_state)(void *context, const n2_state_hooks *hooks);
 } n2_host;
 
 /* What the plugin says about itself. The host sets struct_size; the entry function fills in the rest. */

@@ -256,6 +256,9 @@ namespace N2Engine::Network
      * player's new client does this by itself: it spectates and asks for any dropped slot (255) until it is promoted, and
      * a relay that knows identities hands it the slot its token's user played.
      *
+     * Native plugins (issue #480): at construction each loaded plugin without state callbacks is named in a warning,
+     * since nothing of what it keeps is in a snapshot or a state hash (RollbackWorld covers those that have them).
+     *
      * Single-threaded. The SimulationClock's tick counter is Time::GetTick(), process-wide; the runtime touches it only
      * with ownsTickCounter.
      */

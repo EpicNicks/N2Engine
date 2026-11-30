@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <exception>
 #include <format>
 #include <system_error>
@@ -106,6 +107,29 @@ namespace N2Engine::Plugins
             }
         }
         return nullptr;
+    }
+
+    std::vector<const Plugin *> PluginRegistry::Loaded() const
+    {
+        std::vector<const Plugin *> plugins;
+        plugins.reserve(_records.size());
+        for (const auto &record : _records)
+        {
+            plugins.push_back(&record->plugin);
+        }
+        return plugins;
+    }
+
+    bool PluginRegistry::Forget(const std::string_view name)
+    {
+        const auto found = std::ranges::find_if(_records, [name](const auto &record) { return record->plugin.name == name; });
+        if (found == _records.end())
+        {
+            return false;
+        }
+        _refused.push_back(std::move(*found));
+        _records.erase(found);
+        return true;
     }
 
     std::expected<const Plugin *, std::string> PluginRegistry::Register(const n2_plugin_init_function init,
@@ -263,6 +287,49 @@ namespace N2Engine::Plugins
             target.plugin.functions.push_back({name, function, user});
             return 0;
         };
+        record->host.register_state = [](void *context, const n2_state_hooks *hooks) -> int
+        {
+            if (context == nullptr)
+            {
+                return 1;
+            }
+            auto &target = *static_cast<Record *>(context);
+            const auto refuse = [&target](std::string why)
+            {
+                if (target.refusal.empty())
+                {
+                    target.refusal = std::move(why);
+                }
+                return 1;
+            };
+            if (!target.starting)
+            {
+                Logger::Error(std::format("Plugin {}: state callbacks can only be registered while the plugin starts",
+                                          LabelOf(target.plugin)));
+                return 1;
+            }
+            // Nothing past struct_size is read, and it must reach the last callback
+            if (hooks == nullptr || hooks->struct_size < offsetof(n2_state_hooks, hash) + sizeof(hooks->hash))
+            {
+                return refuse("the state callbacks are null or their struct_size is too small");
+            }
+            if (hooks->save == nullptr || hooks->load == nullptr || hooks->hash == nullptr)
+            {
+                return refuse("the state callbacks need all of save, load and hash");
+            }
+            if (target.plugin.state.has_value())
+            {
+                return refuse("the state callbacks are registered twice");
+            }
+            n2_state_hooks copy{};
+            copy.struct_size = static_cast<std::uint32_t>(sizeof(n2_state_hooks));
+            copy.user = hooks->user;
+            copy.save = hooks->save;
+            copy.load = hooks->load;
+            copy.hash = hooks->hash;
+            target.plugin.state = copy;
+            return 0;
+        };
 
         const std::string label = path.empty() ? std::string("(linked in)") : path.string();
         n2_plugin_info info{};
@@ -320,6 +387,29 @@ namespace N2Engine::Plugins
         if (Find(info.name) != nullptr)
         {
             return std::unexpected(std::format("Native plugin {}: a plugin named '{}' is already loaded", label, info.name));
+        }
+        if (record->plugin.state.has_value())
+        {
+            // The version goes into every rollback snapshot: read no further than its bound
+            std::size_t length = 0;
+            while (info.version != nullptr && length <= MaxStateVersionLength && info.version[length] != '\0')
+            {
+                ++length;
+            }
+            if (length > MaxStateVersionLength)
+            {
+                return std::unexpected(std::format(
+                    "Native plugin {} ({}): a plugin with state callbacks needs a version of at most {} bytes", info.name,
+                    label, MaxStateVersionLength));
+            }
+            const auto stateful =
+                std::ranges::count_if(_records, [](const auto &other) { return other->plugin.state.has_value(); });
+            if (static_cast<std::size_t>(stateful) >= MaxStatePlugins)
+            {
+                return std::unexpected(std::format("Native plugin {} ({}): {} plugins with state callbacks are loaded, the "
+                                                   "most there may be",
+                                                   info.name, label, MaxStatePlugins));
+            }
         }
         record->plugin.name = info.name;
         record->plugin.version = info.version != nullptr ? info.version : "";
