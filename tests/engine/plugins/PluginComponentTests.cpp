@@ -1066,9 +1066,11 @@ namespace
         (void)error_capacity;
         info->abi = N2_PLUGIN_ABI;
         info->name = "p4wide";
-        return RegisterReplicated(host, "Strings", N2_FIELD_STRING, 8) +  // 8 x 130 bytes: over 900
-               RegisterReplicated(host, "Flags", N2_FIELD_BOOL, 40) +     // 40 of the 64 fields
-               RegisterReplicated(host, "Small", N2_FIELD_FLOAT, 4);
+        // One after the other: the order of the warnings
+        int refused = RegisterReplicated(host, "Strings", N2_FIELD_STRING, 8); // 8 x 130 bytes: over 900
+        refused += RegisterReplicated(host, "Flags", N2_FIELD_BOOL, 40);       // 40 of the 64 fields
+        refused += RegisterReplicated(host, "Small", N2_FIELD_FLOAT, 4);
+        return refused;
     }
 }
 
