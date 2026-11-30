@@ -90,6 +90,7 @@
 <li><a href="#remote">Building in GitHub Actions</a></li>
 <li><a href="#settings">Project settings</a></li>
 <li><a href="#player">The iOS player</a></li>
+<li><a href="#plugins">Native plugins on iOS</a></li>
 <li><a href="#macos">macOS</a> (<a href="#measured">MoltenVK measured</a>)</li>
 <li><a href="#signing">Devices and signing</a></li>
 <li><a href="#ci">CI and what was verified</a></li>
@@ -156,6 +157,15 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <li><strong>Log:</strong> the engine's log goes to stdout. The player logs <code>first frame</code> (with the renderer) and then <code>N frames, X fps</code> every five seconds.</li>
 </ul>
 <p class="src">Source: <code>players/ios/src/IosMain.mm</code>, <code>IosHost.hpp</code></p>
+
+<h2 id="plugins">Native plugins on iOS <span class="badge">issue #480</span></h2>
+<p>An app may not load code of its own from elsewhere, so the iOS app has its <a href="scripting-lua.html#native-plugins">native plugins</a> (<code>build.plugins</code>) compiled from their sources and linked into it, as <a href="web-build.html#plugins">the web player</a> does.</p>
+<ul>
+<li>Every listed plugin needs <code>plugins/&lt;name&gt;/CMakeLists.txt</code>, written to <a href="scripting-lua.html#native-plugins-cmake">the rules for a plugin that a game build adds</a>; without one the configure fails. A prebuilt library in <code>bin/</code> is not used. A framework or library the plugin needs is named in its own <code>target_link_libraries</code>.</li>
+<li>The app loads the linked plugins before any script runs. One that refuses to start is an error in the log, and the game goes on without it.</li>
+<li>A remote build (<a href="#remote">GitHub Actions</a>) builds the plugins on the runner from the pushed project, so a plugin&rsquo;s sources must be committed to the game&rsquo;s repository.</li>
+</ul>
+<p class="src">Source: <code>cmake/N2EnginePlugins.cmake</code> — <code>n2_link_project_plugins</code>; <code>players/ios/CMakeLists.txt</code>; <code>players/ios/src/IosMain.mm</code></p>
 
 <h2 id="macos">macOS</h2>
 <p>macOS uses the desktop player (<code>players/desktop</code>), with GLFW, the OpenGL and software renderers, and AppleClang. The libc++ <code>&lt;generator&gt;</code> stand-in is the web build's. The package is a folder: the executable, which finds its libraries beside it (<code>@executable_path</code>), and <code>game.n2pack</code>. An <code>.app</code> bundle for macOS is a follow-up.</p>
@@ -229,6 +239,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <ul>
 <li><strong>macOS:</strong> builds lua_project's package (Debug) and runs it for 60 frames with <code>--headless</code>, then 60 frames with <code>--renderer vulkan</code> in a window on MoltenVK, loaded from beside the player. The runner is a virtual machine: its paravirtual GPU runs MoltenVK, but it has no OpenGL context. The OpenGL window on a Mac is checklist item 5.</li>
 <li><strong>iOS:</strong> builds the simulator app (Debug), checks its bundle (the pack and the bundle identifier), and runs it in the simulator. The run must log a first frame (with the renderer) and a frame rate; when one of those lines is missing (a slow simulator start can let the first-frame line go by before the log stream attaches), the run is tried once more, and a failing run is not retried.</li>
+<li><strong>iOS with plugins</strong> (the leg without MoltenVK): builds <code>tests/projects/two_plugins</code>, with the sample plugin copied in as <code>plugins/n2sample</code>, runs it in the simulator and requires the line with both plugins&rsquo; answers, which the game logs again every 60 frames.</li>
 </ul>
 <p>The <code>Apple measurements</code> workflow is separate and on demand (<a href="#measured">above</a>).</p>
 <div class="callout note">

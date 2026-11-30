@@ -93,6 +93,7 @@
 <li><a href="#run">Running on a device</a></li>
 <li><a href="#player">The player</a></li>
 <li><a href="#vulkan">The Vulkan renderer</a></li>
+<li><a href="#plugins">Native plugins</a></li>
 <li><a href="#limits">What is not there yet</a></li>
 <li><a href="#ci">CI</a></li>
 <li><a href="#checklist">Device checklist</a></li>
@@ -102,7 +103,7 @@
 <h2 id="build">Building an APK</h2>
 <pre class="lang-shell"><code>node tools/n2build/n2build.mjs doctor --target android --project path/to/game
 node tools/n2build/n2build.mjs build  --target android --project path/to/game [--config debug|release] [--out DIR] [--pack zip|stored|7z]</code></pre>
-<p>The build runs in the target's build tree (<code>.n2/build/android-&lt;config&gt;-&lt;hash&gt;</code>, one per configuration, module list and ABI list), in four steps:</p>
+<p>The build runs in the target's build tree (<code>.n2/build/android-&lt;config&gt;-&lt;hash&gt;</code>, one per configuration, module list, ABI list and <a href="#plugins">plugin list</a>), in four steps:</p>
 <ol>
 <li><strong>Cook:</strong> the game's pack, <code>game.n2pack</code> (zip by default; see <a href="packs.html">Packs</a>), into <code>&lt;tree&gt;/assets</code>.</li>
 <li><strong>The Gradle project:</strong> <code>players/android</code> is copied into <code>&lt;tree&gt;/gradle</code>, over what is there, so Gradle's own output stays and the next build is incremental. n2build writes <code>local.properties</code> with the SDK folder and <code>cmake.dir</code>: the CMake that n2build found, because the SDK's own CMake (3.22) is older than the 3.25 the engine needs.</li>
@@ -240,6 +241,18 @@ The software renderer needs neither: its present finds the current window each f
 </div>
 <p>Not verified: Vulkan on a real phone, and its frame rate against the software renderer's. Both are device-checklist items. On the CI emulator the log shows which renderer it chose; the job prints it.</p>
 
+<h2 id="plugins">Native plugins <span class="badge">issue #480</span></h2>
+<p>Each <a href="scripting-lua.html#native-plugins">native plugin</a> the project lists in <code>build.plugins</code> is a shared library, <code>lib&lt;name&gt;.so</code>, one per ABI, among the app&rsquo;s native libraries.</p>
+<ul>
+<li><strong>Built from source:</strong> a plugin with <code>plugins/&lt;name&gt;/CMakeLists.txt</code> is added to the engine&rsquo;s own CMake build, once per ABI, with the game&rsquo;s NDK, STL (<code>c++_shared</code>), API level and floating-point flags. Its CMake file follows <a href="scripting-lua.html#native-plugins-cmake">the rules for a plugin that a game build adds</a>. n2build names these plugins to Gradle (<code>-Pn2.plugins</code>), which builds and packages the libraries of the targets it is given.</li>
+<li><strong>Prebuilt:</strong> a plugin without a <code>CMakeLists.txt</code> brings <code>plugins/&lt;name&gt;/bin/&lt;folder&gt;/lib&lt;name&gt;.so</code> for every ABI built: <code>android-arm64</code> (<code>arm64-v8a</code>), <code>android-arm</code> (<code>armeabi-v7a</code>), <code>android-x86_64</code> and <code>android-x86</code>. n2build copies them into the build tree and passes the folder as <code>-Pn2.pluginLibsDir</code>. A missing one fails the build before Gradle starts. Such a library may depend only on libraries the app has: the system&rsquo;s, and <code>libc++_shared.so</code>.</li>
+<li><strong>In the packages:</strong> <code>lib/&lt;abi&gt;/lib&lt;name&gt;.so</code> in the APK, <code>base/lib/&lt;abi&gt;/lib&lt;name&gt;.so</code> in the AAB. An app with plugins is packaged with <code>useLegacyPackaging</code> (<code>android:extractNativeLibs</code>): its libraries are compressed in the APK and extracted when it is installed, so it takes more space on the device. An app without plugins is packaged as before.</li>
+<li><strong>Loading:</strong> before any script runs, the player loads each one by its full path from the app&rsquo;s native library folder (the folder <code>libn2game.so</code> was loaded from). Nothing is loaded from the pack, the files folder or the system&rsquo;s search path, so a pack that a host app&rsquo;s <a href="#player-library"><code>source</code> hook</a> brings can only use libraries the app was packaged with. A plugin that cannot be loaded is an error in the log, and the game goes on without it.</li>
+<li><strong>Names:</strong> a plugin cannot be called <code>n2game</code>, <code>openal</code>, <code>c</code>, <code>m</code>, <code>dl</code>, <code>log</code>, <code>android</code> or <code>z</code> (compared without case): a library of that name is the app&rsquo;s or the system&rsquo;s.</li>
+<li><strong>Another app running the player</strong> packages plugins in its own APK, with <code>useLegacyPackaging</code>; with the libraries left inside the APK, the player finds none and says so in the log.</li>
+</ul>
+<p class="src">Source: <code>cmake/N2EnginePlugins.cmake</code> — <code>n2_add_project_plugin_libraries</code>; <code>players/android/native/src/AndroidPlayer.cpp</code> — <code>NativeLibraryDir</code>; <code>players/android/app/build.gradle</code>; <code>tools/n2build/lib/android.mjs</code></p>
+
 <h2 id="limits">What is not there yet</h2>
 <ul>
 <li><strong>Rendering:</strong> the software renderer, or Vulkan where the device has it (<a href="#vulkan">above</a>). A Vulkan start-up failure after the loader said yes is not retried with the software renderer.</li>
@@ -249,6 +262,7 @@ The software renderer needs neither: its present finds the current window each f
 
 <h2 id="ci">CI</h2>
 <p>The <code>android</code> job in <code>.github/workflows/tests.yml</code> builds <code>lua_project</code> into a debug APK through n2build, for the emulator's ABI only (<code>x86_64</code>). It checks that the APK holds the pack and the native libraries. It then installs the APK on an API 30 emulator with no GPU, where <code>scripts/android-emulator-smoke.sh</code> passes when the game logs its first frame and a frame-rate line, is still running, and has started its audio: the log must say <code>AudioSystem initialized</code>, so OpenAL Soft opened an output. The emulator runs with <code>-noaudio</code>, so this shows that OpenAL Soft loads and opens a device on Android, not that sound is heard (checklist item 10). The job also builds <code>tests/projects/android_scene_load</code>, a project of two scenes, in the Vulkan game's build tree: its first scene loads the second by name, and the smoke script waits for the line the second scene's script logs, so scene registration is checked on the device. The project also allows a set of orientations the activity has to follow itself, so that path runs there (turning the device does not). The emulator's processor has AVX, which Android does not guarantee an <code>x86_64</code> app, so the job also fails when a build compiles any file with AVX.</p>
+<p id="ci-release">The job&rsquo;s signed release build is <code>tests/projects/two_plugins</code> for <code>x86_64</code> and <code>arm64-v8a</code>, with three <a href="#plugins">native plugins</a>: the sample (<code>samples/native-plugin</code>) and a C++ one built from source, and one given only as prebuilt libraries (compiled in the job with the NDK&rsquo;s clang). It is signed with a profile made in the job from a throwaway keystore, and the password must appear in none of n2build&rsquo;s output. The APK and the AAB must hold all three libraries for both ABIs, the pack none of them, and the manifest must extract them. On the emulator the game must log the answers of both source-built plugins, and the log must show that the prebuilt one loaded. Nothing runs the <code>arm64-v8a</code> libraries.</p>
 
 <h2 id="checklist">Device checklist</h2>
 <p>CI runs the game only on an emulator. Check these on a real phone before a release, and record the results in the PR or the release notes.</p>

@@ -91,3 +91,6 @@ if(N2ENGINE_IOS_ICON_ASSETS)
     set_target_properties(n2ios PROPERTIES XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME "AppIcon")
 endif()
 n2_check_project_modules(n2ios)
+# The game's native plugins (build.plugins) are compiled from its plugins/ folder and linked into the app, which may load
+# no library of its own from elsewhere (cmake/N2EnginePlugins.cmake). A build with no project lists none
+n2_link_project_plugins(n2ios "${N2ENGINE_PROJECT}")
