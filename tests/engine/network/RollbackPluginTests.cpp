@@ -33,6 +33,7 @@ using namespace N2Engine::Network::Testing;
 using namespace N2Engine::Network::Testing::Rollback;
 using Plugins::Plugin;
 using Plugins::PluginRegistry;
+using Plugins::Testing::ForgetOnExit;
 using Plugins::Testing::StatefulPeer;
 
 namespace
@@ -457,6 +458,7 @@ TEST(RollbackPluginTest, ALinkedInPluginOfTheProcessIsCoveredWithoutBeingAskedFo
     ShotPrefab prefab;
     const InputLayout layout = MakeLayout();
     PluginRegistry &registry = PluginRegistry::Instance();
+    const ForgetOnExit forget{"n2stateful"};
     const Plugins::LinkedPlugin linked[] = {{"n2stateful", &n2_plugin_init_n2stateful}};
     const std::vector<std::string> names = {"n2stateful"};
     const auto report = Plugins::LoadProjectPlugins(names, {.linked = linked});
@@ -486,6 +488,7 @@ TEST(RollbackPluginTest, APluginLoadedFromALibraryIsSavedRestoredAndHashed)
     ShotPrefab prefab;
     const InputLayout layout = MakeLayout();
     PluginRegistry &registry = PluginRegistry::Instance();
+    const ForgetOnExit forget{"n2stateful_shared"};
     const auto loaded = registry.Load(std::filesystem::path(N2_STATEFUL_PLUGIN_PATH), "n2stateful_shared");
     ASSERT_TRUE(loaded.has_value()) << loaded.error();
     const Plugin &plugin = **loaded;
@@ -515,7 +518,6 @@ TEST(RollbackPluginTest, APluginLoadedFromALibraryIsSavedRestoredAndHashed)
     const auto restored = arena.rollback.Restore(snapshot);
     EXPECT_TRUE(restored.has_value()) << restored.error();
     EXPECT_EQ(arena.Root(1), root);
-    EXPECT_TRUE(registry.Forget("n2stateful_shared"));
 }
 
 #endif
@@ -523,6 +525,7 @@ TEST(RollbackPluginTest, APluginLoadedFromALibraryIsSavedRestoredAndHashed)
 TEST(RollbackPluginTest, ASessionNamesEveryLoadedPluginWithoutStateCallbacks)
 {
     PluginRegistry &registry = PluginRegistry::Instance();
+    const ForgetOnExit forget{"rollback-stateless", "n2stateful"};
     ASSERT_TRUE(registry.Register(&StatelessEntry).has_value());
     ASSERT_TRUE(registry.Register(&n2_plugin_init_n2stateful).has_value());
     {
@@ -535,6 +538,4 @@ TEST(RollbackPluginTest, ASessionNamesEveryLoadedPluginWithoutStateCallbacks)
         EXPECT_EQ(log.Count("network session: native plugin 'rollback-stateless' registers no state callbacks"), 1u);
         EXPECT_EQ(log.Count("'n2stateful'"), 0u);
     }
-    EXPECT_TRUE(registry.Forget("rollback-stateless"));
-    EXPECT_TRUE(registry.Forget("n2stateful"));
 }

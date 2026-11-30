@@ -83,19 +83,39 @@ namespace
         return 0;
     }
 
+    /// The names of the plugins LoadPlan registered in this test, which TearDown takes out of the registry
+    std::vector<std::string> g_registered;
+
     std::string LoadPlan()
     {
         const auto loaded = PluginRegistry::Instance().Register(&ConfiguredEntry);
+        if (loaded.has_value())
+        {
+            g_registered.push_back((*loaded)->name);
+        }
         return loaded.has_value() ? std::string("(loaded)") : loaded.error();
     }
 
     bool Contains(const std::string &text, const std::string_view part) { return text.find(part) != std::string::npos; }
 
+    /// Every plugin a test registered is taken out again at its end, even when an ASSERT stopped it early: one left in
+    /// the registry would be covered by every later RollbackWorld of the process.
     class PluginStateTest : public ::testing::Test
     {
     protected:
-        void SetUp() override { g_plan = EntryPlan{}; }
-        void TearDown() override { PluginRegistry::Instance().Forget(g_plan.name); }
+        void SetUp() override
+        {
+            g_plan = EntryPlan{};
+            g_registered.clear();
+        }
+        void TearDown() override
+        {
+            for (const std::string &name : g_registered)
+            {
+                PluginRegistry::Instance().Forget(name);
+            }
+            g_registered.clear();
+        }
     };
 
     /// A plugin with these callbacks, not in the registry
