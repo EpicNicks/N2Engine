@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -123,6 +124,69 @@ namespace
         EXPECT_EQ(report.failed[0].name, "../escape");
         EXPECT_EQ(report.failed[1].name, "nowhere-to-be-found");
         EXPECT_FALSE(report.failed[1].reason.empty());
+    }
+
+    /// A file where a plugin's library belongs that is no library: the loader fails on it, after the path checks
+    void WriteNotALibrary(const std::filesystem::path &file)
+    {
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream(file, std::ios::binary) << "this is not a library";
+    }
+
+    // Review finding (#501): the library's real path must stay inside plugins/<name>/, whatever links the folder holds.
+    // Making a symbolic link needs a privilege Windows gives few accounts: the test is skipped where it can't make one.
+    TEST(ProjectPluginsTest, ALibraryWhoseRealPathLeavesItsPluginFolderIsRefused)
+    {
+        if (!PluginRegistry::LoadsLibraries() || Plugins::PluginPlatformFolder().empty())
+        {
+            GTEST_SKIP() << "this platform loads no plugin libraries";
+        }
+        namespace fs = std::filesystem;
+        const fs::path root = fs::temp_directory_path() / "n2-project-plugins-links";
+        std::error_code error;
+        fs::remove_all(root, error);
+        const fs::path project = root / "project";
+        const fs::path outside = root / "outside";
+        const auto library = [](const fs::path &folder, const std::string &name)
+        { return folder / "bin" / std::string(Plugins::PluginPlatformFolder()) / Plugins::PluginLibraryFileName(name); };
+
+        // The plugin's folder is a link to a folder outside the project
+        WriteNotALibrary(library(outside, "linked-folder"));
+        fs::create_directories(project / "plugins", error);
+        fs::create_directory_symlink(outside, project / "plugins" / "linked-folder", error);
+        if (error)
+        {
+            fs::remove_all(root, error);
+            GTEST_SKIP() << "can't make a symbolic link here: " << error.message();
+        }
+        // The library file is a link to a file outside the project
+        fs::create_directories(library(project / "plugins" / "linked-file", "linked-file").parent_path());
+        WriteNotALibrary(outside / "elsewhere.bin");
+        fs::create_symlink(outside / "elsewhere.bin", library(project / "plugins" / "linked-file", "linked-file"), error);
+        ASSERT_FALSE(error) << error.message();
+        // A plain folder: refused by the loader (no library), not by the path check
+        WriteNotALibrary(library(project / "plugins" / "plain", "plain"));
+
+        const std::vector<std::string> names = {"linked-folder", "linked-file", "plain"};
+        const auto report = LoadProjectPlugins(names, {.projectDirectory = project});
+        EXPECT_TRUE(report.loaded.empty());
+        ASSERT_EQ(report.failed.size(), 3u);
+        EXPECT_NE(report.failed[0].reason.find("leads outside the project's plugins/linked-folder/ folder"),
+                  std::string::npos)
+            << report.failed[0].reason;
+        EXPECT_NE(report.failed[1].reason.find("leads outside the project's plugins/linked-file/ folder"),
+                  std::string::npos)
+            << report.failed[1].reason;
+        EXPECT_EQ(report.failed[2].reason.find("leads outside"), std::string::npos) << report.failed[2].reason;
+
+        // The project folder itself may be reached through a link: its plugins are still inside it
+        fs::create_directory_symlink(project, root / "project-link", error);
+        ASSERT_FALSE(error) << error.message();
+        const std::vector<std::string> plain = {"plain"};
+        const auto throughLink = LoadProjectPlugins(plain, {.projectDirectory = root / "project-link"});
+        ASSERT_EQ(throughLink.failed.size(), 1u);
+        EXPECT_EQ(throughLink.failed[0].reason.find("leads outside"), std::string::npos) << throughLink.failed[0].reason;
+        fs::remove_all(root, error);
     }
 
 #ifdef N2_SAMPLE_PLUGIN_PATH

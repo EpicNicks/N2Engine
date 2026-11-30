@@ -51,7 +51,8 @@ namespace N2Engine::Plugins
         std::span<const LinkedPlugin> linked;
         /// A packaged game: the folder of the executable, holding the libraries themselves. Empty: not looked at.
         std::filesystem::path packageDirectory;
-        /// A project folder: libraries are in plugins/<name>/bin/<PluginPlatformFolder()>/. Empty: not looked at.
+        /// A project folder: libraries are in plugins/<name>/bin/<PluginPlatformFolder()>/, and one whose real path (links
+        /// and junctions followed) is not inside plugins/<name>/ is refused. Empty: not looked at.
         std::filesystem::path projectDirectory;
     };
 
