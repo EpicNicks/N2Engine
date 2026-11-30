@@ -576,10 +576,11 @@ Options:
                             each from <project>/plugins/<name>/bin/<system>-<arch>/ and nowhere else, before
                             any script runs. A plugin is native code with every right this host's process has,
                             so this is OFF by default and a decision of whoever starts the host; no client
-                            command turns it on. Only a host that runs scripts (--play) loads them: a host
-                            that edits accepts the flag and loads none, and a --read-only host loads none with
-                            or without it. The host says what it left out, and why, in its log and to
-                            GetPlugins. Pass it to the editing host and to its play hosts alike
+                            command turns it on. A host that edits loads them as a play host (--play) does,
+                            so what they register is there in the editor, but it runs no script and so calls
+                            none of their functions. A --read-only host loads none with or without it. The
+                            host says what it left out, and why, in its log and to GetPlugins. Pass it to the
+                            editing host and to its play hosts alike
   --no-rate-limit           Turn off the failed-Hello rate limiting. By default, with --token-env or
                             --tokens-file, an address that fails 3 Hellos is backed off (1 s, doubling to
                             5 min; its connections are closed at once, before any TLS handshake), and with

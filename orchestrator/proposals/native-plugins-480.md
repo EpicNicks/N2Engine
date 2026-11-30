@@ -55,7 +55,9 @@ the engine.
   A script that can run without its plugin checks for nil.
 - A native call costs one instruction of the script's budget whatever it does: a plugin can hang a frame, and the budget
   does not stop it. This is part of the trust a loaded plugin gets.
-- The declarations-only evaluator and a host that does not run scripts load no plugin.
+- The declarations-only evaluator has no `Plugins`. A host that does not run scripts (the editor's edit host) may load
+  plugins (section 4), so that what they register exists in the editor, but calls none of their functions: loading only
+  registers. (Owner decision 2026-11-30; this line first said such a host loads none.)
 
 ## 4. Where libraries come from, and trust
 
@@ -66,8 +68,13 @@ A plugin is arbitrary native code in a process that otherwise sandboxes project 
   letters, digits, `-` and `_`.
 - **Player:** loads the plugins the project lists (`build.plugins`): they are part of the game, as its executable is.
 - **Editor host:** loads none unless started with `--allow-plugins`. A `--read-only` host never loads them, with or
-  without the flag. Without the flag the host says which plugins it left out and why.
-- **Editor frontend:** asks once per project (project id and folder) before it starts a host with the flag.
+  without the flag. With the flag, a host that edits loads them as a play host does (owner decision 2026-11-30), so
+  plugin component types (P4) exist in the editor; edit mode calls no plugin Lua function and runs no component
+  callback. Without the flag the host says which plugins it left out and why.
+- **Editor frontend:** asks per project (project id and folder) before it starts a host with the flag, and again when
+  the project's plugin list changes (the answer keeps the list it was given for). Changing the answer restarts the edit
+  host with or without the flag. It asks the same question before it builds, or builds and runs, a project that lists
+  plugins, and does not build when the answer is no.
 - Remote engines: the flag is the operator's, on the host's command line; no client command turns it on.
 
 ## 5. What a plugin does not get

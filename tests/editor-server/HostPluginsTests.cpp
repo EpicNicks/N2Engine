@@ -82,7 +82,7 @@ namespace
         return project;
     }
 
-    const HostPluginMode AllowedPlay{.allowPlugins = true, .readOnly = false, .runsScripts = true};
+    const HostPluginMode Allowed{.allowPlugins = true, .readOnly = false};
 
     struct Response
     {
@@ -117,24 +117,14 @@ namespace
 
 // ==================== The gate ====================
 
-TEST(HostPluginGateTest, OnlyAnAllowedWritableHostThatRunsScriptsIsOpen)
+// A host that edits and a play host are decided alike (owner decision, 2026-11-30): the kind of host is not an input
+TEST(HostPluginGateTest, OnlyAnAllowedHostThatIsNotReadOnlyIsOpen)
 {
-    for (const bool allow : {false, true})
-    {
-        for (const bool readOnly : {false, true})
-        {
-            for (const bool runsScripts : {false, true})
-            {
-                const HostPluginGate gate =
-                    DecideHostPluginGate({.allowPlugins = allow, .readOnly = readOnly, .runsScripts = runsScripts});
-                const HostPluginGate expected = readOnly      ? HostPluginGate::ReadOnly
-                                                : !allow      ? HostPluginGate::NotAllowed
-                                                : runsScripts ? HostPluginGate::Open
-                                                              : HostPluginGate::NoScripts;
-                EXPECT_EQ(gate, expected) << allow << readOnly << runsScripts;
-            }
-        }
-    }
+    EXPECT_EQ(DecideHostPluginGate({.allowPlugins = false, .readOnly = false}), HostPluginGate::NotAllowed);
+    EXPECT_EQ(DecideHostPluginGate({.allowPlugins = true, .readOnly = false}), HostPluginGate::Open);
+    EXPECT_EQ(DecideHostPluginGate({.allowPlugins = false, .readOnly = true}), HostPluginGate::ReadOnly);
+    // --read-only wins over --allow-plugins, always
+    EXPECT_EQ(DecideHostPluginGate({.allowPlugins = true, .readOnly = true}), HostPluginGate::ReadOnly);
     // The defaults are closed
     EXPECT_EQ(DecideHostPluginGate({}), HostPluginGate::NotAllowed);
 }
@@ -144,11 +134,9 @@ TEST(HostPluginGateTest, EveryClosedGateSaysWhyAndTheNamesAreTheSpecs)
     EXPECT_EQ(HostPluginGateName(HostPluginGate::Open), "open");
     EXPECT_EQ(HostPluginGateName(HostPluginGate::ReadOnly), "readOnly");
     EXPECT_EQ(HostPluginGateName(HostPluginGate::NotAllowed), "notAllowed");
-    EXPECT_EQ(HostPluginGateName(HostPluginGate::NoScripts), "noScripts");
     EXPECT_TRUE(HostPluginGateReason(HostPluginGate::Open).empty());
     EXPECT_NE(HostPluginGateReason(HostPluginGate::ReadOnly).find("--read-only"), std::string_view::npos);
     EXPECT_NE(HostPluginGateReason(HostPluginGate::NotAllowed).find("--allow-plugins"), std::string_view::npos);
-    EXPECT_NE(HostPluginGateReason(HostPluginGate::NoScripts).find("runs no scripts"), std::string_view::npos);
 }
 
 TEST(HostPluginsTest, AClosedGateTouchesNoLibraryAndSaysWhyEachIsLeftOut)
@@ -163,10 +151,9 @@ TEST(HostPluginsTest, AClosedGateTouchesNoLibraryAndSaysWhyEachIsLeftOut)
         HostPluginGate gate;
     };
     const std::vector<Closed> closed = {
-        {{.allowPlugins = false, .runsScripts = true}, HostPluginGate::NotAllowed},
         {{.allowPlugins = false}, HostPluginGate::NotAllowed},
-        {{.allowPlugins = true, .readOnly = true, .runsScripts = true}, HostPluginGate::ReadOnly},
-        {{.allowPlugins = true}, HostPluginGate::NoScripts},
+        {{.allowPlugins = false, .readOnly = true}, HostPluginGate::ReadOnly},
+        {{.allowPlugins = true, .readOnly = true}, HostPluginGate::ReadOnly},
     };
     for (const auto &[mode, gate] : closed)
     {
@@ -190,7 +177,7 @@ TEST(HostPluginsTest, ABadListLoadsNothingAndNamesTheKey)
 {
     const TempProject project("bad-list");
     const HostPlugins result =
-        LoadHostPlugins(ProjectListing(json::array({"../escape"})), project.root, AllowedPlay);
+        LoadHostPlugins(ProjectListing(json::array({"../escape"})), project.root, Allowed);
     EXPECT_TRUE(result.plugins.empty());
     EXPECT_NE(result.listError.find("build.plugins"), std::string::npos) << result.listError;
     const json info = HostPluginsInfo(result, false);
@@ -201,7 +188,7 @@ TEST(HostPluginsTest, ABadListLoadsNothingAndNamesTheKey)
 TEST(HostPluginsTest, AProjectThatListsNoneHasNone)
 {
     const TempProject project("none");
-    const HostPlugins result = LoadHostPlugins(IO::ProjectFile{}, project.root, AllowedPlay);
+    const HostPlugins result = LoadHostPlugins(IO::ProjectFile{}, project.root, Allowed);
     EXPECT_EQ(result.gate, HostPluginGate::Open);
     EXPECT_TRUE(result.plugins.empty());
     EXPECT_TRUE(result.listError.empty());
@@ -217,7 +204,7 @@ TEST(HostPluginsTest, OnlyALocalClientIsToldTheLoadersMessage)
     const TempProject project("reasons");
     project.WriteNotALibrary("not-a-library");
     const HostPlugins result = LoadHostPlugins(ProjectListing(json::array({"not-a-library", "absent"})), project.root,
-                                               AllowedPlay);
+                                               Allowed);
     ASSERT_EQ(result.plugins.size(), 2u);
     for (const HostPlugin &plugin : result.plugins)
     {
@@ -255,8 +242,8 @@ TEST(HostPluginsTest, AnOpenGateLoadsFromTheProjectsPluginFolderAndTheRestAreRep
 
     // Closed gates first: the library is there and stays unloaded (unless a run before this one in the process loaded it)
     const bool loadedBefore = Plugins::PluginRegistry::Instance().Find(name) != nullptr;
-    for (const HostPluginMode &mode : {HostPluginMode{.runsScripts = true}, HostPluginMode{.allowPlugins = true},
-                                       HostPluginMode{.allowPlugins = true, .readOnly = true, .runsScripts = true}})
+    for (const HostPluginMode &mode : {HostPluginMode{}, HostPluginMode{.readOnly = true},
+                                       HostPluginMode{.allowPlugins = true, .readOnly = true}})
     {
         const HostPlugins closed = LoadHostPlugins(file, project.root, mode);
         ASSERT_EQ(closed.plugins.size(), 2u);
@@ -264,7 +251,8 @@ TEST(HostPluginsTest, AnOpenGateLoadsFromTheProjectsPluginFolderAndTheRestAreRep
         EXPECT_EQ(Plugins::PluginRegistry::Instance().Find(name) != nullptr, loadedBefore);
     }
 
-    const HostPlugins open = LoadHostPlugins(file, project.root, AllowedPlay);
+    // Open: the same for a host that edits and a play host (the gate does not know which it is)
+    const HostPlugins open = LoadHostPlugins(file, project.root, Allowed);
     ASSERT_EQ(open.plugins.size(), 2u);
     EXPECT_FALSE(open.plugins[0].loaded);
     EXPECT_TRUE(open.plugins[1].loaded) << open.plugins[1].detail;

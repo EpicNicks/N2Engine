@@ -98,9 +98,10 @@ namespace N2Engine::Editor
         /// --allow-plugins: load the project's native plugins (project.n2proj build.plugins, from
         /// <project>/plugins/<name>/bin/<system>-<arch>/; LoadHostPlugins). OFF by default on every host: a plugin is native
         /// code in the host's process, so running it is a decision of whoever starts the host, never of a project or a
-        /// client. Only a host that runs the project's scripts (--play) loads any; a host that edits accepts the flag (an
-        /// editor passes it to both) and loads none, and a --read-only host loads none with or without it. Allowed with
-        /// every other option and any --bind.
+        /// client. A host that edits and a play host (--play) load them alike (an editor passes the flag to both); a host
+        /// that edits runs no script, so it only has them registered (their components' types, from stage P4) and calls
+        /// none of their Lua functions. A --read-only host loads none with or without it. Allowed with every other option
+        /// and any --bind.
         bool allowPlugins = false;
         /// --no-rate-limit: turns off the failed-Hello rate limiting (EditorServer::SetRateLimiting) that a host with
         /// an access token has by default; for test rigs that fail Hellos on purpose. It changes nothing on a host
