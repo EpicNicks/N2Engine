@@ -90,10 +90,70 @@ namespace N2Engine::Plugins
         return N2_PLUGIN_LIBRARIES != 0;
     }
 
+    namespace
+    {
+        // Libraries a plugin's file must not be named after (lower-case, as the plugin name: "<name>.dll" on Windows,
+        // "lib<name>.so" elsewhere): beside a packaged game's executable it would be found before the real one. Windows
+        // system and runtime libraries, the graphics and input ones a game loads, the C runtime's on Linux (both the
+        // plugin name that gives its file name and the file's own stem), and what a player is packaged with.
+        constexpr auto ReservedLibraries = std::to_array<std::string_view>({
+            // Windows
+            "advapi32", "bcrypt", "cfgmgr32", "comctl32", "comdlg32", "crypt32", "d3d9", "d3d11", "d3d12",
+            "d3dcompiler_47", "dbgcore", "dbghelp", "dinput8", "dsound", "dwmapi", "dxcompiler", "dxgi", "dxil", "gdi32",
+            "glu32", "hid", "imm32", "iphlpapi", "kernel32", "kernelbase", "msvcp140", "msvcp140_1", "msvcp140_2",
+            "msvcrt", "ntdll", "ole32", "oleaut32", "opengl32", "secur32", "setupapi", "shell32", "shlwapi", "ucrtbase",
+            "user32", "userenv", "uxtheme", "vcruntime140", "vcruntime140_1", "version", "vulkan-1", "winhttp", "wininet",
+            "winmm", "ws2_32", "xinput1_3", "xinput1_4", "xinput9_1_0",
+            // Linux and Android
+            "c", "dl", "egl", "gcc_s", "gl", "libc", "libdl", "libm", "libpthread", "m", "pthread", "rt", "vulkan",
+            "x11",
+            // What a player is packaged with (OpenAL, PhysX)
+            "openal", "openal32", "physx_64", "physxcommon_64", "physxcooking_64", "physxdevice64", "physxfoundation_64",
+            "physxgpu_64", "soft_oal",
+        });
+
+        char LowerAscii(const char c)
+        {
+            return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+        }
+
+        bool IsDeviceName(const std::string_view lower)
+        {
+            if (lower == "con" || lower == "prn" || lower == "aux" || lower == "nul")
+            {
+                return true;
+            }
+            return lower.size() == 4 && (lower.starts_with("com") || lower.starts_with("lpt")) && lower[3] >= '0' &&
+                   lower[3] <= '9';
+        }
+    }
+
     bool PluginRegistry::IsPluginName(const std::string_view name)
     {
         return !name.empty() && name.size() <= MaxNameLength &&
-               std::ranges::all_of(name, [](const char c) { return IsNameCharacter(c) || c == '-'; });
+               std::ranges::all_of(name, [](const char c) { return IsNameCharacter(c) || c == '-'; }) &&
+               ReservedNameReason(name).empty();
+    }
+
+    std::string_view PluginRegistry::ReservedNameReason(const std::string_view name)
+    {
+        std::string lower(name);
+        std::ranges::transform(lower, lower.begin(), LowerAscii);
+        if (IsDeviceName(lower))
+        {
+            return "it is a Windows device name (CON, PRN, AUX, NUL, COM0-COM9, LPT0-LPT9), which no file can be called";
+        }
+        if (std::ranges::find(ReservedLibraries, std::string_view(lower)) != ReservedLibraries.end())
+        {
+            return "it is the name of a system or engine library, which the plugin's library would shadow beside a "
+                   "packaged game";
+        }
+        return {};
+    }
+
+    std::span<const std::string_view> PluginRegistry::ReservedLibraryNames()
+    {
+        return ReservedLibraries;
     }
 
     const Plugin *PluginRegistry::Find(const std::string_view name) const
@@ -305,6 +365,13 @@ namespace N2Engine::Plugins
         }
         if (info.name == nullptr || !IsPluginName(BoundedName(info.name)))
         {
+            const std::string_view reserved =
+                info.name == nullptr ? std::string_view() : ReservedNameReason(BoundedName(info.name));
+            if (!reserved.empty())
+            {
+                return std::unexpected(
+                    std::format("Native plugin {}: it calls itself '{}', which is refused: {}", label, info.name, reserved));
+            }
             return std::unexpected(std::format(
                 "Native plugin {}: its name must be letters, digits, '-' and '_', at most 64 characters", label));
         }

@@ -22,8 +22,8 @@ namespace N2Engine::Plugins
     /**
      * The plugins a project lists in "build": {"plugins": ["name", ...]}, in that order; none when the file has no such
      * key. An error names the key: "build" not an object, the list not an array of plugin names (letters, digits, '-' and
-     * '_', at most 64), a name listed twice (compared without ASCII case, as the folders are on Windows) or more than
-     * MaxProjectPlugins.
+     * '_', at most 64), a reserved name (PluginRegistry::ReservedNameReason, which the error gives), a name listed twice
+     * (compared without ASCII case, as the folders are on Windows) or more than MaxProjectPlugins.
      */
     [[nodiscard]] std::expected<std::vector<std::string>, std::string> ReadProjectPluginList(const IO::ProjectFile &project);
 

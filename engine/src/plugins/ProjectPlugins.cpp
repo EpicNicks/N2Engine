@@ -163,6 +163,14 @@ namespace N2Engine::Plugins
         }
         for (const nlohmann::json &entry : *plugins)
         {
+            if (entry.is_string())
+            {
+                const std::string &text = entry.get_ref<const std::string &>();
+                if (const std::string_view reserved = PluginRegistry::ReservedNameReason(text); !reserved.empty())
+                {
+                    return std::unexpected(std::format("build.plugins: '{}' can't be a plugin's name: {}", text, reserved));
+                }
+            }
             if (!entry.is_string() || !PluginRegistry::IsPluginName(entry.get_ref<const std::string &>()))
             {
                 return std::unexpected(std::format(
@@ -231,7 +239,10 @@ namespace N2Engine::Plugins
             // A name becomes part of a path: checked here too, whoever made the list
             if (!PluginRegistry::IsPluginName(name))
             {
-                report.failed.push_back({name, "not a plugin name"});
+                const std::string_view reserved = PluginRegistry::ReservedNameReason(name);
+                report.failed.push_back(
+                    {name, reserved.empty() ? std::string("not a plugin name")
+                                            : std::format("not a plugin name: {}", reserved)});
                 continue;
             }
             if (auto loaded = LoadOne(name, sources))
