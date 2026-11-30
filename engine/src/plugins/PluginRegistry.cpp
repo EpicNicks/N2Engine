@@ -109,7 +109,7 @@ namespace N2Engine::Plugins
         return nullptr;
     }
 
-    std::vector<const Plugin *> PluginRegistry::GetPlugins() const
+    std::vector<const Plugin *> PluginRegistry::Loaded() const
     {
         std::vector<const Plugin *> plugins;
         plugins.reserve(_records.size());
