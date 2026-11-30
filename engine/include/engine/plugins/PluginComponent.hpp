@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,15 @@ namespace N2Engine::Plugins
         /// All or nothing: throws std::invalid_argument for a value its field cannot take. A missing component sets
         /// nothing.
         void SetEditorFields(const nlohmann::json &values, ReferenceResolver *resolver) override;
+
+        /// Serialize() with the live value of every field, never a kept saved value: what replication sends and a
+        /// rollback snapshot captures is what the plugin sees
+        [[nodiscard]] nlohmann::json SerializeReplicated(std::span<const FieldInfo> replicated) override;
+
+        /// Field by field: every value its field can take is set (a kept saved value stays while the value is the one
+        /// the plugin already has), and std::invalid_argument naming the others is thrown afterwards, so the caller
+        /// counts the refusal while the rest of the component is still restored
+        void ApplyReplicated(const nlohmann::json &values, ReferenceResolver *resolver) override;
 
         void OnAttach() override;
         void OnEnable() override;
