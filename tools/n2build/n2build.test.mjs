@@ -26,7 +26,7 @@ import { ANDROID_SIGNING_ENV, androidSigningEnv, resolveAndroidSigning, signingP
 import { MANIFEST_NAME, cookPack, crc32, findSevenZip, packFiles, writeZip } from './lib/cook.mjs';
 import { resolveRequest } from './lib/serve.mjs';
 import { applyEnv, checkToolchains, commandInvocation, findOnPath, parseVersion, systemProbe, versionAtLeast } from './lib/toolchains.mjs';
-import { buildsRemotely, checkedToolchains, ENGINE_ROOT, main, markerInfo, parseArguments, resolveConfig, UsageError } from './n2build.mjs';
+import { buildsRemotely, checkedToolchains, ENGINE_ROOT, main, markerInfo, parseArguments, requirePluginConsent, resolveConfig, USAGE, UsageError } from './n2build.mjs';
 import { findAppBundle, iosConfigureArgs, iosSettings, packageIos, pickSimulator, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
 import { DIRECTIONS, allowedDirections } from './lib/orientations.mjs';
 import { checkPushed, dispatchAndFollow, gitState, pickRun, workflowInputs, workflowTemplate } from './lib/remote.mjs';
@@ -1302,7 +1302,7 @@ test('the workflow run: dispatched with plain inputs, found, followed, its artif
 test('the workflow template: dispatch inputs only, a pinned macOS runner, n2build build and the simulator run, the artifact', () => {
   const text = workflowTemplate();
   assert.ok(text.startsWith('# Written by n2build apple-workflow'));
-  for (const piece of ['workflow_dispatch:', 'runs-on: macos-15', 'n2build.mjs build --target', 'n2build.mjs run --target ios',
+  for (const piece of ['workflow_dispatch:', 'runs-on: macos-15', 'n2build.mjs build --target', '--allow-plugins', 'n2build.mjs run --target ios',
     "name: 'n2build-${{ inputs.target }}'", 'repository: EpicNicks/N2Engine', 'include-hidden-files: true']) {
     assert.ok(text.includes(piece), piece);
   }
@@ -1857,4 +1857,27 @@ test('build: the plugins are in the dry run\'s plan; a target that packages none
   assert.match(web.result.error, /packages no native plugins for the web target/);
   assert.match((await run(pluginProject('a'), 'linux')).result.error, /build\.plugins: not an array/);
   assert.match((await run(pluginProject(['gone']), 'linux')).result.error, /no plugins\/gone folder/);
+});
+
+test('build and run: a project that lists plugins needs --allow-plugins, before anything is checked or run', async () => {
+  const project = pluginProject(['a'], { 'plugins/a/CMakeLists.txt': 'x' });
+  const ctx = () => fakeProbe({ files: ['/usr/bin/cmake', '/usr/bin/ninja', '/usr/bin/c++'], env: { HOME: tmp('n2build-home-') },
+    commands: { cmake: 'cmake version 3.30.0', ninja: '1.12', 'c++': 'g++ 14.2.0' } });
+  const call = async (...args) => {
+    const { reporter, lines } = capture();
+    const code = await main([...args, '--target', 'linux', '--project', project, '--json'], { ctx: ctx(), reporter });
+    return { code, result: lines.at(-1) };
+  };
+  for (const args of [['build'], ['run'], ['run', '--no-build']]) {
+    const refused = await call(...args);
+    assert.equal(refused.code, 1, args.join(' '));
+    assert.match(refused.result.error, /lists native plugins \(build\.plugins: a\).*CMakeLists\.txt.*pass --allow-plugins/, args.join(' '));
+  }
+  assert.ok(!fs.existsSync(path.join(project, '.n2')), 'nothing was built');
+  // A dry run runs nothing; a project without plugins needs no flag
+  assert.equal((await call('build', '--dry-run')).code, 0);
+  assert.doesNotThrow(() => requirePluginConsent([], {}));
+  assert.doesNotThrow(() => requirePluginConsent(['a'], { allowPlugins: true }));
+  assert.deepEqual(parseArguments(['build', '--target', 'linux', '--project', 'p', '--allow-plugins']).options.allowPlugins, true);
+  assert.match(USAGE, /--allow-plugins/);
 });

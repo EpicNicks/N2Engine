@@ -9,6 +9,9 @@
 //                                         [--device SERIAL] [--seconds N]
 //   node tools/n2build/n2build.mjs cook   --target <name> --project DIR [--out FILE] [--pack zip|stored|7z]
 //
+// --allow-plugins (build, run): needed for a project that lists native plugins (build.plugins), whose code runs when they
+// are built and when the game runs (requirePluginConsent). The editor passes it only after the user said they trust the project.
+//
 // --pack (build, cook): how the game's files are packaged (docs/packs.html): zip, stored (an uncompressed zip), 7z
 // (non-solid, through 7-Zip) or folder (the project folder as it is). Default: the target's build.targets pack, else the
 // descriptor's package.pack, else zip for desktop and stored for the web.
@@ -51,7 +54,7 @@ export const ENGINE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.u
 const COMMANDS = ['list', 'doctor', 'build', 'run', 'cook', 'apple-workflow'];
 const VALUE_OPTIONS = new Set(['--target', '--project', '--config', '--out', '--build-dir', '--archive', '--jobs', '--frames', '--port', '--targets-dir', '--pack',
   '--signing', '--device', '--seconds']);
-const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources']);
+const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins']);
 
 export const USAGE = `Usage: n2build <command> [options]
   list                         the targets, and which build on this machine
@@ -60,6 +63,8 @@ export const USAGE = `Usage: n2build <command> [options]
          [--archive zip|7z] [--jobs N] [--dry-run]
   run    --target T --project DIR [--config debug|release] [--no-build] [--frames N] [--port N]
          [--device SERIAL] [--seconds N]   (android: the device, and how long to follow the game's log)
+         build and run take --allow-plugins for a project that lists native plugins (build.plugins): their
+         code runs when they are built (CMake) and when the game runs. Give it only for projects you trust
   cook   --target T --project DIR [--out FILE] [--pack zip|stored|7z] [--strip-shader-sources]
   apple-workflow --project DIR   writes .github/workflows/n2build-apple.yml into the game's repository (iOS and
          macOS build there when this machine is not a Mac; docs/apple.html#remote)
@@ -131,6 +136,17 @@ function pluginList(project) {
   } catch (error) {
     throw new BuildError(`${project.file}: ${error.message}`);
   }
+}
+
+/**
+ * A project that lists native plugins is built and run only with --allow-plugins: a plugin's CMakeLists.txt runs commands
+ * when it is built and its library runs in the game, both with the user's rights. A dry run runs nothing, so it needs none
+ */
+export function requirePluginConsent(names, options) {
+  if (names.length === 0 || options.allowPlugins || options.dryRun) return;
+  throw new BuildError(`This project lists native plugins (build.plugins: ${names.join(', ')}). Their code runs on this machine: `
+    + 'CMake runs their CMakeLists.txt when they are built, and their libraries run inside the game. Build and run only projects '
+    + 'you trust, and then pass --allow-plugins (docs/scripting-lua.html#native-plugins-packaging).');
 }
 
 /** The configuration to build: --config, else the target's settings in the project, else release */
@@ -206,6 +222,7 @@ async function build(descriptor, options, ctx, reporter) {
   // the list here, before it builds anything, here or in GitHub Actions
   const pluginNames = pluginList(project);
   if (pluginNames.length) requirePluginPlatform(descriptor, pluginNames);
+  requirePluginConsent(pluginNames, options);
   const physicsProblem = checkPhysics(project.modules, descriptor);
   const toolchains = checkedToolchains(descriptor, ctx);
   const report = doctorReport(descriptor, toolchains, ctx.platform, physicsProblem);
@@ -465,6 +482,8 @@ async function run(descriptor, options, ctx, reporter) {
   if (options.noBuild) {
     const projectDir = path.resolve(options.project);
     const project = readProject(projectDir, descriptor.name);
+    // The package's plugins run with the game
+    requirePluginConsent(pluginList(project), options);
     const toolchains = { present: new Set(descriptor.toolchains.optional) };
     packageDir = options.out ? path.resolve(options.out) : planBuild({
       engineRoot: ENGINE_ROOT, projectDir, descriptor, config: resolveConfig(options, project.settings), modules: project.modules,
