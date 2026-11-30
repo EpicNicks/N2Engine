@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -829,13 +830,46 @@ TEST_F(EditorProjectTest, SetBuildSettingsWritesAndClearsStrictFpAndKeepsTheRest
     EXPECT_EQ(automatic.project.at("build").at("modules").at("physics3d"), "none");
 }
 
-TEST_F(EditorProjectTest, SetBuildSettingsRefusesWhatIsNotStrictFpAndSavesNothing)
+TEST_F(EditorProjectTest, SetBuildSettingsWritesAndClearsTheIconBesideTheOtherSettings)
+{
+    const std::vector<std::string> capabilities = EditorServer::Capabilities();
+    EXPECT_NE(std::ranges::find(capabilities, "buildIcon"), capabilities.end());
+
+    const ProjectInfo set = DecodeProjectInfo(Execute(
+        server, CommandType::SetBuildSettings, JsonPayload(json{{"icon", "res://ui/icon.png"}, {"strictFp", true}})));
+    EXPECT_EQ(set.project.at("build").at("icon"), "res://ui/icon.png");
+    EXPECT_EQ(IO::ProjectFile::Load(_root)->unknownKeys.at("build").at("icon"), "res://ui/icon.png");
+
+    // A target's settings change beside it
+    const ProjectInfo targets = DecodeProjectInfo(Execute(
+        server, CommandType::SetBuildTargets, JsonPayload(json{{"web", {{"icon", "res://ui/web.png"}}}})));
+    EXPECT_EQ(targets.project.at("build").at("icon"), "res://ui/icon.png");
+    const ProjectInfo untargeted =
+        DecodeProjectInfo(Execute(server, CommandType::SetBuildTargets, JsonPayload(json{{"web", nullptr}})));
+    EXPECT_EQ(untargeted.project.at("build").at("icon"), "res://ui/icon.png");
+
+    const ProjectInfo cleared =
+        DecodeProjectInfo(Execute(server, CommandType::SetBuildSettings, JsonPayload(json{{"icon", nullptr}})));
+    EXPECT_FALSE(cleared.project.at("build").contains("icon"));
+    EXPECT_EQ(cleared.project.at("build").at("strictFp"), true);
+
+    const ProjectInfo empty =
+        DecodeProjectInfo(Execute(server, CommandType::SetBuildSettings, JsonPayload(json{{"strictFp", nullptr}})));
+    EXPECT_FALSE(empty.project.contains("build")) << "an emptied build block goes";
+}
+
+TEST_F(EditorProjectTest, SetBuildSettingsRefusesAWrongSettingAndSavesNothing)
 {
     const std::string before = IO::ProjectFile::Load(_root)->ToText();
     for (const auto &[patch, expected] : std::vector<std::pair<json, std::string>>{
              {json{{"strictFp", "yes"}}, "strictFp must be true, false or null"},
              {json{{"strictFp", 1}}, "strictFp must be true, false or null"},
              {json{{"targets", json::object()}}, "unknown setting targets"},
+             {json{{"icon", "ui/icon.png"}}, "icon must be a res:// path"},
+             {json{{"icon", "res://../icon.png"}}, "icon must be a res:// path"},
+             {json{{"icon", true}}, "icon must be a res:// path"},
+             // One wrong key refuses the whole patch
+             {json{{"icon", "res://icon.png"}, {"strictFp", "yes"}}, "strictFp must be true, false or null"},
              {json::array(), "must be a JSON object"},
          })
     {

@@ -1,5 +1,5 @@
 {
-  "version": "1.35.0",
+  "version": "1.36.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -754,7 +754,7 @@
     },
     "SetBuildSettings": {
       "id": "0x74",
-      "description": "Since 1.30.0. Write command (a viewer is refused with forbidden, a --read-only host with readOnly; a play host refuses it, as it refuses every command that writes the project file; not offered to Lua editor extensions). Changes the project's build-wide settings in project.n2proj's build block (beside build.modules and build.targets, which it leaves as they are) with a JSON merge patch (RFC 7386), and saves the project file. settings must be an object whose only allowed key is strictFp: true or false sets build.strictFp (the strict floating-point profile, N2ENGINE_STRICT_FP, for the game's builds), null removes it (automatic: n2build turns it on for a game that uses networking). Any other key, or another value type, is refused with an Error that names the key, never the value; nothing is saved. Nothing to change: no save. Answers ProjectInfo.",
+      "description": "Since 1.30.0. Write command (a viewer is refused with forbidden, a --read-only host with readOnly; a play host refuses it, as it refuses every command that writes the project file; not offered to Lua editor extensions). Changes the project's build-wide settings in project.n2proj's build block (beside build.modules and build.targets, which it leaves as they are) with a JSON merge patch (RFC 7386), and saves the project file. settings must be an object whose only allowed keys are strictFp and (since 1.36.0, Hello capability buildIcon) icon. strictFp: true or false sets build.strictFp (the strict floating-point profile, N2ENGINE_STRICT_FP, for the game's builds), null removes it (automatic: n2build turns it on for a game that uses networking). icon: a res:// path to a .png inside the assets folder sets build.icon, the game's icon on every target that has none of its own (build.targets.<target>.icon), null removes it; the file is not looked for until a build. Any other key, or another value, is refused with an Error that names the key, never the value; nothing is saved. Nothing to change: no save. Answers ProjectInfo.",
       "request": {
         "settings": "json"
       },
