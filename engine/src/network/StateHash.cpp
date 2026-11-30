@@ -2,6 +2,7 @@
 
 #include <array>
 #include <format>
+#include <string>
 #include <vector>
 
 #include "engine/GameObjectScene.hpp"
@@ -16,6 +17,10 @@
 
 namespace N2Engine::Network
 {
+    // The plugin leaves' ids stay clear of the physics leaves, however many plugins there are: StatefulPlugins keeps at
+    // most MaxStatePlugins of them
+    static_assert(static_cast<std::size_t>(kPluginFieldId) + Plugins::PluginRegistry::MaxStatePlugins <= kPhysics2DFieldId);
+
     std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t tick)
     {
         return BuildStateHashTree(world, layouts, tick, nullptr);
@@ -24,14 +29,17 @@ namespace N2Engine::Network
     std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t tick,
                                                       const Physics::IPhysicsBackend *const physics)
     {
-        const std::vector<const Plugins::Plugin *> plugins = Plugins::LoadedStatefulPlugins();
-        return BuildStateHashTree(world, layouts, tick, physics, plugins);
+        const std::vector<const Plugins::Plugin *> loaded = Plugins::PluginRegistry::Instance().Loaded();
+        return BuildStateHashTree(world, layouts, tick, physics, loaded);
     }
 
     std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t tick,
                                                       const Physics::IPhysicsBackend *const physics,
-                                                      const std::span<const Plugins::Plugin *const> plugins)
+                                                      const std::span<const Plugins::Plugin *const> given)
     {
+        // Whatever list the caller has (RollbackWorld::StatePlugins is already this): only those with callbacks, in name
+        // order, one per name, at most MaxStatePlugins, so every peer gives each plugin the same leaf
+        const std::vector<const Plugins::Plugin *> plugins = Plugins::StatefulPlugins(given);
         N2Net::HashTreeBuilder builder(tick);
         const WorldReferences references(world);
 
@@ -143,18 +151,22 @@ namespace N2Engine::Network
     std::string DescribeHashedField(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t objectId,
                                     const std::uint16_t fieldId)
     {
-        const std::vector<const Plugins::Plugin *> plugins = Plugins::LoadedStatefulPlugins();
-        return DescribeHashedField(world, layouts, objectId, fieldId, plugins);
+        const std::vector<const Plugins::Plugin *> loaded = Plugins::PluginRegistry::Instance().Loaded();
+        return DescribeHashedField(world, layouts, objectId, fieldId, loaded);
     }
 
     std::string DescribeHashedField(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t objectId,
                                     const std::uint16_t fieldId,
-                                    const std::span<const Plugins::Plugin *const> plugins)
+                                    const std::span<const Plugins::Plugin *const> given)
     {
-        if (objectId == kPhysicsObjectId && fieldId >= kPluginFieldId &&
-            static_cast<std::size_t>(fieldId - kPluginFieldId) < plugins.size())
+        if (objectId == kPhysicsObjectId && fieldId >= kPluginFieldId && fieldId < kPhysics2DFieldId)
         {
-            return "<plugin " + plugins[fieldId - kPluginFieldId]->name + ">";
+            // Normalised as BuildStateHashTree does, so the place names the same plugin
+            const std::vector<const Plugins::Plugin *> plugins = Plugins::StatefulPlugins(given);
+            if (static_cast<std::size_t>(fieldId - kPluginFieldId) < plugins.size())
+            {
+                return "<plugin " + plugins[fieldId - kPluginFieldId]->name + ">";
+            }
         }
         if (objectId == kPhysicsObjectId && fieldId == kPhysicsFieldId)
         {
