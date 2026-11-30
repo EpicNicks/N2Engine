@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "PlayerOptions.hpp"
@@ -176,4 +177,41 @@ TEST(PlayerOptionsTest, AGameIsAFolderOrAPack)
     FakeDisk none;
     EXPECT_EQ(none.Resolve(dir / "game").projectDir, dir / "game");
     EXPECT_TRUE(none.Resolve(dir / "game").pack.empty());
+}
+
+TEST(PlayerOptionsTest, APackagedGamesPluginsAreBesideTheExecutableAndAProjectsAreInIt)
+{
+    const std::filesystem::path root = std::filesystem::temp_directory_path() / "n2-player-plugin-folders";
+    const std::filesystem::path executable = root / "package";
+    const std::filesystem::path project = root / "project";
+    std::error_code error;
+    std::filesystem::create_directories(executable / "game", error);
+    ASSERT_FALSE(error) << error.message();
+    std::filesystem::create_directories(project, error);
+    ASSERT_FALSE(error) << error.message();
+
+    // A pack, wherever it is: never a place inside it, or beside it
+    const PluginFolders packed = ResolvePluginFolders({root / "else" / "game", root / "else" / "game.n2pack"}, executable);
+    EXPECT_EQ(packed.packageDirectory, executable);
+    EXPECT_TRUE(packed.projectDirectory.empty());
+
+    // A folder package: the game folder beside the executable, however it is spelled
+    for (const std::filesystem::path &spelling : {executable / "game", executable / "." / "game" / ""})
+    {
+        const PluginFolders folder = ResolvePluginFolders({spelling, {}}, executable);
+        EXPECT_EQ(folder.packageDirectory, executable) << spelling.generic_string();
+        EXPECT_TRUE(folder.projectDirectory.empty()) << spelling.generic_string();
+    }
+
+    // A project folder run as it is: its own plugins folder, and nothing beside the executable
+    const PluginFolders unpackaged = ResolvePluginFolders({project, {}}, executable);
+    EXPECT_TRUE(unpackaged.packageDirectory.empty());
+    EXPECT_EQ(unpackaged.projectDirectory, project);
+
+    // The executable's folder unknown: no folder called "game" counts as beside it
+    const PluginFolders unknown = ResolvePluginFolders({project, {}}, {});
+    EXPECT_TRUE(unknown.packageDirectory.empty());
+    EXPECT_EQ(unknown.projectDirectory, project);
+
+    std::filesystem::remove_all(root, error);
 }

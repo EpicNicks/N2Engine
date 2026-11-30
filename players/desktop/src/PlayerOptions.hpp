@@ -61,6 +61,24 @@ namespace N2Engine::Player
                              const std::function<bool(const std::filesystem::path &)> &isDirectory,
                              const std::function<bool(const std::filesystem::path &)> &isFile);
 
+    /// Where the player looks for the libraries of the game's native plugins; an empty folder is not looked at
+    struct PluginFolders
+    {
+        /// A packaged game: the executable's folder, which holds the libraries themselves
+        std::filesystem::path packageDirectory;
+        /// A project folder run as it is: the libraries are in its plugins/<name>/bin/<system>-<arch>/
+        std::filesystem::path projectDirectory;
+    };
+
+    /**
+     * Where a game's plugin libraries are (docs/scripting-lua.html#native-plugins-folders). A packaged game is a pack, or
+     * the "game" folder beside the executable: its libraries are beside the executable and nowhere else, never inside
+     * what holds the game's files. Any other folder is a project, with its own plugins folder; what is beside the
+     * executable is not part of it. An empty executableDir (the system did not say where the executable is) leaves a
+     * packaged game with nowhere to look.
+     */
+    PluginFolders ResolvePluginFolders(const GameLocation &game, const std::filesystem::path &executableDir);
+
     /// "OpenGL", "Vulkan" or "software", for the window title and messages
     std::string_view RenderBackendTitle(RenderBackend backend);
 }
