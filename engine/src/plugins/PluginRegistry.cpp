@@ -68,12 +68,6 @@ namespace N2Engine::Plugins
             return {text, length};
         }
 
-        bool IsPluginName(const std::string_view name)
-        {
-            return !name.empty() && name.size() <= PluginRegistry::MaxNameLength &&
-                   std::ranges::all_of(name, [](const char c) { return IsNameCharacter(c) || c == '-'; });
-        }
-
         bool IsFunctionName(const std::string_view name)
         {
             return !name.empty() && name.size() <= PluginRegistry::MaxNameLength && std::ranges::all_of(name, IsNameCharacter) &&
@@ -96,6 +90,12 @@ namespace N2Engine::Plugins
         return N2_PLUGIN_LIBRARIES != 0;
     }
 
+    bool PluginRegistry::IsPluginName(const std::string_view name)
+    {
+        return !name.empty() && name.size() <= MaxNameLength &&
+               std::ranges::all_of(name, [](const char c) { return IsNameCharacter(c) || c == '-'; });
+    }
+
     const Plugin *PluginRegistry::Find(const std::string_view name) const
     {
         for (const auto &record : _records)
@@ -108,16 +108,18 @@ namespace N2Engine::Plugins
         return nullptr;
     }
 
-    std::expected<const Plugin *, std::string> PluginRegistry::Register(const n2_plugin_init_function init)
+    std::expected<const Plugin *, std::string> PluginRegistry::Register(const n2_plugin_init_function init,
+                                                                        const std::string_view expectedName)
     {
         if (init == nullptr)
         {
             return std::unexpected(std::string("Native plugin: no entry function"));
         }
-        return Start(init, {});
+        return Start(init, {}, expectedName);
     }
 
-    std::expected<const Plugin *, std::string> PluginRegistry::Load(const std::filesystem::path &library)
+    std::expected<const Plugin *, std::string> PluginRegistry::Load(const std::filesystem::path &library,
+                                                                    const std::string_view expectedName)
     {
         const std::string shown = library.string();
 #if N2_PLUGIN_LIBRARIES
@@ -164,7 +166,7 @@ namespace N2Engine::Plugins
                 "Native plugin {}: the library does not export n2_plugin_init (write its entry with N2_PLUGIN_ENTRY, "
                 "without N2_PLUGIN_STATIC)", shown));
         }
-        auto started = Start(init, library);
+        auto started = Start(init, library, expectedName);
         if (!started)
         {
             close();
@@ -177,7 +179,8 @@ namespace N2Engine::Plugins
     }
 
     std::expected<const Plugin *, std::string> PluginRegistry::Start(const n2_plugin_init_function init,
-                                                                     const std::filesystem::path &path)
+                                                                     const std::filesystem::path &path,
+                                                                     const std::string_view expectedName)
     {
         auto record = std::make_unique<Record>();
         // The host table's address is the plugin's to keep, and loading a loaded library again runs its entry again and
@@ -304,6 +307,11 @@ namespace N2Engine::Plugins
         {
             return std::unexpected(std::format(
                 "Native plugin {}: its name must be letters, digits, '-' and '_', at most 64 characters", label));
+        }
+        if (!expectedName.empty() && expectedName != info.name)
+        {
+            return std::unexpected(std::format("Native plugin {}: it calls itself '{}' and '{}' was asked for", label,
+                                               info.name, expectedName));
         }
         if (!record->refusal.empty())
         {
