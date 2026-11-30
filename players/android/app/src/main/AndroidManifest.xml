@@ -14,6 +14,7 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density"
             android:launchMode="singleTask">
             <meta-data android:name="android.app.lib_name" android:value="n2game" />
+            <meta-data android:name="n2.orientations" android:value="${n2Orientations}" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

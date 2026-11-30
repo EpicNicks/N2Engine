@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <format>
+#include <vector>
 
 namespace N2Engine::IO::BuildTargets
 {
@@ -203,6 +204,21 @@ namespace N2Engine::IO::BuildTargets
                    && std::ranges::find(allowed, std::string_view(value.get_ref<const std::string &>())) != allowed.end();
         }
 
+        /// build.targets.<target>.orientations: a list, not empty, of directions, each once
+        bool IsDirectionList(const json &value)
+        {
+            if (!value.is_array() || value.empty()) return false;
+            std::vector<std::string> seen;
+            for (const json &entry : value)
+            {
+                if (!OneOf(entry, {"portrait", "portrait-upside-down", "landscape-left", "landscape-right"})) return false;
+                const auto &direction = entry.get_ref<const std::string &>();
+                if (std::ranges::find(seen, direction) != seen.end()) return false;
+                seen.push_back(direction);
+            }
+            return true;
+        }
+
         std::expected<void, std::string> ValidateModules(const json &modules, const std::string &path)
         {
             if (!modules.is_object())
@@ -283,6 +299,13 @@ namespace N2Engine::IO::BuildTargets
                 {
                     if (!OneOf(value, {"any", "landscape", "portrait"}))
                         return fail("must be \"any\", \"landscape\" or \"portrait\"");
+                }
+                else if (key == "orientations")
+                {
+                    if (!IsDirectionList(value))
+                        return fail("must list one or more of \"portrait\", \"portrait-upside-down\", "
+                                    "\"landscape-left\" and \"landscape-right\", each once");
+                    if (target.contains("orientation")) return fail("set orientation or orientations, not both");
                 }
                 else if (key == "renderer")
                 {

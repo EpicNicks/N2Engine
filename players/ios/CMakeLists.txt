@@ -5,20 +5,31 @@
 #   N2ENGINE_IOS_BUNDLE_ID    build.targets.ios.appId (com.n2engine.game by default)
 #   N2ENGINE_IOS_NAME         the name under the icon (build.targets.ios.displayName, else the project's name)
 #   N2ENGINE_IOS_VERSION, N2ENGINE_IOS_BUILD   CFBundleShortVersionString and CFBundleVersion
-#   N2ENGINE_IOS_ORIENTATION  any, landscape or portrait
+#   N2ENGINE_IOS_ORIENTATIONS the directions allowed, separated by commas (build.targets.ios.orientations): portrait,
+#                             landscape-left, portrait-upside-down, landscape-right (where the top of the device points)
 set(N2ENGINE_IOS_PACK "" CACHE FILEPATH "The game's pack, put in the app bundle as game.n2pack")
 set(N2ENGINE_IOS_BUNDLE_ID "com.n2engine.game" CACHE STRING "The app's bundle identifier")
 set(N2ENGINE_IOS_NAME "N2Engine Game" CACHE STRING "The app's display name")
 set(N2ENGINE_IOS_VERSION "1.0.0" CACHE STRING "The app's version")
 set(N2ENGINE_IOS_BUILD "1" CACHE STRING "The app's build number")
-set(N2ENGINE_IOS_ORIENTATION "any" CACHE STRING "any, landscape or portrait")
+set(N2ENGINE_IOS_ORIENTATIONS "portrait,landscape-left,portrait-upside-down,landscape-right" CACHE STRING
+    "The directions allowed, separated by commas")
 
-if(N2ENGINE_IOS_ORIENTATION STREQUAL "landscape")
-    set(N2_IOS_ORIENTATIONS "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>")
-elseif(N2ENGINE_IOS_ORIENTATION STREQUAL "portrait")
-    set(N2_IOS_ORIENTATIONS "<string>UIInterfaceOrientationPortrait</string>")
-else()
-    set(N2_IOS_ORIENTATIONS "<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>")
+# UIKit names an interface orientation after the side the home button is on, which is opposite the device's top
+set(_n2_ios_portrait "UIInterfaceOrientationPortrait")
+set(_n2_ios_portrait-upside-down "UIInterfaceOrientationPortraitUpsideDown")
+set(_n2_ios_landscape-left "UIInterfaceOrientationLandscapeRight")
+set(_n2_ios_landscape-right "UIInterfaceOrientationLandscapeLeft")
+string(REPLACE "," ";" _n2_ios_directions "${N2ENGINE_IOS_ORIENTATIONS}")
+set(N2_IOS_ORIENTATIONS "")
+foreach(_n2_direction IN LISTS _n2_ios_directions)
+    if(NOT DEFINED _n2_ios_${_n2_direction})
+        message(FATAL_ERROR "N2ENGINE_IOS_ORIENTATIONS: '${_n2_direction}' is not portrait, portrait-upside-down, landscape-left or landscape-right")
+    endif()
+    string(APPEND N2_IOS_ORIENTATIONS "<string>${_n2_ios_${_n2_direction}}</string>")
+endforeach()
+if(N2_IOS_ORIENTATIONS STREQUAL "")
+    message(FATAL_ERROR "N2ENGINE_IOS_ORIENTATIONS names no direction")
 endif()
 
 set(_n2_ios_resources "")

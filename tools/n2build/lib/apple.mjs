@@ -14,18 +14,16 @@ import path from 'node:path';
 
 import { isAppId, defaultAppId } from './android.mjs';
 import { safeName } from './build.mjs';
+import { allowedDirections } from './orientations.mjs';
 import { BuildError } from './report.mjs';
 
 export const IOS_APP_NAME = 'N2Game.app';
-const ORIENTATIONS = ['any', 'landscape', 'portrait'];
 
-/** build.targets.ios: appId (com.n2engine.<name> by default) and orientation; throws a BuildError naming the key */
+/** build.targets.ios: appId (com.n2engine.<name> by default) and orientations; throws a BuildError naming the key */
 export function iosSettings(settings, gameName) {
   const appId = settings?.appId ?? defaultAppId(gameName);
   if (!isAppId(appId)) throw new BuildError('build.targets.ios.appId must be a reverse-domain id such as com.example.game');
-  const orientation = settings?.orientation ?? 'any';
-  if (!ORIENTATIONS.includes(orientation)) throw new BuildError('build.targets.ios.orientation must be "any", "landscape" or "portrait"');
-  return { appId, orientation };
+  return { appId, orientations: allowedDirections(settings, 'build.targets.ios') };
 }
 
 /** The configure options for players/ios: the pack and the game's settings (players/ios/CMakeLists.txt) */
@@ -37,7 +35,7 @@ export function iosConfigureArgs({ settings, gameName, packFile }) {
     `-DN2ENGINE_IOS_NAME=${settings?.displayName ?? (gameName || 'N2Engine Game')}`,
     `-DN2ENGINE_IOS_VERSION=${settings?.version ?? '1.0.0'}`,
     `-DN2ENGINE_IOS_BUILD=${settings?.buildNumber ?? 1}`,
-    `-DN2ENGINE_IOS_ORIENTATION=${ios.orientation}`,
+    `-DN2ENGINE_IOS_ORIENTATIONS=${ios.orientations.join(',')}`,
   ];
 }
 
