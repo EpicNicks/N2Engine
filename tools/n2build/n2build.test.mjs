@@ -15,7 +15,7 @@ import {
 import { loadDescriptors, readUserSettings, userSettingsFile, validateDescriptor } from './lib/descriptors.mjs';
 import { androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath, screenOrientation } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
-import { buildPlugins, debugRuntimeImports, importedDlls, planPlugins, pluginCmake, pluginLibraryName, pluginPlatform, readPluginList } from './lib/plugins.mjs';
+import { RESERVED_LIBRARY_NAMES, buildPlugins, checkLibrary, debugRuntimeImports, importedDlls, planPlugins, pluginCmake, pluginLibraryName, pluginPlatform, readPluginList } from './lib/plugins.mjs';
 import {
   ANDROID_FOREGROUNDS, WEB_ICONS, androidIconDir, appliesIcon, centred, decodePng, effectiveIcon, encodeIco, encodePng,
   flattened, iconFile, iconResourcePath, iosIconCatalog, loadIcon, resized, webIconDir, writeAndroidIcon, writeIconResource,
@@ -1704,6 +1704,23 @@ test('the plugin list: read by the engine\'s rules', () => {
   for (const build of bad) assert.throws(() => readPluginList({ build }), /^Error: build/, JSON.stringify(build));
 });
 
+test('the plugin list: Windows device names and the names of system and engine libraries are refused', () => {
+  for (const name of ['con', 'NUL', 'Com1', 'lpt9', 'version', 'WinMM', 'kernel32', 'OpenAL32', 'm']) {
+    assert.throws(() => readPluginList({ build: { plugins: ['ok', name] } }), new RegExp(`^Error: build\\.plugins: '${name}' is `), name);
+  }
+  const allowed = ['console', 'com10', 'versions', 'my-winmm', 'n2sample'];
+  assert.deepEqual(readPluginList({ build: { plugins: allowed } }), allowed);
+});
+
+test('the reserved plugin names are the engine\'s', (t) => {
+  const source = fs.readFileSync(path.join(ENGINE_ROOT, 'engine', 'src', 'plugins', 'PluginRegistry.cpp'), 'utf8');
+  const list = /ReservedLibraries = std::to_array<std::string_view>\(\{([\s\S]*?)\}\);/.exec(source)?.[1];
+  // The engine's side comes with the editor host's pull request (#501); from then on this compares them
+  if (!list) return t.skip('this engine has no list of reserved names yet');
+  const engine = [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual([...RESERVED_LIBRARY_NAMES].sort(), engine.sort());
+});
+
 test('plugin platforms come from target.json: desktop targets only, this machine\'s architecture when none is named', () => {
   assert.deepEqual(pluginPlatform(targets.get('windows'), 'x64'), { system: 'windows', folder: 'windows-x86_64' });
   assert.deepEqual(pluginPlatform(targets.get('linux'), 'x64'), { system: 'linux', folder: 'linux-x86_64' });
@@ -1780,6 +1797,18 @@ test('a Windows library that uses the MSVC debug runtime is recognised', () => {
     assert.deepEqual(check('debug.dll', fakeDll(['KERNEL32.dll', dll])), [dll], dll);
   }
   assert.deepEqual(check('delayed.dll', fakeDll(['KERNEL32.dll'], ['ucrtbased.dll'])), ['ucrtbased.dll']);
+  // The release runtime's DLLs are packaged with a warning that names them; the Universal CRT is Windows' own
+  const packaged = (...imports) => {
+    const library = path.join(dir, 'shared.dll');
+    fs.writeFileSync(library, fakeDll(['KERNEL32.dll', ...imports]));
+    return checkLibrary({ name: 's', file: 's.dll', system: 'windows', library });
+  };
+  for (const dll of ['VCRUNTIME140.dll', 'vcruntime140_1.dll', 'MSVCP140.dll', 'MSVCP140_ATOMIC_WAIT.dll', 'msvcr120.dll', 'CONCRT140.dll', 'vcomp140.dll', 'mfc140u.dll']) {
+    assert.match(packaged(dll), /'s': s\.dll uses the MSVC runtime DLLs.*redistributable/, dll);
+    assert.ok(packaged(dll).includes(dll), dll);
+  }
+  assert.equal(packaged(), null);
+  assert.equal(packaged('ucrtbase.dll', 'api-ms-win-crt-runtime-l1-1-0.dll', 'msvcrt.dll', 'msvcp_win.dll'), null);
   assert.equal(check('text.dll', Buffer.from('not a library')), null);
   assert.equal(check('empty.dll', Buffer.alloc(0)), null);
   assert.equal(check('short.dll', fakeDll(['KERNEL32.dll']).subarray(0, 0x100)), null);
@@ -1816,6 +1845,10 @@ test('building plugins: configure and build, the library checked; any failure fa
   await assert.rejects(buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter, run: never }), /'w' is not packaged.*ucrtbased\.dll/);
   fs.writeFileSync(library, fakeDll(['KERNEL32.dll']));
   assert.deepEqual(await buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter, run: never }), [{ name: 'w', file: 'w.dll', source: library }]);
+  const warned = capture();
+  fs.writeFileSync(library, fakeDll(['KERNEL32.dll', 'VCRUNTIME140.dll']));
+  assert.equal((await buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter: warned.reporter, run: never })).length, 1);
+  assert.deepEqual(warned.lines.filter((line) => line.type === 'warning').map((line) => /VCRUNTIME140\.dll/.test(line.text)), [true]);
 });
 
 test('a desktop package carries the plugins beside the player and lists them; without plugins it has no list', () => {

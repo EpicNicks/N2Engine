@@ -254,9 +254,10 @@ int main(int argc, char *argv[])
         return 1;
     }
 #endif
+    const std::filesystem::path defaultGameDir = ExecutableDir(argc > 0 ? argv[0] : nullptr) / "game";
     if (options.projectDir.empty())
     {
-        options.projectDir = ExecutableDir(argc > 0 ? argv[0] : nullptr) / "game";
+        options.projectDir = defaultGameDir;
     }
 
     // A packaged game is one pack (game.n2pack, zip or 7z) mounted where its folder would be (docs/packs.html); the engine
@@ -397,7 +398,8 @@ int main(int argc, char *argv[])
 
     // The project's native plugins (build.plugins; docs/scripting-lua.html#native-plugins), before any of its scripts
     // run. A package holds their libraries beside this executable, found only where the system says that is
-    const Player::PluginFolders pluginFolders = Player::ResolvePluginFolders(game, SystemExecutableDir());
+    const Player::PluginFolders pluginFolders =
+        Player::ResolvePluginFolders(game, SystemExecutableDir(), defaultGameDir);
     Plugins::LoadGamePlugins(*project, {.packageDirectory = pluginFolders.packageDirectory,
                                         .projectDirectory = pluginFolders.projectDirectory});
 
