@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <renderer/common/Surface.hpp>
 
@@ -150,6 +151,10 @@ namespace N2Engine::Platform
         /// The surface's size in pixels (the framebuffer), and the scale from window units to pixels
         [[nodiscard]] virtual int SurfaceWidth() const = 0;
         [[nodiscard]] virtual int SurfaceHeight() const = 0;
+        /// The window's size in the units its pointer positions are in (Window::GetWindowDimensions): a desktop window's
+        /// screen coordinates, which the framebuffer can exceed (HiDPI). The default, for a platform without window units
+        /// of its own (Android, iOS, a private target's): the surface in pixels, as touches there are reported
+        [[nodiscard]] virtual std::pair<int, int> WindowSize() const { return {SurfaceWidth(), SurfaceHeight()}; }
         [[nodiscard]] virtual float ContentScale() const { return 1.0f; }
         [[nodiscard]] virtual SafeAreaInsets Insets() const { return {}; }
         /// Called with the new size in pixels whenever the surface's size changes

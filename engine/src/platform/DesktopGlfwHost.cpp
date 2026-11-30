@@ -179,7 +179,7 @@ namespace N2Engine::Platform
             int SurfaceHeight() const override { return FramebufferSize().second; }
 
             /// The window's size in screen coordinates (Window::GetWindowDimensions)
-            std::pair<int, int> WindowSize() const
+            std::pair<int, int> WindowSize() const override
             {
                 if (!_window)
                 {
@@ -332,12 +332,6 @@ namespace N2Engine::Platform
     bool GlfwInitialized()
     {
         return g_glfwInitialized;
-    }
-
-    std::pair<int, int> DesktopWindowSize(IPlatformHost &host)
-    {
-        auto *desktop = dynamic_cast<DesktopGlfwHost *>(&host);
-        return desktop ? desktop->WindowSize() : std::pair<int, int>{0, 0};
     }
 
     std::unique_ptr<IPlatformHost> MakeDesktopGlfwHost(HostPaths paths)

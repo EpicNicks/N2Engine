@@ -4,6 +4,7 @@
       "android": {
         "abis": ["x86_64"],
         "appId": "com.n2engine.sceneload",
+        "orientations": ["portrait", "landscape-left"],
         "renderer": "vulkan"
       }
     }

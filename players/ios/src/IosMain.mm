@@ -207,16 +207,15 @@ namespace
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
+    // Only new touches on the screen: nothing else is held
+    if (g_state.host != nullptr && event.allTouches.count == touches.count) g_state.host->InputDevice().Pointer().ReleaseAll();
     for (UITouch *touch in touches)
     {
         const int id = _nextTouchId++;
         _touchIds[touch] = id;
         const Math::Vector2 position = [self pixelsOf:touch];
         Input::Touchscreen::Get().Down(id, position);
-        if (g_state.host != nullptr && _touchIds.size() == 1)
-        {
-            g_state.host->InputDevice().OnPointer(position.x, position.y, true);
-        }
+        if (g_state.host != nullptr) g_state.host->InputDevice().Pointer().Down(id, position);
     }
 }
 
@@ -228,10 +227,7 @@ namespace
         if (found == _touchIds.end()) continue;
         const Math::Vector2 position = [self pixelsOf:touch];
         Input::Touchscreen::Get().Down(found->second, position); // Down on a held finger moves it
-        if (g_state.host != nullptr && found == _touchIds.begin())
-        {
-            g_state.host->InputDevice().OnPointer(position.x, position.y, true);
-        }
+        if (g_state.host != nullptr) g_state.host->InputDevice().Pointer().Move(found->second, position);
     }
 }
 
@@ -244,11 +240,12 @@ namespace
         const Math::Vector2 position = [self pixelsOf:touch];
         if (cancelled) Input::Touchscreen::Get().Cancel(found->second);
         else Input::Touchscreen::Get().Up(found->second, position);
-        _touchIds.erase(found);
-        if (g_state.host != nullptr && _touchIds.empty())
+        if (g_state.host != nullptr)
         {
-            g_state.host->InputDevice().OnPointer(position.x, position.y, false);
+            if (cancelled) g_state.host->InputDevice().Pointer().Cancel(found->second);
+            else g_state.host->InputDevice().Pointer().Up(found->second, position);
         }
+        _touchIds.erase(found);
     }
 }
 
@@ -310,6 +307,13 @@ namespace
 - (void)loadView
 {
     self.view = [[N2View alloc] initWithFrame:UIScreen.mainScreen.bounds];
+}
+
+// What the Info.plist lists (N2ENGINE_IOS_ORIENTATIONS): UIKit takes the intersection with this, and its own default
+// leaves upside down out on an iPhone
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations
+{
+    return UIInterfaceOrientationMaskAll;
 }
 
 - (BOOL)prefersStatusBarHidden
@@ -452,6 +456,7 @@ namespace
         Application::GetInstance().EndRun();
         return;
     }
+    if (g_state.host != nullptr) g_state.host->InputDevice().Pointer().EndFrame();
     CountFrame();
 }
 

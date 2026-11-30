@@ -8,6 +8,7 @@
 #include <string>
 
 #include <engine/input/InputDevice.hpp>
+#include <engine/input/TouchMouse.hpp>
 #include <engine/platform/PlatformHost.hpp>
 
 struct android_app;
@@ -17,7 +18,8 @@ namespace N2Engine::Android
     /**
      * The Android input device (build targets stage 8; docs/android.html): keys and gamepad buttons from GameActivity's key
      * events, gamepad sticks and triggers from its motion events, all in engine codes. Touches go to the Touchscreen
-     * directly (Input::Touchscreen), the first finger also moving the mouse as on the web. Back is Escape.
+     * directly (Input::Touchscreen), the first finger also moving the mouse as on the web (Input::TouchMouse). Back is
+     * Escape. A key or the mouse pressed and released between two frames reads as held for one (sticky input).
      */
     class AndroidInputDevice final : public Input::InputDevice
     {
@@ -29,7 +31,7 @@ namespace N2Engine::Android
         bool IsJoystickPresent(int id) const override { return id == 0 && _gamepadSeen; }
         bool IsGamepad(int id) const override { return IsJoystickPresent(id); }
         std::string GamepadName(int id) const override { return IsJoystickPresent(id) ? "Android gamepad" : ""; }
-        void SetStickyInput(bool) override {}
+        void SetStickyInput(bool) override {} // always on (EndFrame)
         void SetScrollHandler(std::function<void(Math::Vector2)>) override {}
         void SetTextHandler(std::function<void(unsigned int)> handler) override { _text = std::move(handler); }
 
@@ -37,16 +39,18 @@ namespace N2Engine::Android
         bool OnKey(int androidKeyCode, bool down, unsigned int unicode);
         /// A gamepad's axes (AMOTION_EVENT_AXIS_*), from a joystick motion event
         void OnGamepadAxes(float leftX, float leftY, float rightX, float rightY, float leftTrigger, float rightTrigger);
-        /// The first finger, as the mouse (position in pixels, held or not)
-        void OnPointer(float x, float y, bool down);
+        /// The mouse the touches drive (positions in pixels)
+        Input::TouchMouse &Pointer() { return _pointer; }
+        /// A frame has read the keys and the mouse
+        void EndFrame();
 
     private:
         static constexpr std::size_t KeyCount = static_cast<std::size_t>(Input::Key::Menu) + 1;
         std::bitset<KeyCount> _keys;
+        std::bitset<KeyCount> _pressed; // gone down since the last EndFrame
         Input::GamepadState _gamepad;
         bool _gamepadSeen = false;
-        Math::Vector2 _pointer{0.0f, 0.0f};
-        bool _pointerDown = false;
+        Input::TouchMouse _pointer;
         std::function<void(unsigned int)> _text;
     };
 

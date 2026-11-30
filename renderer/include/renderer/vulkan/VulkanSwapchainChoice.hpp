@@ -61,6 +61,11 @@ namespace Renderer::Vulkan
     /// OPAQUE when supported, else the first supported bit of PRE_MULTIPLIED, POST_MULTIPLIED, INHERIT (OPAQUE when none is)
     [[nodiscard]] VkCompositeAlphaFlagBitsKHR ChooseCompositeAlpha(VkCompositeAlphaFlagsKHR supported);
 
+    /// The swapchain's preTransform: IDENTITY when supported, so the frame is drawn upright and the system turns it to
+    /// the screen (Android, held away from its natural orientation); else currentTransform. The renderer does not turn the
+    /// frame itself, so naming the screen's turn here would show it turned and stretched
+    [[nodiscard]] VkSurfaceTransformFlagBitsKHR ChoosePreTransform(const VkSurfaceCapabilitiesKHR& capabilities);
+
     /// NEAREST when the offscreen image and the swapchain image are the same size (a 1:1 copy); LINEAR when they differ and
     /// the offscreen format can be filtered linearly, else NEAREST
     [[nodiscard]] VkFilter ChooseBlitFilter(VkExtent2D source, VkExtent2D destination, bool linearFilterSupported);
@@ -86,10 +91,12 @@ namespace Renderer::Vulkan
 
     /// After vkAcquireNextImageKHR: SUCCESS Continue; SUBOPTIMAL RecreateNext (the image is usable); OUT_OF_DATE
     /// RecreateNow (no image); DEVICE_LOST DeviceLost; SURFACE_LOST SurfaceLost; anything else (TIMEOUT, NOT_READY, an
-    /// out-of-memory error) Skip
-    [[nodiscard]] SwapchainAction DecideAfterAcquire(VkResult result);
+    /// out-of-memory error) Skip. transformDiffers: the swapchain's preTransform is not the surface's currentTransform, so
+    /// SUBOPTIMAL is expected for as long as it lives, and is Continue. A new size is still seen by DecideBeforeAcquire
+    [[nodiscard]] SwapchainAction DecideAfterAcquire(VkResult result, bool transformDiffers = false);
 
     /// After vkQueuePresentKHR: SUCCESS Continue; SUBOPTIMAL and OUT_OF_DATE RecreateNext; DEVICE_LOST DeviceLost;
-    /// SURFACE_LOST SurfaceLost; anything else Continue (the frame is lost, the next one tries again)
-    [[nodiscard]] SwapchainAction DecideAfterPresent(VkResult result);
+    /// SURFACE_LOST SurfaceLost; anything else Continue (the frame is lost, the next one tries again). transformDiffers as
+    /// for the acquire
+    [[nodiscard]] SwapchainAction DecideAfterPresent(VkResult result, bool transformDiffers = false);
 }

@@ -14,12 +14,29 @@ import path from 'node:path';
 
 import { buildKey, safeName } from './build.mjs';
 import { PACK_EXTENSION } from './cook.mjs';
+import { allowedDirections } from './orientations.mjs';
 import { BuildError } from './report.mjs';
 import { cmdSafe, commandInvocation } from './toolchains.mjs';
 
 export const ANDROID_ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'];
 export const DEFAULT_ABIS = ['arm64-v8a', 'x86_64'];
-export const ORIENTATIONS = { any: 'fullUser', landscape: 'sensorLandscape', portrait: 'sensorPortrait' };
+// The activity's screenOrientation in the manifest, which holds until the activity asks for its own
+// (AllowedOrientations.java). For a set Android names (orientations.mjs lists a set in a fixed order) it is that name; any
+// other set starts in its first direction. Both portraits is one of those: sensorPortrait does not turn upside down on a
+// device whose natural orientation is portrait
+const SCREEN_ORIENTATIONS = {
+  'portrait,landscape-left,portrait-upside-down,landscape-right': 'fullUser',
+  'landscape-left,landscape-right': 'sensorLandscape',
+  portrait: 'portrait',
+  'landscape-left': 'landscape',
+  'portrait-upside-down': 'reversePortrait',
+  'landscape-right': 'reverseLandscape',
+};
+
+/** The manifest's screenOrientation for a list of allowed directions */
+export function screenOrientation(directions) {
+  return SCREEN_ORIENTATIONS[directions.join(',')] ?? SCREEN_ORIENTATIONS[directions[0]];
+}
 const APP_ID_SEGMENT = /^[A-Za-z][A-Za-z0-9_]*$/;
 // Java's reserved words cannot be a segment of a package name
 const JAVA_KEYWORDS = new Set(['abstract', 'assert', 'boolean', 'break', 'byte', 'case', 'catch', 'char', 'class', 'const', 'continue',
@@ -43,15 +60,14 @@ export function defaultAppId(gameName) {
   return `com.n2engine.${segment.slice(0, 100)}`;
 }
 
-/** build.targets.android's Android keys (appId, orientation, abis), checked; throws a BuildError naming the key */
+/** build.targets.android's Android keys (appId, orientations, abis), checked; throws a BuildError naming the key */
 export function androidSettings(settings, gameName) {
   const where = 'build.targets.android';
   const appId = settings.appId ?? defaultAppId(gameName);
   if (!isAppId(appId)) {
     throw new BuildError(`${where}.appId must be a reverse-domain id such as com.example.game (two or more segments of letters, digits and _, each starting with a letter, no Java keyword)`);
   }
-  const orientation = settings.orientation ?? 'any';
-  if (!Object.hasOwn(ORIENTATIONS, orientation)) throw new BuildError(`${where}.orientation must be "any", "landscape" or "portrait"`);
+  const orientations = allowedDirections(settings, where);
   const abis = settings.abis ?? DEFAULT_ABIS;
   if (!Array.isArray(abis) || abis.length === 0 || abis.some((a) => !ANDROID_ABIS.includes(a)) || new Set(abis).size !== abis.length) {
     throw new BuildError(`${where}.abis must list one or more of ${ANDROID_ABIS.join(', ')}, each once`);
@@ -61,7 +77,7 @@ export function androidSettings(settings, gameName) {
   if (!['software', 'auto', 'vulkan'].includes(renderer)) {
     throw new BuildError(`${where}.renderer must be "software" or "vulkan" on Android (auto is software)`);
   }
-  return { appId, orientation, abis, vulkan: renderer === 'vulkan' };
+  return { appId, orientations, abis, vulkan: renderer === 'vulkan' };
 }
 
 /** A Gradle property value: one line, no characters the Windows command line would read (gradleInvocation) */
@@ -98,7 +114,8 @@ export function planAndroid({ engineRoot, projectDir, descriptor, config, module
     displayName: settings?.displayName ?? (gameName || 'N2Engine Game'),
     version: settings?.version ?? '1.0.0',
     buildNumber: String(settings?.buildNumber ?? 1),
-    orientation: ORIENTATIONS[android.orientation],
+    orientation: screenOrientation(android.orientations),
+    orientations: android.orientations.join(','),
     abis: android.abis.join(','),
     assetsDir,
     nativeBuildDir: path.join(treeDir, 'native'),
