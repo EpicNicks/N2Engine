@@ -86,6 +86,43 @@ existing paths. A scene whose plugin is missing loads, shows the fields read-onl
 inert `LuaComponent` does without scripting. The field description is designed in P4 and is not part of ABI version 1;
 it arrives as appended host functions.
 
+### 6.1 The field description (designed and built in P4)
+
+Reference: `docs/scripting-lua.html#native-components`; the structs are in `plugins/include/n2plugin.h`.
+
+- **One appended host function,** `register_component(context, const n2_component *)`, after `register_function`. The
+  ABI number stays 1: a plugin calls it only when `n2_host.struct_size` covers it. Only during the entry function; a
+  refused description fails the load. The host copies the description before returning and keeps `user` and the function
+  pointers.
+- **`n2_component`** starts with `struct_size`; `field_size` is the stride of its `n2_field` array, so both can grow at
+  their end. `n2_field_value` and `n2_text` are passed in arrays and have a fixed layout for an ABI number.
+- **Type name:** `<plugin>.<component>`. Engine and C++ type names have no `.`, which is also how data of a missing
+  plugin is recognised.
+- **Kinds:** bool, int (64-bit), float (double), string, vector2, vector3, vector4, quaternion, colour, enum. No
+  references to objects, components or assets and no lists: a plugin has no call that could use them.
+- **Field data:** name (the saved key), kind, flags (range, replicated, read-only, hidden), default, range (int and
+  float), replication step, enum options, tooltip. Limits: 256 components, 64 fields, 256 options of 64 bytes, strings
+  of 4096 bytes (256 by default), tooltips of 1024.
+- **Values are the engine's.** They are saved as flat keys beside `uuid` and `isActive`, so prefab links override them
+  one by one. A callback gets them as an array in declared order, reads and writes it, and the host checks each value. A
+  failed callback changes nothing; an invalid value is dropped; the first failure of a component is logged.
+- **Callbacks:** `create_instance` and `free_instance`; `on_attach` (first), `on_enable`, `on_update`,
+  `on_fixed_update`, `on_late_update`, `on_disable`, `on_destroy`, with the delta time in the update ones. Nothing runs
+  before a component attaches, so the editor's scenes run no plugin code. No instance is freed from a destructor.
+- **Range** works as an engine field's: the editor's and the network's values are clamped, loading and the plugin's own
+  writes are not.
+- **Missing plugin** (or component): the proxy keeps every saved key, describes the values read-only with kinds read from
+  the JSON, and is not a registered type. With the plugin loaded, unknown keys and values a field cannot take are kept
+  the same way.
+- **Registry hash:** per plugin with components, name, version and each component's fields (name, kind, replication and
+  step, range, options, capacity, default). Tooltips, hidden, read-only, singleton and callbacks are not in it.
+- **Editor protocol: unchanged.** A loaded plugin's component uses the existing commands. For a missing one the
+  protocol sends no schema, and today's frontend shows no fields: it can list `GetEntity`'s values read-only itself
+  (a frontend change, no protocol change).
+
+Not in this version: transform or object access, events, RPCs, Lua access to a plugin component's fields, and rollback
+of anything but replicated fields (P6 adds the plugin's own hooks).
+
 ## 7. Building and packaging (stage P2)
 
 - Layout: `plugins/<name>/CMakeLists.txt` and sources, built libraries in

@@ -1,10 +1,12 @@
 /*
  * A sample N2Engine native plugin (issue #480; ../README.md): a few kernels over the numeric buffers a script makes
- * with Buffer.New. It needs only n2plugin.h. Written so that it also compiles as C++.
+ * with Buffer.New, and a component, Spinner. It needs only n2plugin.h. Written so that it also compiles as C++.
  */
 #include <n2plugin.h>
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 /* The name Plugins.Get takes; a build can give another */
 #ifndef N2_SAMPLE_PLUGIN_NAME
@@ -116,9 +118,142 @@ static int saxpy(void *user, const n2_value *args, uint32_t count, n2_value *res
     return 0;
 }
 
+/* ----- the component "<plugin name>.Spinner": turns an angle, and counts the whole turns ----- */
+
+/* The fields, in the order they are declared: the index of each in n2_component_call.fields */
+enum
+{
+    SPINNER_SPEED,
+    SPINNER_ANGLE,
+    SPINNER_TURNS,
+    SPINNER_UPDATES,
+    SPINNER_RUNNING,
+    SPINNER_DIRECTION,
+    SPINNER_LABEL,
+    SPINNER_AXIS,
+    SPINNER_TINT,
+    SPINNER_FIELD_COUNT
+};
+
+/* What the plugin keeps for one component, beside the fields the engine keeps */
+typedef struct spinner
+{
+    int64_t updates; /* since the component was attached */
+} spinner;
+
+static void *spinner_create(void *user)
+{
+    (void)user;
+    return calloc(1, sizeof(spinner));
+}
+
+static void spinner_free(void *instance, void *user)
+{
+    (void)user;
+    free(instance);
+}
+
+static int spinner_attach(void *instance, const n2_component_call *call, char *error, uint32_t capacity)
+{
+    (void)instance;
+    if (call->field_count != SPINNER_FIELD_COUNT)
+    {
+        return fail(error, capacity, "unexpected fields");
+    }
+    call->fields[SPINNER_UPDATES].integer = 0;
+    return 0;
+}
+
+static int spinner_update(void *instance, const n2_component_call *call, char *error, uint32_t capacity)
+{
+    spinner *self = (spinner *)instance;
+    n2_field_value *fields = call->fields;
+    double angle, direction;
+    int64_t whole;
+    ++self->updates;
+    fields[SPINNER_UPDATES].integer = self->updates;
+    if (fields[SPINNER_RUNNING].integer == 0)
+    {
+        return 0;
+    }
+    direction = fields[SPINNER_DIRECTION].integer == 0 ? 1.0 : -1.0;
+    angle = fields[SPINNER_ANGLE].number[0] + direction * fields[SPINNER_SPEED].number[0] * call->delta_time;
+    if (!(angle > -1e15 && angle < 1e15))
+    {
+        return fail(error, capacity, "the angle is too large");
+    }
+    /* Into 0 to 360 degrees, without the C math library */
+    whole = (int64_t)(angle / 360.0);
+    angle -= (double)whole * 360.0;
+    if (angle < 0.0)
+    {
+        angle += 360.0;
+        --whole;
+    }
+    fields[SPINNER_ANGLE].number[0] = angle;
+    fields[SPINNER_TURNS].integer += whole;
+    return 0;
+}
+
+static void describe(n2_field *field, const char *name, uint32_t kind, uint32_t flags, const char *tooltip)
+{
+    memset(field, 0, sizeof(*field));
+    field->name = name;
+    field->kind = kind;
+    field->flags = flags;
+    field->tooltip = tooltip;
+}
+
+static int register_spinner(const n2_host *host)
+{
+    static const char *const directions[] = {"Forward", "Backward"};
+    static char label[] = "spinner";
+    n2_field fields[SPINNER_FIELD_COUNT];
+    n2_component component;
+
+    describe(&fields[SPINNER_SPEED], "speed", N2_FIELD_FLOAT, N2_FIELD_RANGE | N2_FIELD_REPLICATED,
+             "Degrees a second");
+    fields[SPINNER_SPEED].default_value.number[0] = 90.0;
+    fields[SPINNER_SPEED].maximum = 3600.0;
+    describe(&fields[SPINNER_ANGLE], "angle", N2_FIELD_FLOAT, N2_FIELD_REPLICATED, "Degrees, 0 to 360");
+    describe(&fields[SPINNER_TURNS], "turns", N2_FIELD_INT, N2_FIELD_REPLICATED | N2_FIELD_READ_ONLY, "Whole turns");
+    describe(&fields[SPINNER_UPDATES], "updates", N2_FIELD_INT, N2_FIELD_READ_ONLY, NULL);
+    describe(&fields[SPINNER_RUNNING], "running", N2_FIELD_BOOL, 0, NULL);
+    fields[SPINNER_RUNNING].default_value.integer = 1;
+    describe(&fields[SPINNER_DIRECTION], "direction", N2_FIELD_ENUM, 0, NULL);
+    fields[SPINNER_DIRECTION].options = directions;
+    fields[SPINNER_DIRECTION].option_count = 2;
+    describe(&fields[SPINNER_LABEL], "label", N2_FIELD_STRING, N2_FIELD_REPLICATED, NULL);
+    fields[SPINNER_LABEL].default_value.text.data = label;
+    fields[SPINNER_LABEL].default_value.text.length = (uint32_t)(sizeof(label) - 1);
+    fields[SPINNER_LABEL].default_value.text.capacity = 32;
+    describe(&fields[SPINNER_AXIS], "axis", N2_FIELD_VECTOR3, 0, NULL);
+    fields[SPINNER_AXIS].default_value.number[1] = 1.0;
+    describe(&fields[SPINNER_TINT], "tint", N2_FIELD_COLOR, 0, NULL);
+    fields[SPINNER_TINT].default_value.number[0] = 1.0;
+    fields[SPINNER_TINT].default_value.number[1] = 1.0;
+    fields[SPINNER_TINT].default_value.number[2] = 1.0;
+    fields[SPINNER_TINT].default_value.number[3] = 1.0;
+
+    memset(&component, 0, sizeof(component));
+    component.struct_size = (uint32_t)sizeof(component);
+    component.field_size = (uint32_t)sizeof(n2_field);
+    component.name = "Spinner";
+    component.fields = fields;
+    component.field_count = SPINNER_FIELD_COUNT;
+    component.create_instance = spinner_create;
+    component.free_instance = spinner_free;
+    component.on_attach = spinner_attach;
+    component.on_update = spinner_update;
+    /* The host copies the description before it returns, so it can live on this stack */
+    return host->register_component(host->context, &component);
+}
+
 N2_PLUGIN_ENTRY(n2sample)
 {
-    if (host->abi < N2_PLUGIN_ABI || host->struct_size < sizeof(n2_host))
+    /* register_component is not in every ABI 1 host's table */
+    if (host->abi < N2_PLUGIN_ABI ||
+        host->struct_size < offsetof(n2_host, register_component) + sizeof(host->register_component))
     {
         return fail(error, error_capacity, "the engine is older than this plugin");
     }
@@ -130,6 +265,10 @@ N2_PLUGIN_ENTRY(n2sample)
         host->register_function(host->context, "saxpy", saxpy, NULL) != 0)
     {
         return fail(error, error_capacity, "a function could not be registered");
+    }
+    if (register_spinner(host) != 0)
+    {
+        return fail(error, error_capacity, "the Spinner component could not be registered");
     }
     host->log(host->context, N2_LOG_INFO, "ready");
     return 0;
