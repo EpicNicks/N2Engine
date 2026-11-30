@@ -99,8 +99,13 @@ typedef int (*n2_function)(void *user, const n2_value *args, uint32_t argument_c
 #define N2_FIELD_ENUM 10u      /* integer: the index of one of the field's options */
 
 /* n2_field.flags */
-#define N2_FIELD_RANGE 1u      /* INT and FLOAT: the inspector keeps the value within [minimum, maximum] */
-#define N2_FIELD_REPLICATED 2u /* a network server sends the value to its clients */
+/* N2_FIELD_RANGE: INT and FLOAT. The inspector keeps the value within [minimum, maximum], and replication clamps it to
+ * them (a value the editor sets or the network applies is clamped; a callback's writes and loaded data are not). A
+ * replicated FLOAT with a range and no replication_step is sent as 16 bits across the range.
+ * N2_FIELD_REPLICATED: a network server sends the value to its clients. A FLOAT holds a double but is sent at float
+ * precision, and while it holds a value beyond a float's range it is not sent (a warning is logged once). */
+#define N2_FIELD_RANGE 1u
+#define N2_FIELD_REPLICATED 2u
 #define N2_FIELD_READ_ONLY 4u  /* shown by the inspector, not editable there */
 #define N2_FIELD_HIDDEN 8u     /* not shown by the inspector (still saved) */
 
