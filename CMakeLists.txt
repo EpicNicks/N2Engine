@@ -165,10 +165,6 @@ endif()
 if(APPLE)
     include(${CMAKE_SOURCE_DIR}/cmake/N2EngineApple.cmake)
 endif()
-# The desktop player's Dock icon on macOS is Objective-C++ (engine/src/platform/MacDockIcon.mm)
-if(APPLE AND NOT N2ENGINE_PLATFORM_IOS)
-    enable_language(OBJCXX)
-endif()
 
 # A project's renderer keys never turn a backend on (docs/project-modules.html): say so when one asks for what this target lacks
 if(N2ENGINE_PROJECT_WANTS_VULKAN AND NOT N2ENGINE_RENDERER_VULKAN)
