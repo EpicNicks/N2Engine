@@ -136,8 +136,8 @@ jobs:
         run: brew install ninja
       - name: n2build doctor
         run: node engine/tools/n2build/n2build.mjs doctor --target "\${{ inputs.target }}" --project "game/\${{ inputs.project }}"
-      # --allow-plugins: this repository's own native plugins (build.plugins) are built, packaged and run here. n2build
-      # asks for the flag before it starts this workflow; starting it by hand builds what the pushed project lists
+      # --allow-plugins: this repository's own native plugins (build.plugins), where the target takes them, may be built
+      # and run here. n2build asks for the flag before it starts this workflow; starting it by hand gives it as well
       - name: n2build build
         run: node engine/tools/n2build/n2build.mjs build --target "\${{ inputs.target }}" --project "game/\${{ inputs.project }}" --config "\${{ inputs.config }}" --out "$RUNNER_TEMP/package" --allow-plugins
       - name: Run in the simulator (30 seconds)

@@ -660,7 +660,7 @@ N2_PLUGIN_ENTRY(mine)
 <table>
 <thead><tr><th>The game</th><th>The library is</th></tr></thead>
 <tbody>
-<tr><td>Packaged: a pack (<code>game.n2pack</code>, or one named on the command line), or the folder <code>game/</code> beside the executable</td><td>Beside the executable, and nowhere else: never inside the pack or the game folder. When the system does not say where the executable is, none is loaded and each is logged as not loaded; the default <code>game/</code> folder, then found from the command the player was started with, still counts as packaged</td></tr>
+<tr><td>Packaged: a pack (<code>game.n2pack</code>, or one named on the command line), or the folder <code>game/</code> beside the executable</td><td>Beside the executable, and nowhere else: never inside the pack or the game folder. When the system does not say where the executable is, none is loaded and each is logged as not loaded; the default <code>game/</code> folder, then found from the command the player was started with, still counts as packaged. One case is not recognised: when that command does not locate the executable either (a bare name found on the <code>PATH</code>), a package&rsquo;s <code>game/</code> folder named by hand is taken for a project folder</td></tr>
 <tr><td>Any other folder, given to the player</td><td><code>&lt;project&gt;/plugins/&lt;name&gt;/bin/&lt;system&gt;-&lt;arch&gt;/</code>. A library beside the executable is not looked at</td></tr>
 </tbody>
 </table>
