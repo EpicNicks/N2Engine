@@ -12,7 +12,7 @@ The run of `orchestrator/proposals/open-issues-plan-2026-11-28.md` (open issues 
 - **Issues:** #445 closed. Measurements posted on #424 (recommendation: no threaded web build now) and #478 (particle collision cost; Lua bindings in the web player). #149: `DeleteAsset` "do nothing" recorded.
 - **Not started:** plugin stages P2 to P6 of #480 (P3 needs the frontend repo). Plan item 2.4 is backlog; the candidate to do sooner is an opt-in "consume input while selected" for UI navigation (#476), offered to the user.
 - **The user's:** the hardware and browser passes of #422 and #149 (checklists in #490); rebuild the game with an engine from fdc953a7 or later and close frontend #88.
-- **Next free protocol minor: 1.36.0. Next free snapshot format: 4.**
+- **Next free protocol minor: 1.37.0** (1.36.0: `build.icon` through `SetBuildSettings`, the cross-platform icon). **Next free snapshot format: 4.**
 
 ## Current state (2026-11-23; read first)
 

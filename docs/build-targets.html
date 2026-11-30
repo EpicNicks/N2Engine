@@ -211,14 +211,31 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <p class="src">Source: <code>engine/src/config/PlayerConfig.cpp</code>, <code>engine/src/Window.cpp</code> &mdash; <code>Window::InitWindow</code>, <code>engine/src/scripting/bindings/LuaPlayerConfigBindings.cpp</code>; tests: <code>PlayerConfigTest.*</code>, <code>RendererChoiceTest.*</code>, <code>LuaPlayerConfigTest.*</code>, <code>WindowlessWindowTest.AFallbackRendererStartsWhenTheFirstDoesNot</code></p>
 
 <h3 id="icon">The game's icon</h3>
-<p><code>build.targets.windows.icon</code> names a PNG in the project's assets, and a Windows build puts it in the executable: Explorer shows it for the file, and the window takes it for its title bar and the taskbar (the resource is named <code>GLFW_ICON</code>). The editor's Build Settings panel picks it, and the MCP bridge's <code>n2_set_game_icon</code> sets it.</p>
+<p><code>build.icon</code> names a PNG in the project's assets, the game's icon on every platform. A target's own <code>build.targets.<em>T</em>.icon</code> stands over it for that target <span class="badge">protocol 1.36.0</span>. The editor's Build Settings panel picks both: <code>SetBuildSettings</code> writes the project's, <code>SetBuildTargets</code> a target's.</p>
+<pre class="lang-json"><code>"build": {
+  "icon": "res://ui/icon.png",
+  "targets": { "ios": { "icon": "res://ui/icon-ios.png" } }
+}</code></pre>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Target</th><th>What the build does with it</th><th>Pixels to look sharp</th></tr></thead>
+<tbody>
+<tr><td><code>windows</code></td><td>An <code>.ico</code> compiled into the executable: Explorer shows it for the file, and the window takes it for its title bar and the taskbar (the resource is named <code>GLFW_ICON</code>)</td><td>256</td></tr>
+<tr><td><code>linux</code></td><td>Nothing is added to the package. The player reads the PNG from the game's files and gives it to its window (X11) at 32, 48 and 256 pixels. A Linux executable cannot carry an icon, so a file manager shows none</td><td>256</td></tr>
+<tr><td><code>macos</code></td><td>As for Linux, the player reads the PNG, and sets it as the Dock icon while the game runs. The package is a plain folder, not an <code>.app</code> bundle, so Finder shows no icon</td><td>512 (the player uses at most 256)</td></tr>
+<tr><td><code>android</code></td><td>An adaptive launcher icon: the picture 66dp wide in the middle of the 108dp layer, on white. A launcher's mask can cut the corners of a picture that fills its square</td><td>432</td></tr>
+<tr><td><code>ios</code></td><td>An asset catalog with one 1024 pixel <code>AppIcon</code>, flattened onto white (an app icon may not be see-through), which Xcode compiles into the app</td><td>1024</td></tr>
+<tr><td><code>web</code></td><td><code>favicon.png</code> (32), <code>apple-touch-icon.png</code> (180, on white) and <code>icon-192.png</code> in the package, linked from <code>index.html</code></td><td>192</td></tr>
+</tbody>
+</table>
+</div>
 <ul>
-<li><strong>The picture:</strong> square, 256 pixels or more, with transparency where wanted. A picture that isn't square is centred on a transparent square, and one under 256 pixels is used as it is: both are warnings. At most 4096 pixels a side and 32 MiB. Any bit depth and colour type PNG has, but not interlaced.</li>
-<li><strong>What n2build does</strong> (<code>lib/icon.mjs</code>, node only): before compiling, it reads the PNG, writes <code>n2icon/app.ico</code> (16, 24, 32, 48, 64, 128 and 256 pixels, up to the picture's own) and <code>n2icon/app.rc</code> in the build tree, and passes <code>N2ENGINE_ICON_RC</code> to CMake, which compiles the resource into <code>n2player</code>. A setting that names no readable PNG stops the build at once.</li>
-<li><strong>Changing it</strong> compiles the resource again and relinks the player in the same build tree; removing the setting builds a player with no icon.</li>
-<li><strong>Other targets</strong> don't apply an icon yet: a build for one that sets it warns.</li>
+<li><strong>The picture:</strong> a PNG, square, with transparency where wanted. A picture that isn't square is centred on a transparent square, and one smaller than the table says is scaled up: both are warnings. One picture of 1024 pixels serves every target. At most 4096 pixels a side and 32 MiB. Any bit depth and colour type PNG has, but not interlaced.</li>
+<li><strong>What n2build does</strong> (<code>lib/icon.mjs</code>, node only): before compiling (and before a remote build is started) it reads the PNG, and it writes what the target takes into the build tree's <code>n2icon</code> folder. It passes <code>N2ENGINE_ICON_RC</code> (windows), <code>N2ENGINE_IOS_ICON_ASSETS</code> (ios) or <code>N2ENGINE_WEB_ICON_DIR</code> (web) to CMake, each empty without an icon, and <code>-Pn2.iconResDir</code> to Gradle (android). A setting that names no readable PNG stops the build at once.</li>
+<li><strong>Changing or removing it</strong> is picked up by the next build in the same build tree. Removing it gives a build with no icon: Android shows its default, an earlier iOS app that holds one is deleted before Xcode builds, and the web package's icon files and links are taken out.</li>
+<li><strong>A private target</strong> applies no icon. Its build warns when the target itself sets one; the project's <code>build.icon</code> is passed over silently.</li>
 </ul>
-<p class="src">Source: <code>tools/n2build/lib/icon.mjs</code>, <code>players/desktop/CMakeLists.txt</code>; tests: the <code>icon:</code> tests in <code>tools/n2build/n2build.test.mjs</code></p>
+<p class="src">Source: <code>tools/n2build/lib/icon.mjs</code>, <code>scripts/web-package-finalize.mjs</code>, <code>players/desktop/CMakeLists.txt</code>, <code>players/desktop/src/Main.cpp</code> &mdash; <code>ApplyProjectIcon</code>, <code>engine/src/platform/WindowIcon.cpp</code>, <code>MacDockIcon.mm</code>; tests: the <code>icon:</code> tests in <code>tools/n2build/n2build.test.mjs</code>, <code>WindowIconTest.*</code>, <code>BuildTargetsTest.ATargetsOwnIconStandsOverTheProjects</code></p>
 
 <h2 id="physics">The physics check per target</h2>
 <p>A target lists the 3D physics values it can build (<code>physics3d</code> in its descriptor). A project whose <code>build.modules.physics3d</code> asks for one the target cannot build fails before configuring, with the target's list. A project without a list gets every backend the target has. <code>windows</code>, <code>linux</code> and <code>web</code> list <code>none</code>, <code>physx</code>, <code>jolt</code> and <code>both</code>; <code>android</code>, <code>ios</code> and <code>macos</code> list <code>none</code> and <code>jolt</code> only: no PhysX there (decision D8). Test: <code>build refuses a project whose physics the target cannot build, before compiling anything</code>.</p>
@@ -247,7 +264,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <tr><td><code>orientations</code></td><td>The directions allowed, instead of <code>orientation</code>: one or more of <code>portrait</code>, <code>portrait-upside-down</code>, <code>landscape-left</code> and <code>landscape-right</code> (<a href="#orientations">orientations</a>). Both keys in one target are refused.</td></tr>
 <tr><td><code>renderer</code></td><td><code>auto</code>, <code>software</code>, <code>opengl</code>, <code>vulkan</code> or <code>webgpu</code></td></tr>
 <tr><td><code>config</code></td><td>The default configuration: <code>debug</code> or <code>release</code></td></tr>
-<tr><td><code>icon</code></td><td>A <code>res://</code> path to a <code>.png</code> inside the assets folder: the game's <a href="#icon">icon</a> (Windows only so far)</td></tr>
+<tr><td><code>icon</code></td><td>A <code>res://</code> path to a <code>.png</code> inside the assets folder: this target's <a href="#icon">icon</a>, over the project's <code>build.icon</code></td></tr>
 <tr><td><code>modules</code></td><td>The engine modules for this target, over <code>build.modules</code>: the same keys and values (<a href="project-modules.html">Project modules</a>)</td></tr>
 <tr><td><code>signing</code></td><td><code>{"profile": "&lt;name&gt;"}</code> only: the name of a signing profile kept in the user's own <code>n2build.json</code>, 1 to 64 letters, digits, <code>.</code>, <code>_</code> or <code>-</code></td></tr>
 </tbody>
@@ -271,7 +288,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <p>On a device whose natural orientation is landscape (some tablets), Android holds the names to the shape of the screen: <code>portrait</code> is taller than wide, and <code>landscape-left</code> is the natural orientation (<a href="android.html#orientations">Android</a>). Many iPhones never turn upside down, whatever an app allows.</p>
 <p class="src">Source: <code>tools/n2build/lib/orientations.mjs</code>; <code>IO::BuildTargets::Validate</code> (<code>BuildTargetsTests</code>); <code>n2build.test.mjs</code></p>
 
-<p>A build for target <em>T</em> reads <code>build.targets.<em>T</em></code>; the other targets' settings are not looked at. <code>icon</code> is <a href="#icon">the Windows executable's</a>. The rest of the keys (<code>appId</code>, <code>orientation</code>, <code>orientations</code>, <code>renderer</code>, <code>signing</code>) belong to the stages that need them (Android, iOS). The desktop player itself reads <code>renderer</code> from the packaged project file when it starts (<a href="#player-config">the player config file</a>), so a change needs the game packaged again, not the engine rebuilt.</p>
+<p>A build for target <em>T</em> reads <code>build.targets.<em>T</em></code>; the other targets' settings are not looked at. <code>icon</code> is <a href="#icon">the target's</a>, over the project's <code>build.icon</code>. The rest of the keys (<code>appId</code>, <code>orientation</code>, <code>orientations</code>, <code>renderer</code>, <code>signing</code>) belong to the stages that need them (Android, iOS). The desktop player itself reads <code>renderer</code> from the packaged project file when it starts (<a href="#player-config">the player config file</a>), so a change needs the game packaged again, not the engine rebuilt.</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th>Key</th><th>What n2build does with it</th></tr></thead>
