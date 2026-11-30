@@ -190,7 +190,9 @@ typedef struct n2_component
     uint32_t flags; /* N2_COMPONENT_* */
     void *user;     /* passed to create_instance, free_instance and in every call */
     /* Makes one component's instance, before its first callback. Null means the instance could not be made: the
-     * component then gets no callback. Without create_instance, `instance` is null. */
+     * component then gets no callback. Without create_instance, `instance` is null. The instance's memory is in no
+     * rollback snapshot and no state hash (only the replicated fields are): keep state a rollback must restore in
+     * replicated fields. Hooks for the instance's own state are planned later. */
     void *(*create_instance)(void *user);
     /* Frees it, after on_destroy. A component the engine drops without destroying it, such as one still alive when the
      * process ends, is not freed. */
