@@ -3,7 +3,7 @@
 // The stateful test plugin (fixtures/stateful.c) as the tests use it: one instance of its state per simulated peer. A
 // process has one plugin registry and a loaded plugin stays in it, where every later rollback test would pick it up, so
 // each peer takes a copy of the registered plugin, points it at its own state, and takes the plugin out of the registry
-// again (PluginRegistry::Forget).
+// again (PluginRegistry::ForgetForTesting).
 
 #include <array>
 #include <cstdint>
@@ -44,7 +44,7 @@ namespace N2Engine::Plugins::Testing
         {
             for (const std::string &name : _names)
             {
-                PluginRegistry::Instance().Forget(name);
+                PluginRegistry::Instance().ForgetForTesting(name);
             }
         }
         ForgetOnExit(const ForgetOnExit &) = delete;
@@ -72,7 +72,7 @@ namespace N2Engine::Plugins::Testing
                 return;
             }
             plugin = **loaded;
-            registry.Forget("n2stateful");
+            registry.ForgetForTesting("n2stateful");
             for (PluginFunction &function : plugin.functions)
             {
                 function.user = &instance;

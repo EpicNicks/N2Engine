@@ -120,7 +120,7 @@ namespace N2Engine::Plugins
         return plugins;
     }
 
-    bool PluginRegistry::Forget(const std::string_view name)
+    bool PluginRegistry::ForgetForTesting(const std::string_view name)
     {
         const auto found = std::ranges::find_if(_records, [name](const auto &record) { return record->plugin.name == name; });
         if (found == _records.end())
