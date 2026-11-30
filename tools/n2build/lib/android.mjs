@@ -20,12 +20,13 @@ import { cmdSafe, commandInvocation } from './toolchains.mjs';
 
 export const ANDROID_ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'];
 export const DEFAULT_ABIS = ['arm64-v8a', 'x86_64'];
-// The activity's screenOrientation for the sets of directions Android names exactly (orientations.mjs lists a set in a
-// fixed order). Any other set starts in its first direction, and AllowedOrientations.java follows the sensor from there
+// The activity's screenOrientation in the manifest, which holds until the activity asks for its own
+// (AllowedOrientations.java). For a set Android names (orientations.mjs lists a set in a fixed order) it is that name; any
+// other set starts in its first direction. Both portraits is one of those: sensorPortrait does not turn upside down on a
+// device whose natural orientation is portrait
 const SCREEN_ORIENTATIONS = {
   'portrait,landscape-left,portrait-upside-down,landscape-right': 'fullUser',
   'landscape-left,landscape-right': 'sensorLandscape',
-  'portrait,portrait-upside-down': 'sensorPortrait',
   portrait: 'portrait',
   'landscape-left': 'landscape',
   'portrait-upside-down': 'reversePortrait',

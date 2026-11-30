@@ -781,7 +781,7 @@ test('allowed orientations: all by default, the coarse values as sets, a list in
   // The sets Android names exactly, and one it does not
   assert.deepEqual([DIRECTIONS, ['landscape-left', 'landscape-right'], ['portrait', 'portrait-upside-down'], ['portrait'], ['landscape-left'],
     ['portrait-upside-down'], ['landscape-right'], ['landscape-left', 'portrait-upside-down']].map(screenOrientation),
-  ['fullUser', 'sensorLandscape', 'sensorPortrait', 'portrait', 'landscape', 'reversePortrait', 'reverseLandscape', 'landscape']);
+  ['fullUser', 'sensorLandscape', 'portrait', 'portrait', 'landscape', 'reversePortrait', 'reverseLandscape', 'landscape']);
 });
 
 test('build.targets.android: appId, orientation and abis are checked', () => {
