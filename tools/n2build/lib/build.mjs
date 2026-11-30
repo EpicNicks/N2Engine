@@ -12,7 +12,7 @@ import path from 'node:path';
 import { readModuleList } from '../../../scripts/project-modules.mjs';
 import { PACK_EXTENSION, cookPack } from './cook.mjs';
 import { PACK_KINDS } from './descriptors.mjs';
-import { iconResourcePath } from './icon.mjs';
+import { iconResourcePath, iosIconCatalog, webIconDir } from './icon.mjs';
 import { BuildError } from './report.mjs';
 
 export const PACKAGE_MARKER = '.n2build-package.json';
@@ -185,9 +185,12 @@ export function planBuild({ engineRoot, projectDir, descriptor, config, modules,
   for (const [name, value] of Object.entries(options).sort(([a], [b]) => a.localeCompare(b))) {
     configureArgs.push(`-D${name}=${value}`);
   }
-  // The Windows executable's icon (lib/icon.mjs): the resource n2build writes into the tree, or empty, which also clears
-  // the tree's cache when the project drops its icon
-  if (descriptor.name === 'windows') configureArgs.push(`-DN2ENGINE_ICON_RC=${icon ? iconResourcePath(treeDir).replaceAll('\\', '/') : ''}`);
+  // The icon n2build writes into the tree (lib/icon.mjs): the Windows resource, the iOS asset catalog, the web page's
+  // PNGs. Always passed, empty without an icon, which clears the tree's cache when the project drops it
+  const iconArgument = (name, file) => configureArgs.push(`-D${name}=${icon ? file(treeDir).replaceAll('\\', '/') : ''}`);
+  if (descriptor.name === 'windows') iconArgument('N2ENGINE_ICON_RC', iconResourcePath);
+  if (descriptor.package.kind === 'ios') iconArgument('N2ENGINE_IOS_ICON_ASSETS', iosIconCatalog);
+  if (descriptor.package.kind === 'web') iconArgument('N2ENGINE_WEB_ICON_DIR', webIconDir);
   // Settings a target's own flow adds (iOS: the pack and the app's identity, lib/apple.mjs)
   configureArgs.push(...extraConfigureArgs);
   const buildArgs = ['--build', treeDir, '--target', descriptor.cmake.target];

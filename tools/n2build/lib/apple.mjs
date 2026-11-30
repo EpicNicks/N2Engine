@@ -57,6 +57,17 @@ export function findAppBundle(treeDir, config) {
   return found.find((p) => path.basename(path.dirname(p)).startsWith(`${wanted}-`)) ?? found[0] ?? null;
 }
 
+/**
+ * Removes an earlier build's app when it holds an asset catalog and this build has no icon: Xcode leaves a resource that
+ * is no longer one of the target's in the app it updates
+ */
+export function removeStaleIosIcon(treeDir, config) {
+  const app = findAppBundle(treeDir, config);
+  if (!app || !fs.existsSync(path.join(app, 'Assets.car'))) return false;
+  fs.rmSync(app, { recursive: true, force: true });
+  return true;
+}
+
 /** The app into the package as <Game>.app; returns its folder name */
 export function packageIos({ treeDir, config, packageDir, gameName }) {
   const app = findAppBundle(treeDir, config);

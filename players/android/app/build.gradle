@@ -7,6 +7,9 @@ plugins {
 def strictFpArguments = { -> project.findProperty('n2.strictFp') ? ["-DN2ENGINE_STRICT_FP=${project.findProperty('n2.strictFp')}".toString()] : [] }
 def n2 = { String key, String fallback -> (project.findProperty("n2.${key}") ?: fallback).toString() }
 def engineRoot = file(n2('engineRoot', '../../..'))
+// The launcher icon's resources, written by n2build from the project's icon (tools/n2build/lib/icon.mjs); without one the
+// app shows the system's default
+def iconResDir = project.findProperty('n2.iconResDir')?.toString()
 
 android {
     namespace 'com.n2engine.player'
@@ -24,7 +27,8 @@ android {
         // build.targets.android.orientations: the activity's screenOrientation, and the directions themselves for
         // AllowedOrientations (the sets Android has no screenOrientation for)
         manifestPlaceholders = [n2Orientation: n2('orientation', 'fullUser'),
-                                n2Orientations: n2('orientations', 'portrait,landscape-left,portrait-upside-down,landscape-right')]
+                                n2Orientations: n2('orientations', 'portrait,landscape-left,portrait-upside-down,landscape-right'),
+                                n2Icon: iconResDir ? '@mipmap/n2_icon' : '@android:drawable/sym_def_app_icon']
         ndk {
             abiFilters(*n2('abis', 'arm64-v8a,x86_64').split(','))
         }
@@ -65,6 +69,9 @@ android {
             java.srcDirs = ['src/main/java', '../shared/java']
             // game.n2pack (n2build's cook step) is the APK's only asset
             assets.srcDirs = [n2('assetsDir', "${buildDir}/n2assets")]
+            if (iconResDir) {
+                res.srcDir iconResDir
+            }
         }
     }
 

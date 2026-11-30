@@ -30,7 +30,7 @@ import {
   preparePackageDir, readMarker, readProject, recordConfigure, resolvePackFormat, runProcess, writeMarker,
 } from './lib/build.mjs';
 import { findAdb, parseDevices, pickDevice, runOnDevice, streamLines } from './lib/adb.mjs';
-import { captureProcess, iosConfigureArgs, iosSettings, packageIos, runInSimulator } from './lib/apple.mjs';
+import { captureProcess, iosConfigureArgs, iosSettings, packageIos, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
 import { checkPushed, dispatchAndFollow, gitState, workflowInputs, workflowTemplate } from './lib/remote.mjs';
 import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepareGradleTree } from './lib/android.mjs';
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
@@ -39,7 +39,7 @@ import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
 import { findTool } from '../n2shader/lib/tools.mjs';
 import { PACK_KINDS } from './lib/descriptors.mjs';
-import { loadIcon, writeIconResource } from './lib/icon.mjs';
+import { appliesIcon, effectiveIcon, loadIcon, writeAndroidIcon, writeIconResource, writeIosIcon, writeWebIcons } from './lib/icon.mjs';
 import { findTarget, loadDescriptors, readUserSettings, userSettingsFile } from './lib/descriptors.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
 import { serveFolder } from './lib/serve.mjs';
@@ -204,11 +204,13 @@ async function build(descriptor, options, ctx, reporter) {
   }
 
   // The icon is read before anything compiles, so a missing or unreadable one fails at once
-  const wantsIcon = project.settings.icon !== undefined;
-  if (wantsIcon && descriptor.name !== 'windows') {
-    reporter.warning(`build.targets.${descriptor.name}.icon: only the windows target applies an icon so far; this build has none`);
+  const wanted = effectiveIcon(project.project, project.settings, descriptor.name);
+  const applies = appliesIcon(descriptor);
+  // A target's own icon that nothing applies is worth saying; the project's shared one is not, for every such target
+  if (wanted?.own && !applies) {
+    reporter.warning(`${wanted.key}: the ${descriptor.name} target applies no icon; this build has none`);
   }
-  const icon = wantsIcon && descriptor.name === 'windows' ? loadIcon(projectDir, project.settings.icon) : null;
+  const icon = wanted && applies ? loadIcon(projectDir, wanted.value, { where: wanted.key, target: descriptor.name }) : null;
   for (const warning of icon?.warnings ?? []) reporter.warning(warning);
 
   const packFormat = resolvePackFormat(descriptor, project.settings, options.pack);
@@ -223,7 +225,7 @@ async function build(descriptor, options, ctx, reporter) {
     return buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, ready: report.ok });
   }
   if (descriptor.package.kind === 'android') {
-    return buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, ready: report.ok });
+    return buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, ready: report.ok });
   }
   if (descriptor.package.kind === 'ios' && packFormat === 'folder') throw new BuildError('An iOS app holds the game as one pack: build with --pack zip, stored or 7z');
   // iOS: the pack and the app's identity are configure options (players/ios/CMakeLists.txt)
@@ -258,7 +260,10 @@ async function build(descriptor, options, ctx, reporter) {
     fs.mkdirSync(plan.treeDir, { recursive: true });
     cookPack({ projectDir, outFile: gamePack, format: packFormat, target: descriptor.name, game: project.name, sevenZip, env: toolchains.env, ...shaderOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) });
   }
-  if (icon) writeIconResource(plan.treeDir, icon.image);
+  if (icon && descriptor.name === 'windows') writeIconResource(plan.treeDir, icon.image);
+  if (icon && descriptor.package.kind === 'ios') writeIosIcon(plan.treeDir, icon.image);
+  if (icon && descriptor.package.kind === 'web') writeWebIcons(plan.treeDir, icon.image);
+  if (!icon && descriptor.package.kind === 'ios') removeStaleIosIcon(plan.treeDir, config);
   if (needsConfigure(plan.treeDir, plan.configureArgs)) {
     reporter.step('configure', `Configuring ${descriptor.displayName} (${config}) in ${plan.treeDir}`);
     const code = await runProcess(cmake, plan.configureArgs, { env: toolchains.env, cwd: ENGINE_ROOT, reporter });
@@ -331,7 +336,7 @@ async function buildRemote({ descriptor, options, ctx, reporter, projectDir, pro
  * The Android build (docs/android.html): cook the pack into the tree's assets, copy the Gradle template in, and let Gradle
  * build libn2game.so (its CMake step, with the NDK) and the APK
  */
-async function buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, ready }) {
+async function buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, ready }) {
   if (packFormat === 'folder') throw new BuildError('An APK holds the game as one pack: build the android target with --pack zip, stored or 7z');
   const cmake = findOnPath('cmake', toolchains.env, ctx);
   // The signing profile: named by --signing or the project, resolved from the user's n2build.json (lib/signing.mjs). A
@@ -342,6 +347,7 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
     engineRoot: ENGINE_ROOT, projectDir, descriptor, config, modules: project.modules, settings: project.settings,
     info: toolchains.info, cmakeDir: cmakeInstallDir(cmake), buildRoot: options.buildDir ? path.resolve(options.buildDir) : null,
     outDir: options.out, gameName: project.name, signingProfile: profileName, strictFp: strictFpFor(projectDir, descriptor.name, reporter),
+    icon: icon !== null,
   });
   const gradle = toolchains.info.gradle ?? 'gradle';
   if (options.dryRun) {
@@ -371,6 +377,7 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
   }
   reporter.step('cook', `Packing the game (${packFormat}) into ${plan.packFile}`);
   prepareGradleTree(plan);
+  writeAndroidIcon(plan.treeDir, icon?.image ?? null);
   await prepareShaderTools({ descriptor, projectDir, env: toolchains.env, reporter });
   cookPack({ projectDir, outFile: plan.packFile, format: packFormat, target: descriptor.name, game: project.name, sevenZip, env: toolchains.env, ...shaderOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) });
 

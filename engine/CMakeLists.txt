@@ -152,6 +152,13 @@ add_library(engine STATIC
     ${ENGINE_SOURCES}
 )
 
+# macOS: the Dock icon is Cocoa's (the root CMakeLists.txt enables Objective-C++ there)
+if (APPLE AND NOT N2ENGINE_NO_GLFW)
+    target_sources(engine PRIVATE src/platform/MacDockIcon.mm)
+    set_source_files_properties(src/platform/MacDockIcon.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(engine PRIVATE "-framework Cocoa")
+endif ()
+
 target_include_directories(engine
     PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
