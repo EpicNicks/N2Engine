@@ -95,17 +95,17 @@ namespace N2Engine::Android
     bool AndroidInputDevice::IsKeyDown(const Key key) const
     {
         const auto i = static_cast<std::size_t>(key);
-        return key != Key::Unknown && i < KeyCount && _keys[i];
+        return key != Key::Unknown && i < KeyCount && (_keys[i] || _pressed[i]);
     }
 
     bool AndroidInputDevice::IsMouseButtonDown(const Input::MouseButton button) const
     {
-        return button == Input::MouseButton::Left && _pointerDown;
+        return button == Input::MouseButton::Left && _pointer.IsDown();
     }
 
     std::optional<Math::Vector2> AndroidInputDevice::CursorPosition() const
     {
-        return _pointer;
+        return _pointer.Position();
     }
 
     bool AndroidInputDevice::GetGamepadState(const int id, Input::GamepadState &state) const
@@ -130,6 +130,10 @@ namespace N2Engine::Android
         if (const Key key = KeyOf(androidKeyCode); key != Key::Unknown)
         {
             _keys[static_cast<std::size_t>(key)] = down;
+            if (down)
+            {
+                _pressed[static_cast<std::size_t>(key)] = true;
+            }
             used = true;
         }
         if (down && unicode >= 0x20 && _text)
@@ -153,10 +157,10 @@ namespace N2Engine::Android
         _gamepad.axes[static_cast<std::size_t>(GamepadAxis::RightTrigger)] = rightTrigger * 2.0f - 1.0f;
     }
 
-    void AndroidInputDevice::OnPointer(const float x, const float y, const bool down)
+    void AndroidInputDevice::EndFrame()
     {
-        _pointer = Math::Vector2(x, y);
-        _pointerDown = down;
+        _pressed.reset();
+        _pointer.EndFrame();
     }
 
     // ---- the host

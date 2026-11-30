@@ -455,29 +455,51 @@ namespace
                                      GameActivityPointerAxes_getAxisValue(&p, AMOTION_EVENT_AXIS_RTRIGGER));
                 continue;
             }
+            if (action == AMOTION_EVENT_ACTION_HOVER_ENTER || action == AMOTION_EVENT_ACTION_HOVER_MOVE)
+            {
+                // A mouse or stylus with nothing pressed: no touch
+                const auto &pointer = event.pointers[0];
+                device.Pointer().Hover({GameActivityPointerAxes_getX(&pointer), GameActivityPointerAxes_getY(&pointer)});
+                continue;
+            }
+            const bool goesDown = action == AMOTION_EVENT_ACTION_DOWN || action == AMOTION_EVENT_ACTION_POINTER_DOWN;
+            const bool goesUp = action == AMOTION_EVENT_ACTION_UP || action == AMOTION_EVENT_ACTION_POINTER_UP;
+            if (!goesDown && !goesUp && action != AMOTION_EVENT_ACTION_MOVE && action != AMOTION_EVENT_ACTION_CANCEL)
+            {
+                continue; // hover leaving, scrolling, a mouse button's own events: nothing touches or lifts
+            }
+            if (action == AMOTION_EVENT_ACTION_DOWN)
+            {
+                device.Pointer().ReleaseAll(); // the first finger of a gesture: nothing else is on the screen
+            }
+            // Which pointer went down or up (the only one for DOWN and UP); the others are held
             const int changed = (event.action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
             for (uint32_t p = 0; p < event.pointerCount; ++p)
             {
                 const auto &pointer = event.pointers[p];
                 const Math::Vector2 position(GameActivityPointerAxes_getX(&pointer), GameActivityPointerAxes_getY(&pointer));
                 const bool isChanged = static_cast<int>(p) == changed;
-                const bool up = (action == AMOTION_EVENT_ACTION_UP) ||
-                                (action == AMOTION_EVENT_ACTION_POINTER_UP && isChanged);
                 if (action == AMOTION_EVENT_ACTION_CANCEL)
                 {
                     Input::Touchscreen::Get().Cancel(pointer.id);
+                    device.Pointer().Cancel(pointer.id);
                 }
-                else if (up)
+                else if (goesUp && isChanged)
                 {
                     Input::Touchscreen::Get().Up(pointer.id, position);
+                    device.Pointer().Up(pointer.id, position);
                 }
                 else
                 {
-                    Input::Touchscreen::Get().Down(pointer.id, position);
-                }
-                if (p == 0)
-                {
-                    device.OnPointer(position.x, position.y, !up && action != AMOTION_EVENT_ACTION_CANCEL);
+                    Input::Touchscreen::Get().Down(pointer.id, position); // Down on a held finger moves it
+                    if (goesDown && isChanged)
+                    {
+                        device.Pointer().Down(pointer.id, position);
+                    }
+                    else
+                    {
+                        device.Pointer().Move(pointer.id, position);
+                    }
                 }
             }
         }
@@ -536,6 +558,7 @@ namespace N2Engine::Android
                 }
                 else
                 {
+                    state.host->InputDevice().EndFrame();
                     CountFrame(state);
                 }
             }

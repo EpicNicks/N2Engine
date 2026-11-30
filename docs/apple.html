@@ -147,7 +147,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <ul>
 <li><strong>The app:</strong> one window and one view. The engine starts when the view appears; a <code>CADisplayLink</code> runs one frame per screen refresh while the app is active. The OS owns the loop.</li>
 <li><strong>Drawing:</strong> the software renderer's frame becomes the view's layer contents (a <code>CGImage</code>, flipped to top-down rows). No GPU API is needed, so this works on the simulator and on a device alike. An app built with MoltenVK draws with the Vulkan renderer instead (<a href="#moltenvk-ios">below</a>).</li>
-<li><strong>Input:</strong> every touch goes to the Touchscreen, in pixels; the first finger is also the mouse. A hardware keyboard and game controllers are follow-ups.</li>
+<li><strong>Input:</strong> every touch goes to the Touchscreen, in pixels; the first finger is also the mouse, and a tap shorter than a frame is still a click. A hardware keyboard and game controllers are follow-ups.</li>
 <li><strong>Lifecycle:</strong> <code>Paused</code>, <code>Resumed</code>, <code>LowMemory</code> and <code>QuitRequested</code>. The display link pauses in the background.</li>
 <li><strong>Safe area and scale:</strong> <code>Insets()</code> is the view's safe area, in pixels; <code>ContentScale()</code> is the screen's scale.</li>
 <li><strong>Files:</strong> the pack is read where it is in the app bundle (bundle files are ordinary files, so there is no copy, unlike Android). <code>user://</code> is <code>Application Support/user</code>.</li>
