@@ -953,3 +953,46 @@ TEST_F(PluginComponentTest, APeerWithAPluginComponentMoreIsRefusedAndOneWithFunc
     const Network::Fingerprint withComponent = Network::MakeFingerprint("res://a.scene", 1, 0, prefabs);
     EXPECT_EQ(Network::CompareFingerprints(before, withComponent), Network::JoinRefusal::Registry);
 }
+
+namespace
+{
+    const char *g_version = nullptr;
+
+    int Versioned(N2_PLUGIN_ENTRY_PARAMETERS)
+    {
+        (void)host;
+        (void)error;
+        (void)error_capacity;
+        info->abi = N2_PLUGIN_ABI;
+        info->name = "p4version";
+        info->version = g_version;
+        return 0;
+    }
+}
+
+TEST_F(PluginComponentTest, APluginsVersionIsReadBoundedAndMustBePrintable)
+{
+    if (PluginRegistry::Instance().Find("p4version") != nullptr)
+    {
+        GTEST_SKIP() << "the plugin stays loaded: this test runs once in a process";
+    }
+    // Hashed into the join fingerprint and logged: a version is read no further than 65 bytes
+    const std::string tooLong(65, '1');
+    const char *const refused[] = {tooLong.c_str(), "1.0\n", "1.0\x1b[31m", "v\xC3\xA9", "v\xFF"};
+    for (const char *version : refused)
+    {
+        g_version = version;
+        const auto loaded = PluginRegistry::Instance().Register(&Versioned);
+        ASSERT_FALSE(loaded.has_value()) << version;
+        EXPECT_NE(loaded.error().find("its version must be printable ASCII of at most 64 characters"),
+                  std::string::npos)
+            << loaded.error();
+        EXPECT_EQ(PluginRegistry::Instance().Find("p4version"), nullptr);
+    }
+
+    const std::string longest(64, '9');
+    g_version = longest.c_str();
+    const auto loaded = PluginRegistry::Instance().Register(&Versioned);
+    ASSERT_TRUE(loaded.has_value()) << loaded.error();
+    EXPECT_EQ((*loaded)->version, longest);
+}

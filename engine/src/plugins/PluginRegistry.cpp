@@ -381,7 +381,15 @@ namespace N2Engine::Plugins
             return std::unexpected(std::format("Native plugin {}: a plugin named '{}' is already loaded", label, info.name));
         }
         record->plugin.name = info.name;
-        record->plugin.version = info.version != nullptr ? info.version : "";
+        // Bounded and plain: the version is logged and hashed into the join fingerprint
+        const std::string_view version = info.version != nullptr ? BoundedName(info.version) : std::string_view();
+        if (version.size() > PluginRegistry::MaxNameLength ||
+            !std::ranges::all_of(version, [](const char c) { return c >= ' ' && c <= '~'; }))
+        {
+            return std::unexpected(std::format(
+                "Native plugin {}: its version must be printable ASCII of at most 64 characters", label));
+        }
+        record->plugin.version = version;
         for (PluginComponentType &type : record->plugin.components)
         {
             type.typeName = std::format("{}.{}", record->plugin.name, type.name);

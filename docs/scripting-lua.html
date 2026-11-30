@@ -638,7 +638,7 @@ N2_PLUGIN_ENTRY(mine)
 }</code></pre>
 <ul>
 <li><code>N2_PLUGIN_ENTRY(name)</code> exports <code>n2_plugin_init</code> from a shared library; with <code>N2_PLUGIN_STATIC</code> defined it is <code>n2_plugin_init_name</code>, for a plugin linked into a program.</li>
-<li>Names: a plugin&rsquo;s is letters, digits, <code>-</code> and <code>_</code>; a function&rsquo;s letters, digits and <code>_</code>, not first a digit; both at most 64. Functions and <a href="#native-components">components</a> are registered only while the entry function runs; at most 1024 functions.</li>
+<li>Names: a plugin&rsquo;s is letters, digits, <code>-</code> and <code>_</code>; a function&rsquo;s letters, digits and <code>_</code>, not first a digit; both at most 64. The version (optional) is printable ASCII of at most 64 characters, read no further than that; any other version refuses the load <span class="badge">issue #480</span>. Functions and <a href="#native-components">components</a> are registered only while the entry function runs; at most 1024 functions.</li>
 <li>The rules of the boundary are in the header: each side frees what it allocated, pointers live for the call, no C++ exception or <code>longjmp</code> leaves a function, the host calls on its main thread.</li>
 <li>The host log function writes <code>Plugin &lt;name&gt;: &lt;text&gt;</code> at info, warning or error level.</li>
 </ul>
@@ -713,7 +713,7 @@ static int add_turner(const n2_host *host)
 <h3 id="native-plugins-loading">Loading</h3>
 <ul>
 <li><code>Load</code> takes only an absolute path of an existing file. On Windows its dependencies are searched in its own folder and the system&rsquo;s default folders (<code>LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS</code>); elsewhere it is <code>dlopen</code> with <code>RTLD_NOW | RTLD_LOCAL</code>. The web and iOS load no libraries; <code>Register</code> works everywhere.</li>
-<li>A refusal returns a message and leaves nothing loaded: the file is missing or not a library, it does not export the entry, it was built for a higher ABI than the engine&rsquo;s (both numbers are named), it set no ABI or no valid name, a function name is invalid or repeated, a <a href="#native-components">component description</a> is refused, the plugin refused (its message), or a plugin of that name is loaded.</li>
+<li>A refusal returns a message and leaves nothing loaded: the file is missing or not a library, it does not export the entry, it was built for a higher ABI than the engine&rsquo;s (both numbers are named), it set no ABI or no valid name, its version is not printable ASCII of at most 64 characters, a function name is invalid or repeated, a <a href="#native-components">component description</a> is refused, the plugin refused (its message), or a plugin of that name is loaded.</li>
 <li>A loaded plugin is never unloaded; a changed library needs a restart.</li>
 </ul>
 <p id="native-plugins-bench"><strong>The bench in CI.</strong> <code>NativePluginTest.BenchSumOfSquares</code> sums the squares of 100,000 numbers three ways: a Lua loop over a table, a Lua loop over a <code>Buffer</code> (a <code>Get</code> call per element, so slower than the table), and the sample plugin over the same buffer. The step <code>Native plugin bench numbers</code> of the <code>linux (Release, x86_64, Clang)</code> job puts the medians in the job summary. A <code>Buffer</code> is for handing data to native code, not for faster Lua loops.</p>
