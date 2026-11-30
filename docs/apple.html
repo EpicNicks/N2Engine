@@ -139,6 +139,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <tr><td><code>version</code>, <code>buildNumber</code></td><td><code>1.0.0</code>, <code>1</code></td><td><code>CFBundleShortVersionString</code> and <code>CFBundleVersion</code></td></tr>
 <tr><td><code>orientation</code></td><td><code>any</code></td><td><code>any</code>, <code>landscape</code> (both ways) or <code>portrait</code> (both ways)</td></tr>
 <tr><td><code>orientations</code></td><td>every direction</td><td>A list of <a href="build-targets.html#orientations">allowed directions</a>, instead of <code>orientation</code>. They are the app's supported interface orientations; many iPhones never turn upside down.</td></tr>
+<tr><td><code>icon</code></td><td>The project's <code>build.icon</code>, else none</td><td>The app's <a href="build-targets.html#icon">icon</a> (the macOS player takes it as its Dock icon)</td></tr>
 </tbody>
 </table>
 <p>Both targets allow <code>physics3d</code> <code>none</code> or <code>jolt</code>: no PhysX (D8 for iOS; no PhysX build for macOS is vendored).</p>
