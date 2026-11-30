@@ -78,8 +78,9 @@ namespace N2Engine::Player
      *
      * executableDir is the executable's folder as the system says it, empty when it does not: a packaged game then has
      * nowhere to look. defaultGameDir is the folder the player takes without an argument, which then rests on a guess at
-     * the executable's folder (argv0). A game in it is packaged too, so an unknown executableDir never turns a package's
-     * game folder into a project that libraries are loaded from.
+     * the executable's folder (argv0). A game in it is packaged too, so the default game is not taken for a project when
+     * executableDir is unknown. If the guess is wrong as well (argv0 a bare name found on the PATH), a package's game
+     * folder that is named by hand is not recognised, and is treated as a project.
      */
     PluginFolders ResolvePluginFolders(const GameLocation &game, const std::filesystem::path &executableDir,
                                        const std::filesystem::path &defaultGameDir);

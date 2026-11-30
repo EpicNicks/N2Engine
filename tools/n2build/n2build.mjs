@@ -120,6 +120,8 @@ export function parseArguments(argv) {
   if (options.archive !== undefined && !['zip', '7z'].includes(options.archive)) throw new UsageError('--archive must be zip or 7z');
   if (options.pack !== undefined && !PACK_KINDS.includes(options.pack)) throw new UsageError(`--pack must be one of ${PACK_KINDS.join(', ')}`);
   if (command === 'cook' && options.pack === 'folder') throw new UsageError('cook makes a pack: --pack zip, stored or 7z');
+  // run has no dry run: it would start the game, and a dry run is let through without --allow-plugins
+  if (command === 'run' && options.dryRun) throw new UsageError('run takes no --dry-run, since it starts the game: build --dry-run prints what a build would do');
   if (command !== 'list' && command !== 'apple-workflow' && !options.target) throw new UsageError(`${command} needs --target`);
   if ((command === 'build' || command === 'run' || command === 'cook' || command === 'apple-workflow') && !options.project) throw new UsageError(`${command} needs --project`);
   return { command, options };

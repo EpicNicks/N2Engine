@@ -136,13 +136,13 @@ jobs:
         run: brew install ninja
       - name: n2build doctor
         run: node engine/tools/n2build/n2build.mjs doctor --target "\${{ inputs.target }}" --project "game/\${{ inputs.project }}"
-      # --allow-plugins: this repository's own native plugins (build.plugins) build and package here; the n2build that
-      # started this run already asked for it on the machine where it was started
+      # --allow-plugins: this repository's own native plugins (build.plugins) are built, packaged and run here. n2build
+      # asks for the flag before it starts this workflow; starting it by hand builds what the pushed project lists
       - name: n2build build
         run: node engine/tools/n2build/n2build.mjs build --target "\${{ inputs.target }}" --project "game/\${{ inputs.project }}" --config "\${{ inputs.config }}" --out "$RUNNER_TEMP/package" --allow-plugins
       - name: Run in the simulator (30 seconds)
         if: inputs.target == 'ios'
-        run: node engine/tools/n2build/n2build.mjs run --target ios --project "game/\${{ inputs.project }}" --config "\${{ inputs.config }}" --out "$RUNNER_TEMP/package" --no-build --seconds 30
+        run: node engine/tools/n2build/n2build.mjs run --target ios --project "game/\${{ inputs.project }}" --config "\${{ inputs.config }}" --out "$RUNNER_TEMP/package" --no-build --seconds 30 --allow-plugins
       - uses: actions/upload-artifact@v4
         with: { name: 'n2build-\${{ inputs.target }}', path: '\${{ runner.temp }}/package', include-hidden-files: true }
 `;
