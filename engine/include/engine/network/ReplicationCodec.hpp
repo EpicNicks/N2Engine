@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -122,6 +123,10 @@ namespace N2Engine::Network
         /// A GameObject reference to a net id this side has no object for: well-formed, but not applicable now
         UnknownReference,
     };
+
+    /// True for text that is well-formed UTF-8 (no overlong form, no surrogate, nothing above U+10FFFF): what a string
+    /// field carries
+    [[nodiscard]] bool IsValidUtf8(std::string_view text) noexcept;
 
     /// The most bytes EncodeField writes for the field (0 for a kind that cannot be replicated)
     [[nodiscard]] std::size_t MaxEncodedBytes(const FieldInfo &field) noexcept;

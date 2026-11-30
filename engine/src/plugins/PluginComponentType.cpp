@@ -7,6 +7,7 @@
 #include <limits>
 #include <utility>
 
+#include "engine/network/ReplicationCodec.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 
 namespace N2Engine::Plugins
@@ -58,18 +59,10 @@ namespace N2Engine::Plugins
                    std::ranges::all_of(name, isCharacter) && !(name.front() >= '0' && name.front() <= '9');
         }
 
-        bool IsUtf8(const std::string &text)
+        /// The replication codec's check (in every build, not only a networked one): no exception on the failure path
+        bool IsUtf8(const std::string_view text)
         {
-            // dump() is strict about UTF-8
-            try
-            {
-                (void)json(text).dump();
-                return true;
-            }
-            catch (const json::exception &)
-            {
-                return false;
-            }
+            return Network::IsValidUtf8(text);
         }
 
         /// How many of PluginValue::number a kind uses
