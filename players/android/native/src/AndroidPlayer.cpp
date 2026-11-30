@@ -22,6 +22,7 @@
 
 #include <android/asset_manager.h>
 #include <android/log.h>
+#include <dlfcn.h>
 #include <game-activity/GameActivity.h>
 #include <game-activity/native_app_glue/android_native_app_glue.h>
 
@@ -36,6 +37,7 @@
 #include <engine/io/ResourcePath.hpp>
 #include <engine/io/ResourceUUID.hpp>
 #include <engine/io/Vfs.hpp>
+#include <engine/plugins/ProjectPlugins.hpp>
 #include <engine/sceneManagement/ProjectScenes.hpp>
 #include <engine/sceneManagement/Scene.hpp>
 #include <engine/sceneManagement/SceneFile.hpp>
@@ -242,6 +244,23 @@ namespace
         return !error;
     }
 
+    /**
+     * The app's native library folder (ApplicationInfo.nativeLibraryDir), where a game's plugin libraries are installed:
+     * the folder this library was loaded from. The APK's libraries are files there only when the app extracts them
+     * (useLegacyPackaging, which players/android sets for a game with plugins); otherwise no plugin is found. Empty when
+     * the system does not say.
+     */
+    std::filesystem::path NativeLibraryDir()
+    {
+        Dl_info info{};
+        if (dladdr(reinterpret_cast<const void *>(&NativeLibraryDir), &info) == 0 || info.dli_fname == nullptr)
+        {
+            return {};
+        }
+        const std::filesystem::path self = info.dli_fname;
+        return self.is_absolute() ? self.parent_path() : std::filesystem::path{};
+    }
+
     /// The project's first scene: its startupScene when it names one, else what assets/scene.lua builds. The project's
     /// other scenes are registered, for SceneManager.LoadScene (as players/desktop)
     bool StartGame(const IO::ProjectFile &project)
@@ -335,6 +354,9 @@ namespace
         {
             Logger::Warn("Project settings: " + problem);
         }
+        // The project's native plugins (build.plugins), before any script runs. Their libraries come from the app's own
+        // native libraries only, never from the pack or the files folder, so a pack from elsewhere brings no code
+        Plugins::LoadGamePlugins(*project, {.packageDirectory = NativeLibraryDir()});
         return StartGame(*project) && application.BeginRun();
     }
 
