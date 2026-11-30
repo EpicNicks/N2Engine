@@ -785,15 +785,37 @@ TEST(RollbackRuntimePluginTest, ADifferenceInAPluginsStateAloneStopsTheSessionAn
         ASSERT_TRUE(stop.has_value());
         EXPECT_EQ(stop->reason, StopReason::Desync);
         EXPECT_EQ(stop->tick, 80u) << "the first checkpoint after the difference";
+#if defined(__EMSCRIPTEN__)
+        // No threads on the web: the runtime skips the bisection (LockstepRuntime::BeginStop), the report is still
+        // written; the direct bisection below names the plugin's leaf there too
+        EXPECT_EQ(stop->divergence.kind, Divergence::Kind::None);
+#else
         EXPECT_EQ(stop->divergence.kind, Divergence::Kind::FieldDiffers);
         EXPECT_EQ(stop->divergence.objectId, kPhysicsObjectId);
         EXPECT_EQ(stop->divergence.fieldId, kPluginFieldId);
         EXPECT_EQ(DescribeHashedField(peer->arena.world, peer->arena.rollback.Layouts(), stop->divergence.objectId,
                                       stop->divergence.fieldId, peer->arena.rollback.StatePlugins()),
                   "<plugin n2stateful>");
+#endif
         std::error_code ignored;
         std::filesystem::remove(peer->report, ignored);
     }
+
+    // The two peers' trees of the stopping tick, bisected by direct access (every build, the web one included): the
+    // plugin's leaf, and nothing else, differs
+    const HashTree *firstTree = first.runtime->History().Find(80);
+    const HashTree *secondTree = second.runtime->History().Find(80);
+    ASSERT_NE(firstTree, nullptr);
+    ASSERT_NE(secondTree, nullptr);
+    HashTree local = *firstTree;
+    HashTree remote = *secondTree;
+    const Divergence divergence = Bisect(local, remote);
+    EXPECT_EQ(divergence.kind, Divergence::Kind::FieldDiffers);
+    EXPECT_EQ(divergence.objectId, kPhysicsObjectId);
+    EXPECT_EQ(divergence.fieldId, kPluginFieldId);
+    EXPECT_EQ(DescribeHashedField(first.arena.world, first.arena.rollback.Layouts(), divergence.objectId,
+                                  divergence.fieldId, first.arena.rollback.StatePlugins()),
+              "<plugin n2stateful>");
 }
 
 TEST(RollbackRuntimeRelayTest, ASpectatorIsRefusedWhenTheRelayTakesNone)
