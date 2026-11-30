@@ -5,7 +5,9 @@
 #include <system_error>
 #include <utility>
 
+#include "engine/Logger.hpp"
 #include "engine/io/ProjectFile.hpp"
+#include "engine/io/ResourcePath.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 
 namespace N2Engine::Plugins
@@ -59,7 +61,8 @@ namespace N2Engine::Plugins
                 {
                     return registry.Load(library, name);
                 }
-                looked += std::format("{}{}", looked.empty() ? "" : " or ", candidate.generic_string());
+                // PathToUtf8: a folder the code page can't spell (generic_string would throw on Windows) is still named
+                looked += std::format("{}{}", looked.empty() ? "" : " or ", IO::PathToUtf8(candidate));
             }
             return std::unexpected(looked.empty() ? std::string("there is nowhere to load it from")
                                                   : std::format("no library {}", looked));
@@ -172,6 +175,22 @@ namespace N2Engine::Plugins
             {
                 report.failed.push_back({name, std::move(loaded.error())});
             }
+        }
+        return report;
+    }
+
+    PluginLoadReport LoadGamePlugins(const IO::ProjectFile &project, const PluginSources &sources)
+    {
+        const auto names = ReadProjectPluginList(project);
+        if (!names)
+        {
+            Logger::Error(std::format("No native plugin is loaded: {}", names.error()));
+            return {};
+        }
+        PluginLoadReport report = LoadProjectPlugins(*names, sources);
+        for (const PluginFailure &failure : report.failed)
+        {
+            Logger::Error(std::format("The native plugin '{}' is not loaded: {}", failure.name, failure.reason));
         }
         return report;
     }

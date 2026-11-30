@@ -2,6 +2,7 @@
 
 #include <charconv>
 #include <format>
+#include <system_error>
 
 namespace N2Engine::Player
 {
@@ -24,6 +25,20 @@ namespace N2Engine::Player
             }
         }
         return {folderOrPack, {}};
+    }
+
+    PluginFolders ResolvePluginFolders(const GameLocation &game, const std::filesystem::path &executableDir)
+    {
+        // equivalent: the same folder however it was spelled (relative, a trailing slash, a link, Windows' letter case)
+        std::error_code error;
+        const bool packaged = !game.pack.empty() ||
+                              (!executableDir.empty() &&
+                               std::filesystem::equivalent(game.projectDir, executableDir / "game", error));
+        if (packaged)
+        {
+            return {executableDir, {}};
+        }
+        return {{}, game.projectDir};
     }
 
     namespace

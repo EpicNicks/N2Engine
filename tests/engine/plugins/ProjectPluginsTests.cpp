@@ -3,21 +3,25 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
 #include <n2plugin.h>
 
+#include "engine/Logger.hpp"
 #include "engine/io/ProjectFile.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 #include "engine/plugins/ProjectPlugins.hpp"
 
 using namespace N2Engine;
 using Plugins::LinkedPlugin;
+using Plugins::LoadGamePlugins;
 using Plugins::LoadProjectPlugins;
 using Plugins::PluginRegistry;
 using Plugins::ReadProjectPluginList;
@@ -123,6 +127,43 @@ namespace
         EXPECT_EQ(report.failed[0].name, "../escape");
         EXPECT_EQ(report.failed[1].name, "nowhere-to-be-found");
         EXPECT_FALSE(report.failed[1].reason.empty());
+    }
+
+    TEST(ProjectPluginsTest, AGameLoadsWhatItListsAndGoesOnWithoutWhatFails)
+    {
+        const std::array linked = {LinkedPlugin{"listed-linked", &StartsAsListed}};
+        std::vector<std::string> errors;
+        const auto subscription = Logger::logEvent += [&errors](const std::string_view line, const Logger::LogLevel level)
+        {
+            if (level == Logger::LogLevel::Error)
+            {
+                errors.emplace_back(line);
+            }
+        };
+
+        const auto report = LoadGamePlugins(
+            ProjectWithBuild({{"plugins", nlohmann::json::array({"game-plugin-nowhere", "listed-linked"})}}),
+            {.linked = linked});
+        const std::size_t afterTheList = errors.size();
+        const auto none = LoadGamePlugins(IO::ProjectFile{}, {.linked = linked});
+        const std::size_t afterNone = errors.size();
+        const auto bad = LoadGamePlugins(ProjectWithBuild({{"plugins", "listed-linked"}}), {.linked = linked});
+        Logger::logEvent -= subscription;
+
+        EXPECT_EQ(report.loaded, (std::vector<std::string>{"listed-linked"}));
+        ASSERT_EQ(report.failed.size(), 1u);
+        const auto mentions = [&errors](const std::string_view text)
+        {
+            return std::ranges::any_of(errors, [text](const std::string &line)
+                                       { return line.find(text) != std::string::npos; });
+        };
+        EXPECT_TRUE(mentions("game-plugin-nowhere"));
+        EXPECT_TRUE(mentions(report.failed[0].reason));
+        EXPECT_TRUE(none.loaded.empty());
+        EXPECT_TRUE(none.failed.empty());
+        EXPECT_EQ(afterNone, afterTheList) << "a project that lists none logs nothing";
+        EXPECT_TRUE(bad.loaded.empty());
+        EXPECT_TRUE(mentions("build.plugins: not an array"));
     }
 
 #ifdef N2_SAMPLE_PLUGIN_PATH

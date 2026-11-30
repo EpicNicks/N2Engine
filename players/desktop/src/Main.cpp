@@ -5,6 +5,7 @@
 //
 // A game starts from the project's startupScene (a .scene file) when it names one, else from assets/scene.lua, the
 // script that builds the scene (lua_project, the web player and the Triangle-Like port start that way).
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -18,6 +19,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
 #endif
 
 #include "PlayerOptions.hpp"
@@ -32,6 +35,7 @@
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/ResourcePath.hpp"
 #include "engine/io/ResourceUUID.hpp"
+#include "engine/plugins/ProjectPlugins.hpp"
 #if !defined(_WIN32)
 #include "engine/platform/WindowIcon.hpp"
 #endif
@@ -54,8 +58,8 @@ namespace
         std::fprintf(stderr, "%.*s\n", static_cast<int>(message.size()), message.data());
     }
 
-    /// The folder holding this executable (not the working directory: a package is started from anywhere)
-    std::filesystem::path ExecutableDir(const char *argv0)
+    /// The folder holding this executable, as the system says it; empty when it does not
+    std::filesystem::path SystemExecutableDir()
     {
 #if defined(_WIN32)
         std::wstring buffer(MAX_PATH, L'\0');
@@ -73,6 +77,20 @@ namespace
             }
             buffer.resize(buffer.size() * 2);
         }
+#elif defined(__APPLE__)
+        std::uint32_t size = 0;
+        _NSGetExecutablePath(nullptr, &size);
+        std::string buffer(size, '\0');
+        if (size != 0 && _NSGetExecutablePath(buffer.data(), &size) == 0)
+        {
+            // The path the program was started by, which may be a link to it
+            std::error_code error;
+            const auto self = std::filesystem::canonical(buffer.c_str(), error);
+            if (!error)
+            {
+                return self.parent_path();
+            }
+        }
 #else
         std::error_code error;
         if (const auto self = std::filesystem::read_symlink("/proc/self/exe", error); !error)
@@ -80,9 +98,20 @@ namespace
             return self.parent_path();
         }
 #endif
-        std::error_code error2;
-        const auto absolute = std::filesystem::absolute(argv0 != nullptr ? argv0 : "", error2);
-        return error2 ? std::filesystem::current_path() : absolute.parent_path();
+        return {};
+    }
+
+    /// The folder holding this executable (not the working directory: a package is started from anywhere), guessed from
+    /// argv0 when the system does not say
+    std::filesystem::path ExecutableDir(const char *argv0)
+    {
+        if (std::filesystem::path folder = SystemExecutableDir(); !folder.empty())
+        {
+            return folder;
+        }
+        std::error_code error;
+        const auto absolute = std::filesystem::absolute(argv0 != nullptr ? argv0 : "", error);
+        return error ? std::filesystem::current_path() : absolute.parent_path();
     }
 
     /// The build target this player is
@@ -365,6 +394,12 @@ int main(int argc, char *argv[])
         ApplyProjectIcon(application.GetWindow(), *project);
     }
 #endif
+
+    // The project's native plugins (build.plugins; docs/scripting-lua.html#native-plugins), before any of its scripts
+    // run. A package holds their libraries beside this executable, found only where the system says that is
+    const Player::PluginFolders pluginFolders = Player::ResolvePluginFolders(game, SystemExecutableDir());
+    Plugins::LoadGamePlugins(*project, {.packageDirectory = pluginFolders.packageDirectory,
+                                        .projectDirectory = pluginFolders.projectDirectory});
 
     if (!StartGame(*project))
     {
