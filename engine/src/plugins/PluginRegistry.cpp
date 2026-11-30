@@ -392,7 +392,7 @@ namespace N2Engine::Plugins
         record->plugin.version = version;
         for (PluginComponentType &type : record->plugin.components)
         {
-            type.typeName = std::format("{}.{}", record->plugin.name, type.name);
+            NamePluginComponentType(type, record->plugin.name);
         }
         _records.push_back(std::move(record));
         const Plugin &plugin = _records.back()->plugin;
