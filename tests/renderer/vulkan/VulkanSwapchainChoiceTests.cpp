@@ -295,3 +295,26 @@ TEST(VulkanSwapchainChoiceTest, RecreateDecisionTable)
 
     EXPECT_STREQ(ToString(SwapchainAction::RecreateNext), "RecreateNext");
 }
+
+TEST(VulkanSwapchainChoiceTest, PreTransformIsIdentityWhereSupported)
+{
+    VkSurfaceCapabilitiesKHR caps{};
+    caps.supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    caps.currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    EXPECT_EQ(ChoosePreTransform(caps), VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) << "a desktop";
+    caps.currentTransform = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    EXPECT_EQ(ChoosePreTransform(caps), VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) << "a turned screen: the system turns it";
+    caps.supportedTransforms = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    EXPECT_EQ(ChoosePreTransform(caps), VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR) << "no identity: the surface's own";
+}
+
+TEST(VulkanSwapchainChoiceTest, SuboptimalIsExpectedWhileTheTransformDiffers)
+{
+    EXPECT_EQ(DecideAfterAcquire(VK_SUBOPTIMAL_KHR, true), SwapchainAction::Continue);
+    EXPECT_EQ(DecideAfterPresent(VK_SUBOPTIMAL_KHR, true), SwapchainAction::Continue);
+    // Every other result means what it always does
+    EXPECT_EQ(DecideAfterAcquire(VK_ERROR_OUT_OF_DATE_KHR, true), SwapchainAction::RecreateNow);
+    EXPECT_EQ(DecideAfterPresent(VK_ERROR_OUT_OF_DATE_KHR, true), SwapchainAction::RecreateNext);
+    EXPECT_EQ(DecideAfterPresent(VK_ERROR_SURFACE_LOST_KHR, true), SwapchainAction::SurfaceLost);
+    EXPECT_EQ(DecideAfterPresent(VK_ERROR_DEVICE_LOST, true), SwapchainAction::DeviceLost);
+}

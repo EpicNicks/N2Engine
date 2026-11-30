@@ -37,7 +37,9 @@
 //
 // Recreation waits for the device to go idle (vkDeviceWaitIdle): it happens on a resize, a vsync change or an
 // OUT_OF_DATE / SUBOPTIMAL result, rarely enough that the stall does not matter, and it guarantees nothing still uses the
-// old swapchain, its images or semaphores when they are destroyed.
+// old swapchain, its images or semaphores when they are destroyed. A swapchain whose preTransform is not the surface's
+// transform (an Android screen turned from its natural orientation) is answered SUBOPTIMAL for as long as it lives, so
+// those results do not recreate it.
 
 using namespace Renderer::Vulkan;
 
@@ -524,7 +526,7 @@ VulkanRenderer::SwapchainResult VulkanRenderer::CreateSwapchainLocked(std::strin
         info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     }
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE; // one queue family draws and presents (PickPhysicalDevice)
-    info.preTransform = capabilities.currentTransform;
+    info.preTransform = ChoosePreTransform(capabilities);
     info.compositeAlpha = ChooseCompositeAlpha(capabilities.supportedCompositeAlpha);
     info.presentMode = presentMode;
     info.clipped = VK_TRUE;
@@ -583,6 +585,7 @@ VulkanRenderer::SwapchainResult VulkanRenderer::CreateSwapchainLocked(std::strin
     state.extent = extent.extent;
     state.framebuffer = framebuffer;
     state.requestedImageCount = imageCount;
+    state.transformDiffers = info.preTransform != capabilities.currentTransform;
     state.recreatePending = false;
     state.minimised = false;
     ++state.createCount;
@@ -803,7 +806,7 @@ void VulkanRenderer::Present()
             acquired = VK_SUBOPTIMAL_KHR; // a test's SUBOPTIMAL: the image was acquired
         }
     }
-    switch (DecideAfterAcquire(acquired))
+    switch (DecideAfterAcquire(acquired, state.transformDiffers))
     {
     case SwapchainAction::Continue:
         break;
@@ -962,7 +965,7 @@ void VulkanRenderer::Present()
         presented = *forced; // a test's result: the present was made
     }
 
-    switch (DecideAfterPresent(presented))
+    switch (DecideAfterPresent(presented, state.transformDiffers))
     {
     case SwapchainAction::RecreateNext:
         state.recreatePending = true;
