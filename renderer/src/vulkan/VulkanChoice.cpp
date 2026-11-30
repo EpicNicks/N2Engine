@@ -196,12 +196,19 @@ namespace Renderer::Vulkan
         return SwapchainAction::Continue;
     }
 
-    SwapchainAction DecideAfterAcquire(VkResult result)
+    VkSurfaceTransformFlagBitsKHR ChoosePreTransform(const VkSurfaceCapabilitiesKHR& capabilities)
+    {
+        return (capabilities.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) != 0
+            ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+            : capabilities.currentTransform;
+    }
+
+    SwapchainAction DecideAfterAcquire(VkResult result, bool transformDiffers)
     {
         switch (result)
         {
         case VK_SUCCESS: return SwapchainAction::Continue;
-        case VK_SUBOPTIMAL_KHR: return SwapchainAction::RecreateNext;
+        case VK_SUBOPTIMAL_KHR: return transformDiffers ? SwapchainAction::Continue : SwapchainAction::RecreateNext;
         case VK_ERROR_OUT_OF_DATE_KHR: return SwapchainAction::RecreateNow;
         case VK_ERROR_DEVICE_LOST: return SwapchainAction::DeviceLost;
         case VK_ERROR_SURFACE_LOST_KHR: return SwapchainAction::SurfaceLost;
@@ -209,11 +216,11 @@ namespace Renderer::Vulkan
         }
     }
 
-    SwapchainAction DecideAfterPresent(VkResult result)
+    SwapchainAction DecideAfterPresent(VkResult result, bool transformDiffers)
     {
         switch (result)
         {
-        case VK_SUBOPTIMAL_KHR:
+        case VK_SUBOPTIMAL_KHR: return transformDiffers ? SwapchainAction::Continue : SwapchainAction::RecreateNext;
         case VK_ERROR_OUT_OF_DATE_KHR: return SwapchainAction::RecreateNext;
         case VK_ERROR_DEVICE_LOST: return SwapchainAction::DeviceLost;
         case VK_ERROR_SURFACE_LOST_KHR: return SwapchainAction::SurfaceLost;

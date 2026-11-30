@@ -3,6 +3,9 @@
 #include <cstdint>
 #include <vector>
 
+#include <renderer/common/IMaterial.hpp>
+#include <renderer/common/IMesh.hpp>
+#include <renderer/common/RenderTypes.hpp>
 #include <renderer/common/Surface.hpp>
 #include <renderer/software/SoftwareRenderer.hpp>
 
@@ -30,8 +33,25 @@ TEST(SoftwarePresentPixelsTest, ASurfaceThatTakesPixelsGetsEachFrameWithoutOpenG
     SoftwareRenderer renderer;
     ASSERT_TRUE(renderer.Initialize(surface, 8, 4));
 
-    renderer.Clear(1.0f, 0.0f, 0.0f, 1.0f);
+    // A picture that differs from bottom to top (a red bottom half over blue): one flat colour reads the same either way up
+    renderer.Clear(0.0f, 0.0f, 1.0f, 1.0f);
+    Renderer::Common::IMaterial *red = renderer.CreateMaterial(renderer.GetStandardUnlitShader());
+    ASSERT_NE(red, nullptr);
+    red->SetColor("uAlbedo", 1.0f, 0.0f, 0.0f, 1.0f);
+    Renderer::Common::MeshData half;
+    half.vertices = {
+        {{-1.0f, -1.0f, 0.0f}, {0, 0, 1}, {0, 0}, {1, 1, 1, 1}},
+        {{1.0f, -1.0f, 0.0f}, {0, 0, 1}, {1, 0}, {1, 1, 1, 1}},
+        {{1.0f, 0.0f, 0.0f}, {0, 0, 1}, {1, 1}, {1, 1, 1, 1}},
+        {{-1.0f, 0.0f, 0.0f}, {0, 0, 1}, {0, 1}, {1, 1, 1, 1}},
+    };
+    half.indices = {0, 1, 2, 0, 2, 3};
+    Renderer::Common::IMesh *bottomHalf = renderer.CreateMesh(half);
+    ASSERT_NE(bottomHalf, nullptr);
+    constexpr float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     renderer.BeginFrame();
+    renderer.SetViewProjection(identity, identity);
+    renderer.DrawMesh(bottomHalf, identity, red);
     renderer.EndFrame();
     renderer.Present();
     ASSERT_EQ(presents, 1);
@@ -42,6 +62,11 @@ TEST(SoftwarePresentPixelsTest, ASurfaceThatTakesPixelsGetsEachFrameWithoutOpenG
     std::vector<std::uint8_t> read(8 * 4 * 4);
     renderer.ReadFramebuffer(read.data(), 8, 4);
     EXPECT_EQ(shown, read) << "the frame shown is the frame ReadFramebuffer returns (rows bottom to top)";
+    // The first row handed over is the bottom of the picture, the last its top
+    EXPECT_EQ(shown[0], 255) << "red at the bottom";
+    EXPECT_EQ(shown[2], 0);
+    EXPECT_EQ(shown[shown.size() - 4], 0) << "blue at the top";
+    EXPECT_EQ(shown[shown.size() - 2], 255);
     renderer.Shutdown();
 }
 

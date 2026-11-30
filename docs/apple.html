@@ -137,7 +137,8 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <tr><td><code>appId</code></td><td><code>com.n2engine.&lt;name&gt;</code></td><td>The bundle identifier</td></tr>
 <tr><td><code>displayName</code></td><td>The project's name</td><td>The name under the icon</td></tr>
 <tr><td><code>version</code>, <code>buildNumber</code></td><td><code>1.0.0</code>, <code>1</code></td><td><code>CFBundleShortVersionString</code> and <code>CFBundleVersion</code></td></tr>
-<tr><td><code>orientation</code></td><td><code>any</code></td><td><code>any</code>, <code>landscape</code> or <code>portrait</code> (the supported interface orientations)</td></tr>
+<tr><td><code>orientation</code></td><td><code>any</code></td><td><code>any</code>, <code>landscape</code> (both ways) or <code>portrait</code> (both ways)</td></tr>
+<tr><td><code>orientations</code></td><td>every direction</td><td>A list of <a href="build-targets.html#orientations">allowed directions</a>, instead of <code>orientation</code>. They are the app's supported interface orientations; many iPhones never turn upside down.</td></tr>
 </tbody>
 </table>
 <p>Both targets allow <code>physics3d</code> <code>none</code> or <code>jolt</code>: no PhysX (D8 for iOS; no PhysX build for macOS is vendored).</p>
@@ -146,7 +147,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <ul>
 <li><strong>The app:</strong> one window and one view. The engine starts when the view appears; a <code>CADisplayLink</code> runs one frame per screen refresh while the app is active. The OS owns the loop.</li>
 <li><strong>Drawing:</strong> the software renderer's frame becomes the view's layer contents (a <code>CGImage</code>, flipped to top-down rows). No GPU API is needed, so this works on the simulator and on a device alike. An app built with MoltenVK draws with the Vulkan renderer instead (<a href="#moltenvk-ios">below</a>).</li>
-<li><strong>Input:</strong> every touch goes to the Touchscreen, in pixels; the first finger is also the mouse. A hardware keyboard and game controllers are follow-ups.</li>
+<li><strong>Input:</strong> every touch goes to the Touchscreen, in pixels; the first finger is also the mouse, and a tap shorter than a frame is still a click. A hardware keyboard and game controllers are follow-ups.</li>
 <li><strong>Lifecycle:</strong> <code>Paused</code>, <code>Resumed</code>, <code>LowMemory</code> and <code>QuitRequested</code>. The display link pauses in the background.</li>
 <li><strong>Safe area and scale:</strong> <code>Insets()</code> is the view's safe area, in pixels; <code>ContentScale()</code> is the screen's scale.</li>
 <li><strong>Files:</strong> the pack is read where it is in the app bundle (bundle files are ordinary files, so there is no copy, unlike Android). <code>user://</code> is <code>Application Support/user</code>.</li>

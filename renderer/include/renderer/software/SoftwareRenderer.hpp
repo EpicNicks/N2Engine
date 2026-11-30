@@ -228,7 +228,9 @@ namespace Renderer::Software
 
         // Framebuffer
         uint32_t m_width = 0, m_height = 0;
-        std::vector<uint32_t> m_colorBuffer; // RGBA8 packed
+        std::vector<uint32_t> m_colorBuffer; // RGBA8 packed, top row first
+        /// The frame handed to Surface::presentPixels, whose rows are bottom to top; kept between frames
+        std::vector<uint32_t> m_presentRows;
         std::vector<float> m_depthBuffer;
         float m_clearR = 0, m_clearG = 0, m_clearB = 0, m_clearA = 1;
 

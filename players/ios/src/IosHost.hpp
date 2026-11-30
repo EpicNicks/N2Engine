@@ -7,13 +7,15 @@
 #include <vector>
 
 #include <engine/input/InputDevice.hpp>
+#include <engine/input/TouchMouse.hpp>
 #include <engine/platform/PlatformHost.hpp>
 
 namespace N2Engine::Ios
 {
     /**
      * The iOS input device (build targets stage 10; docs/apple.html): the first finger as the mouse, as on Android and the
-     * web. Touches go to the Touchscreen directly (IosMain.mm); a hardware keyboard and game controllers are follow-ups.
+     * web (Input::TouchMouse; a tap shorter than a frame is still a click). Touches go to the Touchscreen directly
+     * (IosMain.mm); a hardware keyboard and game controllers are follow-ups.
      */
     class IosInputDevice final : public Input::InputDevice
     {
@@ -21,26 +23,22 @@ namespace N2Engine::Ios
         bool IsKeyDown(Input::Key) const override { return false; }
         bool IsMouseButtonDown(Input::MouseButton button) const override
         {
-            return button == Input::MouseButton::Left && _pointerDown;
+            return button == Input::MouseButton::Left && _pointer.IsDown();
         }
-        std::optional<Math::Vector2> CursorPosition() const override { return _pointer; }
+        std::optional<Math::Vector2> CursorPosition() const override { return _pointer.Position(); }
         bool GetGamepadState(int, Input::GamepadState &) const override { return false; }
         bool IsJoystickPresent(int) const override { return false; }
         bool IsGamepad(int) const override { return false; }
         std::string GamepadName(int) const override { return ""; }
-        void SetStickyInput(bool) override {}
+        void SetStickyInput(bool) override {} // always on (TouchMouse)
         void SetScrollHandler(std::function<void(Math::Vector2)>) override {}
         void SetTextHandler(std::function<void(unsigned int)>) override {}
 
-        void OnPointer(float x, float y, bool down)
-        {
-            _pointer = Math::Vector2(x, y);
-            _pointerDown = down;
-        }
+        /// The mouse the touches drive (positions in pixels)
+        Input::TouchMouse &Pointer() { return _pointer; }
 
     private:
-        Math::Vector2 _pointer{0.0f, 0.0f};
-        bool _pointerDown = false;
+        Input::TouchMouse _pointer;
     };
 
     /**

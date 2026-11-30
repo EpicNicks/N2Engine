@@ -112,6 +112,7 @@
 </table>
 </div>
 <p><code>Window</code> chooses the backend in <code>InitWindow</code>: <code>RenderBackend::NONE</code> and the windowless renderers (<code>Window::UsesNoWindow</code>) run on the headless backend, everything else on the desktop one. <code>Window::GetPlatformHost()</code> returns it, <code>Window::GetInputDevice()</code> its input device, and <code>Window::SetLifecycleHandler</code> receives its lifecycle events. The desktop backend sends none today.</p>
+<p>A host also reports the window's size (<code>IPlatformHost::WindowSize</code>), which <code>Window::GetWindowDimensions</code> returns and the UI, the pointer and <code>Window.GetWidth</code> in Lua use. <code>desktop-glfw</code> gives the window in screen coordinates. Every other host, unless it says otherwise, gives its surface in pixels, the units its touches arrive in (<code>PlatformHostTest.APlatformThatBringsItsOwnRendererGetsItInsteadOfTheConfiguredOne</code> checks it with such a host).</p>
 
 <h2 id="surfaces">Renderer surfaces <span class="badge">stage 7</span></h2>
 <p>A renderer starts on a <code>Renderer::Common::Surface</code> (<code>renderer/include/renderer/common/Surface.hpp</code>), not a <code>GLFWwindow*</code>: the platform's native surface (its kind and handle) and the few window-system operations a renderer needs, supplied by the platform backend (<code>IPlatformHost::RenderSurface()</code>), so no renderer calls the window system itself.</p>
@@ -120,7 +121,7 @@
 <thead><tr><th>Operation</th><th>Who uses it</th><th>desktop-glfw supplies</th></tr></thead>
 <tbody>
 <tr><td><code>makeContextCurrent</code>, <code>getProcAddress</code>, <code>swapBuffers</code></td><td>The OpenGL renderer; the software renderer presents its frame through the same context</td><td><code>glfwMakeContextCurrent</code>, <code>glfwGetProcAddress</code>, <code>glfwSwapBuffers</code> (only for a window made with an OpenGL context)</td></tr>
-<tr><td><code>presentPixels</code></td><td>The software renderer, on a platform that shows a CPU frame by copying it into the window (Android&rsquo;s <code>ANativeWindow</code> buffer): no OpenGL context is needed. RGBA8, rows bottom to top, as <code>ReadFramebuffer</code> returns them</td><td>Nothing: the desktop presents through OpenGL</td></tr>
+<tr><td><code>presentPixels</code></td><td>The software renderer, on a platform that shows a CPU frame by copying it into the window (Android&rsquo;s <code>ANativeWindow</code> buffer): no OpenGL context is needed. RGBA8, rows bottom to top, as <code>ReadFramebuffer</code> returns them (<code>SoftwarePresentPixelsTest</code>)</td><td>Nothing: the desktop presents through OpenGL</td></tr>
 <tr><td><code>vulkanInstanceExtensions</code>, <code>createVulkanSurface</code></td><td>The Vulkan renderer</td><td><code>glfwGetRequiredInstanceExtensions</code> (empty when <code>glfwVulkanSupported</code> is false: the renderer refuses the window), <code>glfwCreateWindowSurface</code></td></tr>
 <tr><td><code>framebufferSize</code></td><td>Vulkan's swapchain after a resize (0 x 0 while minimised)</td><td><code>glfwGetFramebufferSize</code></td></tr>
 </tbody>

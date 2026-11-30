@@ -109,9 +109,5 @@ namespace N2Engine::Platform
     {
         return false;
     }
-    std::pair<int, int> DesktopWindowSize(IPlatformHost &)
-    {
-        return {0, 0};
-    }
 #endif
 }

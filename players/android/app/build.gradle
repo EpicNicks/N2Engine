@@ -21,8 +21,10 @@ android {
         versionCode Integer.parseInt(n2('buildNumber', '1'))
         versionName n2('version', '1.0.0')
         resValue 'string', 'app_name', n2('displayName', 'N2Engine Game')
-        // build.targets.android.orientation: fullUser (any), sensorLandscape or sensorPortrait
-        manifestPlaceholders = [n2Orientation: n2('orientation', 'fullUser')]
+        // build.targets.android.orientations: the activity's screenOrientation, and the directions themselves for
+        // AllowedOrientations (the sets Android has no screenOrientation for)
+        manifestPlaceholders = [n2Orientation: n2('orientation', 'fullUser'),
+                                n2Orientations: n2('orientations', 'portrait,landscape-left,portrait-upside-down,landscape-right')]
         ndk {
             abiFilters(*n2('abis', 'arm64-v8a,x86_64').split(','))
         }
@@ -59,6 +61,8 @@ android {
 
     sourceSets {
         main {
+            // ../shared: Java that other apps running the player compile too
+            java.srcDirs = ['src/main/java', '../shared/java']
             // game.n2pack (n2build's cook step) is the APK's only asset
             assets.srcDirs = [n2('assetsDir', "${buildDir}/n2assets")]
         }
