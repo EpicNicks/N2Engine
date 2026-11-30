@@ -374,6 +374,17 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python tests/smoke/editor_host_smoke.py --scenario tls --config $env:N2_SMOKE_CONFIG --exe "build/bin/$env:N2_SMOKE_CONFIG/N2EditorHost.exe"
 
+      # Issue #480: a project that lists the sample native plugin (tests/engine builds it as a library). Edit, read-only and
+      # play hosts with and without --allow-plugins: only the play host given the flag loads it, and GetPlugins and the
+      # log say why the others did not.
+      - name: Editor host plugins smoke test
+        if: needs.changes.outputs.docs_only != 'true'
+        shell: pwsh
+        env:
+          N2_SMOKE_CONFIG: ${{ matrix.config }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python tests/smoke/editor_host_smoke.py --scenario plugins --config $env:N2_SMOKE_CONFIG --exe "build/bin/$env:N2_SMOKE_CONFIG/N2EditorHost.exe" --plugin-library "build/tests/engine/test-plugins/$env:N2_SMOKE_CONFIG/n2_sample_plugin.dll"
+
       # What the Electron editor does for play mode, with the real binary on the software renderer (see the script's
       # header): an edit host writes a play snapshot (WritePlaySnapshot) of its unsaved scene, a second process
       # (N2EditorHost --play <snapshot> with the same --project and --renderer) plays it, and the test checks the script
@@ -689,6 +700,12 @@ jobs:
 
       - name: Editor host TLS smoke test
         run: python3 tests/smoke/editor_host_smoke.py --scenario tls --config Release --exe build/bin/N2EditorHost
+        env:
+          ALSOFT_DRIVERS: "null"
+          PYTHONDONTWRITEBYTECODE: "1"
+
+      - name: Editor host plugins smoke test
+        run: python3 tests/smoke/editor_host_smoke.py --scenario plugins --config Release --exe build/bin/N2EditorHost --plugin-library build/tests/engine/test-plugins/libn2_sample_plugin.so
         env:
           ALSOFT_DRIVERS: "null"
           PYTHONDONTWRITEBYTECODE: "1"
@@ -1539,6 +1556,12 @@ jobs:
           ALSOFT_DRIVERS: "null"
           PYTHONDONTWRITEBYTECODE: "1"
 
+      - name: Editor host plugins smoke test
+        run: python3 tests/smoke/editor_host_smoke.py --scenario plugins --config Release --exe build/bin/N2EditorHost --plugin-library build/tests/engine/test-plugins/libn2_sample_plugin.so
+        env:
+          ALSOFT_DRIVERS: "null"
+          PYTHONDONTWRITEBYTECODE: "1"
+
       # The physics determinism corpus (stage J7): fourteen scenes on Jolt, 600 ticks each, hashed every 60 ticks; the hashes are
       # written to determinism-hashes.json and uploaded for the `determinism` job, which compares every leg with the others and
       # with tests/golden/physics-determinism.json. ctest ran the same tests above (what they assert concerns this binary
@@ -1811,6 +1834,12 @@ jobs:
 
       - name: Editor host TLS smoke test
         run: python3 tests/smoke/editor_host_smoke.py --scenario tls --config Release --exe build/bin/N2EditorHost
+        env:
+          ALSOFT_DRIVERS: "null"
+          PYTHONDONTWRITEBYTECODE: "1"
+
+      - name: Editor host plugins smoke test
+        run: python3 tests/smoke/editor_host_smoke.py --scenario plugins --config Release --exe build/bin/N2EditorHost --plugin-library build/tests/engine/test-plugins/libn2_sample_plugin.so
         env:
           ALSOFT_DRIVERS: "null"
           PYTHONDONTWRITEBYTECODE: "1"

@@ -3130,7 +3130,7 @@ namespace N2Engine::Editor
     {
         return {"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
-                "prefabOverridesApply","shaderState","buildIcon"};
+                "prefabOverridesApply","shaderState","buildIcon","plugins"};
     }
 
     bool EditorServer::EnableEditorExtensions(std::filesystem::path projectRoot)
@@ -4586,6 +4586,8 @@ namespace N2Engine::Editor
         // Host stats (1.28.0): counts and timings, no file or object named
         {CommandType::GetEngineStats, "GetEngineStats", EditorServer::CommandClass::Read},
         {CommandType::GetShaderInfo, "GetShaderInfo", EditorServer::CommandClass::Read},
+        // Native plugins (1.37.0): what the host decided when it started. No command loads one or changes the decision.
+        {CommandType::GetPlugins, "GetPlugins", EditorServer::CommandClass::Read},
         // The extension lists answer from what was captured at load: they run no Lua. InvokeMenuItem (0x82) and
         // InvokeInspectorAction (0x83) run extension code, so they are Writes below.
         {CommandType::ListEditorExtensions, "ListEditorExtensions", EditorServer::CommandClass::Read},
@@ -5086,6 +5088,9 @@ namespace N2Engine::Editor
             break;
         case CommandType::GetShaderInfo:
             HandleGetShaderInfo(clientSocket, payload);
+            break;
+        case CommandType::GetPlugins:
+            HandleGetPlugins(clientSocket);
             break;
         case CommandType::SetImportSettings:
             HandleSetImportSettings(clientSocket, payload);
@@ -13177,6 +13182,21 @@ namespace N2Engine::Editor
         WriteProjectInfo(response, local ? Utf8(_project->root) : std::string{},
                          local ? Utf8(IO::ResourceLoader::Instance().GetUserDataRoot()) : std::string{},
                          _project->file.ToJson());
+        SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::HandleGetPlugins(int clientSocket)
+    {
+        if (!_project)
+        {
+            SendNoProject(clientSocket);
+            return;
+        }
+        // A server no host gave a report: a closed gate, so this lists the project's plugins and loads nothing
+        const HostPlugins closed =
+            _plugins ? HostPlugins{} : LoadHostPlugins(_project->file, _project->root, {.readOnly = _readOnly});
+        BufferWriter response;
+        WritePlugins(response, HostPluginsInfo(_plugins ? *_plugins : closed, IsLocalClient()));
         SendResponse(clientSocket, response.Release());
     }
 
