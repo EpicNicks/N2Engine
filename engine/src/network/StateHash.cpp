@@ -2,6 +2,7 @@
 
 #include <array>
 #include <format>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,15 @@ namespace N2Engine::Network
     // The plugin leaves' ids stay clear of the physics leaves, however many plugins there are: StatefulPlugins keeps at
     // most MaxStatePlugins of them
     static_assert(static_cast<std::size_t>(kPluginFieldId) + Plugins::PluginRegistry::MaxStatePlugins <= kPhysics2DFieldId);
+
+    namespace
+    {
+        /// The error each plugin's hash callback last failed with, as logged: a failing hash is logged once, not on every
+        /// tree build (every checkpoint and every resimulation reaching it), and again only after a hash that worked or
+        /// with another message. Keyed by the plugin, which outlives a session; main thread only, as every call into a
+        /// plugin.
+        std::map<const Plugins::Plugin *, std::string> g_loggedHashErrors;
+    }
 
     std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t tick)
     {
@@ -92,10 +102,13 @@ namespace N2Engine::Network
                 {
                     const auto encoded = leaf(*hash);
                     bytes.insert(bytes.end(), encoded.begin(), encoded.end());
+                    g_loggedHashErrors.erase(&plugin);
                 }
-                else
+                else if (const auto logged = g_loggedHashErrors.find(&plugin);
+                         logged == g_loggedHashErrors.end() || logged->second != hash.error())
                 {
                     Logger::Error(std::format("State hash of tick {}: {}", tick, hash.error()));
+                    g_loggedHashErrors[&plugin] = hash.error();
                 }
                 if (!builder.AddField(kPhysicsObjectId, static_cast<std::uint16_t>(kPluginFieldId + i), bytes))
                 {

@@ -500,6 +500,18 @@ TEST(RollbackPluginTest, AFailedHashStillGivesATreeWhichDiffersFromAWorkingPeers
     ASSERT_EQ(bad.Objects()[0].fields.size(), 1u);
     EXPECT_NE(bad.Objects()[0].fields[0].hash, good.Objects()[0].fields[0].hash);
     EXPECT_EQ(log.Count("asked to fail the hash"), 1u);
+
+    // Logged once, not on every build (each checkpoint and each resimulation reaching it builds a tree)
+    EXPECT_EQ(TreeOf(game.arena, 1).Root(), TreeOf(game.arena, 1).Root());
+    EXPECT_EQ(log.Count("asked to fail the hash"), 1u);
+    // A hash that worked ends it: the next failure is logged again
+    game.plugin.instance.fail_hash = 0;
+    EXPECT_EQ(TreeOf(game.arena).Root(), good.Root());
+    game.plugin.instance.fail_hash = 1;
+    (void)TreeOf(game.arena, 2);
+    EXPECT_EQ(log.Count("asked to fail the hash"), 2u);
+    game.plugin.instance.fail_hash = 0;
+    (void)TreeOf(game.arena);
 }
 
 // A plugin linked into the program, loaded as a player loads a project's: every RollbackWorld made afterwards covers it
