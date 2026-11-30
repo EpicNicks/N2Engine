@@ -46,6 +46,10 @@ const present = fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
 const latePacks = present.filter((name) => /^late-\d+\.n2pack$/.test(name));
 const compressible = ['index.html', 'index.js', 'index.wasm', 'index.data', 'n2-loader.js', ...latePacks];
 const required = [...compressible, 'manifest.json'];
+// The game's icon, when its project names one (scripts/web-package-finalize.mjs --icon-dir): all of them or none
+const iconNames = ['apple-touch-icon.png', 'favicon.png', 'icon-192.png'];
+const icons = iconNames.filter((name) => present.includes(name));
+expect(icons.length === 0 || icons.length === iconNames.length, `only some of the icons are here: ${icons.join(', ')}`);
 const siblings = compressible.flatMap((name) => [`${name}.br`, `${name}.gz`]);
 console.log(`Package ${dir}: ${present.join(', ') || '(missing)'}`);
 for (const name of required) {
@@ -57,14 +61,14 @@ for (const name of expectPrecompressed ? siblings : []) {
 // tools/n2build's marker (docs/build-targets.html#where): what was built, with no local paths, so it may be hosted
 const n2buildMarker = '.n2build-package.json';
 for (const name of present) {
-  const allowed = required.includes(name) || name === n2buildMarker || (expectPrecompressed && siblings.includes(name));
+  const allowed = required.includes(name) || icons.includes(name) || name === n2buildMarker || (expectPrecompressed && siblings.includes(name));
   expect(allowed, `unexpected file ${name} (the package is ${required.join(', ')}${expectPrecompressed ? ' and their .br/.gz siblings' : ''} only)`);
 }
 let manifest = null;
 if (problems.length === 0) {
   // manifest.json against the files
   manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-  expect(Object.keys(manifest.files).sort().join() === compressible.slice().sort().join(), `manifest lists ${Object.keys(manifest.files)}`);
+  expect(Object.keys(manifest.files).sort().join() === [...compressible, ...icons].sort().join(), `manifest lists ${Object.keys(manifest.files)}`);
   const listedLate = (manifest.latePacks ?? []).map((pack) => pack.file).sort();
   expect(listedLate.join() === latePacks.join(), `manifest.latePacks names ${listedLate}, the folder holds ${latePacks}`);
   // The first download really leaves them out: index.js's package list (file_packager's metadata) names no file under them
@@ -95,6 +99,10 @@ if (problems.length === 0) {
   const urls = [...html.matchAll(/\b(?:src|href)\s*=\s*(?:["']([^"']+)["']|([^\s"'>]+))/g)].map((m) => m[1] ?? m[2]);
   for (const url of urls) {
     expect(!/^([a-z][a-z0-9+.-]*:|\/)/i.test(url), `index.html has a non-relative URL: ${url}`);
+  }
+  // The page links every icon the package holds, and no other
+  for (const name of iconNames) {
+    expect(urls.includes(name) === icons.includes(name), `index.html and the package disagree about ${name}`);
   }
   // Both scripts are loaded by a relative URL versioned with their own hash (scripts/web-package-finalize.mjs)
   for (const script of ['index.js', 'n2-loader.js']) {

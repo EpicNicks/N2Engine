@@ -3130,7 +3130,7 @@ namespace N2Engine::Editor
     {
         return {"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
-                "prefabOverridesApply","shaderState"};
+                "prefabOverridesApply","shaderState","buildIcon"};
     }
 
     bool EditorServer::EnableEditorExtensions(std::filesystem::path projectRoot)
@@ -13601,32 +13601,43 @@ namespace N2Engine::Editor
             refuse("SetBuildSettings: settings must be a JSON object");
             return;
         }
-        // Only strictFp is a build-wide setting an editor writes; modules and targets have their own commands. The
-        // message names keys, never values.
+        // strictFp and icon are the build-wide settings an editor writes; modules and targets have their own commands.
+        // The messages name keys, never values.
         for (const auto &[key, value] : cmd.settings.items())
         {
-            if (key != "strictFp")
+            if (key == "strictFp")
             {
-                refuse(std::format("SetBuildSettings: unknown setting {} (only strictFp)", SanitizeForLog(key)));
-                return;
+                if (!value.is_null() && !value.is_boolean())
+                {
+                    refuse("SetBuildSettings: strictFp must be true, false or null (null: automatic, on for a game that uses networking)");
+                    return;
+                }
             }
-            if (!value.is_null() && !value.is_boolean())
+            else if (key == "icon")
             {
-                refuse("SetBuildSettings: strictFp must be true, false or null (null: automatic, on for a game that uses networking)");
+                if (!value.is_null()
+                    && !(value.is_string() && IO::BuildTargets::IsIconPath(value.get_ref<const std::string &>())))
+                {
+                    refuse("SetBuildSettings: icon must be a res:// path to a .png inside the assets folder, or null");
+                    return;
+                }
+            }
+            else
+            {
+                refuse(std::format("SetBuildSettings: unknown setting {} (only strictFp and icon)", SanitizeForLog(key)));
                 return;
             }
         }
 
         IO::ProjectFile file = _project->file;
         nlohmann::json &keys = file.unknownKeys;
-        if (cmd.settings.contains("strictFp"))
+        for (const auto &[key, value] : cmd.settings.items())
         {
-            const nlohmann::json &value = cmd.settings.at("strictFp");
             if (value.is_null())
             {
                 if (const auto build = keys.find("build"); build != keys.end() && build->is_object())
                 {
-                    build->erase("strictFp");
+                    build->erase(key);
                     if (build->empty())
                     {
                         keys.erase("build");
@@ -13639,7 +13650,7 @@ namespace N2Engine::Editor
                 {
                     keys["build"] = nlohmann::json::object();
                 }
-                keys["build"]["strictFp"] = value;
+                keys["build"][key] = value;
             }
         }
         // Nothing to change: no save, no projectChanged

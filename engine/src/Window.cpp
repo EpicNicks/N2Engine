@@ -343,6 +343,14 @@ void Window::SetTitle(const std::string &title)
     }
 }
 
+void Window::SetIcon(const std::span<const Platform::IconImage> images)
+{
+    if (_host)
+    {
+        _host->SetIcon(images);
+    }
+}
+
 void Window::OnWindowResize(int width, int height)
 {
     // Frames follow SetRenderSize's size, not the window's

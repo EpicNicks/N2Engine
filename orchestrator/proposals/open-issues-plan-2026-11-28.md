@@ -158,7 +158,7 @@ Shape of B:
 | --- | --- | --- | --- |
 | P1 | C header, loader, Lua function registration, buffer type, sample plugin | Sample loads and is called from Lua on Windows and Linux; wrong version and missing symbol give clear errors | M |
 | P2 | `build.plugins` in `project.n2proj`; n2build builds and packages (`n2player-files.txt`) | A packaged Windows and Linux game runs its plugin; a project without plugins is unchanged | M |
-| P3 | Editor host opt-in and trust gate; protocol minor 1.36.0; frontend prompt | Without the flag nothing loads and the editor says why | M |
+| P3 | Editor host opt-in and trust gate; protocol minor 1.37.0 (1.36.0 went to build.icon); frontend prompt | Without the flag nothing loads and the editor says why | M |
 | P4 | Native components | Save, load, inspect and replicate; a missing plugin loses no data | L |
 | P5 | Android `.so`, static linking for web and iOS | The sample runs under the web and Android CI jobs | M |
 | P6 | Rollback hooks | Rollback test with a stateful plugin | M |
