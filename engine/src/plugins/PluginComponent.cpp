@@ -275,6 +275,59 @@ namespace N2Engine::Plugins
         }
     }
 
+    nlohmann::json PluginComponent::SerializeReplicated(std::span<const FieldInfo>)
+    {
+        json j = Serialize();
+        if (_type != nullptr)
+        {
+            for (std::size_t i = 0; i < _type->fields.size(); ++i)
+            {
+                // A kept saved value is the field's saved form, not its value: the plugin sees (and a peer or a
+                // rollback restore must get) the live one
+                if (_kept[i].has_value())
+                {
+                    j[_type->fields[i].info.name] = PluginValueToJson(_type->fields[i], _values[i]);
+                }
+            }
+        }
+        return j;
+    }
+
+    void PluginComponent::ApplyReplicated(const nlohmann::json &values, ReferenceResolver *)
+    {
+        if (_type == nullptr || !values.is_object())
+        {
+            return;
+        }
+        std::string refused;
+        for (std::size_t i = 0; i < _type->fields.size(); ++i)
+        {
+            const PluginField &field = _type->fields[i];
+            const auto found = values.find(field.info.name);
+            if (found == values.end())
+            {
+                continue;
+            }
+            auto value = PluginValueFromJson(field, ClampFieldValue(field.info, *found));
+            if (!value)
+            {
+                refused += (refused.empty() ? "'" : ", '") + field.info.name + "'";
+                continue;
+            }
+            // Unchanged keeps what was saved for a field that could not take it, as a callback does
+            if (*value != _values[i])
+            {
+                _values[i] = std::move(*value);
+                _kept[i].reset();
+            }
+        }
+        if (!refused.empty())
+        {
+            throw std::invalid_argument(
+                std::format("Component '{}': refused the replicated value of {}", _typeName, refused));
+        }
+    }
+
     void PluginComponent::OnAttach()
     {
         if (_type == nullptr || _state != State::NotStarted)
