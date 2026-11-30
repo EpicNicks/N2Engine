@@ -1,10 +1,12 @@
 #include "engine/plugins/PluginComponent.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <format>
 #include <initializer_list>
+#include <limits>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -282,11 +284,23 @@ namespace N2Engine::Plugins
         {
             for (std::size_t i = 0; i < _type->fields.size(); ++i)
             {
+                const PluginField &field = _type->fields[i];
                 // A kept saved value is the field's saved form, not its value: the plugin sees (and a peer or a
                 // rollback restore must get) the live one
                 if (_kept[i].has_value())
                 {
-                    j[_type->fields[i].info.name] = PluginValueToJson(_type->fields[i], _values[i]);
+                    j[field.info.name] = PluginValueToJson(field, _values[i]);
+                }
+                // A FLOAT holds a double, but the wire carries a float: the codec refuses a larger value, so the
+                // field is not sent while it holds one
+                if (field.kind == N2_FIELD_FLOAT && field.info.replicated &&
+                    std::fabs(_values[i].number[0]) > static_cast<double>(std::numeric_limits<float>::max()) &&
+                    FirstTime(_typeName + "/" + field.info.name + "/float"))
+                {
+                    Logger::Warn(std::format("Component '{}' on '{}': the replicated field '{}' holds {}, beyond a "
+                                             "float's range: replication does not send it while it does (said once)",
+                                             _typeName, _gameObject.GetName(), field.info.name,
+                                             _values[i].number[0]));
                 }
             }
         }
