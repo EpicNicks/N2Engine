@@ -72,19 +72,21 @@ namespace N2Engine::Network
                                                                     std::uint32_t tick,
                                                                     const Physics::IPhysicsBackend *physics);
 
-    /// The same with the plugins given (RollbackWorld::StatePlugins: those with state callbacks, ordered by name)
+    /// The same with the plugins given (RollbackWorld::StatePlugins). Any list will do: only those with state callbacks
+    /// count, ordered by name, one per name, at most PluginRegistry::MaxStatePlugins (Plugins::StatefulPlugins), so the
+    /// leaves are the same on every peer and never reach the physics leaves' ids.
     [[nodiscard]] std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts,
                                                                     std::uint32_t tick,
                                                                     const Physics::IPhysicsBackend *physics,
                                                                     std::span<const Plugins::Plugin *const> plugins);
 
     /// A readable name for a leaf the bisection reported: "Component.field" for a field index, "<layout>", "<meta>",
-    /// "<physics>", "<physics2d>" or "<plugin name>" (the plugin at that place in the loaded ones).
+    /// "<physics>", "<physics2d>" or "<plugin name>" (the plugin at that place in Plugins::LoadedStatefulPlugins).
     /// Empty when the object or field is not in the world now.
     [[nodiscard]] std::string DescribeHashedField(const NetworkWorld &world, LayoutCache &layouts, std::uint32_t objectId,
                                                   std::uint16_t fieldId);
 
-    /// The same with the plugins the tree was built with
+    /// The same with the plugins the tree was built with, normalised as BuildStateHashTree does
     [[nodiscard]] std::string DescribeHashedField(const NetworkWorld &world, LayoutCache &layouts, std::uint32_t objectId,
                                                   std::uint16_t fieldId,
                                                   std::span<const Plugins::Plugin *const> plugins);

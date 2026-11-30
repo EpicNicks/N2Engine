@@ -212,6 +212,56 @@ TEST(RollbackPluginTest, TheStateHashCoversThePluginAndAWorldWithoutOneIsAsBefor
     EXPECT_TRUE(snapshot.plugins.empty());
 }
 
+// The forms that take a list keep only the plugins with callbacks, in name order, at most MaxStatePlugins of them: a
+// caller passing PluginRegistry::Loaded() (load order, stateless ones too) gets the tree every peer gets
+TEST(RollbackPluginTest, TheHashNormalisesThePluginListItIsGiven)
+{
+    ShotPrefab prefab;
+    const InputLayout layout = MakeLayout();
+    Game game(layout);
+    Plugin first = game.plugin.plugin;
+    first.name = "a-plugin";
+    Plugin second = game.plugin.plugin;
+    second.name = "b-plugin";
+    Plugin stateless;
+    stateless.name = "0-stateless";
+    const std::vector<const Plugin *> sorted = {&first, &second};
+    const std::vector<const Plugin *> given = {&second, &stateless, &first};
+    const auto build = [&](const std::vector<const Plugin *> &plugins)
+    {
+        auto tree = BuildStateHashTree(game.arena.world, game.arena.rollback.Layouts(), 0, nullptr, plugins);
+        EXPECT_TRUE(tree.has_value());
+        return tree.value_or(N2Net::HashTree());
+    };
+    EXPECT_EQ(build(given).Root(), build(sorted).Root());
+    const auto describe = [&](const std::size_t place)
+    {
+        return DescribeHashedField(game.arena.world, game.arena.rollback.Layouts(), kPhysicsObjectId,
+                                   static_cast<std::uint16_t>(kPluginFieldId + place), given);
+    };
+    EXPECT_EQ(describe(0), "<plugin a-plugin>");
+    EXPECT_EQ(describe(1), "<plugin b-plugin>");
+    EXPECT_EQ(describe(2), "");
+
+    // More than there may be: the leaves stop at MaxStatePlugins and never reach the physics leaves' ids
+    std::vector<Plugin> many(300, game.plugin.plugin);
+    std::vector<const Plugin *> manyPointers;
+    for (std::size_t i = 0; i < many.size(); ++i)
+    {
+        many[i].name = std::format("p-{:03}", i);
+        manyPointers.push_back(&many[i]);
+    }
+    const N2Net::HashTree tree = build(manyPointers);
+    ASSERT_FALSE(tree.Objects().empty());
+    ASSERT_EQ(tree.Objects()[0].id, kPhysicsObjectId);
+    EXPECT_EQ(tree.Objects()[0].fields.size(), PluginRegistry::MaxStatePlugins);
+    for (const auto &field : tree.Objects()[0].fields)
+    {
+        EXPECT_GE(field.fieldId, kPluginFieldId);
+        EXPECT_LT(static_cast<std::size_t>(field.fieldId), kPluginFieldId + PluginRegistry::MaxStatePlugins);
+    }
+}
+
 TEST(RollbackPluginTest, ASessionThatGuessedWrongEndsWithThePluginStateOfLockstep)
 {
     ShotPrefab prefab;
