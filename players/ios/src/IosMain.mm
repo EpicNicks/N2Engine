@@ -312,6 +312,13 @@ namespace
     self.view = [[N2View alloc] initWithFrame:UIScreen.mainScreen.bounds];
 }
 
+// What the Info.plist lists (N2ENGINE_IOS_ORIENTATIONS): UIKit takes the intersection with this, and its own default
+// leaves upside down out on an iPhone
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations
+{
+    return UIInterfaceOrientationMaskAll;
+}
+
 - (BOOL)prefersStatusBarHidden
 {
     return YES;

@@ -22,6 +22,9 @@ namespace N2Engine::IO
      *     version       "major.minor.patch", each part 1 to 5 digits
      *     buildNumber   a whole number from 1 to 2100000000 (Android's versionCode range)
      *     orientation   "any", "landscape" or "portrait"
+     *     orientations  the directions allowed, finer than orientation and instead of it: one or more of "portrait",
+     *                   "portrait-upside-down", "landscape-left" and "landscape-right" (where the top of the device
+     *                   points), each once. Neither key: every direction
      *     renderer      "auto", "software", "opengl", "vulkan" or "webgpu"
      *     config        the default configuration: "debug" or "release"
      *     icon          a res:// path to a .png inside the assets folder

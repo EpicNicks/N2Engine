@@ -13,9 +13,7 @@ import {
   packPath, readProject, readTargetSettings, recordConfigure, resolveOptions, resolvePackFormat, runtimeFilesFor, safeName, writeMarker, PACKAGE_MARKER,
 } from './lib/build.mjs';
 import { loadDescriptors, readUserSettings, userSettingsFile, validateDescriptor } from './lib/descriptors.mjs';
-import {
-  androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath,
-} from './lib/android.mjs';
+import { androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath, screenOrientation } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
 import {
   decodePng, encodeIco, encodePng, iconFile, iconResourcePath, loadIcon, resized, writeIconResource,
@@ -27,6 +25,7 @@ import { resolveRequest } from './lib/serve.mjs';
 import { applyEnv, checkToolchains, commandInvocation, findOnPath, parseVersion, systemProbe, versionAtLeast } from './lib/toolchains.mjs';
 import { buildsRemotely, checkedToolchains, ENGINE_ROOT, main, markerInfo, parseArguments, resolveConfig, UsageError } from './n2build.mjs';
 import { findAppBundle, iosConfigureArgs, iosSettings, packageIos, pickSimulator, runInSimulator } from './lib/apple.mjs';
+import { DIRECTIONS, allowedDirections } from './lib/orientations.mjs';
 import { checkPushed, dispatchAndFollow, gitState, pickRun, workflowInputs, workflowTemplate } from './lib/remote.mjs';
 
 const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -768,10 +767,27 @@ test('app ids: the editor\'s rule plus no Java keyword; a default from the game\
   assert.ok(isAppId(defaultAppId('Class')));
 });
 
+test('allowed orientations: all by default, the coarse values as sets, a list in a fixed order', () => {
+  assert.deepEqual(allowedDirections({}, 't'), DIRECTIONS);
+  assert.deepEqual(allowedDirections(undefined, 't'), DIRECTIONS);
+  assert.deepEqual(allowedDirections({ orientation: 'any' }, 't'), DIRECTIONS);
+  assert.deepEqual(allowedDirections({ orientation: 'portrait' }, 't'), ['portrait', 'portrait-upside-down']);
+  assert.deepEqual(allowedDirections({ orientation: 'landscape' }, 't'), ['landscape-left', 'landscape-right']);
+  assert.deepEqual(allowedDirections({ orientations: ['landscape-right', 'portrait'] }, 't'), ['portrait', 'landscape-right']);
+  for (const orientations of [[], 'portrait', ['sideways'], ['portrait', 'portrait'], [1]]) {
+    assert.throws(() => allowedDirections({ orientations }, 'build.targets.t'), /build\.targets\.t\.orientations must list/);
+  }
+  assert.throws(() => allowedDirections({ orientation: 'any', orientations: ['portrait'] }, 't'), /not both/);
+  // The sets Android names exactly, and one it does not
+  assert.deepEqual([DIRECTIONS, ['landscape-left', 'landscape-right'], ['portrait', 'portrait-upside-down'], ['portrait'], ['landscape-left'],
+    ['portrait-upside-down'], ['landscape-right'], ['landscape-left', 'portrait-upside-down']].map(screenOrientation),
+  ['fullUser', 'sensorLandscape', 'sensorPortrait', 'portrait', 'landscape', 'reversePortrait', 'reverseLandscape', 'landscape']);
+});
+
 test('build.targets.android: appId, orientation and abis are checked', () => {
-  assert.deepEqual(androidSettings({}, 'Tri'), { appId: 'com.n2engine.tri', orientation: 'any', abis: ['arm64-v8a', 'x86_64'], vulkan: false });
+  assert.deepEqual(androidSettings({}, 'Tri'), { appId: 'com.n2engine.tri', orientations: DIRECTIONS, abis: ['arm64-v8a', 'x86_64'], vulkan: false });
   assert.deepEqual(androidSettings({ appId: 'com.example.tri', orientation: 'landscape', abis: ['arm64-v8a'] }, 'Tri'),
-    { appId: 'com.example.tri', orientation: 'landscape', abis: ['arm64-v8a'], vulkan: false });
+    { appId: 'com.example.tri', orientations: ['landscape-left', 'landscape-right'], abis: ['arm64-v8a'], vulkan: false });
   // The renderer (stage 12): vulkan builds the Vulkan renderer in; software and auto do not; desktop-only ones are refused
   assert.equal(androidSettings({ renderer: 'vulkan' }, 'Tri').vulkan, true);
   assert.equal(androidSettings({ renderer: 'auto' }, 'Tri').vulkan, false);
@@ -808,6 +824,11 @@ test('the android plan: cook into the tree, Gradle properties from the project, 
   assert.ok(debug.gradleArgs.includes('assembleDebug'));
   assert.ok(debug.gradleArgs.includes('-Pn2.appId=com.n2engine.trilike'));
   assert.ok(debug.gradleArgs.includes('-Pn2.orientation=fullUser'));
+  assert.ok(debug.gradleArgs.includes('-Pn2.orientations=portrait,landscape-left,portrait-upside-down,landscape-right'));
+  // A set Android has no screenOrientation for starts in its first direction; the activity follows the sensor from there
+  const mixed = planAndroid({ ...base, config: 'debug', settings: { orientations: ['landscape-right', 'portrait'] } });
+  assert.ok(mixed.gradleArgs.includes('-Pn2.orientation=portrait'));
+  assert.ok(mixed.gradleArgs.includes('-Pn2.orientations=portrait,landscape-right'));
   assert.equal(debug.signed, true);
   assert.ok(!debug.gradleArgs.some((a) => a.startsWith('-Pn2.strictFp')), 'no answer from the project: CMake reads build.strictFp itself');
   const strict = planAndroid({ ...base, config: 'debug', settings: {}, strictFp: true });
@@ -1121,12 +1142,12 @@ test('doctor off a Mac: ios checks only gh and its login, and says the build run
 });
 
 test('ios settings and configure options; the Xcode build names its configuration', () => {
-  assert.deepEqual(iosSettings({}, 'Tri'), { appId: 'com.n2engine.tri', orientation: 'any' });
+  assert.deepEqual(iosSettings({}, 'Tri'), { appId: 'com.n2engine.tri', orientations: DIRECTIONS });
   assert.throws(() => iosSettings({ appId: 'tri' }, 'Tri'), /appId/);
   assert.throws(() => iosSettings({ orientation: 'up' }, 'Tri'), /orientation/);
   const args = iosConfigureArgs({ settings: { appId: 'com.example.tri', version: '1.2.3', buildNumber: 9, orientation: 'landscape', displayName: 'Tri Like' }, gameName: 'Tri', packFile: '/tree/game.n2pack' });
   assert.deepEqual(args, ['-DN2ENGINE_IOS_PACK=/tree/game.n2pack', '-DN2ENGINE_IOS_BUNDLE_ID=com.example.tri', '-DN2ENGINE_IOS_NAME=Tri Like',
-    '-DN2ENGINE_IOS_VERSION=1.2.3', '-DN2ENGINE_IOS_BUILD=9', '-DN2ENGINE_IOS_ORIENTATION=landscape']);
+    '-DN2ENGINE_IOS_VERSION=1.2.3', '-DN2ENGINE_IOS_BUILD=9', '-DN2ENGINE_IOS_ORIENTATIONS=landscape-left,landscape-right']);
   const descriptor = loadDescriptors(ENGINE_ROOT).get('ios');
   const plan = planBuild({ engineRoot: ENGINE_ROOT, projectDir: makeProject({ name: 'Tri' }), descriptor, config: 'release', modules: undefined, present: new Set(),
     buildRoot: tmp('n2build-ios-'), gameName: 'Tri', extraConfigureArgs: args });
