@@ -126,66 +126,6 @@ namespace N2Engine::Network
             return std::isfinite(value) && std::fabs(value) <= static_cast<double>(std::numeric_limits<float>::max());
         }
 
-        /// True for text that is well-formed UTF-8 (no overlong form, no surrogate, nothing above U+10FFFF)
-        bool IsValidUtf8(const std::string &text) noexcept
-        {
-            std::size_t i = 0;
-            const std::size_t size = text.size();
-            while (i < size)
-            {
-                const auto lead = static_cast<unsigned char>(text[i]);
-                std::size_t extra = 0;
-                std::uint32_t codePoint = 0;
-                std::uint32_t minimum = 0;
-                if (lead < 0x80)
-                {
-                    ++i;
-                    continue;
-                }
-                if ((lead & 0xE0) == 0xC0)
-                {
-                    extra = 1;
-                    codePoint = lead & 0x1Fu;
-                    minimum = 0x80;
-                }
-                else if ((lead & 0xF0) == 0xE0)
-                {
-                    extra = 2;
-                    codePoint = lead & 0x0Fu;
-                    minimum = 0x800;
-                }
-                else if ((lead & 0xF8) == 0xF0)
-                {
-                    extra = 3;
-                    codePoint = lead & 0x07u;
-                    minimum = 0x10000;
-                }
-                else
-                {
-                    return false;
-                }
-                if (i + extra >= size)
-                {
-                    return false;
-                }
-                for (std::size_t k = 1; k <= extra; ++k)
-                {
-                    const auto next = static_cast<unsigned char>(text[i + k]);
-                    if ((next & 0xC0) != 0x80)
-                    {
-                        return false;
-                    }
-                    codePoint = (codePoint << 6) | (next & 0x3Fu);
-                }
-                if (codePoint < minimum || codePoint > 0x10FFFFu || (codePoint >= 0xD800u && codePoint <= 0xDFFFu))
-                {
-                    return false;
-                }
-                i += extra + 1;
-            }
-            return true;
-        }
-
         std::uint8_t ToByte(const double channel) noexcept
         {
             const double clamped = std::clamp(channel, 0.0, 1.0);
@@ -298,6 +238,65 @@ namespace N2Engine::Network
             }
             return text;
         }
+    }
+
+    bool IsValidUtf8(const std::string_view text) noexcept
+    {
+        std::size_t i = 0;
+        const std::size_t size = text.size();
+        while (i < size)
+        {
+            const auto lead = static_cast<unsigned char>(text[i]);
+            std::size_t extra = 0;
+            std::uint32_t codePoint = 0;
+            std::uint32_t minimum = 0;
+            if (lead < 0x80)
+            {
+                ++i;
+                continue;
+            }
+            if ((lead & 0xE0) == 0xC0)
+            {
+                extra = 1;
+                codePoint = lead & 0x1Fu;
+                minimum = 0x80;
+            }
+            else if ((lead & 0xF0) == 0xE0)
+            {
+                extra = 2;
+                codePoint = lead & 0x0Fu;
+                minimum = 0x800;
+            }
+            else if ((lead & 0xF8) == 0xF0)
+            {
+                extra = 3;
+                codePoint = lead & 0x07u;
+                minimum = 0x10000;
+            }
+            else
+            {
+                return false;
+            }
+            if (i + extra >= size)
+            {
+                return false;
+            }
+            for (std::size_t k = 1; k <= extra; ++k)
+            {
+                const auto next = static_cast<unsigned char>(text[i + k]);
+                if ((next & 0xC0) != 0x80)
+                {
+                    return false;
+                }
+                codePoint = (codePoint << 6) | (next & 0x3Fu);
+            }
+            if (codePoint < minimum || codePoint > 0x10FFFFu || (codePoint >= 0xD800u && codePoint <= 0xDFFFu))
+            {
+                return false;
+            }
+            i += extra + 1;
+        }
+        return true;
     }
 
     bool ReadVarint(N2Net::ByteReader &reader, std::uint64_t &value) noexcept
