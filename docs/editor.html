@@ -146,7 +146,7 @@
 <tr><td><code>startupScene</code></td><td>Optional: <code>""</code>, or a scene path (<code>res://</code>, inside the assets folder, ending in <code>.scene</code> in any case; <code>ProjectFile::IsScenePath</code>). The host opens it first.</td></tr>
 <tr><td><code>scenes</code></td><td>Optional array of scene paths: the project's scene list. <code>SetStartupScene</code> adds to it; nothing else edits it yet.</td></tr>
 <tr><td><code>settings</code></td><td>Optional object of blocks, each owned by a subsystem (<a href="#settings">below</a>). <code>ProjectFile</code> stores them without reading them.</td></tr>
-<tr><td><code>build</code></td><td>Optional: <code>modules</code>, the engine modules a game's build keeps (<a href="project-modules.html">Project modules</a>), and <code>targets</code>, the per-target build settings (<a href="build-targets.html#settings">Build targets</a>; written by <code>SetBuildTargets</code>). <code>ProjectFile</code> keeps it as an unknown key, so a mistake in it never stops a project from opening.</td></tr>
+<tr><td><code>build</code></td><td>Optional: <code>modules</code>, the engine modules a game's build keeps (<a href="project-modules.html">Project modules</a>), <code>targets</code>, the per-target build settings (<a href="build-targets.html#settings">Build targets</a>; written by <code>SetBuildTargets</code>), and <code>plugins</code>, the <a href="scripting-lua.html#native-plugins-project">native plugins</a> the game uses (edited by hand). <code>ProjectFile</code> keeps it as an unknown key, so a mistake in it never stops a project from opening.</td></tr>
 </tbody>
 </table>
 </div>

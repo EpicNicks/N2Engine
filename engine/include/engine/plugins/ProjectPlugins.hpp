@@ -76,4 +76,13 @@ namespace N2Engine::Plugins
      * code. Main thread only.
      */
     [[nodiscard]] PluginLoadReport LoadProjectPlugins(std::span<const std::string> names, const PluginSources &sources);
+
+    /**
+     * What a player does before any of the game's scripts run: reads the project's list and loads each plugin from the
+     * sources. A list that can't be read, and each plugin that can't be loaded, is logged as an error with the reason,
+     * and the game goes on without it (a script's Plugins.Get gives nil). A project that lists none logs nothing. Only a
+     * player calls this, since it runs the native code a project names without asking: the editor host loads through
+     * LoadProjectPlugins, and only when started with --allow-plugins. Main thread only.
+     */
+    PluginLoadReport LoadGamePlugins(const IO::ProjectFile &project, const PluginSources &sources);
 }
