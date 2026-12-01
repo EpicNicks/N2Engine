@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -127,6 +128,119 @@ namespace
         EXPECT_EQ(report.failed[0].name, "../escape");
         EXPECT_EQ(report.failed[1].name, "nowhere-to-be-found");
         EXPECT_FALSE(report.failed[1].reason.empty());
+    }
+
+    // Owner decision 6 (2026-11-30) and review finding: names that are no file name on Windows, or that would shadow a
+    // system or engine library beside a packaged game, are refused wherever a plugin name is checked
+    TEST(ProjectPluginsTest, DeviceAndSystemLibraryNamesAreRefusedWithTheReason)
+    {
+        for (const std::string name : {"CON", "con", "Prn", "AUX", "nul", "COM0", "com1", "Com9", "LPT1", "lpt9"})
+        {
+            EXPECT_FALSE(PluginRegistry::IsPluginName(name)) << name;
+            EXPECT_NE(PluginRegistry::ReservedNameReason(name).find("Windows device name"), std::string_view::npos)
+                << name;
+        }
+        for (const std::string name :
+             {"version", "WinMM", "dbghelp", "dxgi", "d3d11", "D3D12", "opengl32", "vulkan-1", "xinput1_3", "xinput1_4",
+              "dinput8", "kernel32", "user32", "ntdll", "msvcrt", "vcruntime140", "ucrtbase", "libc", "libm", "libdl",
+              "libpthread", "c", "m", "PhysX_64", "OpenAL32"})
+        {
+            EXPECT_FALSE(PluginRegistry::IsPluginName(name)) << name;
+            EXPECT_NE(PluginRegistry::ReservedNameReason(name).find("system or engine library"), std::string_view::npos)
+                << name;
+        }
+        for (const std::string name : {"console", "com10", "com", "lpt", "nullable", "versions", "my-version", "d3d11x",
+                                       "n2sample", "a", "kernel"})
+        {
+            EXPECT_TRUE(PluginRegistry::IsPluginName(name)) << name;
+            EXPECT_TRUE(PluginRegistry::ReservedNameReason(name).empty()) << name;
+        }
+        // The list is lower-case plugin names, so comparing without case finds each
+        for (const std::string_view library : PluginRegistry::ReservedLibraryNames())
+        {
+            EXPECT_TRUE(std::ranges::none_of(library, [](const char c) { return c >= 'A' && c <= 'Z'; })) << library;
+            EXPECT_FALSE(PluginRegistry::IsPluginName(library)) << library;
+        }
+
+        // A project's list names the entry and the reason
+        const auto listed =
+            ReadProjectPluginList(ProjectWithBuild({{"plugins", nlohmann::json::array({"fine", "Kernel32"})}}));
+        ASSERT_FALSE(listed.has_value());
+        EXPECT_NE(listed.error().find("build.plugins: 'Kernel32'"), std::string::npos) << listed.error();
+        EXPECT_NE(listed.error().find("shadow"), std::string::npos) << listed.error();
+        const auto device = ReadProjectPluginList(ProjectWithBuild({{"plugins", nlohmann::json::array({"nul"})}}));
+        ASSERT_FALSE(device.has_value());
+        EXPECT_NE(device.error().find("device name"), std::string::npos) << device.error();
+
+        // The loader refuses one too, whoever made the list
+        const std::vector<std::string> names = {"NUL"};
+        const auto report =
+            LoadProjectPlugins(names, {.projectDirectory = std::filesystem::temp_directory_path() / "n2-no-such-project"});
+        ASSERT_EQ(report.failed.size(), 1u);
+        EXPECT_NE(report.failed[0].reason.find("device name"), std::string::npos) << report.failed[0].reason;
+    }
+
+    /// A file where a plugin's library belongs that is no library: the loader fails on it, after the path checks
+    void WriteNotALibrary(const std::filesystem::path &file)
+    {
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream(file, std::ios::binary) << "this is not a library";
+    }
+
+    // Review finding (#501): the library's real path must stay inside plugins/<name>/, whatever links the folder holds.
+    // Making a symbolic link needs a privilege Windows gives few accounts: the test is skipped where it can't make one.
+    TEST(ProjectPluginsTest, ALibraryWhoseRealPathLeavesItsPluginFolderIsRefused)
+    {
+        if (!PluginRegistry::LoadsLibraries() || Plugins::PluginPlatformFolder().empty())
+        {
+            GTEST_SKIP() << "this platform loads no plugin libraries";
+        }
+        namespace fs = std::filesystem;
+        const fs::path root = fs::temp_directory_path() / "n2-project-plugins-links";
+        std::error_code error;
+        fs::remove_all(root, error);
+        const fs::path project = root / "project";
+        const fs::path outside = root / "outside";
+        const auto library = [](const fs::path &folder, const std::string &name)
+        { return folder / "bin" / std::string(Plugins::PluginPlatformFolder()) / Plugins::PluginLibraryFileName(name); };
+
+        // The plugin's folder is a link to a folder outside the project
+        WriteNotALibrary(library(outside, "linked-folder"));
+        fs::create_directories(project / "plugins", error);
+        fs::create_directory_symlink(outside, project / "plugins" / "linked-folder", error);
+        if (error)
+        {
+            fs::remove_all(root, error);
+            GTEST_SKIP() << "can't make a symbolic link here: " << error.message();
+        }
+        // The library file is a link to a file outside the project
+        fs::create_directories(library(project / "plugins" / "linked-file", "linked-file").parent_path());
+        WriteNotALibrary(outside / "elsewhere.bin");
+        fs::create_symlink(outside / "elsewhere.bin", library(project / "plugins" / "linked-file", "linked-file"), error);
+        ASSERT_FALSE(error) << error.message();
+        // A plain folder: refused by the loader (no library), not by the path check
+        WriteNotALibrary(library(project / "plugins" / "plain", "plain"));
+
+        const std::vector<std::string> names = {"linked-folder", "linked-file", "plain"};
+        const auto report = LoadProjectPlugins(names, {.projectDirectory = project});
+        EXPECT_TRUE(report.loaded.empty());
+        ASSERT_EQ(report.failed.size(), 3u);
+        EXPECT_NE(report.failed[0].reason.find("leads outside the project's plugins/linked-folder/ folder"),
+                  std::string::npos)
+            << report.failed[0].reason;
+        EXPECT_NE(report.failed[1].reason.find("leads outside the project's plugins/linked-file/ folder"),
+                  std::string::npos)
+            << report.failed[1].reason;
+        EXPECT_EQ(report.failed[2].reason.find("leads outside"), std::string::npos) << report.failed[2].reason;
+
+        // The project folder itself may be reached through a link: its plugins are still inside it
+        fs::create_directory_symlink(project, root / "project-link", error);
+        ASSERT_FALSE(error) << error.message();
+        const std::vector<std::string> plain = {"plain"};
+        const auto throughLink = LoadProjectPlugins(plain, {.projectDirectory = root / "project-link"});
+        ASSERT_EQ(throughLink.failed.size(), 1u);
+        EXPECT_EQ(throughLink.failed[0].reason.find("leads outside"), std::string::npos) << throughLink.failed[0].reason;
+        fs::remove_all(root, error);
     }
 
     TEST(ProjectPluginsTest, AGameLoadsWhatItListsAndGoesOnWithoutWhatFails)

@@ -68,6 +68,15 @@ function(n2_read_project_plugins project_dir out_var)
     if(count GREATER 64)
         message(FATAL_ERROR "${file}: build.plugins: more than 64 plugins")
     endif()
+    # Names no plugin may have: PluginRegistry::ReservedLibraryNames (engine/src/plugins/PluginRegistry.cpp), which
+    # a test of n2build compares with this list
+    set(reserved
+        advapi32 bcrypt cfgmgr32 comctl32 comdlg32 crypt32 d3d9 d3d11 d3d12 d3dcompiler_47 dbgcore dbghelp dinput8 dsound
+        dwmapi dxcompiler dxgi dxil gdi32 glu32 hid imm32 iphlpapi kernel32 kernelbase msvcp140 msvcp140_1 msvcp140_2
+        msvcrt ntdll ole32 oleaut32 opengl32 secur32 setupapi shell32 shlwapi ucrtbase user32 userenv uxtheme vcruntime140
+        vcruntime140_1 version vulkan-1 winhttp wininet winmm ws2_32 xinput1_3 xinput1_4 xinput9_1_0
+        c dl egl gcc_s gl libc libdl libm libpthread m pthread rt vulkan x11
+        openal openal32 physx_64 physxcommon_64 physxcooking_64 physxdevice64 physxfoundation_64 physxgpu_64 soft_oal)
     set(names "")
     set(folded "")
     if(count GREATER 0)
@@ -80,6 +89,13 @@ function(n2_read_project_plugins project_dir out_var)
                 message(FATAL_ERROR "${file}: build.plugins: an entry is not a plugin name (letters, digits, '-' and '_', at most 64)")
             endif()
             string(TOLOWER "${name}" lower)
+            if(lower MATCHES "^(con|prn|aux|nul|(com|lpt)[0-9])$")
+                message(FATAL_ERROR "${file}: build.plugins: '${name}' is a Windows device name, which no file can be called")
+            endif()
+            if(lower IN_LIST reserved)
+                message(FATAL_ERROR "${file}: build.plugins: '${name}' is the name of a system or engine library, which "
+                    "the plugin's library would shadow beside the game")
+            endif()
             if(lower IN_LIST folded)
                 message(FATAL_ERROR "${file}: build.plugins: '${name}' is listed twice")
             endif()

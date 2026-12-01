@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.36.0";
+export const PROTOCOL_VERSION = "1.37.0";
 
 // ==================== Types ====================
 
@@ -597,6 +597,21 @@ export interface ShaderInfo {
   cook: ShaderCookInfo;
 }
 
+export interface PluginStatus {
+  name: string;
+  loaded: boolean;
+  version?: string;
+  reason?: string;
+}
+
+export interface PluginsInfo {
+  allowed: boolean;
+  gate: string;
+  reason: string;
+  listError?: string;
+  plugins: PluginStatus[];
+}
+
 // ==================== Ids ====================
 
 export const CommandType = {
@@ -698,6 +713,7 @@ export const CommandType = {
   GetPrefabOverrides: 0x2F,
   GetEngineStats: 0x54,
   GetShaderInfo: 0xB5,
+  GetPlugins: 0x55,
 } as const;
 
 export type CommandType = typeof CommandType[keyof typeof CommandType];
@@ -753,6 +769,7 @@ export const ResponseType = {
   EngineStats: 0x27,
   ShaderInfo: 0x28,
   PrefabOverrides: 0x29,
+  Plugins: 0x2A,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -857,6 +874,7 @@ export const CommandResponse = {
   GetPrefabOverrides: "PrefabOverrides",
   GetEngineStats: "EngineStats",
   GetShaderInfo: "ShaderInfo",
+  GetPlugins: "Plugins",
 } as const;
 
 // ==================== Messages ====================
@@ -1459,6 +1477,10 @@ export interface EngineStatsResponse {
 
 export interface ShaderInfoResponse {
   info: ShaderInfo;
+}
+
+export interface PluginsResponse {
+  info: PluginsInfo;
 }
 
 export interface ErrorCodedResponse {
@@ -3653,6 +3675,20 @@ export function decodeShaderInfoResponse(payload: Uint8Array): ShaderInfoRespons
   return { info };
 }
 
+/** Plugins's payload (without the frame header) */
+export function encodePluginsResponse(value: PluginsResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  return writer.finish();
+}
+
+/** Reads Plugins's payload; bytes after the last field are ignored */
+export function decodePluginsResponse(payload: Uint8Array): PluginsResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as PluginsInfo;
+  return { info };
+}
+
 /** ErrorCoded's payload (without the frame header) */
 export function encodeErrorCodedResponse(value: ErrorCodedResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -3793,5 +3829,6 @@ export const ResponseCodecs = {
   PrefabOverrides: { encode: encodePrefabOverridesResponse, decode: decodePrefabOverridesResponse },
   EngineStats: { encode: encodeEngineStatsResponse, decode: decodeEngineStatsResponse },
   ShaderInfo: { encode: encodeShaderInfoResponse, decode: decodeShaderInfoResponse },
+  Plugins: { encode: encodePluginsResponse, decode: decodePluginsResponse },
   ErrorCoded: { encode: encodeErrorCodedResponse, decode: decodeErrorCodedResponse },
 } as const;

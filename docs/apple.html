@@ -160,7 +160,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <p class="src">Source: <code>players/ios/src/IosMain.mm</code>, <code>IosHost.hpp</code></p>
 
 <h2 id="plugins">Native plugins on iOS <span class="badge">issue #480</span></h2>
-<p>An app may not load code of its own from elsewhere, so the iOS app has its <a href="scripting-lua.html#native-plugins">native plugins</a> (<code>build.plugins</code>) compiled from their sources and linked into it, as <a href="web-build.html#plugins">the web player</a> does.</p>
+<p>An app may not load code of its own from elsewhere, so the iOS app has its <a href="scripting-lua.html#native-plugins">native plugins</a> (<code>build.plugins</code>) compiled from their sources and linked into it, as <a href="web-build.html#plugins">the web player</a> does. <code>n2build</code> builds such a project only with <a href="scripting-lua.html#native-plugins-packaging"><code>--allow-plugins</code></a>; <code>cmake</code> run directly asks nothing.</p>
 <ul>
 <li>Every listed plugin needs <code>plugins/&lt;name&gt;/CMakeLists.txt</code>, written to <a href="scripting-lua.html#native-plugins-cmake">the rules for a plugin that a game build adds</a>; without one the configure fails. A prebuilt library in <code>bin/</code> is not used. A framework or library the plugin needs is named in its own <code>target_link_libraries</code>.</li>
 <li>The app loads the linked plugins before any script runs. One that refuses to start is an error in the log, and the game goes on without it.</li>

@@ -374,6 +374,17 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python tests/smoke/editor_host_smoke.py --scenario tls --config $env:N2_SMOKE_CONFIG --exe "build/bin/$env:N2_SMOKE_CONFIG/N2EditorHost.exe"
 
+      # Issue #480: a project that lists the sample native plugin (tests/engine builds it as a library). Edit, read-only and
+      # play hosts with and without --allow-plugins: only the play host given the flag loads it, and GetPlugins and the
+      # log say why the others did not.
+      - name: Editor host plugins smoke test
+        if: needs.changes.outputs.docs_only != 'true'
+        shell: pwsh
+        env:
+          N2_SMOKE_CONFIG: ${{ matrix.config }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python tests/smoke/editor_host_smoke.py --scenario plugins --config $env:N2_SMOKE_CONFIG --exe "build/bin/$env:N2_SMOKE_CONFIG/N2EditorHost.exe" --plugin-library "build/tests/engine/test-plugins/$env:N2_SMOKE_CONFIG/n2_sample_plugin.dll"
+
       # What the Electron editor does for play mode, with the real binary on the software renderer (see the script's
       # header): an edit host writes a play snapshot (WritePlaySnapshot) of its unsaved scene, a second process
       # (N2EditorHost --play <snapshot> with the same --project and --renderer) plays it, and the test checks the script
@@ -689,6 +700,12 @@ jobs:
 
       - name: Editor host TLS smoke test
         run: python3 tests/smoke/editor_host_smoke.py --scenario tls --config Release --exe build/bin/N2EditorHost
+        env:
+          ALSOFT_DRIVERS: "null"
+          PYTHONDONTWRITEBYTECODE: "1"
+
+      - name: Editor host plugins smoke test
+        run: python3 tests/smoke/editor_host_smoke.py --scenario plugins --config Release --exe build/bin/N2EditorHost --plugin-library build/tests/engine/test-plugins/libn2_sample_plugin.so
         env:
           ALSOFT_DRIVERS: "null"
           PYTHONDONTWRITEBYTECODE: "1"
@@ -1472,7 +1489,7 @@ jobs:
           if [ -n "$report" ]; then head -c 16000 "$report"; else echo "no crash report for N2Game"; fi
           xcrun simctl spawn booted log show --last 5m --style compact --predicate 'process == "N2Game"' 2>/dev/null | tail -80 || true
           # Why the app ended, as the system saw it (launchd, SpringBoard, the crash reporter)
-          xcrun simctl spawn booted log show --last 5m --style compact --predicate 'process != "N2Game" AND eventMessage CONTAINS[c] "lua_project"' 2>/dev/null | tail -40 || true
+          xcrun simctl spawn booted log show --last 5m --style compact --predicate 'process != "N2Game" AND (eventMessage CONTAINS[c] "lua_project" OR eventMessage CONTAINS[c] "twoplugins")' 2>/dev/null | tail -40 || true
           if [ "${{ matrix.moltenvk }}" = true ]; then
             # The simulator draws through SimMetalHost on the Mac: its own crash report, if it crashed
             for dir in ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports; do
@@ -1621,6 +1638,12 @@ jobs:
 
       - name: Editor host TLS smoke test
         run: python3 tests/smoke/editor_host_smoke.py --scenario tls --config Release --exe build/bin/N2EditorHost
+        env:
+          ALSOFT_DRIVERS: "null"
+          PYTHONDONTWRITEBYTECODE: "1"
+
+      - name: Editor host plugins smoke test
+        run: python3 tests/smoke/editor_host_smoke.py --scenario plugins --config Release --exe build/bin/N2EditorHost --plugin-library build/tests/engine/test-plugins/libn2_sample_plugin.so
         env:
           ALSOFT_DRIVERS: "null"
           PYTHONDONTWRITEBYTECODE: "1"
@@ -1897,6 +1920,12 @@ jobs:
 
       - name: Editor host TLS smoke test
         run: python3 tests/smoke/editor_host_smoke.py --scenario tls --config Release --exe build/bin/N2EditorHost
+        env:
+          ALSOFT_DRIVERS: "null"
+          PYTHONDONTWRITEBYTECODE: "1"
+
+      - name: Editor host plugins smoke test
+        run: python3 tests/smoke/editor_host_smoke.py --scenario plugins --config Release --exe build/bin/N2EditorHost --plugin-library build/tests/engine/test-plugins/libn2_sample_plugin.so
         env:
           ALSOFT_DRIVERS: "null"
           PYTHONDONTWRITEBYTECODE: "1"

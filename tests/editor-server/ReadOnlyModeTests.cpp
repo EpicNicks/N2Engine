@@ -72,6 +72,8 @@ namespace
             // Host stats (since 1.28.0): counts and timings
             {"GetEngineStats", Class::Read},
             {"GetShaderInfo", Class::Read},
+            // Native plugins (since 1.37.0): what the host decided when it started
+            {"GetPlugins", Class::Read},
             // The Network panel (since 1.21.0): the two reads, and the change that saves the project file
             {"GetNetworkSettings", Class::Read}, {"GetNetworkValidation", Class::Read},
             {"SetNetworkSettings", Class::Write},

@@ -1716,13 +1716,15 @@ test('the plugin list: Windows device names and the names of system and engine l
   assert.deepEqual(readPluginList({ build: { plugins: allowed } }), allowed);
 });
 
-test('the reserved plugin names are the engine\'s', (t) => {
-  const source = fs.readFileSync(path.join(ENGINE_ROOT, 'engine', 'src', 'plugins', 'PluginRegistry.cpp'), 'utf8');
-  const list = /ReservedLibraries = std::to_array<std::string_view>\(\{([\s\S]*?)\}\);/.exec(source)?.[1];
-  // The engine's side comes with the editor host's pull request (#501); from then on this compares them
-  if (!list) return t.skip('this engine has no list of reserved names yet');
-  const engine = [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual([...RESERVED_LIBRARY_NAMES].sort(), engine.sort());
+test('the reserved plugin names are the engine\'s, in n2build and in the CMake reader', () => {
+  const source = (...file) => fs.readFileSync(path.join(ENGINE_ROOT, ...file), 'utf8').replaceAll('\r\n', '\n');
+  const cpp = /ReservedLibraries = std::to_array<std::string_view>\(\{([\s\S]*?)\}\);/.exec(source('engine', 'src', 'plugins', 'PluginRegistry.cpp'))?.[1];
+  assert.ok(cpp, 'PluginRegistry.cpp no longer holds ReservedLibraries as this test reads it');
+  const engine = [...cpp.matchAll(/"([^"]+)"/g)].map((match) => match[1]).sort();
+  assert.deepEqual([...RESERVED_LIBRARY_NAMES].sort(), engine);
+  const cmake = /set\(reserved\n([^)]*)\)/.exec(source('cmake', 'N2EnginePlugins.cmake'))?.[1];
+  assert.ok(cmake, 'N2EnginePlugins.cmake no longer sets its reserved names as this test reads them');
+  assert.deepEqual(cmake.split(/\s+/).filter(Boolean).sort(), engine);
 });
 
 test('plugin platforms come from target.json: desktop targets only, this machine\'s architecture when none is named', () => {
@@ -1855,6 +1857,27 @@ test('building plugins: configure and build, the library checked; any failure fa
   fs.writeFileSync(library, fakeDll(['KERNEL32.dll', 'VCRUNTIME140.dll']));
   assert.equal((await buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter: warned.reporter, run: never })).length, 1);
   assert.deepEqual(warned.lines.filter((line) => line.type === 'warning').map((line) => /VCRUNTIME140\.dll/.test(line.text)), [true]);
+});
+
+test('every target asks before plugin code can run: the web, Android, and an iOS build sent to GitHub Actions', async () => {
+  const projectDir = pluginProject(['a'], { 'plugins/a/CMakeLists.txt': 'x' });
+  const gh = [];
+  const mac = fakeProbe({ platform: 'linux', files: ['/usr/bin/gh'], env: { HOME: tmp('n2build-home-') },
+    commands: { gh: (args) => { gh.push(args.join(' ')); return args[0] === '--version' ? { status: 0, stdout: 'gh version 2.63.0', stderr: '' } : { status: 0, stdout: '', stderr: '' }; } } });
+  const git = fakeGit({ root: path.dirname(projectDir) });
+  const run = mac.run;
+  mac.run = (command, args, options) => (command === 'git' ? git(args) : run(command, args, options));
+  const probes = { web: fakeProbe({ files: [], env: { HOME: tmp('n2build-home-') }, commands: {} }), android: androidProbe(), ios: mac };
+  for (const [target, ctx] of Object.entries(probes)) {
+    for (const command of ['build', 'run']) {
+      const { reporter, lines } = capture();
+      const code = await main([command, '--target', target, '--project', projectDir, '--json'], { ctx, reporter });
+      assert.equal(code, 1, `${command} ${target}`);
+      assert.match(lines.at(-1).error, /pass --allow-plugins/, `${command} ${target}`);
+    }
+  }
+  assert.deepEqual(gh, [], 'nothing was asked of GitHub');
+  assert.ok(!fs.existsSync(path.join(projectDir, '.n2')), 'nothing was built');
 });
 
 test('a desktop package carries the plugins beside the player and lists them; without plugins it has no list', () => {
