@@ -119,8 +119,10 @@ try {
   const { treeDir } = JSON.parse(planned.output.trim().split(/\r?\n/).filter((line) => line.startsWith('{"type":"result"')).at(-1));
   const treePlayer = path.join(treeDir, descriptor.package.from, platform.system === 'windows' ? 'n2player.exe' : 'n2player');
   assert.ok(play(treePlayer, project).includes(NOT_LOADED), 'loaded with nothing in the project\'s bin folder');
-  fs.mkdirSync(path.dirname(prebuilt), { recursive: true });
-  fs.copyFileSync(path.join(built, library), prebuilt);
+  const intoProject = run(process.execPath, [path.join(root, 'tools', 'n2build', 'n2build.mjs'), 'plugins', '--target', options.target, '--project', project,
+    '--build-dir', buildDir, '--allow-plugins']);
+  assert.equal(intoProject.status, 0, 'n2build plugins failed');
+  assert.ok(fs.statSync(prebuilt).size > 0, `n2build plugins wrote no ${prebuilt}`);
   assert.ok(play(treePlayer, project).includes(CALLED), 'the project folder\'s plugin was not called');
 
   console.log('== 3. the prebuilt library, the game as a folder');

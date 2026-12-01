@@ -9,6 +9,7 @@
 //   pluginPlatform      the system and architecture a target's libraries are for (target.json package.plugins)
 //   planPlugins         per plugin: its own CMake build, or the prebuilt library in plugins/<name>/bin/<system>-<arch>/
 //   buildPlugins        runs those builds and checks every library
+//   installPlugin       puts a built library into the project's plugins/<name>/bin/<system>-<arch>/ (n2build plugins)
 //   checkLinkedPlugins  the sources a target that links plugins needs
 //   planAndroidPlugins  per plugin and ABI: built by Gradle, or the prebuilt library
 //   debugRuntimeImports what a Windows library takes from the MSVC debug runtime
@@ -312,6 +313,37 @@ export function checkLibrary({ name, file, system, library }) {
       + 'The game loads it only where the Visual C++ redistributable is installed; link the runtime statically (/MT) to need none.';
   }
   return null;
+}
+
+/**
+ * Copies a built library to plugins/<name>/bin/<folder>/ of the project, where the editor's host and a desktop player
+ * that runs the project folder look for it. The engine loads a library only when its real path is inside plugins/<name>/,
+ * so none is written through a link that leads out of it. The file is replaced by a rename: a failure leaves the old one.
+ * @returns {string} the file written
+ */
+export function installPlugin({ projectDir, name, folder, file, source }) {
+  const pluginDir = path.join(projectDir, 'plugins', name);
+  const target = path.join(pluginDir, 'bin', folder, file);
+  // The deepest folder that is there already: what is made below it is made inside it
+  let existing = path.dirname(target);
+  while (!fs.existsSync(existing)) existing = path.dirname(existing);
+  const root = fs.realpathSync.native(pluginDir);
+  const real = fs.realpathSync.native(existing);
+  if (real !== root && !real.startsWith(root + path.sep)) {
+    throw new BuildError(`The plugin '${name}': ${existing} leads outside the project's plugins/${name}/ folder, to ${real} (a symbolic link or junction), `
+      + 'where the engine would not load a library from');
+  }
+  const temporary = `${target}.n2new`;
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(source, temporary);
+    fs.renameSync(temporary, target);
+  } catch (error) {
+    fs.rmSync(temporary, { force: true });
+    throw new BuildError(`The plugin '${name}': ${target} could not be written (${error.code ?? error.message}). If the editor's host or a running game `
+      + 'has this library loaded, close it and build again');
+  }
+  return target;
 }
 
 /**
