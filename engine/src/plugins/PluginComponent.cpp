@@ -521,7 +521,22 @@ namespace N2Engine::Plugins
             Flush() = default;
             Flush(const Flush &) = delete;
             Flush &operator=(const Flush &) = delete;
-            ~Flush() { FlushWorldChanges(); }
+            // A destructor is noexcept: what an on_enable or on_disable of another component throws stops here
+            ~Flush()
+            {
+                try
+                {
+                    FlushWorldChanges();
+                }
+                catch (const std::exception &e)
+                {
+                    Logger::Error(std::format("Applying a plugin's set_active failed: {}", e.what()));
+                }
+                catch (...)
+                {
+                    Logger::Error("Applying a plugin's set_active failed");
+                }
+            }
         } const flush;
         try
         {
