@@ -454,7 +454,7 @@ namespace N2Engine::Network
                 const std::span<const std::uint8_t> name = reader.Bytes(nameBytes);
                 plugin.name.assign(reinterpret_cast<const char *>(name.data()), name.size());
                 const std::uint16_t versionBytes = reader.U16();
-                if (versionBytes > Plugins::PluginRegistry::MaxStateVersionLength)
+                if (versionBytes > Plugins::PluginRegistry::MaxVersionLength)
                 {
                     return std::unexpected(std::format("the snapshot's plugin state {}: its version is too long", i));
                 }

@@ -3,6 +3,10 @@
 A sample native plugin (issue #480): `sum`, `sum_squares` and `saxpy` over the `f32` buffers a script makes with
 `Buffer.New`. Reference: [`docs/scripting-lua.html#native-plugins`](../../docs/scripting-lua.html#native-plugins).
 
+It also registers a component, `n2sample.Spinner`, which turns an `angle` by `speed` degrees a second and counts the
+whole `turns`; the other fields show the remaining kinds. Add it to an object by that type name once the plugin is
+loaded. Reference: [`docs/scripting-lua.html#native-components`](../../docs/scripting-lua.html#native-components).
+
 ## Building it
 
 It needs a C compiler and `plugins/include/n2plugin.h`, nothing else of the engine:
@@ -14,8 +18,13 @@ cmake --build build-sample-plugin --config Release
 
 ## Using it
 
-No player and no editor host loads plugins yet: a program loads one itself, with
-`Plugins::PluginRegistry::Instance().Load(absolutePath)`. Then a script can call it:
+In a game, copy this folder's `CMakeLists.txt` and `src/` to the project's `plugins/n2sample/`, and list it in
+`project.n2proj`: `"build": { "plugins": ["n2sample"] }`. `n2build`, given `--allow-plugins`, then builds and packages it (a library beside a
+desktop player or in an Android app, linked into the web and iOS players), and the player loads it (to run the project
+without packaging, build the library into `plugins/n2sample/bin/<system>-<arch>/`; see the reference). The editor
+host loads them from that folder only when it is started with `--allow-plugins`
+([`docs/logging-and-editor.html#host-plugins`](../../docs/logging-and-editor.html#host-plugins)). A program can also
+load one itself, with `Plugins::PluginRegistry::Instance().Load(absolutePath)`. A script calls it:
 
 ```lua
 local sample = Plugins.Get("n2sample")

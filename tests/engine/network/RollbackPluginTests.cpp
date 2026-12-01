@@ -426,7 +426,7 @@ TEST(RollbackPluginTest, TheDecoderBoundsEveryPluginState)
     EXPECT_TRUE(Contains(DecodeErrorOf({Entry("not a name")}), "ascending order"));
     EXPECT_TRUE(Contains(DecodeErrorOf({Entry("")}), "ascending order"));
     EXPECT_TRUE(Contains(DecodeErrorOf({Entry(std::string(PluginRegistry::MaxNameLength + 1, 'a'))}), "name is too long"));
-    EXPECT_TRUE(Contains(DecodeErrorOf({Entry("a", 1, std::string(PluginRegistry::MaxStateVersionLength + 1, 'v'))}),
+    EXPECT_TRUE(Contains(DecodeErrorOf({Entry("a", 1, std::string(PluginRegistry::MaxVersionLength + 1, 'v'))}),
                          "version is too long"));
     std::vector<WorldSnapshot::PluginState> many;
     for (std::size_t i = 0; i <= PluginRegistry::MaxStatePlugins; ++i)

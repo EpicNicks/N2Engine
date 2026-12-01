@@ -3,7 +3,8 @@
 // NDK. Every game setting goes to Gradle as a property (-Pn2.<name>=...), so the template holds nothing of a game's.
 //
 //   planAndroid            every path, property and command, decided before anything runs (--dry-run prints it)
-//   prepareGradleTree      the template copied into the tree, and local.properties (the SDK, and a CMake 3.25 or newer)
+//   prepareGradleTree      the template copied into the tree, local.properties (the SDK, and a CMake 3.25 or newer) and
+//                          the prebuilt libraries of the game's native plugins (jniLibs/<abi>/)
 //   gradleInvocation       how to start Gradle (gradle.bat on Windows goes through cmd.exe, with checked arguments)
 //   packageAndroid         the APK (and a release AAB) into the package folder, renamed after the game
 //
@@ -16,6 +17,7 @@ import { buildKey, safeName } from './build.mjs';
 import { PACK_EXTENSION } from './cook.mjs';
 import { androidIconDir } from './icon.mjs';
 import { allowedDirections } from './orientations.mjs';
+import { planAndroidPlugins } from './plugins.mjs';
 import { BuildError } from './report.mjs';
 import { cmdSafe, commandInvocation } from './toolchains.mjs';
 
@@ -98,12 +100,19 @@ export function propertiesPath(file) {
  * Every path and argument of an Android build. info is checkToolchains' (androidSdk, androidNdk, gradle); cmakeDir is
  * the folder holding bin/cmake of a CMake 3.25 or newer (the SDK's own CMake 3.22 is too old for the engine).
  */
-export function planAndroid({ engineRoot, projectDir, descriptor, config, modules, settings, info, cmakeDir, buildRoot, outDir, gameName, signingProfile = null, strictFp = null, icon = false }) {
+export function planAndroid({ engineRoot, projectDir, descriptor, config, modules, settings, info, cmakeDir, buildRoot, outDir, gameName, signingProfile = null, strictFp = null, icon = false, pluginNames = [] }) {
   if (!['debug', 'release'].includes(config)) throw new BuildError(`The android target builds debug or release, not '${config}'`);
   const android = androidSettings(settings ?? {}, gameName);
   const options = { ...descriptor.cmake.options, ...descriptor.cmake.configs[config] };
-  const key = buildKey({ projectDir, target: descriptor.name, config, modules, options: { ...options, abis: android.abis, vulkan: android.vulkan, strictFp } });
+  // build.plugins (lib/plugins.mjs): Gradle builds those with sources, and packages the others' libraries as jniLibs
+  const plugins = planAndroidPlugins({ projectDir, names: pluginNames, abis: android.abis });
+  const builtPlugins = plugins.filter((plugin) => plugin.kind === 'build').map((plugin) => plugin.name);
+  const prebuiltLibraries = plugins.flatMap((plugin) => plugin.libraries);
+  // The plugin list is part of the tree: the Android Gradle plugin knows a tree's native targets from its first configure
+  const keyed = plugins.length ? { plugins: plugins.map((plugin) => `${plugin.kind}:${plugin.name}`) } : {};
+  const key = buildKey({ projectDir, target: descriptor.name, config, modules, options: { ...options, abis: android.abis, vulkan: android.vulkan, strictFp, ...keyed } });
   const treeDir = path.join(buildRoot ?? path.join(projectDir, '.n2', 'build'), key);
+  const pluginLibsDir = prebuiltLibraries.length ? path.join(treeDir, 'jniLibs') : null;
   const gradleDir = path.join(treeDir, 'gradle');
   const assetsDir = path.join(treeDir, 'assets');
   const packageDir = outDir ? path.resolve(outDir) : path.join(projectDir, '.n2', 'out', `${descriptor.name}-${config}`, safeName(gameName));
@@ -121,6 +130,9 @@ export function planAndroid({ engineRoot, projectDir, descriptor, config, module
     assetsDir,
     // The launcher icon's resources (lib/icon.mjs writeAndroidIcon); left out without an icon
     ...(icon ? { iconResDir: androidIconDir(treeDir) } : {}),
+    // The native plugins Gradle's CMake step builds (named as targets), and the folder of the prebuilt libraries
+    ...(builtPlugins.length ? { plugins: builtPlugins.join(',') } : {}),
+    ...(pluginLibsDir ? { pluginLibsDir } : {}),
     nativeBuildDir: path.join(treeDir, 'native'),
     ndkVersion: info?.androidNdk ?? descriptor.pins?.['android-ndk'] ?? '',
     cmakeBuildType: options.CMAKE_BUILD_TYPE ?? (config === 'debug' ? 'Debug' : 'Release'),
@@ -146,7 +158,7 @@ export function planAndroid({ engineRoot, projectDir, descriptor, config, module
   return {
     key, treeDir, gradleDir, assetsDir, packageDir, packFile: path.join(assetsDir, `game${PACK_EXTENSION}`),
     properties, gradleArgs, tasks, apk, aab, signed: config === 'debug' || profileSigned, signingProfile: profileSigned ? signingProfile : null,
-    localProperties, appId: android.appId,
+    localProperties, appId: android.appId, plugins, pluginLibsDir, prebuiltLibraries,
     template: path.join(engineRoot, descriptor.package.from),
   };
 }
@@ -173,6 +185,14 @@ export function prepareGradleTree(plan) {
   });
   fs.writeFileSync(path.join(plan.gradleDir, 'local.properties'), plan.localProperties);
   fs.mkdirSync(plan.assetsDir, { recursive: true });
+  // The prebuilt plugin libraries as Gradle takes them, <abi>/lib<name>.so, and nothing from an earlier build
+  if (plan.pluginLibsDir) {
+    fs.rmSync(plan.pluginLibsDir, { recursive: true, force: true });
+    for (const { abi, file, source } of plan.prebuiltLibraries) {
+      fs.mkdirSync(path.join(plan.pluginLibsDir, abi), { recursive: true });
+      fs.copyFileSync(source, path.join(plan.pluginLibsDir, abi, file));
+    }
+  }
 }
 
 /**

@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.36.0";
+inline constexpr const char *ProtocolVersion = "1.37.0";
 
 enum class CommandType : uint8_t
 {
@@ -113,6 +113,7 @@ enum class CommandType : uint8_t
     GetPrefabOverrides = 0x2F,
     GetEngineStats = 0x54,
     GetShaderInfo = 0xB5,
+    GetPlugins = 0x55,
 };
 
 enum class ResponseType : uint8_t
@@ -167,6 +168,7 @@ enum class ResponseType : uint8_t
     EngineStats = 0x27,
     ShaderInfo = 0x28,
     PrefabOverrides = 0x29,
+    Plugins = 0x2A,
 };
 
 // Custom types
@@ -906,6 +908,11 @@ struct EngineStatsData
 struct ShaderInfoData
 {
     std::string info; // JSON: ShaderInfo
+};
+
+struct PluginsData
+{
+    std::string info; // JSON: PluginsInfo
 };
 
 struct ErrorCodedData

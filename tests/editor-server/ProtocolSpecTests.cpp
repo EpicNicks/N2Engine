@@ -110,6 +110,7 @@ namespace
             {"ListAssets", CommandType::ListAssets},
             {"GetAssetInfo", CommandType::GetAssetInfo},
             {"GetShaderInfo", CommandType::GetShaderInfo},
+            {"GetPlugins", CommandType::GetPlugins},
             {"SetImportSettings", CommandType::SetImportSettings},
             {"ReadTextAsset", CommandType::ReadTextAsset},
             {"WriteTextAsset", CommandType::WriteTextAsset},
@@ -192,6 +193,7 @@ namespace
             {"AssetList", ResponseType::AssetList},
             {"AssetDetail", ResponseType::AssetDetail},
             {"ShaderInfo", ResponseType::ShaderInfo},
+            {"Plugins", ResponseType::Plugins},
             {"PrefabOverrides", ResponseType::PrefabOverrides},
             {"TextData", ResponseType::TextData},
             {"AssetCreated", ResponseType::AssetCreated},
@@ -450,6 +452,22 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_32_0AndHasGetShaderInfo)
     EXPECT_EQ(spec.at("jsonTypes").at("ShaderCookInfo").at("status").get<std::string>(), "string");
     const auto capabilities = EditorServer::Capabilities();
     EXPECT_NE(std::ranges::find(capabilities, "shaders"), capabilities.end());
+}
+
+TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_37_0AndHasGetPlugins)
+{
+    const auto version = ParseProtocolVersion(ProtocolVersion);
+    ASSERT_TRUE(version.has_value());
+    EXPECT_TRUE(version->majorVersion > 1 || (version->majorVersion == 1 && version->minorVersion >= 37)) << ProtocolVersion;
+
+    const spec_json spec = LoadSpec();
+    const spec_json &command = spec.at("commands").at("GetPlugins");
+    EXPECT_EQ(command.at("id").get<std::string>(), "0x55");
+    EXPECT_TRUE(command.at("request").empty()) << "a client asks and sends nothing: no field could turn loading on";
+    EXPECT_EQ(command.at("response").at("type").get<std::string>(), "Plugins");
+    EXPECT_EQ(spec.at("responses").at("Plugins").get<std::string>(), "0x2A");
+    EXPECT_EQ(spec.at("jsonTypes").at("PluginsInfo").at("plugins").get<std::string>(), "PluginStatus[]");
+    EXPECT_EQ(spec.at("jsonTypes").at("PluginsInfo").at("gate").get<std::string>(), "string");
 }
 
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
@@ -756,6 +774,8 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         {"GetEngineStats", false},
         // 1.32.0: one shader's header and cook state, a read
         {"GetShaderInfo", false},
+        // 1.37.0: what the host did about the project's native plugins, a read that both kinds of host answer
+        {"GetPlugins", false},
         // A play host runs no editor extension: the lists answer (nothing is loaded there), the reload and the invocation
         // are refused
         {"ListEditorExtensions", false}, {"GetEditorUi", false}, {"ReloadEditorExtensions", true},

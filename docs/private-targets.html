@@ -88,6 +88,7 @@
 <ol>
 <li><a href="#folder">The target folder</a></li>
 <li><a href="#code">Its code: player, backend, renderer</a></li>
+<li><a href="#plugins">Native plugins</a></li>
 <li><a href="#sample">The sample</a></li>
 <li><a href="#rules">What stays out of this repository</a></li>
 </ol>
@@ -108,7 +109,7 @@
 <tr><td><code>cmake.toolchainFile</code></td><td>The target SDK's CMake toolchain file, also inside the target's folder. It is passed as <code>CMAKE_TOOLCHAIN_FILE</code>.</td></tr>
 </tbody>
 </table>
-<p>Both must be relative paths without <code>..</code>: the target's files stay in its folder. <code>cmake.target</code> names the player the folder builds, and <code>package</code> works as for the desktop targets: a file list beside the player names what a package ships.</p>
+<p>Both must be relative paths without <code>..</code>: the target's files stay in its folder. <code>cmake.target</code> names the player the folder builds, and <code>package</code> works as for the desktop targets: a file list beside the player names what a package ships. A target that should take a project&rsquo;s native plugins says how (<a href="#plugins">below</a>).</p>
 
 <h2 id="code">Its code: player, backend, renderer</h2>
 <ul>
@@ -121,6 +122,26 @@
 <p class="callout-title">Guarantee</p>
 <p>A platform that brings a renderer gets that renderer, whatever renderer was configured, and never starts GLFW (<code>PlatformHostTest.APlatformThatBringsItsOwnRendererGetsItInsteadOfTheConfiguredOne</code>). No engine source names a private target (an n2build test scans them).</p>
 </div>
+
+<h2 id="plugins">Native plugins <span class="badge">issue #480</span></h2>
+<p>A private target takes the <a href="scripting-lua.html#native-plugins">native plugins</a> a project lists only when its descriptor has <code>package.plugins</code>; without it, n2build refuses a project that lists any. Its player loads none by itself: it calls <code>Plugins::LoadGamePlugins</code> after the project&rsquo;s settings apply and before any script runs. There are two ways.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th></th><th>The system loads shared libraries</th><th>The player links the plugins</th></tr></thead>
+<tbody>
+<tr><td>Descriptor</td><td><code>"plugins": {"system": "windows" | "linux" | "macos", "arch": "x86_64" | "arm64"}</code></td><td><code>"plugins": {"linked": true}</code></td></tr>
+<tr><td>n2build</td><td>Builds each plugin with its own CMake build, given the target&rsquo;s <code>CMAKE_*</code> options and toolchain file, or takes <code>bin/&lt;system&gt;-&lt;arch&gt;/</code>, and puts the library beside the player (<a href="scripting-lua.html#native-plugins-packaging">packaging</a>)</td><td>Checks that each plugin has its sources; the target&rsquo;s build compiles them</td></tr>
+<tr><td>The player&rsquo;s CMake</td><td>Nothing</td><td><code>n2_link_project_plugins(&lt;player&gt; "${N2ENGINE_PROJECT}")</code>, which adds each plugin as an object library and defines the list</td></tr>
+<tr><td>The player&rsquo;s code</td><td><code>LoadGamePlugins(*project, {.packageDirectory = &lt;the executable's folder&gt;})</code>; <code>Player::ResolvePluginFolders</code> in <code>n2_player_options</code> picks the folders as the desktop player does</td><td><code>LoadGamePlugins(*project, {.linked = Plugins::LinkedProjectPlugins()})</code> (<code>engine/plugins/LinkedPlugins.hpp</code>)</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>A linked plugin follows <a href="scripting-lua.html#native-plugins-cmake">the rules for a plugin that a game build adds</a> and <a href="scripting-lua.html#native-plugins-static">the symbol rules</a>, and must compile with the target&rsquo;s toolchain.</li>
+<li>The engine&rsquo;s library loader (<code>PluginRegistry.cpp</code>) is compiled with the system&rsquo;s library calls (<code>dlopen</code>, or <code>LoadLibrary</code>) everywhere but the web and iOS. A system without them needs that compiled out, which no option does today.</li>
+<li>The sample below takes no plugins. No CI job builds a private target with either kind.</li>
+</ul>
+<p class="src">Source: <code>tools/n2build/lib/plugins.mjs</code> — <code>pluginMode</code>; <code>tools/n2build/lib/descriptors.mjs</code>; <code>cmake/N2EnginePlugins.cmake</code></p>
 
 <h2 id="sample">The sample</h2>
 <p><code>samples/private-targets/sample-console</code> is a made-up console with a fixed 640×360 screen and no window system:</p>
