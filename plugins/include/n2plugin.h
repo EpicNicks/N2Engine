@@ -272,16 +272,18 @@ typedef int (*n2_component_function)(void *instance, const n2_component_call *ca
 typedef struct n2_contact
 {
     uint32_t struct_size;
-    uint32_t point_count;         /* the contact points of the first touching pair of colliders; 0 for a trigger and on
-                                     an exit */
-    n2_object other;              /* the other object (a world table handle), 0 when it is being torn down */
+    uint32_t point_count;         /* the contact points of the first touching pair of colliders; 0 for a trigger, and
+                                     when the engine reports none (an exit) */
+    n2_object other;              /* the other object (a world table handle); 0 when the engine names none, or when
+                                     that object's teardown is over */
     double point[3];              /* the first contact point, in world space; zeros without one. 2D: z is 0 */
     double normal[3];             /* at that point, from the other collider to this one; zeros without one. 2D: z is 0 */
     double relative_velocity[3];  /* this body's velocity minus the other's (2D: after the step's solve); zeros for a
                                      trigger. 2D: z is 0 */
 } n2_contact;
 
-/* A physics callback: a component callback with the contact. Returns as n2_component_function does. */
+/* A physics callback: a component callback with the contact (delta_time is 0). Returns as n2_component_function
+ * does. */
 typedef int (*n2_contact_function)(void *instance, const n2_component_call *call, const n2_contact *contact,
                                    char *error, uint32_t error_capacity);
 
