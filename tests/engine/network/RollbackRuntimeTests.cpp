@@ -18,6 +18,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "RollbackPluginSupport.hpp"
 #include "RollbackTestSupport.hpp"
 #include "engine/Application.hpp"
 #include "engine/Time.hpp"
@@ -78,6 +79,10 @@ namespace
         bool frozen = false;
         std::int64_t divergeFrom = -1;
         std::string report;
+        /// A native plugin with state in this peer's simulation (RelaySession::GivePlugin); null: none
+        std::unique_ptr<Plugins::Testing::StatefulPeer> plugin;
+        /// The tick after which the plugin's state, and nothing else of the game, is changed on this peer only
+        std::int64_t corruptPluginAt = -1;
     };
 
     struct RelaySession
@@ -135,9 +140,13 @@ namespace
             options.applyTick = [raw, window](const TickInputs &inputs, std::uint32_t)
             {
                 raw->arena.events = raw->runtime->Session() != nullptr ? &raw->runtime->Session()->Events() : &raw->lockstepEvents;
-                if (!raw->arena.Step(inputs))
+                if (!(raw->plugin ? StepWithPlugin(raw->arena, *raw->plugin, inputs) : raw->arena.Step(inputs)))
                 {
                     return false;
+                }
+                if (raw->plugin && static_cast<std::int64_t>(inputs.tick) == raw->corruptPluginAt)
+                {
+                    raw->plugin->instance.steps += 100; // the game reads the total alone
                 }
                 if (window == 0 && (inputs.tick + 1) % kHashInterval == 0)
                 {
@@ -147,7 +156,8 @@ namespace
             };
             options.buildTree = [raw](const std::uint32_t tick) -> std::optional<HashTree>
             {
-                auto tree = BuildStateHashTree(raw->arena.world, raw->arena.rollback.Layouts(), tick);
+                auto tree = BuildStateHashTree(raw->arena.world, raw->arena.rollback.Layouts(), tick, nullptr,
+                                               raw->arena.rollback.StatePlugins());
                 if (raw->divergeFrom >= 0 && static_cast<std::int64_t>(tick) >= raw->divergeFrom)
                 {
                     // A perturbed copy: the same objects and one more field
@@ -175,6 +185,13 @@ namespace
             peer.runtime = std::make_unique<LockstepRuntime>(transport, std::move(options));
             peers.push_back(std::move(created));
             return peer;
+        }
+
+        /// The peer's own copy of the stateful plugin; before the first Step after the peer was added
+        static void GivePlugin(Peer &peer)
+        {
+            peer.plugin = std::make_unique<Plugins::Testing::StatefulPeer>();
+            GiveStatefulPlugin(peer.arena, *peer.plugin);
         }
 
         void Step()
@@ -691,6 +708,114 @@ TEST(RollbackRuntimeRelayTest, ASpectatorJoinsLateFromAPlayersSnapshotAndRunsThe
     }
     EXPECT_GE(compared, 10u);
     EXPECT_EQ(session.relay->Stats().desyncs, 0u);
+}
+
+// ===== A native plugin with state (issue #480) =====
+
+TEST(RollbackRuntimePluginTest, APluginsStateRidesRollbacksAndReachesALateSpectator)
+{
+    ShotPrefab prefab;
+    RelaySession session(131, 2, LateLink());
+    Peer &player = session.AddPeer(0, 8); // slot 0: a rollback peer, and the snapshot source
+    RelaySession::GivePlugin(player);
+    ASSERT_TRUE(session.RunUntil([&] { return player.runtime->State() == LockstepState::Lobby; }, 20000));
+    Peer &lockstep = session.AddPeer(1, 0);
+    RelaySession::GivePlugin(lockstep);
+    ASSERT_TRUE(session.RunUntil([&] { return lockstep.runtime->ConfirmedTick() >= 150; }));
+    Peer &spectator = session.AddPeer(2, 0, true);
+    RelaySession::GivePlugin(spectator);
+    ASSERT_TRUE(session.RunUntil(
+        [&] { return spectator.runtime->TicksRun() >= 500 && lockstep.runtime->TicksRun() >= 500; }))
+        << spectator.runtime->Error() << " / " << player.runtime->Error();
+    ASSERT_EQ(player.runtime->State(), LockstepState::Running) << player.runtime->Error();
+    ASSERT_EQ(spectator.runtime->State(), LockstepState::Running) << spectator.runtime->Error();
+
+    ASSERT_NE(player.runtime->Session(), nullptr);
+    EXPECT_GT(player.runtime->Session()->Stats().rollbacks, 0u);
+    EXPECT_EQ(session.relay->Stats().desyncs, 0u);
+    EXPECT_GE(CompareHistories(*player.runtime, *lockstep.runtime), 10u);
+    // Each tick counted once: the rollback peer's rollbacks rewound the plugin, the spectator took the players' state
+    EXPECT_EQ(player.plugin->instance.steps, player.runtime->TicksRun());
+    EXPECT_EQ(lockstep.plugin->instance.steps, lockstep.runtime->TicksRun());
+    EXPECT_EQ(spectator.plugin->instance.steps, spectator.runtime->TicksRun());
+    std::size_t compared = 0;
+    for (const auto &[tick, root] : spectator.confirmedRoots)
+    {
+        if (const auto found = lockstep.confirmedRoots.find(tick); found != lockstep.confirmedRoots.end())
+        {
+            EXPECT_EQ(found->second, root) << "tick " << tick;
+            ++compared;
+        }
+    }
+    EXPECT_GE(compared, 10u);
+}
+
+TEST(RollbackRuntimePluginTest, ASpectatorWithoutThePlayersPluginFailsAndThePlayerRunsOn)
+{
+    ShotPrefab prefab;
+    RelaySession session(132, 1, SimLinkConfig{});
+    Peer &player = session.AddPeer(0, 0);
+    RelaySession::GivePlugin(player);
+    ASSERT_TRUE(session.RunUntil([&] { return player.runtime->ConfirmedTick() >= 60; }));
+    Peer &spectator = session.AddPeer(1, 0, true);
+    spectator.arena.rollback.SetStatePlugins({});
+    ASSERT_TRUE(session.RunUntil([&] { return spectator.runtime->Finished(); }, 20000));
+    EXPECT_EQ(spectator.runtime->State(), LockstepState::Failed);
+    EXPECT_NE(spectator.runtime->Error().find("native plugin 'n2stateful'"), std::string::npos)
+        << spectator.runtime->Error();
+    const std::uint32_t at = player.runtime->TicksRun();
+    ASSERT_TRUE(session.RunUntil([&] { return player.runtime->TicksRun() >= at + 60; }));
+    EXPECT_EQ(player.runtime->State(), LockstepState::Running) << player.runtime->Error();
+}
+
+TEST(RollbackRuntimePluginTest, ADifferenceInAPluginsStateAloneStopsTheSessionAndIsNamed)
+{
+    ShotPrefab prefab;
+    RelaySession session(133, 2, LateLink());
+    Peer &first = session.AddPeer(0, 0);
+    RelaySession::GivePlugin(first);
+    Peer &second = session.AddPeer(1, 0);
+    RelaySession::GivePlugin(second);
+    second.corruptPluginAt = 65;
+    ASSERT_TRUE(session.RunUntil([&] { return first.runtime->Finished() && second.runtime->Finished(); }));
+    EXPECT_EQ(session.relay->Stats().desyncs, 1u);
+    for (Peer *peer : {&first, &second})
+    {
+        const auto &stop = peer->runtime->StopInfo();
+        ASSERT_TRUE(stop.has_value());
+        EXPECT_EQ(stop->reason, StopReason::Desync);
+        EXPECT_EQ(stop->tick, 80u) << "the first checkpoint after the difference";
+#if defined(__EMSCRIPTEN__)
+        // No threads on the web: the runtime skips the bisection (LockstepRuntime::BeginStop), the report is still
+        // written; the direct bisection below names the plugin's leaf there too
+        EXPECT_EQ(stop->divergence.kind, Divergence::Kind::None);
+#else
+        EXPECT_EQ(stop->divergence.kind, Divergence::Kind::FieldDiffers);
+        EXPECT_EQ(stop->divergence.objectId, kPhysicsObjectId);
+        EXPECT_EQ(stop->divergence.fieldId, kPluginFieldId);
+        EXPECT_EQ(DescribeHashedField(peer->arena.world, peer->arena.rollback.Layouts(), stop->divergence.objectId,
+                                      stop->divergence.fieldId, peer->arena.rollback.StatePlugins()),
+                  "<plugin n2stateful>");
+#endif
+        std::error_code ignored;
+        std::filesystem::remove(peer->report, ignored);
+    }
+
+    // The two peers' trees of the stopping tick, bisected by direct access (every build, the web one included): the
+    // plugin's leaf, and nothing else, differs
+    const HashTree *firstTree = first.runtime->History().Find(80);
+    const HashTree *secondTree = second.runtime->History().Find(80);
+    ASSERT_NE(firstTree, nullptr);
+    ASSERT_NE(secondTree, nullptr);
+    HashTree local = *firstTree;
+    HashTree remote = *secondTree;
+    const Divergence divergence = Bisect(local, remote);
+    EXPECT_EQ(divergence.kind, Divergence::Kind::FieldDiffers);
+    EXPECT_EQ(divergence.objectId, kPhysicsObjectId);
+    EXPECT_EQ(divergence.fieldId, kPluginFieldId);
+    EXPECT_EQ(DescribeHashedField(first.arena.world, first.arena.rollback.Layouts(), divergence.objectId,
+                                  divergence.fieldId, first.arena.rollback.StatePlugins()),
+              "<plugin n2stateful>");
 }
 
 TEST(RollbackRuntimeRelayTest, ASpectatorIsRefusedWhenTheRelayTakesNone)
