@@ -9,6 +9,9 @@
 #include <utility>
 
 #include "engine/Logger.hpp"
+#include "engine/io/ResourcePath.hpp"
+#include "engine/plugins/PluginComponent.hpp"
+#include "engine/serialization/ComponentRegistry.hpp"
 
 #if defined(N2ENGINE_PLATFORM_WEB) || defined(N2ENGINE_PLATFORM_IOS)
 #define N2_PLUGIN_LIBRARIES 0
@@ -50,7 +53,7 @@ namespace N2Engine::Plugins
             {
                 return plugin.name;
             }
-            return plugin.path.empty() ? std::string("(starting)") : plugin.path.filename().string();
+            return plugin.path.empty() ? std::string("(starting)") : IO::PathToUtf8(plugin.path.filename());
         }
 
         bool IsNameCharacter(const char c)
@@ -91,10 +94,70 @@ namespace N2Engine::Plugins
         return N2_PLUGIN_LIBRARIES != 0;
     }
 
+    namespace
+    {
+        // Libraries a plugin's file must not be named after (lower-case, as the plugin name: "<name>.dll" on Windows,
+        // "lib<name>.so" elsewhere): beside a packaged game's executable it would be found before the real one. Windows
+        // system and runtime libraries, the graphics and input ones a game loads, the C runtime's on Linux (both the
+        // plugin name that gives its file name and the file's own stem), and what a player is packaged with.
+        constexpr auto ReservedLibraries = std::to_array<std::string_view>({
+            // Windows
+            "advapi32", "bcrypt", "cfgmgr32", "comctl32", "comdlg32", "crypt32", "d3d9", "d3d11", "d3d12",
+            "d3dcompiler_47", "dbgcore", "dbghelp", "dinput8", "dsound", "dwmapi", "dxcompiler", "dxgi", "dxil", "gdi32",
+            "glu32", "hid", "imm32", "iphlpapi", "kernel32", "kernelbase", "msvcp140", "msvcp140_1", "msvcp140_2",
+            "msvcrt", "ntdll", "ole32", "oleaut32", "opengl32", "secur32", "setupapi", "shell32", "shlwapi", "ucrtbase",
+            "user32", "userenv", "uxtheme", "vcruntime140", "vcruntime140_1", "version", "vulkan-1", "winhttp", "wininet",
+            "winmm", "ws2_32", "xinput1_3", "xinput1_4", "xinput9_1_0",
+            // Linux and Android
+            "c", "dl", "egl", "gcc_s", "gl", "libc", "libdl", "libm", "libpthread", "m", "pthread", "rt", "vulkan",
+            "x11",
+            // What a player is packaged with (OpenAL, PhysX)
+            "openal", "openal32", "physx_64", "physxcommon_64", "physxcooking_64", "physxdevice64", "physxfoundation_64",
+            "physxgpu_64", "soft_oal",
+        });
+
+        char LowerAscii(const char c)
+        {
+            return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+        }
+
+        bool IsDeviceName(const std::string_view lower)
+        {
+            if (lower == "con" || lower == "prn" || lower == "aux" || lower == "nul")
+            {
+                return true;
+            }
+            return lower.size() == 4 && (lower.starts_with("com") || lower.starts_with("lpt")) && lower[3] >= '0' &&
+                   lower[3] <= '9';
+        }
+    }
+
     bool PluginRegistry::IsPluginName(const std::string_view name)
     {
         return !name.empty() && name.size() <= MaxNameLength &&
-               std::ranges::all_of(name, [](const char c) { return IsNameCharacter(c) || c == '-'; });
+               std::ranges::all_of(name, [](const char c) { return IsNameCharacter(c) || c == '-'; }) &&
+               ReservedNameReason(name).empty();
+    }
+
+    std::string_view PluginRegistry::ReservedNameReason(const std::string_view name)
+    {
+        std::string lower(name);
+        std::ranges::transform(lower, lower.begin(), LowerAscii);
+        if (IsDeviceName(lower))
+        {
+            return "it is a Windows device name (CON, PRN, AUX, NUL, COM0-COM9, LPT0-LPT9), which no file can be called";
+        }
+        if (std::ranges::find(ReservedLibraries, std::string_view(lower)) != ReservedLibraries.end())
+        {
+            return "it is the name of a system or engine library, which the plugin's library would shadow beside a "
+                   "packaged game";
+        }
+        return {};
+    }
+
+    std::span<const std::string_view> PluginRegistry::ReservedLibraryNames()
+    {
+        return ReservedLibraries;
     }
 
     const Plugin *PluginRegistry::Find(const std::string_view name) const
@@ -127,6 +190,10 @@ namespace N2Engine::Plugins
         {
             return false;
         }
+        for (const PluginComponentType &type : (*found)->plugin.components)
+        {
+            ComponentRegistry::Instance().Unregister(type.typeName);
+        }
         _refused.push_back(std::move(*found));
         _records.erase(found);
         return true;
@@ -145,7 +212,8 @@ namespace N2Engine::Plugins
     std::expected<const Plugin *, std::string> PluginRegistry::Load(const std::filesystem::path &library,
                                                                     const std::string_view expectedName)
     {
-        const std::string shown = library.string();
+        // Never throws, unlike string() for a folder the Windows code page can't spell
+        const std::string shown = IO::PathToUtf8(library);
 #if N2_PLUGIN_LIBRARIES
         if (!library.is_absolute())
         {
@@ -287,6 +355,53 @@ namespace N2Engine::Plugins
             target.plugin.functions.push_back({name, function, user});
             return 0;
         };
+        record->host.register_component = [](void *context, const n2_component *component) -> int
+        {
+            if (context == nullptr)
+            {
+                return 1;
+            }
+            auto &target = *static_cast<Record *>(context);
+            const auto refuse = [&target](std::string why)
+            {
+                if (target.refusal.empty())
+                {
+                    target.refusal = std::move(why);
+                }
+                return 1;
+            };
+            if (!target.starting)
+            {
+                Logger::Error(std::format("Plugin {}: components can only be registered while the plugin starts",
+                                          LabelOf(target.plugin)));
+                return 1;
+            }
+            // Nothing may be thrown into the plugin
+            try
+            {
+                auto type = ReadPluginComponentType(component);
+                if (!type)
+                {
+                    return refuse(std::move(type.error()));
+                }
+                std::vector<PluginComponentType> &components = target.plugin.components;
+                if (std::ranges::any_of(components, [&type](const PluginComponentType &other)
+                    { return other.name == type->name; }))
+                {
+                    return refuse(std::format("the component '{}' is registered twice", type->name));
+                }
+                if (components.size() >= N2_PLUGIN_MAX_COMPONENTS)
+                {
+                    return refuse(std::format("more than {} components", N2_PLUGIN_MAX_COMPONENTS));
+                }
+                components.push_back(std::move(*type));
+                return 0;
+            }
+            catch (...)
+            {
+                return refuse("a component could not be copied (out of memory?)");
+            }
+        };
         record->host.register_state = [](void *context, const n2_state_hooks *hooks) -> int
         {
             if (context == nullptr)
@@ -331,7 +446,7 @@ namespace N2Engine::Plugins
             return 0;
         };
 
-        const std::string label = path.empty() ? std::string("(linked in)") : path.string();
+        const std::string label = path.empty() ? std::string("(linked in)") : IO::PathToUtf8(path);
         n2_plugin_info info{};
         info.struct_size = static_cast<std::uint32_t>(sizeof(n2_plugin_info));
         std::array<char, N2_PLUGIN_ERROR_CAPACITY> message{};
@@ -372,6 +487,13 @@ namespace N2Engine::Plugins
         }
         if (info.name == nullptr || !IsPluginName(BoundedName(info.name)))
         {
+            const std::string_view reserved =
+                info.name == nullptr ? std::string_view() : ReservedNameReason(BoundedName(info.name));
+            if (!reserved.empty())
+            {
+                return std::unexpected(
+                    std::format("Native plugin {}: it calls itself '{}', which is refused: {}", label, info.name, reserved));
+            }
             return std::unexpected(std::format(
                 "Native plugin {}: its name must be letters, digits, '-' and '_', at most 64 characters", label));
         }
@@ -390,18 +512,6 @@ namespace N2Engine::Plugins
         }
         if (record->plugin.state.has_value())
         {
-            // The version goes into every rollback snapshot: read no further than its bound
-            std::size_t length = 0;
-            while (info.version != nullptr && length <= MaxStateVersionLength && info.version[length] != '\0')
-            {
-                ++length;
-            }
-            if (length > MaxStateVersionLength)
-            {
-                return std::unexpected(std::format(
-                    "Native plugin {} ({}): a plugin with state callbacks needs a version of at most {} bytes", info.name,
-                    label, MaxStateVersionLength));
-            }
             const auto stateful =
                 std::ranges::count_if(_records, [](const auto &other) { return other->plugin.state.has_value(); });
             if (static_cast<std::size_t>(stateful) >= MaxStatePlugins)
@@ -412,11 +522,28 @@ namespace N2Engine::Plugins
             }
         }
         record->plugin.name = info.name;
-        record->plugin.version = info.version != nullptr ? info.version : "";
+        // Bounded and plain: the version is logged, hashed into the join fingerprint and written into rollback snapshots
+        const std::string_view version = info.version != nullptr ? BoundedName(info.version) : std::string_view();
+        if (version.size() > PluginRegistry::MaxVersionLength ||
+            !std::ranges::all_of(version, [](const char c) { return c >= ' ' && c <= '~'; }))
+        {
+            return std::unexpected(std::format(
+                "Native plugin {}: its version must be printable ASCII of at most 64 characters", label));
+        }
+        record->plugin.version = version;
+        for (PluginComponentType &type : record->plugin.components)
+        {
+            NamePluginComponentType(type, record->plugin.name);
+        }
         _records.push_back(std::move(record));
         const Plugin &plugin = _records.back()->plugin;
+        RegisterPluginComponents(plugin);
         Logger::Info(std::format("Native plugin {} {} loaded ({} functions)", plugin.name, plugin.version,
                                  plugin.functions.size()));
+        for (const PluginComponentType &type : plugin.components)
+        {
+            Logger::Info(std::format("Native plugin {}: component {}", plugin.name, type.typeName));
+        }
         return &plugin;
     }
 }

@@ -1,0 +1,21 @@
+{
+  "build": {
+    "plugins": ["n2sample", "n2-second"],
+    "targets": {
+      "android": {
+        "abis": ["x86_64"],
+        "appId": "com.n2engine.twoplugins",
+        "renderer": "vulkan"
+      },
+      "ios": {
+        "appId": "com.n2engine.twoplugins"
+      }
+    }
+  },
+  "engineVersion": "1.0.0",
+  "formatVersion": 1,
+  "name": "two_plugins",
+  "projectId": "6b23658a-6ccb-47d2-a5cb-392a7cc744d9",
+  "scenes": [],
+  "settings": {}
+}

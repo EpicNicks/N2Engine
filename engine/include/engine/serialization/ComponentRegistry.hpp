@@ -116,11 +116,30 @@ namespace N2Engine
         }
 
         /**
+         * Create the component saved data names (a scene's or a prefab's): Create, and for the type name of a native
+         * plugin's component ("<plugin>.<component>") that isn't registered, a component that keeps the data and does
+         * nothing (Plugins::PluginComponent, missing). Returns nullptr for any other unregistered name. The missing type
+         * is not registered: it is not listed, can't be added and is not in the network registry hash.
+         */
+        [[nodiscard]] std::unique_ptr<Component> CreateForData(const std::string &typeName, GameObject &gameObject);
+
+        /**
          * Check if a type is registered
          */
         [[nodiscard]] bool IsRegistered(const std::string &typeName) const
         {
             return _creators.contains(typeName);
+        }
+
+        /**
+         * Takes a type out of the registry, so that it is registered no longer. TESTS ONLY, through
+         * PluginRegistry::ForgetForTesting: a type stays registered for the life of a running game or editor.
+         */
+        void Unregister(const std::string &typeName)
+        {
+            _creators.erase(typeName);
+            _singletons.erase(typeName);
+            _schemas.erase(typeName);
         }
 
         /**

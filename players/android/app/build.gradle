@@ -10,6 +10,10 @@ def engineRoot = file(n2('engineRoot', '../../..'))
 // The launcher icon's resources, written by n2build from the project's icon (tools/n2build/lib/icon.mjs); without one the
 // app shows the system's default
 def iconResDir = project.findProperty('n2.iconResDir')?.toString()
+// The game's native plugins (docs/android.html#plugins), from n2build: the names of those CMake builds from the
+// project's plugins/ folder, and a folder of prebuilt libraries (<abi>/lib<name>.so) for the others
+def nativePlugins = n2('plugins', '').split(',').findAll { !it.isEmpty() }
+def pluginLibsDir = project.findProperty('n2.pluginLibsDir')?.toString()
 
 android {
     namespace 'com.n2engine.player'
@@ -34,7 +38,8 @@ android {
         }
         externalNativeBuild {
             cmake {
-                targets 'n2game'
+                // The plugins are named too: Gradle builds and packages the libraries of the targets listed here
+                targets(*(['n2game'] + nativePlugins))
                 arguments(*(['-DANDROID_STL=c++_shared',
                           "-DN2ENGINE_PROJECT=${n2('project', '')}",
                           '-DN2ENGINE_TARGET=android',
@@ -71,6 +76,19 @@ android {
             assets.srcDirs = [n2('assetsDir', "${buildDir}/n2assets")]
             if (iconResDir) {
                 res.srcDir iconResDir
+            }
+            if (pluginLibsDir) {
+                jniLibs.srcDir pluginLibsDir
+            }
+        }
+    }
+
+    // The player loads a plugin from the app's native library folder by its full path, so a game with plugins has its
+    // libraries extracted there at install (android:extractNativeLibs). Without plugins they stay inside the APK
+    if (nativePlugins || pluginLibsDir) {
+        packaging {
+            jniLibs {
+                useLegacyPackaging = true
             }
         }
     }

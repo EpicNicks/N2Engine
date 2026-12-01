@@ -3,12 +3,15 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <n2plugin.h>
+
+#include "engine/plugins/PluginComponentType.hpp"
 
 namespace N2Engine::Plugins
 {
@@ -29,15 +32,18 @@ namespace N2Engine::Plugins
         std::filesystem::path path;
         /// In the order they were registered; unchanged once the plugin is loaded
         std::vector<PluginFunction> functions;
+        /// The component types it registered, in that order; unchanged once the plugin is loaded (its components point
+        /// at them). Each is in the ComponentRegistry under its typeName.
+        std::vector<PluginComponentType> components;
         /// The simulation state callbacks it registered (all three set), for rollback netcode (PluginState.hpp)
         std::optional<n2_state_hooks> state;
     };
 
     /**
      * The native plugins of this process (issue #480; docs/scripting-lua.html#native-plugins; the interface they are
-     * written against is plugins/include/n2plugin.h). A plugin is arbitrary native code: nothing in the engine, its
-     * players or the editor host calls Load by itself, and a caller must only pass a library it trusts. A plugin is
-     * never unloaded. Main thread only.
+     * written against is plugins/include/n2plugin.h). A plugin is arbitrary native code: the engine loads none by
+     * itself (a player does, for the ones its project lists: LoadGamePlugins), and a caller must only pass a library it
+     * trusts. A plugin is never unloaded. Main thread only.
      */
     class PluginRegistry
     {
@@ -48,16 +54,29 @@ namespace N2Engine::Plugins
         static constexpr std::size_t MaxNameLength = 64;
         /// The most loaded plugins that may have simulation state callbacks
         static constexpr std::size_t MaxStatePlugins = 64;
-        /// The longest version of a plugin with simulation state callbacks (it travels in a rollback snapshot)
-        static constexpr std::size_t MaxStateVersionLength = 128;
+        /// The longest version of a plugin (it is logged, hashed into the join fingerprint and travels in a rollback
+        /// snapshot)
+        static constexpr std::size_t MaxVersionLength = 64;
 
         static PluginRegistry &Instance();
 
         /// Whether this platform loads plugin libraries (not the web or iOS, which link plugins in)
         [[nodiscard]] static bool LoadsLibraries();
 
-        /// Whether text is a plugin name: letters, digits, '-' and '_', at most MaxNameLength, not empty
+        /// Whether text is a plugin name: letters, digits, '-' and '_', at most MaxNameLength, not empty, and not a
+        /// reserved name (ReservedNameReason)
         [[nodiscard]] static bool IsPluginName(std::string_view name);
+
+        /**
+         * Why a name made of a plugin name's characters is still refused, compared without ASCII case; empty when it is
+         * not. A Windows device name (CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9) is no file name on Windows, and
+         * the name of a system or engine library (kernel32, d3d11, vulkan-1, libc, PhysX_64, OpenAL32, ...) would make a
+         * plugin's library shadow it beside a packaged game's executable. The whole list is ReservedLibraryNames.
+         */
+        [[nodiscard]] static std::string_view ReservedNameReason(std::string_view name);
+
+        /// The library names ReservedNameReason refuses, lower-case
+        [[nodiscard]] static std::span<const std::string_view> ReservedLibraryNames();
 
         /**
          * Loads a shared library and runs its entry function n2_plugin_init. `library` must be an absolute path of a
@@ -79,8 +98,8 @@ namespace N2Engine::Plugins
         [[nodiscard]] std::vector<const Plugin *> Loaded() const;
 
         /**
-         * Takes a plugin out of Find and Loaded; false when there is none of that name. Nothing is freed or unloaded, so
-         * pointers to it and to its functions stay usable. TESTS ONLY: a test that must leave the process's list as it
+         * Takes a plugin out of Find and Loaded, and its component types out of the ComponentRegistry; false when there is
+         * none of that name. Nothing is freed or unloaded, so pointers to it and to its functions stay usable. TESTS ONLY: a test that must leave the process's list as it
          * found it. A plugin is never unloaded in a running game or editor, and nothing outside the tests calls this.
          */
         bool ForgetForTesting(std::string_view name);

@@ -39,6 +39,7 @@
 #include <engine/io/ResourcePath.hpp>
 #include <engine/io/ResourceUUID.hpp>
 #include <engine/io/Vfs.hpp>
+#include <engine/plugins/LinkedPlugins.hpp>
 #include <engine/sceneManagement/Scene.hpp>
 #include <engine/sceneManagement/SceneFile.hpp>
 #include <engine/sceneManagement/SceneManager.hpp>
@@ -442,6 +443,9 @@ namespace
     {
         Logger::Warn("Project settings: " + problem);
     }
+    // The project's native plugins (build.plugins), before any script runs: linked into the app when it was built
+    // (docs/scripting-lua.html#native-plugins-static)
+    Plugins::LoadGamePlugins(*project, {.linked = Plugins::LinkedProjectPlugins()});
     return StartGame(*project) && application.BeginRun();
 }
 

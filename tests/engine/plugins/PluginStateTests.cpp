@@ -232,11 +232,11 @@ TEST_F(PluginStateTest, BadCallbacksFailTheLoadAndSayWhy)
 
 TEST_F(PluginStateTest, APluginWithCallbacksNeedsABoundedVersion)
 {
-    const std::string longest(PluginRegistry::MaxStateVersionLength, 'v');
+    const std::string longest(PluginRegistry::MaxVersionLength, 'v');
     const std::string tooLong = longest + 'v';
     g_plan.version = tooLong.c_str();
     const std::string error = LoadPlan();
-    EXPECT_TRUE(Contains(error, "a version of at most 128 bytes")) << error;
+    EXPECT_TRUE(Contains(error, "its version must be printable ASCII of at most 64 characters")) << error;
 
     g_plan.version = longest.c_str();
     ASSERT_EQ(LoadPlan(), "(loaded)");

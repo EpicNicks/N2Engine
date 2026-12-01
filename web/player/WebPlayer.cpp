@@ -58,6 +58,7 @@
 #include "engine/io/ResourcePath.hpp"
 #include "engine/io/ResourceUUID.hpp"
 #include "engine/io/Vfs.hpp"
+#include "engine/plugins/LinkedPlugins.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
 #include "engine/sceneManagement/SceneFile.hpp"
@@ -679,6 +680,16 @@ int main(int argc, char *argv[])
         for (const std::string &problem : ApplyProjectSettings(project->settings))
         {
             Logger::Warn("Project settings: " + problem);
+        }
+        // The project's native plugins (build.plugins), before any script runs: linked into this player when the
+        // package was built (docs/scripting-lua.html#native-plugins-static)
+        const Plugins::PluginLoadReport plugins =
+            Plugins::LoadGamePlugins(*project, {.linked = Plugins::LinkedProjectPlugins()});
+        // The engine's log reaches no console here: a plugin that is not there is said on stderr too
+        for (const Plugins::PluginFailure &failure : plugins.failed)
+        {
+            std::fprintf(stderr, "The native plugin '%s' is not loaded: %s\n", failure.name.c_str(),
+                         failure.reason.c_str());
         }
     }
     else

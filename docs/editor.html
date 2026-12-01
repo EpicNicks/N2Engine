@@ -146,7 +146,7 @@
 <tr><td><code>startupScene</code></td><td>Optional: <code>""</code>, or a scene path (<code>res://</code>, inside the assets folder, ending in <code>.scene</code> in any case; <code>ProjectFile::IsScenePath</code>). The host opens it first.</td></tr>
 <tr><td><code>scenes</code></td><td>Optional array of scene paths: the project's scene list. <code>SetStartupScene</code> adds to it; nothing else edits it yet.</td></tr>
 <tr><td><code>settings</code></td><td>Optional object of blocks, each owned by a subsystem (<a href="#settings">below</a>). <code>ProjectFile</code> stores them without reading them.</td></tr>
-<tr><td><code>build</code></td><td>Optional: <code>modules</code>, the engine modules a game's build keeps (<a href="project-modules.html">Project modules</a>), and <code>targets</code>, the per-target build settings (<a href="build-targets.html#settings">Build targets</a>; written by <code>SetBuildTargets</code>). <code>ProjectFile</code> keeps it as an unknown key, so a mistake in it never stops a project from opening.</td></tr>
+<tr><td><code>build</code></td><td>Optional: <code>modules</code>, the engine modules a game's build keeps (<a href="project-modules.html">Project modules</a>), <code>targets</code>, the per-target build settings (<a href="build-targets.html#settings">Build targets</a>; written by <code>SetBuildTargets</code>), and <code>plugins</code>, the <a href="scripting-lua.html#native-plugins-project">native plugins</a> the game uses (edited by hand). <code>ProjectFile</code> keeps it as an unknown key, so a mistake in it never stops a project from opening.</td></tr>
 </tbody>
 </table>
 </div>
@@ -366,6 +366,8 @@
 </tbody>
 </table>
 </div>
+
+<p id="plugin-components"><span class="badge">issue #480</span> A <a href="scripting-lua.html#native-components">native plugin&rsquo;s components</a> need no command of their own. With the plugin loaded in the host, <code>&lt;plugin&gt;.&lt;component&gt;</code> is a type like any other: listed, added and edited, its fields without a <code>container</code>; a value the component cannot take (a string over its capacity) is an <code>Error</code>. A scene opened for editing runs none of its code. Without the plugin, <code>GetEntity</code> and <code>GetComponent</code> return the saved data, the type is not listed, <code>AddComponent</code> answers "Unknown component type", and <code>SetComponentFields</code> is refused (a field is "read-only"; <code>isActive</code> "isn't registered"). Such a component can be removed, duplicated, copied and undone without losing data. The protocol carries no schema for it, so a client that shows its fields takes them from <code>values</code>. Which plugins a host loads is on <a href="scripting-lua.html#native-plugins">Native plugins</a>. Tests: <code>EditorPluginComponentTest.*</code>.</p>
 
 <h3 id="component-schema">What a type is: ComponentSchema and FieldSchema</h3>
 <pre class="lang-json"><code>{"typeName": "Light", "singleton": false,
@@ -721,6 +723,7 @@ The token is passed in the environment variable named by <code>--token-env</code
 
 <h3 id="play-host">What a play host is</h3>
 <p>A play host is an ordinary <code>N2EditorHost</code> started with <code>--play</code>: it initialises the engine and the project exactly as the edit host does (so <code>res://</code> assets, the project's settings and its input map apply), but instead of the startup scene it loads the snapshot as <strong>a game</strong>, not an edit-mode scene: its components attach (<code>OnAttach</code>, Lua <code>OnAttach</code>) at the first frame, physics steps, scripts run and <code>Application::Quit()</code> ends the host (exit code 0). Its main loop is <code>EditorServer::RunPlayFrame</code> instead of <code>ProcessCommands</code>: one game frame (<a href="application.html#tick"><code>Application::Tick</code></a>), then the client's commands for the rest of a 16 ms budget, 60 times a second. Each frame is measured by the real time since the one before, so a game runs at the same speed whatever the client does, and a client that sends commands as fast as it can doesn't speed the game up or starve it (the CI smoke test checks both).</p>
+<p><strong>Native plugins</strong> <span class="badge">protocol 1.37.0</span>: a launcher whose user allowed the project's <a href="scripting-lua.html#native-plugins">native plugins</a> passes <code>--allow-plugins</code> to the edit host and to every play host; both load them (the edit host calls none of their functions), and each host's <code>GetPlugins</code> says what it left out (<a href="logging-and-editor.html#host-plugins">Native plugins</a>).</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th>Id</th><th>Command</th><th>Request</th><th>Behaviour</th></tr></thead>
