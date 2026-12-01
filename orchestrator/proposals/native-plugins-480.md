@@ -151,7 +151,7 @@ of anything but replicated fields (P6 adds the plugin's own hooks).
 | P4 | native components | save, load, inspect and replicate; a missing plugin loses no data |
 | P5 | Android `.so`, static linking for web and iOS | the sample runs under the web and Android CI jobs |
 | P6 | rollback hooks | a rollback test with a stateful plugin |
-| P7 | plugin components reach objects, transforms and events; Lua reads their fields (proposed: `native-plugins-p7.md`) | see its stages |
+| P7 | plugin components reach objects, transforms and events; Lua reads and writes their fields (approved 2026-11-30: `native-plugins-p7.md`) | see its stages |
 
 P1 ships no way for a game or the editor to load a plugin by itself: the loader is an engine call, used by its tests.
 That keeps the trust rules of section 4 true until P2 and P3 add the callers.
