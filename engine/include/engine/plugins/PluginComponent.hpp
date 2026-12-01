@@ -95,6 +95,8 @@ namespace N2Engine::Plugins
         nlohmann::json _extra = nlohmann::json::object();
 
         void *_instance = nullptr;
+        /// The object's handle in the world table (PluginWorld), made at the first callback
+        n2_object _self = 0;
         State _state = State::NotStarted;
         bool _reportedFailure = false;
         /// What a callback is given, kept between calls so that one allocates nothing
