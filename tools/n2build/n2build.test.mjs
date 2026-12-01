@@ -15,7 +15,7 @@ import {
 import { loadDescriptors, readUserSettings, userSettingsFile, validateDescriptor } from './lib/descriptors.mjs';
 import { androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath, screenOrientation } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
-import { RESERVED_LIBRARY_NAMES, buildPlugins, checkLibrary, debugRuntimeImports, importedDlls, planPlugins, pluginCmake, pluginLibraryName, pluginPlatform, readPluginList } from './lib/plugins.mjs';
+import { RESERVED_LIBRARY_NAMES, ANDROID_PLUGIN_FOLDERS, buildPlugins, checkLibrary, checkLinkedPlugins, debugRuntimeImports, elfMachine, importedDlls, planAndroidPlugins, planPlugins, pluginCmake, pluginLibraryName, pluginMode, pluginPlatform, readPluginList } from './lib/plugins.mjs';
 import {
   ANDROID_FOREGROUNDS, WEB_ICONS, androidIconDir, appliesIcon, centred, decodePng, effectiveIcon, encodeIco, encodePng,
   flattened, iconFile, iconResourcePath, iosIconCatalog, loadIcon, resized, webIconDir, writeAndroidIcon, writeIconResource,
@@ -1759,7 +1759,9 @@ test('planning plugins: a CMakeLists.txt is built, else the prebuilt library of 
   assert.equal(ready.library, path.join(projectDir, 'plugins', 'ready', 'bin', 'linux-x86_64', 'libready.so'));
   assert.throws(() => plan(['absent']), /no plugins\/absent folder/);
   assert.throws(() => plan(['windowsonly']), /no CMakeLists\.txt.*bin\/linux-x86_64\/libwindowsonly\.so/);
-  assert.throws(() => planPlugins({ descriptor: targets.get('web'), names: ['built'] }), /packages no native plugins for the web target/);
+  // A target that links its plugins builds none here
+  assert.deepEqual(planPlugins({ descriptor: targets.get('web'), names: ['built'] }), []);
+  assert.throws(() => planPlugins({ descriptor: descriptor(), names: ['built'] }), /packages no native plugins/);
 });
 
 test('a plugin\'s own CMake build: the target\'s CMake settings, the plugin header, n2build\'s output folder', () => {
@@ -1889,11 +1891,111 @@ test('build: the plugins are in the dry run\'s plan; a target that packages none
   assert.equal(planned.code, 0, planned.result.error);
   assert.ok(planned.lines.some((l) => l.type === 'log' && l.text.startsWith('plugin a: cmake -S ')));
   assert.ok(!fs.existsSync(path.join(good, '.n2')));
-  const web = await run(good, 'web');
-  assert.equal(web.code, 1);
-  assert.match(web.result.error, /packages no native plugins for the web target/);
   assert.match((await run(pluginProject('a'), 'linux')).result.error, /build\.plugins: not an array/);
   assert.match((await run(pluginProject(['gone']), 'linux')).result.error, /no plugins\/gone folder/);
+});
+
+/** The first 20 bytes of a little-endian ELF library for a machine */
+function fakeElf(machine) {
+  const data = Buffer.alloc(64);
+  data.write('\x7fELF', 0, 'latin1');
+  data[4] = 2;
+  data[5] = 1;
+  data.writeUInt16LE(machine, 18);
+  return data;
+}
+
+test('how each target takes plugins: libraries on the desktop, linked on the web and iOS, Android\'s own', () => {
+  for (const [name, mode] of [['windows', 'libraries'], ['linux', 'libraries'], ['macos', 'libraries'], ['web', 'linked'], ['ios', 'linked'], ['android', 'android']]) {
+    assert.equal(pluginMode(targets.get(name)), mode, name);
+  }
+  assert.equal(pluginMode(descriptor()), null, 'a private target without package.plugins takes none');
+  const linked = descriptor({ package: { kind: 'desktop', from: 'bin', plugins: { linked: true } } });
+  assert.equal(pluginMode(linked), 'linked');
+  for (const plugins of [{ linked: false }, { linked: true, system: 'linux' }, { linked: true, arch: 'arm64' }, { linked: 'yes' }]) {
+    assert.throws(() => descriptor({ package: { kind: 'desktop', from: 'bin', plugins } }), /package\.plugins\.linked/, JSON.stringify(plugins));
+  }
+});
+
+test('linked plugins need their sources, and entry functions of their own', () => {
+  const projectDir = pluginProject([], { 'plugins/a-b/CMakeLists.txt': 'x', 'plugins/a_b/CMakeLists.txt': 'x', 'plugins/c/CMakeLists.txt': 'x',
+    'plugins/ready/bin/linux-x86_64/libready.so': 'ready' });
+  const check = (names) => checkLinkedPlugins({ projectDir, descriptor: targets.get('web'), names });
+  check(['a-b', 'c']);
+  assert.throws(() => check(['gone']), /no plugins\/gone folder/);
+  assert.throws(() => check(['c', 'ready']), /'ready' can't be built for the web target.*CMakeLists\.txt/);
+  assert.throws(() => check(['a-b', 'a_b']), /'a-b' and 'a_b' would both have the entry function n2_plugin_init_a_b/);
+});
+
+test('android plugins: built by Gradle from sources, else a prebuilt library of every ABI', () => {
+  const projectDir = pluginProject([], {
+    'plugins/built/CMakeLists.txt': 'x',
+    'plugins/ready/bin/android-x86_64/libready.so': 'placeholder',
+    'plugins/ready/bin/android-arm64/libready.so': 'placeholder',
+    'plugins/log/CMakeLists.txt': 'x',
+  });
+  const x64 = path.join(projectDir, 'plugins', 'ready', 'bin', 'android-x86_64', 'libready.so');
+  const arm = path.join(projectDir, 'plugins', 'ready', 'bin', 'android-arm64', 'libready.so');
+  fs.writeFileSync(x64, fakeElf(62));
+  fs.writeFileSync(arm, fakeElf(183));
+  assert.equal(elfMachine(x64), 62);
+  const plan = (names, abis = ['arm64-v8a', 'x86_64']) => planAndroidPlugins({ projectDir, names, abis });
+  assert.deepEqual(plan(['built', 'ready']), [
+    { name: 'built', kind: 'build', libraries: [] },
+    { name: 'ready', kind: 'prebuilt', libraries: [{ abi: 'arm64-v8a', file: 'libready.so', source: arm }, { abi: 'x86_64', file: 'libready.so', source: x64 }] },
+  ]);
+  assert.deepEqual(Object.values(ANDROID_PLUGIN_FOLDERS), ['android-arm64', 'android-arm', 'android-x86_64', 'android-x86']);
+  assert.throws(() => plan(['ready'], ['x86']), /bin\/android-x86\/libready\.so \(for x86\)/);
+  fs.writeFileSync(arm, fakeElf(62));
+  assert.throws(() => plan(['ready']), /bin\/android-arm64\/libready\.so is not a library for arm64-v8a/);
+  fs.writeFileSync(arm, 'text');
+  assert.throws(() => plan(['ready']), /is not a library for arm64-v8a/);
+  assert.throws(() => plan(['absent']), /no plugins\/absent folder/);
+  assert.throws(() => plan(['log']), /liblog\.so is the name of a library/);
+});
+
+test('the android plan with plugins: Gradle is given their names and libraries, and the list is part of the tree', () => {
+  const projectDir = pluginProject([], { 'plugins/built/CMakeLists.txt': 'x', 'plugins/two-b/CMakeLists.txt': 'x', 'plugins/ready/bin/android-x86_64/libready.so': 'x' });
+  fs.writeFileSync(path.join(projectDir, 'plugins', 'ready', 'bin', 'android-x86_64', 'libready.so'), fakeElf(62));
+  const buildRoot = tmp('n2build-android-plugins-');
+  const planned = (pluginNames) => planAndroid({ engineRoot: ENGINE_ROOT, projectDir, descriptor: androidDescriptor(), config: 'debug', modules: undefined,
+    buildRoot, gameName: 'Plug', settings: { abis: ['x86_64'] }, info: {}, cmakeDir: null, pluginNames });
+  const none = planned([]);
+  assert.ok(!none.gradleArgs.some((a) => a.startsWith('-Pn2.plugin')), 'a game without plugins is built as before');
+  assert.equal(none.pluginLibsDir, null);
+  const all = planned(['built', 'two-b', 'ready']);
+  assert.ok(all.gradleArgs.includes('-Pn2.plugins=built,two-b'), all.gradleArgs.join(' '));
+  assert.ok(all.gradleArgs.includes(`-Pn2.pluginLibsDir=${path.join(all.treeDir, 'jniLibs')}`));
+  assert.notEqual(all.treeDir, none.treeDir);
+  assert.notEqual(planned(['built']).treeDir, all.treeDir);
+  // The libraries go where Gradle takes them, and one of an earlier build goes away
+  const tree = { ...all, template: tmp('n2build-template-') };
+  write(path.join(all.pluginLibsDir, 'x86_64', 'libstale.so'), 'x');
+  prepareGradleTree(tree);
+  assert.deepEqual(fs.readdirSync(path.join(all.pluginLibsDir, 'x86_64')), ['libready.so']);
+  const prebuiltOnly = planned(['ready']);
+  assert.ok(!prebuiltOnly.gradleArgs.some((a) => a.startsWith('-Pn2.plugins=')));
+});
+
+test('build: the web and iOS link plugins and Android builds them; each says so in the dry run, or why it can\'t', async () => {
+  const run = async (projectDir, target, ctx) => {
+    const { reporter, lines } = capture();
+    const code = await main(['build', '--target', target, '--project', projectDir, '--dry-run', '--json'], { ctx, reporter });
+    return { code, lines, result: lines.at(-1) };
+  };
+  const said = (result, text) => result.lines.some((l) => l.type === 'log' && l.text.includes(text));
+  const good = pluginProject(['a'], { 'plugins/a/CMakeLists.txt': 'x' });
+  const prebuilt = pluginProject(['w'], { 'plugins/w/bin/linux-x86_64/libw.so': 'x' });
+  // The web's toolchains are not looked for here: a dry run goes on without them and still plans
+  const web = await run(good, 'web', fakeProbe({ files: [], env: { HOME: tmp('n2build-home-') }, commands: {} }));
+  assert.ok(said(web, 'plugin a: linked into the player from plugins/a'), JSON.stringify(web.result));
+  assert.match((await run(prebuilt, 'web', fakeProbe({ files: [], env: { HOME: tmp('n2build-home-') }, commands: {} }))).result.error,
+    /'w' can't be built for the web target/);
+  const android = await run(good, 'android', androidProbe());
+  assert.equal(android.code, 0, android.result.error);
+  assert.ok(said(android, 'plugin a: built by Gradle from plugins/a'));
+  assert.ok(said(android, '-Pn2.plugins=a'));
+  assert.match((await run(prebuilt, 'android', androidProbe())).result.error, /no prebuilt library plugins\/w\/bin\/android-arm64\/libw\.so/);
 });
 
 test('build and run: a project that lists plugins needs --allow-plugins, before anything is checked or run', async () => {

@@ -1,10 +1,16 @@
-// Native plugins (docs/scripting-lua.html#native-plugins-packaging): the libraries a project's "build.plugins" lists,
-// built or taken from the project for the target and handed to the package.
+// Native plugins (docs/scripting-lua.html#native-plugins-packaging): the plugins a project's "build.plugins" lists, and
+// how each target takes them (pluginMode):
+//   libraries   a desktop package: built or taken from the project here, and put beside the player
+//   linked      the web, iOS, and a private target with package.plugins.linked: compiled into the player by its own CMake
+//               build (cmake/N2EnginePlugins.cmake), so only their sources are checked here
+//   android     built per ABI by Gradle's CMake step, or prebuilt libraries Gradle packages
 //
 //   readPluginList      the list, by the engine's rules (engine/src/plugins/ProjectPlugins.cpp ReadProjectPluginList)
 //   pluginPlatform      the system and architecture a target's libraries are for (target.json package.plugins)
 //   planPlugins         per plugin: its own CMake build, or the prebuilt library in plugins/<name>/bin/<system>-<arch>/
 //   buildPlugins        runs those builds and checks every library
+//   checkLinkedPlugins  the sources a target that links plugins needs
+//   planAndroidPlugins  per plugin and ABI: built by Gradle, or the prebuilt library
 //   debugRuntimeImports what a Windows library takes from the MSVC debug runtime
 import fs from 'node:fs';
 import path from 'node:path';
@@ -75,6 +81,14 @@ export function pluginPlatform(descriptor, hostArch = process.arch) {
   return { system: settings.system, folder: `${settings.system}-${arch}` };
 }
 
+/** How the target takes plugins: 'libraries', 'linked', 'android', or null when it takes none */
+export function pluginMode(descriptor) {
+  const { kind, plugins } = descriptor.package;
+  if (kind === 'web' || kind === 'ios' || plugins?.linked) return 'linked';
+  if (kind === 'android') return 'android';
+  return plugins ? 'libraries' : null;
+}
+
 /** pluginPlatform for a build that has plugins to package: a BuildError when the target packages none */
 export function requirePluginPlatform(descriptor, names, hostArch) {
   const platform = pluginPlatform(descriptor, hostArch);
@@ -122,17 +136,91 @@ export function pluginCmake({ engineRoot, descriptor, platform, sourceDir, build
   return { configureArgs, buildArgs };
 }
 
+/** plugins/<name> of the project; a BuildError when the project has none */
+function pluginFolder(projectDir, name) {
+  const folder = path.join(projectDir, 'plugins', name);
+  if (!fs.existsSync(folder)) throw new BuildError(`build.plugins lists '${name}', but the project has no plugins/${name} folder`);
+  return folder;
+}
+
 /**
- * What to do for each listed plugin, decided before anything compiles: a folder with a CMakeLists.txt is built (what is
- * in its bin/ is not used), else the library in its bin/<system>-<arch>/ is taken. A plugin with neither fails.
+ * The plugins of a target that links them into its player: each needs its sources, and no two the same entry function
+ * (n2_plugin_init_<name>, where a '-' in the name is '_'). The player's CMake build compiles them
+ */
+export function checkLinkedPlugins({ projectDir, descriptor, names }) {
+  const symbols = new Map();
+  for (const name of names) {
+    if (!fs.existsSync(path.join(pluginFolder(projectDir, name), 'CMakeLists.txt'))) {
+      throw new BuildError(`The plugin '${name}' can't be built for the ${descriptor.name} target, which links plugins into the player: `
+        + `it needs plugins/${name}/CMakeLists.txt and its sources (a prebuilt library in bin/ is not used)`);
+    }
+    const symbol = name.replaceAll('-', '_');
+    if (symbols.has(symbol)) {
+      throw new BuildError(`build.plugins: '${symbols.get(symbol)}' and '${name}' would both have the entry function n2_plugin_init_${symbol}, `
+        + `and the ${descriptor.name} target links them into one program: rename one`);
+    }
+    symbols.set(symbol, name);
+  }
+}
+
+/** The folder of plugins/<name>/bin/ holding each Android ABI's library (the engine's PluginPlatformFolder in that build) */
+export const ANDROID_PLUGIN_FOLDERS = { 'arm64-v8a': 'android-arm64', 'armeabi-v7a': 'android-arm', x86_64: 'android-x86_64', x86: 'android-x86' };
+// The ELF machine of each ABI's libraries
+const ANDROID_MACHINES = { 'arm64-v8a': 183, 'armeabi-v7a': 40, x86_64: 62, x86: 3 };
+// lib<name>.so of one of these is a library the app or the system has (cmake/N2EnginePlugins.cmake refuses them too)
+const ANDROID_TAKEN_NAMES = ['n2game', 'openal', 'c', 'm', 'dl', 'log', 'android', 'z'];
+
+/** The machine a little-endian ELF file is for; null when the file is not one */
+export function elfMachine(file) {
+  const header = Buffer.alloc(20);
+  const handle = fs.openSync(file, 'r');
+  try {
+    if (fs.readSync(handle, header, 0, header.length, 0) < header.length) return null;
+  } finally {
+    fs.closeSync(handle);
+  }
+  if (header.toString('latin1', 0, 4) !== '\x7fELF' || header[5] !== 1) return null;
+  return header.readUInt16LE(18);
+}
+
+/**
+ * What an Android build does for each listed plugin: one with a CMakeLists.txt is built by Gradle's CMake step, for every
+ * ABI (what is in its bin/ is not used); another must bring plugins/<name>/bin/<folder>/lib<name>.so for each ABI.
+ * @returns {{name: string, kind: 'build'|'prebuilt', libraries: {abi: string, file: string, source: string}[]}[]}
+ */
+export function planAndroidPlugins({ projectDir, names, abis }) {
+  return names.map((name) => {
+    if (ANDROID_TAKEN_NAMES.includes(name.toLowerCase())) {
+      throw new BuildError(`The plugin '${name}' can't be packaged for the android target: lib${name}.so is the name of a library the app or the system has; rename it`);
+    }
+    const folder = pluginFolder(projectDir, name);
+    if (fs.existsSync(path.join(folder, 'CMakeLists.txt'))) return { name, kind: 'build', libraries: [] };
+    const libraries = abis.map((abi) => {
+      const file = pluginLibraryName('android', name);
+      const relative = `plugins/${name}/bin/${ANDROID_PLUGIN_FOLDERS[abi]}/${file}`;
+      const source = path.join(folder, 'bin', ANDROID_PLUGIN_FOLDERS[abi], file);
+      if (!fs.existsSync(source) || !fs.statSync(source).isFile()) {
+        throw new BuildError(`The plugin '${name}' can't be built for the android target: plugins/${name} has no CMakeLists.txt, `
+          + `and there is no prebuilt library ${relative} (for ${abi})`);
+      }
+      if (elfMachine(source) !== ANDROID_MACHINES[abi]) throw new BuildError(`The plugin '${name}': ${relative} is not a library for ${abi}`);
+      return { abi, file, source };
+    });
+    return { name, kind: 'prebuilt', libraries };
+  });
+}
+
+/**
+ * What to do for each listed plugin of a desktop package, decided before anything compiles: a folder with a
+ * CMakeLists.txt is built (what is in its bin/ is not used), else the library in its bin/<system>-<arch>/ is taken. A
+ * plugin with neither fails. A target that links its plugins has nothing to do here: an empty list.
  * @returns {{name: string, file: string, library: string, kind: 'build'|'prebuilt'}[]} library: where the file will be
  */
 export function planPlugins({ engineRoot, projectDir, descriptor, names, config, options, treeDir, toolchainFile = null, jobs, hostArch }) {
-  if (names.length === 0) return [];
+  if (names.length === 0 || pluginMode(descriptor) === 'linked') return [];
   const platform = requirePluginPlatform(descriptor, names, hostArch);
   return names.map((name) => {
-    const sourceDir = path.join(projectDir, 'plugins', name);
-    if (!fs.existsSync(sourceDir)) throw new BuildError(`build.plugins lists '${name}', but the project has no plugins/${name} folder`);
+    const sourceDir = pluginFolder(projectDir, name);
     const file = pluginLibraryName(platform.system, name);
     if (fs.existsSync(path.join(sourceDir, 'CMakeLists.txt'))) {
       const buildDir = path.join(treeDir, 'n2plugins', name);

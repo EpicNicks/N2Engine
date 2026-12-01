@@ -41,3 +41,6 @@ set_target_properties(n2androidplayer n2game PROPERTIES
 target_link_options(n2game PRIVATE "-u" "Java_com_google_androidgamesdk_GameActivity_initializeNativeCode")
 # The module check against what the game uses, as the desktop player does on link
 n2_check_project_modules(n2game)
+# The game's native plugins (build.plugins) as libraries for this ABI, which the player loads from the app's native
+# library folder (cmake/N2EnginePlugins.cmake). Gradle builds and packages them because it names them as targets
+n2_add_project_plugin_libraries("${N2ENGINE_PROJECT}")
