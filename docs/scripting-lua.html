@@ -604,7 +604,7 @@ end
 <p class="src">Source: <code>engine/src/scripting/bindings/LuaSaveDataBindings.cpp</code> (<code>BindSaveData</code>, <code>JsonToLua</code>); <code>engine/src/scripting/LuaJson.cpp</code> (<code>LuaToJson</code>); limits <code>SaveDataMaxNameLength</code>, <code>SaveDataMaxBytes</code>, <code>JsonMaxDepth</code> in <code>LuaBindings.hpp</code>; tests: <code>LuaSaveDataTest.*</code> (<code>tests/engine/scripting/LuaSaveDataTests.cpp</code>)</p>
 
 <h2 id="native-plugins">Native plugins and <code>Buffer</code> <span class="badge">issue #480</span></h2>
-<p>A native plugin is a shared library of kernels that a script calls, built without the engine: it needs one C header, <code>plugins/include/n2plugin.h</code>, and links nothing of the engine. <strong>Stage 1 of the design</strong> (<code>orchestrator/proposals/native-plugins-480.md</code>) is built: the header, the loader, the Lua functions and a sample (<code>samples/native-plugin</code>). <strong>No player and no editor host loads a plugin yet</strong>: only C++ that calls <code>Plugins::PluginRegistry::Instance().Load(absolutePath)</code> (or <code>Register</code> for an entry function linked into the program) loads one. A project setting, packaging and an opt-in for the editor host are later stages.</p>
+<p>A native plugin is a shared library of kernels that a script calls, built without the engine: it needs one C header, <code>plugins/include/n2plugin.h</code>, and links nothing of the engine. Of the design (<code>orchestrator/proposals/native-plugins-480.md</code>), stages 1 and 2 are built: the header, the loader, the Lua functions, a sample (<code>samples/native-plugin</code>), a project&rsquo;s list of plugins, and their loading and packaging for desktop games. <strong>Who loads one:</strong> the desktop player loads the plugins its project <a href="#native-plugins-project">lists</a>. The editor host loads none, and neither do the Android, web and iOS players (later stages). C++ in a program of your own can call <code>Plugins::PluginRegistry::Instance().Load(absolutePath)</code> (or <code>Register</code> for an entry function linked into the program).</p>
 <div class="callout warning"><p class="callout-title">A plugin is native code</p><p>It runs with the process&rsquo;s full rights, outside the Lua sandbox, and a call into it costs one instruction of the script&rsquo;s budget however long it runs, so a plugin can hang a frame. Load only libraries you trust. Its state is not part of rollback snapshots or state hashes.</p></div>
 <h3 id="native-plugins-lua">From Lua</h3>
 <pre class="lang-lua"><code>local sample = Plugins.Get("n2sample")     -- nil when it is not loaded
@@ -642,6 +642,45 @@ N2_PLUGIN_ENTRY(mine)
 <li>The rules of the boundary are in the header: each side frees what it allocated, pointers live for the call, no C++ exception or <code>longjmp</code> leaves a function, the host calls on its main thread.</li>
 <li>The host log function writes <code>Plugin &lt;name&gt;: &lt;text&gt;</code> at info, warning or error level.</li>
 </ul>
+<h3 id="native-plugins-project">In a project <span class="badge">stage 2</span></h3>
+<p>A plugin lives in the project&rsquo;s <code>plugins/&lt;name&gt;/</code> folder, and <code>project.n2proj</code> lists the ones the game uses:</p>
+<pre class="lang-json"><code>"build": {
+  "plugins": ["n2sample"]
+}</code></pre>
+<pre class="lang-text"><code>&lt;project&gt;/plugins/n2sample/
+  CMakeLists.txt, sources              built by n2build for the game's package
+  bin/linux-x86_64/libn2sample.so      a built library: windows-x86_64/n2sample.dll, linux-arm64/..., macos-arm64/libn2sample.so</code></pre>
+<ul>
+<li>A name is letters, digits, <code>-</code> and <code>_</code>, at most 64; a project lists at most 64, none twice (compared without case). <code>n2build</code> also refuses a Windows device name (<code>CON</code>, <code>NUL</code>, <code>COM1</code>, ...) and the name of a system or engine library (<code>version</code>, <code>winmm</code>, <code>openal32</code>, ...), whose file the plugin&rsquo;s library would shadow beside the game (the list: <code>tools/n2build/lib/plugins.mjs</code>). The plugin must call itself by the name it is listed under, and its library is <code>&lt;name&gt;.dll</code> on Windows and <code>lib&lt;name&gt;.so</code> elsewhere.</li>
+<li>The player loads them in the list&rsquo;s order, after the project&rsquo;s settings apply and before its startup scene or <code>assets/scene.lua</code> runs. A project without the key loads nothing and logs nothing.</li>
+<li>A plugin that can&rsquo;t be loaded is logged as an error, <code>The native plugin '&lt;name&gt;' is not loaded: &lt;reason&gt;</code>, and the game goes on without it: <code>Plugins.Get</code> gives nil. A list that can&rsquo;t be read (not an array, a bad or repeated name) is one error, <code>No native plugin is loaded: build.plugins: ...</code>.</li>
+</ul>
+<h3 id="native-plugins-folders">Where the player looks</h3>
+<div class="table-wrap">
+<table>
+<thead><tr><th>The game</th><th>The library is</th></tr></thead>
+<tbody>
+<tr><td>Packaged: a pack (<code>game.n2pack</code>, or one named on the command line), or the folder <code>game/</code> beside the executable</td><td>Beside the executable, and nowhere else: never inside the pack or the game folder. When the system does not say where the executable is, none is loaded and each is logged as not loaded; the default <code>game/</code> folder, then found from the command the player was started with, still counts as packaged. One case is not recognised: when that command does not locate the executable either (a bare name found on the <code>PATH</code>), a package&rsquo;s <code>game/</code> folder named by hand is taken for a project folder</td></tr>
+<tr><td>Any other folder, given to the player</td><td><code>&lt;project&gt;/plugins/&lt;name&gt;/bin/&lt;system&gt;-&lt;arch&gt;/</code>. A library beside the executable is not looked at</td></tr>
+</tbody>
+</table>
+</div>
+<p>A library is loaded by an absolute path in one of these real folders, never through a <code>res://</code> or <code>user://</code> path, a mounted pack or the system&rsquo;s library search path.</p>
+<p>To run a project that is not packaged, build each plugin into its <code>bin</code> folder yourself (n2build does not write into the project). For the sample, copied to <code>plugins/n2sample</code>, on Linux (on Windows run it from a Visual Studio x64 prompt with <code>-G Ninja</code> and the <code>windows-x86_64</code> folder):</p>
+<pre class="lang-shell"><code>cmake -S plugins/n2sample -B build-n2sample -DCMAKE_BUILD_TYPE=Release \
+  -DN2_PLUGIN_INCLUDE_DIR=/path/to/engine/plugins/include \
+  -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PWD/plugins/n2sample/bin/linux-x86_64"
+cmake --build build-n2sample</code></pre>
+<h3 id="native-plugins-packaging">Building and packaging <span class="badge">stage 2</span></h3>
+<p><code>n2build build</code> for <code>windows</code>, <code>linux</code> or <code>macos</code> (<a href="build-targets.html">Build targets</a>) takes each listed plugin before it compiles the engine, and puts its library beside the packaged executable:</p>
+<ul>
+<li><strong>With a <code>CMakeLists.txt</code></strong>, the plugin is built with its own CMake build, in the target&rsquo;s build tree (<code>n2plugins/&lt;name&gt;</code>). What is in its <code>bin</code> folder is then not used. The build gets the target&rsquo;s <code>CMAKE_*</code> options (compiler, configuration, architectures) and toolchain file, <code>N2_PLUGIN_INCLUDE_DIR</code> (the folder holding <code>n2plugin.h</code>) and an output folder. The <code>CMakeLists.txt</code> must make a library named after the plugin (<code>add_library(&lt;name&gt; MODULE ...)</code>) and leave the output folder alone.</li>
+<li><strong>Without one</strong>, the prebuilt library <code>plugins/&lt;name&gt;/bin/&lt;system&gt;-&lt;arch&gt;/</code> of the target is taken.</li>
+<li><strong>The package</strong> holds the library beside the executable and, in <code>n2player-files.txt</code>, the list of its player files (the executable, the runtime files shipped and the plugins&rsquo; libraries); a package without plugins has no such file. Only that one library per plugin is copied: link what it depends on into it. The <code>plugins</code> folder is never part of the game&rsquo;s files.</li>
+<li><strong>The build fails</strong> when a listed plugin has no folder, has neither a <code>CMakeLists.txt</code> nor a library for the target, does not build, makes no library of that name, or would be packaged under the name of another file of the package (compared without case, for example <code>OpenAL32.dll</code>); and when the target packages no plugins (<code>web</code>, <code>android</code>, <code>ios</code>, or a private target without <a href="build-targets.html#descriptors"><code>package.plugins</code></a>).</li>
+<li><strong>Windows runtime:</strong> plugins are built with the release runtime linked in, as the player is (<code>CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded</code>; a debug package builds them <code>RelWithDebInfo</code>). A library that imports a debug runtime DLL (<code>ucrtbased.dll</code>, <code>vcruntime140d.dll</code>, ...) loads in a player you run yourself but is not packaged. A debug runtime linked statically (<code>/MTd</code>) imports none and is not detected. A library that uses the DLL runtime (<code>/MD</code>: it imports <code>vcruntime140.dll</code>, <code>msvcp140.dll</code>, ...) is packaged with a warning: those DLLs are not in the package, so the player&rsquo;s machine needs the Visual C++ redistributable.</li>
+</ul>
+<div class="callout warning"><p class="callout-title">Building runs the project&rsquo;s code</p><p>A plugin&rsquo;s <code>CMakeLists.txt</code> can run any command on the machine that builds it, and its library runs with the game&rsquo;s full rights. Build only projects you trust. So <code>n2build build</code> and <code>n2build run</code> refuse a project that lists plugins unless given <code>--allow-plugins</code>, and the editor passes it only after asking you whether you trust the project.</p></div>
 <h3 id="native-plugins-loading">Loading</h3>
 <ul>
 <li><code>Load</code> takes only an absolute path of an existing file. On Windows its dependencies are searched in its own folder and the system&rsquo;s default folders (<code>LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS</code>); elsewhere it is <code>dlopen</code> with <code>RTLD_NOW | RTLD_LOCAL</code>. The web and iOS load no libraries; <code>Register</code> works everywhere.</li>
@@ -649,7 +688,7 @@ N2_PLUGIN_ENTRY(mine)
 <li>A loaded plugin is never unloaded; a changed library needs a restart.</li>
 </ul>
 <p id="native-plugins-bench"><strong>The bench in CI.</strong> <code>NativePluginTest.BenchSumOfSquares</code> sums the squares of 100,000 numbers three ways: a Lua loop over a table, a Lua loop over a <code>Buffer</code> (a <code>Get</code> call per element, so slower than the table), and the sample plugin over the same buffer. The step <code>Native plugin bench numbers</code> of the <code>linux (Release, x86_64, Clang)</code> job puts the medians in the job summary. A <code>Buffer</code> is for handing data to native code, not for faster Lua loops.</p>
-<p class="src">Source: <code>plugins/include/n2plugin.h</code>; <code>engine/src/plugins/PluginRegistry.cpp</code>; <code>engine/src/scripting/bindings/LuaPluginBindings.cpp</code> (<code>BindPlugins</code>); tests: <code>NativePluginTest.*</code> (<code>tests/engine/scripting/NativePluginTests.cpp</code>).</p>
+<p class="src">Source: <code>plugins/include/n2plugin.h</code>; <code>engine/src/plugins/PluginRegistry.cpp</code>; <code>engine/src/plugins/ProjectPlugins.cpp</code> (<code>ReadProjectPluginList</code>, <code>LoadGamePlugins</code>); <code>players/desktop/src/PlayerOptions.cpp</code> (<code>ResolvePluginFolders</code>); <code>engine/src/scripting/bindings/LuaPluginBindings.cpp</code> (<code>BindPlugins</code>); <code>tools/n2build/lib/plugins.mjs</code>; tests: <code>NativePluginTest.*</code>, <code>ProjectPluginsTest.*</code>, <code>PlayerOptionsTest.*</code>, <code>tools/n2build/n2build.test.mjs</code> and the <a href="testing.html#ci-native-plugins">packaged game check</a>.</p>
 
 <h2 id="modules">Modules and <code>require</code></h2>
 <p><code>Initialize</code> replaces the global <code>require</code> with an engine version:</p>

@@ -9,6 +9,9 @@
 //                                         [--device SERIAL] [--seconds N]
 //   node tools/n2build/n2build.mjs cook   --target <name> --project DIR [--out FILE] [--pack zip|stored|7z]
 //
+// --allow-plugins (build, run): needed for a project that lists native plugins (build.plugins), whose code runs when they
+// are built and when the game runs (requirePluginConsent). The editor passes it only after the user said they trust the project.
+//
 // --pack (build, cook): how the game's files are packaged (docs/packs.html): zip, stored (an uncompressed zip), 7z
 // (non-solid, through 7-Zip) or folder (the project folder as it is). Default: the target's build.targets pack, else the
 // descriptor's package.pack, else zip for desktop and stored for the web.
@@ -27,7 +30,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   archivePackage, checkPhysics, engineRevision, needsConfigure, packageDesktop, packageWeb, packBeforeConfigure, packPath, planBuild, safeName,
-  preparePackageDir, readMarker, readProject, recordConfigure, resolvePackFormat, runProcess, writeMarker,
+  preparePackageDir, privatePath, readMarker, readProject, recordConfigure, resolvePackFormat, runProcess, writeMarker,
 } from './lib/build.mjs';
 import { findAdb, parseDevices, pickDevice, runOnDevice, streamLines } from './lib/adb.mjs';
 import { captureProcess, iosConfigureArgs, iosSettings, packageIos, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
@@ -36,6 +39,7 @@ import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepare
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
 import { PACK_EXTENSION, cookPack, findSevenZip } from './lib/cook.mjs';
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
+import { buildPlugins, planPlugins, readPluginList, requirePluginPlatform } from './lib/plugins.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
 import { findTool } from '../n2shader/lib/tools.mjs';
 import { PACK_KINDS } from './lib/descriptors.mjs';
@@ -50,7 +54,7 @@ export const ENGINE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.u
 const COMMANDS = ['list', 'doctor', 'build', 'run', 'cook', 'apple-workflow'];
 const VALUE_OPTIONS = new Set(['--target', '--project', '--config', '--out', '--build-dir', '--archive', '--jobs', '--frames', '--port', '--targets-dir', '--pack',
   '--signing', '--device', '--seconds']);
-const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources']);
+const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins']);
 
 export const USAGE = `Usage: n2build <command> [options]
   list                         the targets, and which build on this machine
@@ -59,6 +63,8 @@ export const USAGE = `Usage: n2build <command> [options]
          [--archive zip|7z] [--jobs N] [--dry-run]
   run    --target T --project DIR [--config debug|release] [--no-build] [--frames N] [--port N]
          [--device SERIAL] [--seconds N]   (android: the device, and how long to follow the game's log)
+         build and run take --allow-plugins for a project that lists native plugins (build.plugins): their
+         code runs when they are built (CMake) and when the game runs. Give it only for projects you trust
   cook   --target T --project DIR [--out FILE] [--pack zip|stored|7z] [--strip-shader-sources]
   apple-workflow --project DIR   writes .github/workflows/n2build-apple.yml into the game's repository (iOS and
          macOS build there when this machine is not a Mac; docs/apple.html#remote)
@@ -114,6 +120,8 @@ export function parseArguments(argv) {
   if (options.archive !== undefined && !['zip', '7z'].includes(options.archive)) throw new UsageError('--archive must be zip or 7z');
   if (options.pack !== undefined && !PACK_KINDS.includes(options.pack)) throw new UsageError(`--pack must be one of ${PACK_KINDS.join(', ')}`);
   if (command === 'cook' && options.pack === 'folder') throw new UsageError('cook makes a pack: --pack zip, stored or 7z');
+  // run has no dry run: it would start the game, and a dry run is let through without --allow-plugins
+  if (command === 'run' && options.dryRun) throw new UsageError('run takes no --dry-run, since it starts the game: build --dry-run prints what a build would do');
   if (command !== 'list' && command !== 'apple-workflow' && !options.target) throw new UsageError(`${command} needs --target`);
   if ((command === 'build' || command === 'run' || command === 'cook' || command === 'apple-workflow') && !options.project) throw new UsageError(`${command} needs --project`);
   return { command, options };
@@ -121,6 +129,26 @@ export function parseArguments(argv) {
 
 function camel(flag) {
   return flag.replace(/^--/, '').replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+}
+
+/** The project's build.plugins; a list the player could not read fails the build */
+function pluginList(project) {
+  try {
+    return readPluginList(project.project);
+  } catch (error) {
+    throw new BuildError(`${project.file}: ${error.message}`);
+  }
+}
+
+/**
+ * A project that lists native plugins is built and run only with --allow-plugins: a plugin's CMakeLists.txt runs commands
+ * when it is built and its library runs in the game, both with the user's rights. A dry run runs nothing, so it needs none
+ */
+export function requirePluginConsent(names, options) {
+  if (names.length === 0 || options.allowPlugins || options.dryRun) return;
+  throw new BuildError(`This project lists native plugins (build.plugins: ${names.join(', ')}). Their code runs on this machine: `
+    + 'CMake runs their CMakeLists.txt when they are built, and their libraries run inside the game. Build and run only projects '
+    + 'you trust, and then pass --allow-plugins (docs/scripting-lua.html#native-plugins-packaging).');
 }
 
 /** The configuration to build: --config, else the target's settings in the project, else release */
@@ -192,6 +220,11 @@ async function build(descriptor, options, ctx, reporter) {
   if (project.settings.enabled === false) {
     reporter.warning(`The ${descriptor.name} target is turned off in this project (build.targets.${descriptor.name}.enabled); building it anyway`);
   }
+  // The project's native plugins (docs/scripting-lua.html#native-plugins-packaging). A target that packages none refuses
+  // the list here, before it builds anything, here or in GitHub Actions
+  const pluginNames = pluginList(project);
+  if (pluginNames.length) requirePluginPlatform(descriptor, pluginNames);
+  requirePluginConsent(pluginNames, options);
   const physicsProblem = checkPhysics(project.modules, descriptor);
   const toolchains = checkedToolchains(descriptor, ctx);
   const report = doctorReport(descriptor, toolchains, ctx.platform, physicsProblem);
@@ -242,6 +275,8 @@ async function build(descriptor, options, ctx, reporter) {
     plan = planBuild({ ...planOptions, extraConfigureArgs: iosConfigureArgs({ settings: project.settings, gameName: project.name, packFile: treeForPack(plan) }) });
   }
   const gamePack = packFormat === 'folder' ? null : packPath({ descriptor, packageDir: plan.packageDir, treeDir: plan.treeDir });
+  const plugins = planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor, names: pluginNames, config, options: plan.options, treeDir: plan.treeDir,
+    toolchainFile: descriptor.cmake.toolchainFile ? privatePath(descriptor, descriptor.cmake.toolchainFile) : null, jobs: planOptions.jobs });
   if (options.dryRun) {
     reporter.step('plan', `Plan for ${descriptor.name} (${config})`);
     reporter.log('stdout', `build tree: ${plan.treeDir}`);
@@ -249,10 +284,15 @@ async function build(descriptor, options, ctx, reporter) {
     reporter.log('stdout', `cmake ${plan.buildArgs.join(' ')}`);
     reporter.log('stdout', `package: ${plan.packageDir}`);
     reporter.log('stdout', `game: ${gamePack ? `${packFormat} pack ${gamePack}` : 'the project folder, copied'}`);
+    for (const plugin of plugins) {
+      reporter.log('stdout', plugin.kind === 'build' ? `plugin ${plugin.name}: cmake ${plugin.configureArgs.join(' ')}` : `plugin ${plugin.name}: prebuilt ${plugin.library}`);
+    }
     return { ok: report.ok, dryRun: true, output: plan.packageDir, treeDir: plan.treeDir, ...(report.ok ? {} : { error: 'Not ready (see the doctor report)' }) };
   }
 
   const cmake = findOnPath('cmake', toolchains.env, ctx) ?? 'cmake';
+  // Before the engine: a plugin that can't be built fails the build while that is cheap
+  const pluginLibraries = await buildPlugins({ plans: plugins, cmake, env: toolchains.env, reporter });
   // The web package preloads the pack (N2ENGINE_WEB_PACK) and the iOS app bundles it, so it is cooked before CMake runs
   if (packBeforeConfigure(descriptor) && gamePack) {
     await prepareShaderTools({ descriptor, projectDir, env: toolchains.env, reporter });
@@ -281,6 +321,7 @@ async function build(descriptor, options, ctx, reporter) {
     ? packageDesktop({ treeDir: plan.treeDir, descriptor, projectDir, packageDir: plan.packageDir, gameName: project.name, platform: ctx.platform,
       pack: { format: packFormat, sevenZip, env: toolchains.env, ...shaderOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) },
       physicsGpu: project.project.settings?.physics?.gpu,
+      plugins: pluginLibraries,
       onLeftOut: (left) => reporter.log('stdout', `Not packaged: ${left.join(', ')} (the project's physics.gpu is off; set it to on or auto for GPU physics)`) })
     : descriptor.package.kind === 'ios'
       ? packageIos({ treeDir: plan.treeDir, config, packageDir: plan.packageDir, gameName: project.name })
@@ -443,6 +484,8 @@ async function run(descriptor, options, ctx, reporter) {
   if (options.noBuild) {
     const projectDir = path.resolve(options.project);
     const project = readProject(projectDir, descriptor.name);
+    // The package's plugins run with the game
+    requirePluginConsent(pluginList(project), options);
     const toolchains = { present: new Set(descriptor.toolchains.optional) };
     packageDir = options.out ? path.resolve(options.out) : planBuild({
       engineRoot: ENGINE_ROOT, projectDir, descriptor, config: resolveConfig(options, project.settings), modules: project.modules,

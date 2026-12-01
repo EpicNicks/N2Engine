@@ -24,6 +24,6 @@
       }
     }
   },
-  "package": { "kind": "desktop", "from": "bin", "fileList": "n2player-files.txt" },
+  "package": { "kind": "desktop", "from": "bin", "fileList": "n2player-files.txt", "plugins": { "system": "linux" } },
   "run": { "kind": "executable" }
 }
