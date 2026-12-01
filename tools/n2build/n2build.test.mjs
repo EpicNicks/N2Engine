@@ -15,7 +15,7 @@ import {
 import { loadDescriptors, readUserSettings, userSettingsFile, validateDescriptor } from './lib/descriptors.mjs';
 import { androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath, screenOrientation } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
-import { RESERVED_LIBRARY_NAMES, ANDROID_PLUGIN_FOLDERS, buildPlugins, checkLibrary, checkLinkedPlugins, debugRuntimeImports, elfMachine, importedDlls, planAndroidPlugins, planPlugins, pluginCmake, pluginLibraryName, pluginMode, pluginPlatform, readPluginList } from './lib/plugins.mjs';
+import { RESERVED_LIBRARY_NAMES, ANDROID_PLUGIN_FOLDERS, buildPlugins, checkLibrary, checkLinkedPlugins, debugRuntimeImports, elfMachine, importedDlls, installPlugin, planAndroidPlugins, planPlugins, pluginCmake, pluginLibraryName, pluginMode, pluginPlatform, readPluginList } from './lib/plugins.mjs';
 import {
   ANDROID_FOREGROUNDS, WEB_ICONS, androidIconDir, appliesIcon, centred, decodePng, effectiveIcon, encodeIco, encodePng,
   flattened, iconFile, iconResourcePath, iosIconCatalog, loadIcon, resized, webIconDir, writeAndroidIcon, writeIconResource,
@@ -1878,6 +1878,63 @@ test('every target asks before plugin code can run: the web, Android, and an iOS
   }
   assert.deepEqual(gh, [], 'nothing was asked of GitHub');
   assert.ok(!fs.existsSync(path.join(projectDir, '.n2')), 'nothing was built');
+});
+
+test('n2build plugins: builds into the project\'s bin folder, asks first, and refuses what it cannot do', async () => {
+  const project = pluginProject(['a', 'ready'], { 'plugins/a/CMakeLists.txt': 'x', 'plugins/ready/bin/linux-x86_64/libready.so': 'brought' });
+  const ctx = () => fakeProbe({ files: ['/usr/bin/cmake', '/usr/bin/ninja', '/usr/bin/c++'], env: { HOME: tmp('n2build-home-') },
+    commands: { cmake: 'cmake version 3.30.0', ninja: '1.12', 'c++': 'g++ 14.2.0' } });
+  const call = async (...args) => {
+    const { reporter, lines } = capture();
+    const code = await main(['plugins', '--project', project, '--json', ...args], { ctx: ctx(), reporter });
+    return { code, lines, result: lines.at(-1) };
+  };
+  // Without --target it is this system's desktop target
+  assert.equal(parseArguments(['plugins', '--project', 'p']).options.target, undefined);
+  assert.throws(() => parseArguments(['plugins']), /plugins needs --project/);
+  const refused = await call();
+  assert.equal(refused.code, 1);
+  assert.match(refused.result.error, /pass --allow-plugins/);
+  const planned = await call('--dry-run');
+  assert.equal(planned.code, 0, planned.result.error);
+  assert.ok(planned.lines.some((l) => l.type === 'log' && /^plugin a: cmake -S .* -> plugins\/a\/bin\/linux-[a-z0-9_]+\/liba\.so$/.test(l.text)), JSON.stringify(planned.lines));
+  assert.ok(!fs.existsSync(path.join(project, '.n2')), 'nothing was built');
+  assert.match((await call('--target', 'web', '--allow-plugins')).result.error, /web target takes its plugins as part of the game's build/);
+  assert.match((await call('--target', 'windows', '--allow-plugins')).result.error, /windows target is not built here/);
+  const none = pluginProject([]);
+  const { reporter, lines } = capture();
+  assert.equal(await main(['plugins', '--project', none, '--json'], { ctx: ctx(), reporter }), 0);
+  assert.deepEqual(lines.at(-1).plugins, []);
+});
+
+test('installing a plugin: into bin/<system>-<arch>/, over the old library, never through a link that leaves its folder', () => {
+  const projectDir = pluginProject([], { 'plugins/a/CMakeLists.txt': 'x', 'plugins/out/CMakeLists.txt': 'x', 'built.so': 'new' });
+  const source = path.join(projectDir, 'built.so');
+  const install = (name) => installPlugin({ projectDir, name, folder: 'linux-x86_64', file: `lib${name}.so`, source });
+  const file = install('a');
+  assert.equal(file, path.join(projectDir, 'plugins', 'a', 'bin', 'linux-x86_64', 'liba.so'));
+  assert.equal(fs.readFileSync(file, 'utf8'), 'new');
+  fs.writeFileSync(source, 'newer');
+  install('a');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'newer');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['liba.so']);
+  // A junction on Windows needs no privilege; elsewhere the type is ignored
+  const outside = tmp('n2build-outside-');
+  fs.symlinkSync(outside, path.join(projectDir, 'plugins', 'out', 'bin'), 'junction');
+  assert.throws(() => install('out'), /leads outside the project's plugins\/out\/ folder/);
+  assert.deepEqual(fs.readdirSync(outside), []);
+});
+
+test('run asks for the plugins the package holds, whatever the project lists by now', async () => {
+  assert.deepEqual(markerInfo({ descriptor: { name: 'linux' }, config: 'release', entry: 'g', project: { name: 'G' }, engine: 'e', builtAt: 't', plugins: ['a'] }).plugins, ['a']);
+  assert.ok(!('plugins' in markerInfo({ descriptor: { name: 'linux' }, config: 'release', entry: 'g', project: { name: 'G' }, engine: 'e', builtAt: 't' })));
+  const project = makeProject({ name: 'Plug' });
+  const packageDir = tmp('n2build-package-');
+  write(path.join(packageDir, '.n2build-package.json'), { target: 'linux', config: 'release', entry: 'game', game: 'Plug', plugins: ['a'] });
+  const { reporter, lines } = capture();
+  const code = await main(['run', '--no-build', '--target', 'linux', '--project', project, '--out', packageDir, '--json'], { ctx: fakeProbe({ env: { HOME: tmp('n2build-home-') } }), reporter });
+  assert.equal(code, 1);
+  assert.match(lines.at(-1).error, /^This package lists native plugins \(build\.plugins: a\)\..*pass --allow-plugins/);
 });
 
 test('a desktop package carries the plugins beside the player and lists them; without plugins it has no list', () => {
