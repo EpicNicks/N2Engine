@@ -34,6 +34,7 @@
 #include "editor-server/EditorCamera.hpp"
 #include "editor-server/EventRing.hpp"
 #include "editor-server/FrameTracker.hpp"
+#include "editor-server/HostPlugins.hpp"
 #include "editor-server/LogCoalescer.hpp"
 #include "editor-server/PreAuthSlots.hpp"
 #include "editor-server/RateLimiter.hpp"
@@ -486,6 +487,14 @@ namespace N2Engine::Editor
         /// The project file as last saved, or nullptr without a project
         [[nodiscard]] const IO::ProjectFile *GetProject() const { return _project ? &_project->file : nullptr; }
         [[nodiscard]] std::filesystem::path GetProjectRoot() const { return _project ? _project->root : std::filesystem::path{}; }
+
+        /**
+         * What the host did about the project's native plugins (LoadHostPlugins, which RunHost calls before any script
+         * runs), for GetPlugins (since 1.37.0). The server only reports it: nothing a client sends loads a plugin or
+         * changes the gate. A server never given one answers as a host that was not allowed any (--read-only: ReadOnly),
+         * listing what the project lists. Main thread.
+         */
+        void SetPlugins(HostPlugins plugins) { _plugins = std::move(plugins); }
 
         /**
          * What OpenScene runs: reads the .scene file at path (a res:// path), builds it (Scene::FromJSON, validated;
@@ -1225,6 +1234,7 @@ namespace N2Engine::Editor
         void HandleNewScene(int clientSocket, const std::vector<uint8_t> &payload);
         void HandleGetOpenScene(int clientSocket);
         void HandleGetProjectInfo(int clientSocket);
+        void HandleGetPlugins(int clientSocket);
 
         void HandleUndo(int clientSocket);
         void HandleRedo(int clientSocket);
@@ -1558,6 +1568,8 @@ namespace N2Engine::Editor
             IO::ProjectFile file;
         };
         std::optional<ProjectState> _project;
+        /// SetPlugins; empty on a server no host gave one
+        std::optional<HostPlugins> _plugins;
 
         /// The Lua editor extensions (--editor-extensions): null on a host without the flag
         std::unique_ptr<ExtensionHost> _extensions;

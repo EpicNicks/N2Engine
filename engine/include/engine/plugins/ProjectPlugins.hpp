@@ -22,8 +22,8 @@ namespace N2Engine::Plugins
     /**
      * The plugins a project lists in "build": {"plugins": ["name", ...]}, in that order; none when the file has no such
      * key. An error names the key: "build" not an object, the list not an array of plugin names (letters, digits, '-' and
-     * '_', at most 64), a name listed twice (compared without ASCII case, as the folders are on Windows) or more than
-     * MaxProjectPlugins.
+     * '_', at most 64), a reserved name (PluginRegistry::ReservedNameReason, which the error gives), a name listed twice
+     * (compared without ASCII case, as the folders are on Windows) or more than MaxProjectPlugins.
      */
     [[nodiscard]] std::expected<std::vector<std::string>, std::string> ReadProjectPluginList(const IO::ProjectFile &project);
 
@@ -51,7 +51,8 @@ namespace N2Engine::Plugins
         std::span<const LinkedPlugin> linked;
         /// A packaged game: the folder of the executable, holding the libraries themselves. Empty: not looked at.
         std::filesystem::path packageDirectory;
-        /// A project folder: libraries are in plugins/<name>/bin/<PluginPlatformFolder()>/. Empty: not looked at.
+        /// A project folder: libraries are in plugins/<name>/bin/<PluginPlatformFolder()>/, and one whose real path (links
+        /// and junctions followed) is not inside plugins/<name>/ is refused. Empty: not looked at.
         std::filesystem::path projectDirectory;
     };
 
@@ -75,4 +76,13 @@ namespace N2Engine::Plugins
      * code. Main thread only.
      */
     [[nodiscard]] PluginLoadReport LoadProjectPlugins(std::span<const std::string> names, const PluginSources &sources);
+
+    /**
+     * What a player does before any of the game's scripts run: reads the project's list and loads each plugin from the
+     * sources. A list that can't be read, and each plugin that can't be loaded, is logged as an error with the reason,
+     * and the game goes on without it (a script's Plugins.Get gives nil). A project that lists none logs nothing. Only a
+     * player calls this, since it runs the native code a project names without asking: the editor host loads through
+     * LoadProjectPlugins, and only when started with --allow-plugins. Main thread only.
+     */
+    PluginLoadReport LoadGamePlugins(const IO::ProjectFile &project, const PluginSources &sources);
 }

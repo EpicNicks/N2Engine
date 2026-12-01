@@ -280,10 +280,26 @@ export function runtimeFilesFor(files, physicsGpu) {
 }
 
 /**
- * A desktop package: the player (renamed after the game) and the files players/desktop lists beside it, and the game
- * folder. Returns the executable's file name.
+ * Refuses a plugin library whose name another file of the package has (compared without case, as Windows and macOS do).
+ * plugins: [{name, file}]; taken: the other files' names
  */
-export function packageDesktop({ treeDir, descriptor, projectDir, packageDir, gameName, platform = process.platform, pack = null, physicsGpu, onLeftOut }) {
+export function checkPluginFileNames(plugins, taken) {
+  const names = new Set(taken.map((file) => file.toLowerCase()));
+  for (const plugin of plugins) {
+    if (names.has(plugin.file.toLowerCase())) {
+      throw new BuildError(`The plugin '${plugin.name}' would be packaged as ${plugin.file}, which is the name of another file of the package: rename the plugin`);
+    }
+    names.add(plugin.file.toLowerCase());
+  }
+}
+
+/**
+ * A desktop package: the player (renamed after the game) and the files players/desktop lists beside it, the libraries of
+ * the project's native plugins (plugins: [{name, file, source}], lib/plugins.mjs) beside it too, and the game folder. A
+ * package with plugins also gets the list of its player files, under the list's own name: the executable, the runtime
+ * files shipped and the plugins' libraries. Returns the executable's file name.
+ */
+export function packageDesktop({ treeDir, descriptor, projectDir, packageDir, gameName, platform = process.platform, pack = null, physicsGpu, onLeftOut, plugins = [] }) {
   const binDir = path.join(treeDir, descriptor.package.from);
   const listFile = path.join(binDir, descriptor.package.fileList ?? 'n2player-files.txt');
   if (!fs.existsSync(listFile)) throw new BuildError(`${listFile} is missing: the build did not produce the player`);
@@ -295,12 +311,19 @@ export function packageDesktop({ treeDir, descriptor, projectDir, packageDir, ga
     if (file.includes('/') || file.includes('\\') || file === '..') throw new BuildError(`${listFile}: '${file}' is not a plain file name`);
     if (!fs.existsSync(path.join(binDir, file))) throw new BuildError(`${path.join(binDir, file)} is missing (listed in ${listFile})`);
   }
+  const listName = path.basename(listFile);
+  checkPluginFileNames(plugins, [executable, ...runtime, listName, PACKAGE_MARKER, 'game', `game${PACK_EXTENSION}`, `game${PACK_EXTENSION}.manifest.json`]);
   fs.copyFileSync(path.join(binDir, player), path.join(packageDir, executable));
   if (platform !== 'win32') fs.chmodSync(path.join(packageDir, executable), 0o755);
   // PhysX's GPU library only for a game that uses GPU physics (physics.gpu on or auto): it is most of a Windows package
   const { ship, left } = runtimeFilesFor(runtime, physicsGpu);
   for (const file of ship) fs.copyFileSync(path.join(binDir, file), path.join(packageDir, file));
   if (left.length && onLeftOut) onLeftOut(left);
+  // The plugins' libraries, beside the executable: the only place a packaged player loads them from
+  if (plugins.length) {
+    for (const plugin of plugins) fs.copyFileSync(plugin.source, path.join(packageDir, plugin.file));
+    fs.writeFileSync(path.join(packageDir, listName), `${[executable, ...ship, ...plugins.map((plugin) => plugin.file)].join('\n')}\n`);
+  }
   // The game: one pack beside the player (it mounts game.n2pack where the game folder would be), or the folder as it is
   if (pack && pack.format !== 'folder') {
     cookPack({ projectDir, outFile: path.join(packageDir, `game${PACK_EXTENSION}`), format: pack.format, target: descriptor.name,

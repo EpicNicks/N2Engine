@@ -22,6 +22,11 @@ namespace N2Engine::Editor
      * ends the host before it starts, exit code 1 and a line on stderr. On POSIX SIGHUP makes the host re-read the file
      * (the handler is installed only with a tokens file, so a host without one keeps SIGHUP's default).
      *
+     * The project's native plugins (project.n2proj build.plugins) load only with options.allowPlugins
+     * (--allow-plugins) on a host that runs scripts (--play) and is not read-only, before any script runs
+     * (LoadHostPlugins). A loaded plugin stays loaded for the life of the process, so a program that calls RunHost twice
+     * keeps what the first call loaded.
+     *
      * With options.playScene (--play) the host is a play host (#82, E9): it loads that scene snapshot instead of the
      * startup scene and runs it as a game, with EditorServer::RunPlayFrame as its loop (a game frame, then the client's
      * commands, sixty times a second) rather than ProcessCommands. A snapshot that can't be loaded ends the host with
