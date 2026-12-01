@@ -265,6 +265,28 @@ typedef struct n2_component_call
 typedef int (*n2_component_function)(void *instance, const n2_component_call *call, char *error,
                                      uint32_t error_capacity);
 
+/*
+ * What a physics callback gets besides the call (docs/scripting-lua.html#native-events), from the receiver's side.
+ * Valid during the call only. Members are only appended: read one past the first ones only when struct_size covers it.
+ */
+typedef struct n2_contact
+{
+    uint32_t struct_size;
+    uint32_t point_count;         /* the contact points of the first touching pair of colliders; 0 for a trigger, and
+                                     when the engine reports none (an exit) */
+    n2_object other;              /* the other object (a world table handle); 0 when the engine names none, or when
+                                     that object's teardown is over */
+    double point[3];              /* the first contact point, in world space; zeros without one. 2D: z is 0 */
+    double normal[3];             /* at that point, from the other collider to this one; zeros without one. 2D: z is 0 */
+    double relative_velocity[3];  /* this body's velocity minus the other's (2D: after the step's solve); zeros for a
+                                     trigger. 2D: z is 0 */
+} n2_contact;
+
+/* A physics callback: a component callback with the contact (delta_time is 0). Returns as n2_component_function
+ * does. */
+typedef int (*n2_contact_function)(void *instance, const n2_component_call *call, const n2_contact *contact,
+                                   char *error, uint32_t error_capacity);
+
 /* A component type. Zero the struct and set what it uses; every function may be null. */
 typedef struct n2_component
 {
@@ -290,6 +312,33 @@ typedef struct n2_component
     n2_component_function on_late_update;
     n2_component_function on_disable;
     n2_component_function on_destroy;
+
+    /* ----- Events, appended after ABI 1's first members (docs/scripting-lua.html#native-events). An engine reads only
+     * the description its own header knows, so an older one never calls these and says nothing: a plugin that needs
+     * them checks n2_host.engine_features for N2_FEATURE_EVENTS before it registers the component. Each is called
+     * where the engine calls a component's own OnCollisionEnter, OnMouseDown, ... ----- */
+
+    /* 3D physics: collisions, and triggers (point_count 0) */
+    n2_contact_function on_collision_enter;
+    n2_contact_function on_collision_stay;
+    n2_contact_function on_collision_exit;
+    n2_contact_function on_trigger_enter;
+    n2_contact_function on_trigger_stay;
+    n2_contact_function on_trigger_exit;
+    /* 2D physics */
+    n2_contact_function on_collision_enter_2d;
+    n2_contact_function on_collision_stay_2d;
+    n2_contact_function on_collision_exit_2d;
+    n2_contact_function on_trigger_enter_2d;
+    n2_contact_function on_trigger_stay_2d;
+    n2_contact_function on_trigger_exit_2d;
+    /* The pointer and this object (left button): it moved onto it, moved off it, pressed over it, released after a press
+     * on it (wherever the pointer is), released over it after a press on it (a click; before on_mouse_up) */
+    n2_component_function on_mouse_enter;
+    n2_component_function on_mouse_exit;
+    n2_component_function on_mouse_down;
+    n2_component_function on_mouse_up;
+    n2_component_function on_mouse_up_as_button;
 } n2_component;
 
 /*
@@ -358,7 +407,18 @@ typedef struct n2_host
      * that registers them has its version in every snapshot; at most 64 loaded plugins may have them.
      * Returns 0, or non-zero when refused (the plugin then fails to load). */
     int (*register_state)(void *context, const n2_state_hooks *hooks);
+
+    /* ----- What the engine offers beyond the first ABI 1 tables. Read it only when struct_size covers it, that is when
+     * struct_size >= offsetof(n2_host, engine_features) + sizeof(host->engine_features); an engine whose table ends
+     * before it offers none of the features below. ----- */
+
+    uint64_t engine_features; /* N2_FEATURE_* bits */
 } n2_host;
+
+/* n2_host.engine_features. A plugin that needs a feature refuses to load without its bit (an error from the entry
+ * function) rather than run without it: an older engine ignores what it does not know, without saying so. */
+#define N2_FEATURE_WORLD 1u  /* n2_component_call has self and world (docs/scripting-lua.html#native-world) */
+#define N2_FEATURE_EVENTS 2u /* n2_component's physics and pointer callbacks are called */
 
 /* What the plugin says about itself. The host sets struct_size; the entry function fills in the rest. */
 typedef struct n2_plugin_info

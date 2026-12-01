@@ -1,7 +1,8 @@
 /*
  * A sample N2Engine native plugin (issue #480; ../README.md): a few kernels over the numeric buffers a script makes
- * with Buffer.New, and two components: Spinner, which works on its own fields, and Mover, which moves its object and
- * finds a child through the world table. It needs only n2plugin.h. Written so that it also compiles as C++.
+ * with Buffer.New, and three components: Spinner, which works on its own fields; Mover, which moves its object and
+ * finds a child through the world table; and Counter, which counts physics and pointer events. It needs only
+ * n2plugin.h. Written so that it also compiles as C++.
  */
 #include <n2plugin.h>
 
@@ -382,6 +383,160 @@ static int register_mover(const n2_host *host)
     return host->register_component(host->context, &component);
 }
 
+/* ----- the component "<plugin name>.Counter": counts the physics and pointer events its object gets
+ * (docs/scripting-lua.html#native-events) ----- */
+
+enum
+{
+    COUNTER_COLLISIONS,
+    COUNTER_TRIGGERS,
+    COUNTER_COLLISIONS_2D,
+    COUNTER_TRIGGERS_2D,
+    COUNTER_TOUCHING,
+    COUNTER_NORMAL,
+    COUNTER_CLICKS,
+    COUNTER_HOVERED,
+    COUNTER_FIELD_COUNT
+};
+
+/* Whether the engine calls a component's event callbacks: an older one would never call them, and say nothing */
+static int has_events(const n2_host *host)
+{
+    return host->struct_size >= offsetof(n2_host, engine_features) + sizeof(host->engine_features) &&
+           (host->engine_features & N2_FEATURE_EVENTS) != 0;
+}
+
+static void count(const n2_component_call *call, int field)
+{
+    ++call->fields[field].integer;
+}
+
+static int counter_collision_enter(void *instance, const n2_component_call *call, const n2_contact *contact,
+                                   char *error, uint32_t capacity)
+{
+    int i;
+    (void)instance;
+    (void)error;
+    (void)capacity;
+    count(call, COUNTER_COLLISIONS);
+    ++call->fields[COUNTER_TOUCHING].integer;
+    for (i = 0; i < 3; ++i)
+    {
+        call->fields[COUNTER_NORMAL].number[i] = contact->normal[i];
+    }
+    return 0;
+}
+
+static int counter_collision_enter_2d(void *instance, const n2_component_call *call, const n2_contact *contact,
+                                      char *error, uint32_t capacity)
+{
+    int i;
+    (void)instance;
+    (void)error;
+    (void)capacity;
+    count(call, COUNTER_COLLISIONS_2D);
+    ++call->fields[COUNTER_TOUCHING].integer;
+    for (i = 0; i < 3; ++i)
+    {
+        call->fields[COUNTER_NORMAL].number[i] = contact->normal[i];
+    }
+    return 0;
+}
+
+static int counter_collision_exit(void *instance, const n2_component_call *call, const n2_contact *contact,
+                                  char *error, uint32_t capacity)
+{
+    (void)instance;
+    (void)contact;
+    (void)error;
+    (void)capacity;
+    --call->fields[COUNTER_TOUCHING].integer;
+    return 0;
+}
+
+static int counter_trigger_enter(void *instance, const n2_component_call *call, const n2_contact *contact,
+                                 char *error, uint32_t capacity)
+{
+    (void)instance;
+    (void)contact;
+    (void)error;
+    (void)capacity;
+    count(call, COUNTER_TRIGGERS);
+    return 0;
+}
+
+static int counter_trigger_enter_2d(void *instance, const n2_component_call *call, const n2_contact *contact,
+                                    char *error, uint32_t capacity)
+{
+    (void)instance;
+    (void)contact;
+    (void)error;
+    (void)capacity;
+    count(call, COUNTER_TRIGGERS_2D);
+    return 0;
+}
+
+static int counter_click(void *instance, const n2_component_call *call, char *error, uint32_t capacity)
+{
+    (void)instance;
+    (void)error;
+    (void)capacity;
+    count(call, COUNTER_CLICKS);
+    return 0;
+}
+
+static int counter_hover(void *instance, const n2_component_call *call, char *error, uint32_t capacity)
+{
+    (void)instance;
+    (void)error;
+    (void)capacity;
+    call->fields[COUNTER_HOVERED].integer = 1;
+    return 0;
+}
+
+static int counter_leave(void *instance, const n2_component_call *call, char *error, uint32_t capacity)
+{
+    (void)instance;
+    (void)error;
+    (void)capacity;
+    call->fields[COUNTER_HOVERED].integer = 0;
+    return 0;
+}
+
+static int register_counter(const n2_host *host)
+{
+    n2_field fields[COUNTER_FIELD_COUNT];
+    n2_component component;
+
+    describe(&fields[COUNTER_COLLISIONS], "collisions", N2_FIELD_INT, N2_FIELD_READ_ONLY, "3D collisions begun");
+    describe(&fields[COUNTER_TRIGGERS], "triggers", N2_FIELD_INT, N2_FIELD_READ_ONLY, "3D triggers entered");
+    describe(&fields[COUNTER_COLLISIONS_2D], "collisions2d", N2_FIELD_INT, N2_FIELD_READ_ONLY, "2D collisions begun");
+    describe(&fields[COUNTER_TRIGGERS_2D], "triggers2d", N2_FIELD_INT, N2_FIELD_READ_ONLY, "2D triggers entered");
+    describe(&fields[COUNTER_TOUCHING], "touching", N2_FIELD_INT, N2_FIELD_READ_ONLY,
+             "Collisions begun and not yet ended, 3D and 2D");
+    describe(&fields[COUNTER_NORMAL], "normal", N2_FIELD_VECTOR3, N2_FIELD_READ_ONLY,
+             "The first point's normal of the last collision begun");
+    describe(&fields[COUNTER_CLICKS], "clicks", N2_FIELD_INT, N2_FIELD_READ_ONLY, "Clicks on the object");
+    describe(&fields[COUNTER_HOVERED], "hovered", N2_FIELD_BOOL, N2_FIELD_READ_ONLY, "Whether the pointer is over it");
+
+    memset(&component, 0, sizeof(component));
+    component.struct_size = (uint32_t)sizeof(component);
+    component.field_size = (uint32_t)sizeof(n2_field);
+    component.name = "Counter";
+    component.fields = fields;
+    component.field_count = COUNTER_FIELD_COUNT;
+    component.on_collision_enter = counter_collision_enter;
+    component.on_collision_exit = counter_collision_exit;
+    component.on_trigger_enter = counter_trigger_enter;
+    component.on_collision_enter_2d = counter_collision_enter_2d;
+    component.on_collision_exit_2d = counter_collision_exit;
+    component.on_trigger_enter_2d = counter_trigger_enter_2d;
+    component.on_mouse_enter = counter_hover;
+    component.on_mouse_exit = counter_leave;
+    component.on_mouse_up_as_button = counter_click;
+    return host->register_component(host->context, &component);
+}
+
 N2_PLUGIN_ENTRY(n2sample)
 {
     /* register_component is not in every ABI 1 host's table */
@@ -402,6 +557,12 @@ N2_PLUGIN_ENTRY(n2sample)
     if (register_spinner(host) != 0 || register_mover(host) != 0)
     {
         return fail(error, error_capacity, "a component could not be registered");
+    }
+    /* Counter is nothing without the events, so an engine that would not call them does not get it. A plugin that
+     * cannot do without such a component refuses to load instead (docs/scripting-lua.html#native-events). */
+    if (has_events(host) && register_counter(host) != 0)
+    {
+        return fail(error, error_capacity, "the Counter component could not be registered");
     }
     host->log(host->context, N2_LOG_INFO, "ready");
     return 0;

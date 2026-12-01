@@ -1,7 +1,9 @@
 #include "engine/plugins/PluginComponent.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <exception>
 #include <format>
@@ -16,6 +18,7 @@
 #include "engine/Logger.hpp"
 #include "engine/Time.hpp"
 #include "engine/network/ReplicationCodec.hpp"
+#include "engine/physics2d/Physics2DTypes.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 #include "engine/plugins/PluginWorld.hpp"
 #include "engine/serialization/ComponentRegistry.hpp"
@@ -467,9 +470,213 @@ namespace N2Engine::Plugins
         _instance = nullptr;
     }
 
+    namespace
+    {
+        void Put(double (&to)[3], const Math::Vector3 &value)
+        {
+            to[0] = value.x;
+            to[1] = value.y;
+            to[2] = value.z;
+        }
+
+        void Put(double (&to)[3], const Math::Vector2 &value)
+        {
+            to[0] = value.x;
+            to[1] = value.y;
+            to[2] = 0.0;
+        }
+
+        /// The other object and nothing else: a trigger's contact
+        n2_contact ContactWith(const GameObject *other)
+        {
+            n2_contact contact{};
+            contact.struct_size = static_cast<std::uint32_t>(sizeof(n2_contact));
+            contact.other = other != nullptr ? HandleOf(*other) : 0;
+            return contact;
+        }
+
+        template <typename CollisionType>
+        n2_contact ContactOf(const CollisionType &collision)
+        {
+            n2_contact contact = ContactWith(collision.otherGameObject);
+            contact.point_count =
+                static_cast<std::uint32_t>(std::min<std::size_t>(collision.contacts.size(), UINT32_MAX));
+            if (const auto *first = collision.GetContact())
+            {
+                Put(contact.point, first->point);
+                Put(contact.normal, first->normal);
+            }
+            Put(contact.relative_velocity, collision.relativeVelocity);
+            return contact;
+        }
+    }
+
+    void PluginComponent::OnCollisionEnter(const Physics::Collision &collision)
+    {
+        if (_type != nullptr && _type->functions.on_collision_enter != nullptr)
+        {
+            CallContact(_type->functions.on_collision_enter, "on_collision_enter", ContactOf(collision));
+        }
+    }
+
+    void PluginComponent::OnCollisionStay(const Physics::Collision &collision)
+    {
+        if (_type != nullptr && _type->functions.on_collision_stay != nullptr)
+        {
+            CallContact(_type->functions.on_collision_stay, "on_collision_stay", ContactOf(collision));
+        }
+    }
+
+    void PluginComponent::OnCollisionExit(const Physics::Collision &collision)
+    {
+        if (_type != nullptr && _type->functions.on_collision_exit != nullptr)
+        {
+            CallContact(_type->functions.on_collision_exit, "on_collision_exit", ContactOf(collision));
+        }
+    }
+
+    void PluginComponent::OnTriggerEnter(const Physics::Trigger trigger)
+    {
+        if (_type != nullptr && _type->functions.on_trigger_enter != nullptr)
+        {
+            CallContact(_type->functions.on_trigger_enter, "on_trigger_enter", ContactWith(trigger.otherGameObject));
+        }
+    }
+
+    void PluginComponent::OnTriggerStay(const Physics::Trigger trigger)
+    {
+        if (_type != nullptr && _type->functions.on_trigger_stay != nullptr)
+        {
+            CallContact(_type->functions.on_trigger_stay, "on_trigger_stay", ContactWith(trigger.otherGameObject));
+        }
+    }
+
+    void PluginComponent::OnTriggerExit(const Physics::Trigger trigger)
+    {
+        if (_type != nullptr && _type->functions.on_trigger_exit != nullptr)
+        {
+            CallContact(_type->functions.on_trigger_exit, "on_trigger_exit", ContactWith(trigger.otherGameObject));
+        }
+    }
+
+    void PluginComponent::OnCollisionEnter2D(const Physics2D::Collision2D &collision)
+    {
+        if (_type != nullptr && _type->functions.on_collision_enter_2d != nullptr)
+        {
+            CallContact(_type->functions.on_collision_enter_2d, "on_collision_enter_2d", ContactOf(collision));
+        }
+    }
+
+    void PluginComponent::OnCollisionStay2D(const Physics2D::Collision2D &collision)
+    {
+        if (_type != nullptr && _type->functions.on_collision_stay_2d != nullptr)
+        {
+            CallContact(_type->functions.on_collision_stay_2d, "on_collision_stay_2d", ContactOf(collision));
+        }
+    }
+
+    void PluginComponent::OnCollisionExit2D(const Physics2D::Collision2D &collision)
+    {
+        if (_type != nullptr && _type->functions.on_collision_exit_2d != nullptr)
+        {
+            CallContact(_type->functions.on_collision_exit_2d, "on_collision_exit_2d", ContactOf(collision));
+        }
+    }
+
+    void PluginComponent::OnTriggerEnter2D(const Physics2D::Trigger2D &trigger)
+    {
+        if (_type != nullptr && _type->functions.on_trigger_enter_2d != nullptr)
+        {
+            CallContact(_type->functions.on_trigger_enter_2d, "on_trigger_enter_2d",
+                        ContactWith(trigger.otherGameObject));
+        }
+    }
+
+    void PluginComponent::OnTriggerStay2D(const Physics2D::Trigger2D &trigger)
+    {
+        if (_type != nullptr && _type->functions.on_trigger_stay_2d != nullptr)
+        {
+            CallContact(_type->functions.on_trigger_stay_2d, "on_trigger_stay_2d",
+                        ContactWith(trigger.otherGameObject));
+        }
+    }
+
+    void PluginComponent::OnTriggerExit2D(const Physics2D::Trigger2D &trigger)
+    {
+        if (_type != nullptr && _type->functions.on_trigger_exit_2d != nullptr)
+        {
+            CallContact(_type->functions.on_trigger_exit_2d, "on_trigger_exit_2d",
+                        ContactWith(trigger.otherGameObject));
+        }
+    }
+
+    void PluginComponent::OnMouseEnter()
+    {
+        if (_type != nullptr)
+        {
+            Call(_type->functions.on_mouse_enter, "on_mouse_enter", 0.0);
+        }
+    }
+
+    void PluginComponent::OnMouseExit()
+    {
+        if (_type != nullptr)
+        {
+            Call(_type->functions.on_mouse_exit, "on_mouse_exit", 0.0);
+        }
+    }
+
+    void PluginComponent::OnMouseDown()
+    {
+        if (_type != nullptr)
+        {
+            Call(_type->functions.on_mouse_down, "on_mouse_down", 0.0);
+        }
+    }
+
+    void PluginComponent::OnMouseUp()
+    {
+        if (_type != nullptr)
+        {
+            Call(_type->functions.on_mouse_up, "on_mouse_up", 0.0);
+        }
+    }
+
+    void PluginComponent::OnMouseUpAsButton()
+    {
+        if (_type != nullptr)
+        {
+            Call(_type->functions.on_mouse_up_as_button, "on_mouse_up_as_button", 0.0);
+        }
+    }
+
     void PluginComponent::Call(const n2_component_function function, const char *what, const double deltaTime)
     {
-        if (_state != State::Running || function == nullptr)
+        if (function == nullptr)
+        {
+            return;
+        }
+        Run(what, deltaTime,
+            [function](void *instance, const n2_component_call *call, char *error, const std::uint32_t capacity)
+            { return function(instance, call, error, capacity); });
+    }
+
+    void PluginComponent::CallContact(const n2_contact_function function, const char *what, const n2_contact &contact)
+    {
+        if (function == nullptr)
+        {
+            return;
+        }
+        Run(what, 0.0,
+            [function, &contact](void *instance, const n2_component_call *call, char *error,
+                                 const std::uint32_t capacity)
+            { return function(instance, call, &contact, error, capacity); });
+    }
+
+    template <typename Invoke>
+    void PluginComponent::Run(const char *what, const double deltaTime, const Invoke &invoke)
+    {
+        if (_state != State::Running)
         {
             return;
         }
@@ -541,7 +748,7 @@ namespace N2Engine::Plugins
         try
         {
             const WorldCallScope scope;
-            code = function(_instance, &call, message.data(), static_cast<std::uint32_t>(message.size()));
+            code = invoke(_instance, &call, message.data(), static_cast<std::uint32_t>(message.size()));
         }
         catch (const std::exception &e)
         {
