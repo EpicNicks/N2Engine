@@ -218,11 +218,13 @@ TEST_F(PluginFieldTest, AWriteIsCheckedAndClampedAsTheEditorsIs)
         EXPECT_EQ(world.set_field(context, spinner, "direction", &noSuchOption), N2_BAD_VALUE);
         EXPECT_EQ(world.set_field(context, spinner, "label", &tooLong), N2_BAD_VALUE);
         EXPECT_EQ(world.set_field(context, spinner, "nothing", &tooFast), N2_NO_FIELD);
+        const n2_field_value three = Integer(3);
+        EXPECT_EQ(world.set_field(context, spinner, "turns", &three), N2_BAD_VALUE) << "read-only, as in the editor";
         EXPECT_EQ(world.set_field(context, spinner, "speed", nullptr), N2_BAD_VALUE);
     });
     const json saved = spinner->Serialize();
     const json expected = byEditor->Serialize();
-    for (const char *field : {"speed", "label", "direction", "angle"})
+    for (const char *field : {"speed", "label", "direction", "angle", "turns"})
     {
         EXPECT_EQ(saved.at(field), expected.at(field)) << field;
     }

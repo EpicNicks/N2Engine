@@ -19,6 +19,7 @@
 #include "engine/Positionable.hpp"
 #include "engine/plugins/PluginComponent.hpp"
 #include "engine/plugins/PluginComponentType.hpp"
+#include "engine/serialization/FieldInfo.hpp"
 
 namespace N2Engine::Plugins
 {
@@ -714,12 +715,18 @@ namespace N2Engine::Plugins
             {
                 return N2_BAD_VALUE;
             }
+            // Nothing may be thrown into the plugin
             try
             {
-                component->SetEditorFields(nlohmann::json{{field.info.name, PluginValueToJson(field, *taken)}},
-                                           nullptr);
+                const nlohmann::json values{{field.info.name, PluginValueToJson(field, *taken)}};
+                // The editor's own check first (EditorServer's SetComponentValues): a read-only field is refused
+                if (ValidateFieldValues(component->DescribeFields(), values))
+                {
+                    return N2_BAD_VALUE;
+                }
+                component->SetEditorFields(values, nullptr);
             }
-            catch (const std::invalid_argument &)
+            catch (...)
             {
                 return N2_BAD_VALUE;
             }
