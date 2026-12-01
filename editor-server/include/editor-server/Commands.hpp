@@ -1328,6 +1328,17 @@ namespace N2Engine::Editor::Protocol
         w.WriteBytes(payload.Data());
     }
 
+    /// GetPlugins's response (since 1.37.0): one PluginsInfo object
+    inline void WritePlugins(BufferWriter &w, const nlohmann::json &info)
+    {
+        BufferWriter payload;
+        WriteJson(payload, info);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::Plugins));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
     /// ReadTextAsset's response: the file's text
     inline void WriteTextData(BufferWriter &w, const std::string &text)
     {

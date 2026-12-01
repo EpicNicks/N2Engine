@@ -230,7 +230,7 @@ typedef struct n2_plugin_info
 {
     uint32_t struct_size;
     uint32_t abi;        /* set it to N2_PLUGIN_ABI */
-    const char *name;    /* letters, digits, '-' and '_', at most 64: what Plugins.Get takes */
+    const char *name;    /* letters, digits, '-' and '_', at most 64, not a reserved name: what Plugins.Get takes */
     const char *version; /* printable ASCII, at most 64 characters, or null; logged and part of the join fingerprint */
 } n2_plugin_info;
 

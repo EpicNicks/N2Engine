@@ -3,6 +3,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,9 +38,9 @@ namespace N2Engine::Plugins
 
     /**
      * The native plugins of this process (issue #480; docs/scripting-lua.html#native-plugins; the interface they are
-     * written against is plugins/include/n2plugin.h). A plugin is arbitrary native code: nothing in the engine, its
-     * players or the editor host calls Load by itself, and a caller must only pass a library it trusts. A plugin is
-     * never unloaded. Main thread only.
+     * written against is plugins/include/n2plugin.h). A plugin is arbitrary native code: the engine loads none by
+     * itself (a player does, for the ones its project lists: LoadGamePlugins), and a caller must only pass a library it
+     * trusts. A plugin is never unloaded. Main thread only.
      */
     class PluginRegistry
     {
@@ -54,8 +55,20 @@ namespace N2Engine::Plugins
         /// Whether this platform loads plugin libraries (not the web or iOS, which link plugins in)
         [[nodiscard]] static bool LoadsLibraries();
 
-        /// Whether text is a plugin name: letters, digits, '-' and '_', at most MaxNameLength, not empty
+        /// Whether text is a plugin name: letters, digits, '-' and '_', at most MaxNameLength, not empty, and not a
+        /// reserved name (ReservedNameReason)
         [[nodiscard]] static bool IsPluginName(std::string_view name);
+
+        /**
+         * Why a name made of a plugin name's characters is still refused, compared without ASCII case; empty when it is
+         * not. A Windows device name (CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9) is no file name on Windows, and
+         * the name of a system or engine library (kernel32, d3d11, vulkan-1, libc, PhysX_64, OpenAL32, ...) would make a
+         * plugin's library shadow it beside a packaged game's executable. The whole list is ReservedLibraryNames.
+         */
+        [[nodiscard]] static std::string_view ReservedNameReason(std::string_view name);
+
+        /// The library names ReservedNameReason refuses, lower-case
+        [[nodiscard]] static std::span<const std::string_view> ReservedLibraryNames();
 
         /**
          * Loads a shared library and runs its entry function n2_plugin_init. `library` must be an absolute path of a
