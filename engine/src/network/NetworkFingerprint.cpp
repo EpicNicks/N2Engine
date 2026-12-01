@@ -1,6 +1,7 @@
 #include "engine/network/NetworkFingerprint.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <format>
 #include <vector>
 
@@ -11,6 +12,7 @@
 #include "engine/network/NetworkHash.hpp"
 #include "engine/network/NetworkRpc.hpp"
 #include "engine/network/ReplicationCodec.hpp"
+#include "engine/plugins/PluginRegistry.hpp"
 #include "engine/serialization/ComponentRegistry.hpp"
 #include "engine/serialization/JsonLimits.hpp"
 
@@ -135,6 +137,63 @@ namespace N2Engine::Network
         return hash.Value();
     }
 
+    void HashPluginComponents(Fnv1a64 &hash, const std::span<const Plugins::Plugin *const> plugins)
+    {
+        std::vector<const Plugins::Plugin *> withComponents;
+        for (const Plugins::Plugin *plugin : plugins)
+        {
+            if (!plugin->components.empty())
+            {
+                withComponents.push_back(plugin);
+            }
+        }
+        std::ranges::sort(withComponents, {}, &Plugins::Plugin::name);
+        for (const Plugins::Plugin *plugin : withComponents)
+        {
+            hash.String("n2net-plugin-1");
+            hash.String(plugin->name);
+            hash.String(plugin->version);
+            std::vector<const Plugins::PluginComponentType *> components;
+            for (const Plugins::PluginComponentType &component : plugin->components)
+            {
+                components.push_back(&component);
+            }
+            std::ranges::sort(components, {}, &Plugins::PluginComponentType::name);
+            hash.U32(static_cast<std::uint32_t>(components.size()));
+            for (const Plugins::PluginComponentType *component : components)
+            {
+                hash.String(component->name);
+                hash.U32(static_cast<std::uint32_t>(component->fields.size()));
+                for (const Plugins::PluginField &field : component->fields)
+                {
+                    const FieldInfo &info = field.info;
+                    hash.String(info.name);
+                    hash.U32(field.kind);
+                    hash.U8(info.replicated ? 1 : 0);
+                    hash.U64(std::bit_cast<std::uint64_t>(info.replicationStep));
+                    hash.U8(info.range.has_value() ? 1 : 0);
+                    if (info.range.has_value())
+                    {
+                        hash.U64(std::bit_cast<std::uint64_t>(info.range->first));
+                        hash.U64(std::bit_cast<std::uint64_t>(info.range->second));
+                    }
+                    hash.U32(static_cast<std::uint32_t>(info.enumOptions.size()));
+                    for (const std::string &option : info.enumOptions)
+                    {
+                        hash.String(option);
+                    }
+                    hash.U32(field.textCapacity);
+                    hash.U64(static_cast<std::uint64_t>(field.defaultValue.integer));
+                    for (const double number : field.defaultValue.number)
+                    {
+                        hash.U64(std::bit_cast<std::uint64_t>(number));
+                    }
+                    hash.String(field.defaultValue.text);
+                }
+            }
+        }
+    }
+
     std::uint64_t HashRegistry(const PrefabTable &prefabs, const InputLayout &inputLayout)
     {
         ComponentRegistry &registry = ComponentRegistry::Instance();
@@ -169,6 +228,9 @@ namespace N2Engine::Network
         }
         // The C++ RPCs: which each type declares, who may call them, their delivery and parameters
         RpcRegistry::Instance().HashInto(hash);
+        // The native plugins that have components; nothing without one
+        const std::vector<const Plugins::Plugin *> plugins = Plugins::PluginRegistry::Instance().Loaded();
+        HashPluginComponents(hash, plugins);
         hash.U64(prefabs.Hash());
         hash.U64(inputLayout.Hash());
         return hash.Value();

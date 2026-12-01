@@ -2,6 +2,7 @@
 
 #include "engine/Component.hpp"
 #include "engine/GameObject.hpp"
+#include "engine/plugins/PluginComponent.hpp"
 
 namespace N2Engine
 {
@@ -18,6 +19,15 @@ namespace N2Engine
         }
         // A type registered again may have other fields
         _schemas.erase(typeName);
+    }
+
+    std::unique_ptr<Component> ComponentRegistry::CreateForData(const std::string &typeName, GameObject &gameObject)
+    {
+        if (std::unique_ptr<Component> component = Create(typeName, gameObject))
+        {
+            return component;
+        }
+        return Plugins::MakeMissingPluginComponent(typeName, gameObject);
     }
 
     bool ComponentRegistry::IsSingleton(const std::string &typeName) const

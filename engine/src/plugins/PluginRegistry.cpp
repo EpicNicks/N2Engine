@@ -9,6 +9,7 @@
 
 #include "engine/Logger.hpp"
 #include "engine/io/ResourcePath.hpp"
+#include "engine/plugins/PluginComponent.hpp"
 
 #if defined(N2ENGINE_PLATFORM_WEB) || defined(N2ENGINE_PLATFORM_IOS)
 #define N2_PLUGIN_LIBRARIES 0
@@ -169,6 +170,17 @@ namespace N2Engine::Plugins
         return nullptr;
     }
 
+    std::vector<const Plugin *> PluginRegistry::Loaded() const
+    {
+        std::vector<const Plugin *> plugins;
+        plugins.reserve(_records.size());
+        for (const auto &record : _records)
+        {
+            plugins.push_back(&record->plugin);
+        }
+        return plugins;
+    }
+
     std::expected<const Plugin *, std::string> PluginRegistry::Register(const n2_plugin_init_function init,
                                                                         const std::string_view expectedName)
     {
@@ -325,6 +337,53 @@ namespace N2Engine::Plugins
             target.plugin.functions.push_back({name, function, user});
             return 0;
         };
+        record->host.register_component = [](void *context, const n2_component *component) -> int
+        {
+            if (context == nullptr)
+            {
+                return 1;
+            }
+            auto &target = *static_cast<Record *>(context);
+            const auto refuse = [&target](std::string why)
+            {
+                if (target.refusal.empty())
+                {
+                    target.refusal = std::move(why);
+                }
+                return 1;
+            };
+            if (!target.starting)
+            {
+                Logger::Error(std::format("Plugin {}: components can only be registered while the plugin starts",
+                                          LabelOf(target.plugin)));
+                return 1;
+            }
+            // Nothing may be thrown into the plugin
+            try
+            {
+                auto type = ReadPluginComponentType(component);
+                if (!type)
+                {
+                    return refuse(std::move(type.error()));
+                }
+                std::vector<PluginComponentType> &components = target.plugin.components;
+                if (std::ranges::any_of(components, [&type](const PluginComponentType &other)
+                    { return other.name == type->name; }))
+                {
+                    return refuse(std::format("the component '{}' is registered twice", type->name));
+                }
+                if (components.size() >= N2_PLUGIN_MAX_COMPONENTS)
+                {
+                    return refuse(std::format("more than {} components", N2_PLUGIN_MAX_COMPONENTS));
+                }
+                components.push_back(std::move(*type));
+                return 0;
+            }
+            catch (...)
+            {
+                return refuse("a component could not be copied (out of memory?)");
+            }
+        };
 
         const std::string label = path.empty() ? std::string("(linked in)") : IO::PathToUtf8(path);
         n2_plugin_info info{};
@@ -391,11 +450,28 @@ namespace N2Engine::Plugins
             return std::unexpected(std::format("Native plugin {}: a plugin named '{}' is already loaded", label, info.name));
         }
         record->plugin.name = info.name;
-        record->plugin.version = info.version != nullptr ? info.version : "";
+        // Bounded and plain: the version is logged and hashed into the join fingerprint
+        const std::string_view version = info.version != nullptr ? BoundedName(info.version) : std::string_view();
+        if (version.size() > PluginRegistry::MaxNameLength ||
+            !std::ranges::all_of(version, [](const char c) { return c >= ' ' && c <= '~'; }))
+        {
+            return std::unexpected(std::format(
+                "Native plugin {}: its version must be printable ASCII of at most 64 characters", label));
+        }
+        record->plugin.version = version;
+        for (PluginComponentType &type : record->plugin.components)
+        {
+            NamePluginComponentType(type, record->plugin.name);
+        }
         _records.push_back(std::move(record));
         const Plugin &plugin = _records.back()->plugin;
+        RegisterPluginComponents(plugin);
         Logger::Info(std::format("Native plugin {} {} loaded ({} functions)", plugin.name, plugin.version,
                                  plugin.functions.size()));
+        for (const PluginComponentType &type : plugin.components)
+        {
+            Logger::Info(std::format("Native plugin {}: component {}", plugin.name, type.typeName));
+        }
         return &plugin;
     }
 }

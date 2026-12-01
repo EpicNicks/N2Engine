@@ -127,6 +127,7 @@ set(N2ENGINE_NETWORK_TESTS
     network/NetworkRpcTests.cpp
     network/NetworkSessionTests.cpp
     network/NetworkTimeDilationTests.cpp
+    network/PluginComponentReplicationTests.cpp
     network/Rollback2DTests.cpp
     network/RollbackLuaTests.cpp
     network/RollbackRuntimeTests.cpp
@@ -207,7 +208,8 @@ target_compile_definitions(engine_tests PRIVATE
 )
 
 # Native plugins (issue #480): the sample and two broken ones as libraries the loader tests load, where the platform loads
-# libraries. They link nothing: n2plugin.h is all they need. scripting/NativePluginSampleStatic.cpp links the sample in as well.
+# libraries. They link nothing: n2plugin.h is all they need. plugins/NativePluginSampleStatic.cpp links the sample in as well,
+# in every build.
 if(N2ENGINE_USE_SCRIPTING AND NOT N2ENGINE_PLATFORM_WEB AND NOT N2ENGINE_PLATFORM_ANDROID AND NOT N2ENGINE_PLATFORM_IOS)
     add_library(n2_sample_plugin MODULE ${CMAKE_SOURCE_DIR}/samples/native-plugin/src/sample.c)
     # Another name than the linked-in copy's, so both can be loaded

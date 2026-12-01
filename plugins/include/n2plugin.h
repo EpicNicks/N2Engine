@@ -3,7 +3,7 @@
  * plugin needs from the engine: a plugin links nothing of it.
  *
  * A plugin exports one function, written with N2_PLUGIN_ENTRY, and registers functions that Lua calls through
- * Plugins.Get(name). Rules of the boundary:
+ * Plugins.Get(name), and component types that objects can have. Rules of the boundary:
  *   - Each side frees only what it allocated. Pointers given to a function are valid during that call only; a string
  *     handed to the host is copied before the host function returns.
  *   - No C++ exception and no longjmp may leave a plugin function.
@@ -80,6 +80,133 @@ typedef int (*n2_function)(void *user, const n2_value *args, uint32_t argument_c
 #define N2_LOG_ERROR 2
 
 /*
+ * Components (docs/scripting-lua.html#native-components). A plugin describes a component type: its name, its fields and
+ * its lifecycle callbacks, and registers it with n2_host.register_component. The engine adds it to objects as
+ * "<plugin name>.<component name>", keeps the values of its fields, and saves, shows and replicates them as those of its
+ * own components. The plugin reads and writes the values during a callback.
+ */
+
+/* n2_field.kind. The comment says which member of n2_field_value holds it. */
+#define N2_FIELD_BOOL 1u       /* integer: 0 or 1 (any other value written is 1) */
+#define N2_FIELD_INT 2u        /* integer */
+#define N2_FIELD_FLOAT 3u      /* number[0] */
+#define N2_FIELD_STRING 4u     /* text */
+#define N2_FIELD_VECTOR2 5u    /* number: x, y */
+#define N2_FIELD_VECTOR3 6u    /* number: x, y, z */
+#define N2_FIELD_VECTOR4 7u    /* number: x, y, z, w */
+#define N2_FIELD_QUATERNION 8u /* number: x, y, z, w */
+#define N2_FIELD_COLOR 9u      /* number: r, g, b, a */
+#define N2_FIELD_ENUM 10u      /* integer: the index of one of the field's options */
+
+/* n2_field.flags */
+/* N2_FIELD_RANGE: INT and FLOAT. The inspector keeps the value within [minimum, maximum], and replication clamps it to
+ * them (a value the editor sets or the network applies is clamped; a callback's writes and loaded data are not). A
+ * replicated FLOAT with a range and no replication_step is sent as 16 bits across the range.
+ * N2_FIELD_REPLICATED: a network server sends the value to its clients. A FLOAT holds a double but is sent at float
+ * precision, and while it holds a value beyond a float's range it is not sent (a warning is logged once). */
+#define N2_FIELD_RANGE 1u
+#define N2_FIELD_REPLICATED 2u
+#define N2_FIELD_READ_ONLY 4u  /* shown by the inspector, not editable there */
+#define N2_FIELD_HIDDEN 8u     /* not shown by the inspector (still saved) */
+
+/* n2_component.flags */
+#define N2_COMPONENT_SINGLETON 1u /* at most one on an object */
+
+/* Limits of a description */
+#define N2_PLUGIN_MAX_COMPONENTS 256u /* of one plugin */
+#define N2_PLUGIN_MAX_FIELDS 64u      /* of one component. An object replicates at most 64 fields (900 bytes) of all its
+                                         components together: loading warns of a component that takes over half */
+#define N2_PLUGIN_MAX_OPTIONS 256u    /* of an enum field; each at most 64 bytes */
+#define N2_PLUGIN_MAX_TEXT 4096u      /* the most bytes a string field can hold */
+#define N2_PLUGIN_DEFAULT_TEXT 256u   /* what a string field holds when its capacity is given as 0 */
+#define N2_PLUGIN_MAX_TOOLTIP 1024u
+
+/* A string field's value: UTF-8 of `length` bytes. In a callback `data` is the host's, `capacity` + 1 bytes of it: to
+ * change the value, write at most `capacity` bytes there and set `length`. */
+typedef struct n2_text
+{
+    char *data;
+    uint32_t length;
+    uint32_t capacity;
+} n2_text;
+
+/* One field's value. Which member holds it follows from the field's kind. Passed in arrays: the layout is fixed for an
+ * ABI number. */
+typedef union n2_field_value
+{
+    int64_t integer;
+    double number[4];
+    n2_text text;
+} n2_field_value;
+
+/*
+ * One field of a component. Zero the struct and set what the field uses. The host steps through an array of them by
+ * n2_component.field_size, so members can be appended.
+ */
+typedef struct n2_field
+{
+    const char *name; /* letters, digits and '_', not first a digit, at most 64; the key in the saved data. Not "uuid",
+                         "isActive", "resourcePath", "scriptData" or "scriptUUID". */
+    uint32_t kind;    /* N2_FIELD_* */
+    uint32_t flags;   /* N2_FIELD_* flags */
+    /* A new component's value. For a string, `data` and `length` are the text (data may be null when length is 0) and
+     * `capacity` is the most bytes the field holds (0: N2_PLUGIN_DEFAULT_TEXT). A quaternion of all zeros is the
+     * identity. */
+    n2_field_value default_value;
+    double minimum;          /* with N2_FIELD_RANGE */
+    double maximum;          /* with N2_FIELD_RANGE */
+    double replication_step; /* FLOAT and vectors: above 0, replicated as a whole number of these steps; else 0 */
+    const char *const *options; /* ENUM: the names, as saved and shown; null for other kinds */
+    uint32_t option_count;
+    uint32_t reserved;       /* 0 */
+    const char *tooltip;     /* may be null */
+} n2_field;
+
+/* What a callback gets. Valid during the call only. */
+typedef struct n2_component_call
+{
+    uint32_t struct_size;
+    uint32_t field_count;
+    n2_field_value *fields; /* in the order they were declared; read and write */
+    void *user;             /* n2_component.user */
+    double delta_time;      /* seconds, in on_update, on_fixed_update and on_late_update; else 0 */
+} n2_component_call;
+
+/*
+ * A lifecycle callback. Returns 0, or any other value with a message in `error`: the values it wrote are then dropped,
+ * and the first failure of each component is logged. `instance` is what create_instance returned (null without one).
+ */
+typedef int (*n2_component_function)(void *instance, const n2_component_call *call, char *error,
+                                     uint32_t error_capacity);
+
+/* A component type. Zero the struct and set what it uses; every function may be null. */
+typedef struct n2_component
+{
+    uint32_t struct_size; /* sizeof(n2_component) */
+    uint32_t field_size;  /* sizeof(n2_field) */
+    const char *name;     /* letters, digits and '_', not first a digit, at most 64, once in the plugin */
+    const n2_field *fields;
+    uint32_t field_count;
+    uint32_t flags; /* N2_COMPONENT_* */
+    void *user;     /* passed to create_instance, free_instance and in every call */
+    /* Makes one component's instance, before its first callback. Null means the instance could not be made: the
+     * component then gets no callback. Without create_instance, `instance` is null. The instance's memory is in no
+     * rollback snapshot and no state hash (only the replicated fields are): keep state a rollback must restore in
+     * replicated fields. Hooks for the instance's own state are planned later. */
+    void *(*create_instance)(void *user);
+    /* Frees it, after on_destroy. A component the engine drops without destroying it, such as one still alive when the
+     * process ends, is not freed. */
+    void (*free_instance)(void *instance, void *user);
+    n2_component_function on_attach; /* the first callback, when the component joins a running scene */
+    n2_component_function on_enable;
+    n2_component_function on_update;
+    n2_component_function on_fixed_update;
+    n2_component_function on_late_update;
+    n2_component_function on_disable;
+    n2_component_function on_destroy;
+} n2_component;
+
+/*
  * What the host offers. The pointer stays valid until the process ends. Fields are only ever appended: read one that is
  * not in ABI 1 only when struct_size covers it.
  */
@@ -92,6 +219,10 @@ typedef struct n2_host
     /* Only while the entry function runs. Names are letters, digits and '_', not starting with a digit, at most 64
      * characters, each once. Returns 0, or non-zero when refused (the plugin then fails to load). */
     int (*register_function)(void *context, const char *name, n2_function function, void *user);
+    /* Components: not part of the first ABI 1 table, so call it only when struct_size covers it. Only while the entry
+     * function runs. Everything the description points at is copied before it returns; the function pointers and `user`
+     * are kept. Returns 0, or non-zero when refused (the plugin then fails to load). */
+    int (*register_component)(void *context, const n2_component *component);
 } n2_host;
 
 /* What the plugin says about itself. The host sets struct_size; the entry function fills in the rest. */
@@ -100,7 +231,7 @@ typedef struct n2_plugin_info
     uint32_t struct_size;
     uint32_t abi;        /* set it to N2_PLUGIN_ABI */
     const char *name;    /* letters, digits, '-' and '_', at most 64, not a reserved name: what Plugins.Get takes */
-    const char *version; /* free text, may be null */
+    const char *version; /* printable ASCII, at most 64 characters, or null; logged and part of the join fingerprint */
 } n2_plugin_info;
 
 /* The entry function: returns 0, or non-zero with a message in `error` to refuse to load */
