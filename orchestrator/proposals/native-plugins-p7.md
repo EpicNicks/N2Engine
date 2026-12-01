@@ -1,8 +1,9 @@
 # #480 stage P7: plugin components reach the world, and Lua reads their fields (design, for approval)
 
-Status (2026-11-30): **proposed, nothing built.** Owner decision 9 of that day asked for it in place of the backlog:
-"P4 components reach transforms, objects, events; Lua reads their fields", with a short design note first. Read against
-master `426310c0`.
+Status (2026-11-30): **approved by the owner, nothing built.** Owner decision 9 of that day asked for it in place of
+the backlog: "P4 components reach transforms, objects, events; Lua reads their fields", with a short design note first.
+The approval takes the recommendations of section 5, the third included: Lua writes plugin fields as well as reading
+them. Read against master `426310c0`.
 
 ## 1. What is missing today
 
@@ -94,9 +95,9 @@ selection callbacks.
 
 Each is one pull request with its docs, in that order.
 
-## 5. Decisions for the owner
+## 5. Decisions (the owner approved each recommendation, 2026-11-30)
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 |---|---|---|
 | 1 | Handles that live across callbacks (checked on use), or valid only during the callback that gave them? | Across callbacks: a component that follows a target would otherwise search for it every frame. |
 | 2 | Engine components' fields (Rigidbody velocity and the like) in P7? | No. Design typed functions for the few that are needed as a later stage. |
