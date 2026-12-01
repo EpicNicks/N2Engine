@@ -15,7 +15,7 @@ cmake --build build-sample-plugin --config Release
 ## Using it
 
 In a game, copy this folder's `CMakeLists.txt` and `src/` to the project's `plugins/n2sample/`, and list it in
-`project.n2proj`: `"build": { "plugins": ["n2sample"] }`. `n2build` then builds and packages it (a library beside a
+`project.n2proj`: `"build": { "plugins": ["n2sample"] }`. `n2build`, given `--allow-plugins`, then builds and packages it (a library beside a
 desktop player or in an Android app, linked into the web and iOS players), and the player loads it (to run the project
 without packaging, build the library into `plugins/n2sample/bin/<system>-<arch>/`; see the reference). The editor host
 loads no plugins. A script calls it:

@@ -21,6 +21,24 @@ import { BuildError } from './report.mjs';
 export const MAX_PROJECT_PLUGINS = 64;
 const PLUGIN_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
+// Names no plugin may have, compared without case: no file can be called by a Windows device name, and a library called
+// as a system, graphics or player library would shadow it beside a packaged game's executable. The engine's list is
+// PluginRegistry::ReservedLibraryNames (engine/src/plugins/PluginRegistry.cpp); a test compares the two
+const DEVICE_NAME = /^(con|prn|aux|nul|(com|lpt)[0-9])$/;
+export const RESERVED_LIBRARY_NAMES = [
+  // Windows
+  'advapi32', 'bcrypt', 'cfgmgr32', 'comctl32', 'comdlg32', 'crypt32', 'd3d9', 'd3d11', 'd3d12', 'd3dcompiler_47', 'dbgcore',
+  'dbghelp', 'dinput8', 'dsound', 'dwmapi', 'dxcompiler', 'dxgi', 'dxil', 'gdi32', 'glu32', 'hid', 'imm32', 'iphlpapi',
+  'kernel32', 'kernelbase', 'msvcp140', 'msvcp140_1', 'msvcp140_2', 'msvcrt', 'ntdll', 'ole32', 'oleaut32', 'opengl32',
+  'secur32', 'setupapi', 'shell32', 'shlwapi', 'ucrtbase', 'user32', 'userenv', 'uxtheme', 'vcruntime140', 'vcruntime140_1',
+  'version', 'vulkan-1', 'winhttp', 'wininet', 'winmm', 'ws2_32', 'xinput1_3', 'xinput1_4', 'xinput9_1_0',
+  // Linux and Android
+  'c', 'dl', 'egl', 'gcc_s', 'gl', 'libc', 'libdl', 'libm', 'libpthread', 'm', 'pthread', 'rt', 'vulkan', 'x11',
+  // What a player is packaged with (OpenAL, PhysX)
+  'openal', 'openal32', 'physx_64', 'physxcommon_64', 'physxcooking_64', 'physxdevice64', 'physxfoundation_64', 'physxgpu_64',
+  'soft_oal',
+];
+
 /** The names in "build": {"plugins": [...]}, in order; none without the key. Throws an Error naming the key */
 export function readPluginList(project) {
   const build = project?.build;
@@ -34,6 +52,12 @@ export function readPluginList(project) {
   for (const name of plugins) {
     if (typeof name !== 'string' || !PLUGIN_NAME.test(name)) {
       throw new Error("build.plugins: an entry is not a plugin name (letters, digits, '-' and '_', at most 64)");
+    }
+    if (DEVICE_NAME.test(name.toLowerCase())) {
+      throw new Error(`build.plugins: '${name}' is a Windows device name, which no file can be called`);
+    }
+    if (RESERVED_LIBRARY_NAMES.includes(name.toLowerCase())) {
+      throw new Error(`build.plugins: '${name}' is the name of a system or engine library, which the plugin's library would shadow beside the game`);
     }
     // Compared without case, as the folders are on Windows
     if (seen.has(name.toLowerCase())) throw new Error(`build.plugins: '${name}' is listed twice`);
@@ -216,6 +240,10 @@ export function planPlugins({ engineRoot, projectDir, descriptor, names, config,
 // ucrtbased.dll, and the C++ runtime's DLLs whose names end in d: vcruntime140d, vcruntime140_1d, msvcp140d, msvcr120d...
 const DEBUG_RUNTIME = /^(ucrtbased|(msvcp|msvcr|vcruntime|concrt|vccorlib|vcomp|mfc)\d+u?(_[a-z0-9_]+)?d)\.dll$/i;
 
+// The release DLLs of the same runtime, which Windows does not include. The Universal CRT (ucrtbase.dll,
+// api-ms-win-crt-*) is part of Windows 10, so it is not one of them
+const SHARED_RUNTIME = /^(msvcp|msvcr|vcruntime|concrt|vccorlib|vcomp|mfc)\d+u?(_[a-z0-9_]+)?\.dll$/i;
+
 /** The DLLs a Windows library imports (delay-loaded ones too); null when the file is not a PE image that can be read */
 export function importedDlls(file) {
   const data = fs.readFileSync(file);
@@ -264,15 +292,25 @@ export function debugRuntimeImports(file) {
   return importedDlls(file)?.filter((name) => DEBUG_RUNTIME.test(name)) ?? null;
 }
 
-/** A library as it may go into a package; throws a BuildError saying why not */
+/**
+ * A library as it may go into a package: throws a BuildError saying why not, and returns what the user should know about
+ * one that may, or null
+ */
 export function checkLibrary({ name, file, system, library }) {
-  if (system !== 'windows') return;
-  const debug = debugRuntimeImports(library);
-  if (debug === null) throw new BuildError(`The plugin '${name}': ${library} is not a Windows library`);
+  if (system !== 'windows') return null;
+  const imports = importedDlls(library);
+  if (imports === null) throw new BuildError(`The plugin '${name}': ${library} is not a Windows library`);
+  const debug = imports.filter((dll) => DEBUG_RUNTIME.test(dll));
   if (debug.length) {
     throw new BuildError(`The plugin '${name}' is not packaged: ${file} uses the MSVC debug runtime (it imports ${debug.join(', ')}), `
       + 'which a game can\'t ship. Build it as Release or RelWithDebInfo.');
   }
+  const shared = imports.filter((dll) => SHARED_RUNTIME.test(dll));
+  if (shared.length) {
+    return `The plugin '${name}': ${file} uses the MSVC runtime DLLs (it imports ${shared.join(', ')}), which the package does not include. `
+      + 'The game loads it only where the Visual C++ redistributable is installed; link the runtime statically (/MT) to need none.';
+  }
+  return null;
 }
 
 /**
@@ -301,7 +339,8 @@ export async function buildPlugins({ plans, cmake, env, reporter, run = runProce
     } else {
       reporter.log('stdout', `Plugin ${plugin.name}: the prebuilt ${plugin.library}`);
     }
-    checkLibrary(plugin);
+    const warning = checkLibrary(plugin);
+    if (warning) reporter.warning(warning);
     libraries.push({ name: plugin.name, file: plugin.file, source: plugin.library });
   }
   return libraries;

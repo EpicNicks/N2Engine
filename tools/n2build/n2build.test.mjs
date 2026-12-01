@@ -15,7 +15,7 @@ import {
 import { loadDescriptors, readUserSettings, userSettingsFile, validateDescriptor } from './lib/descriptors.mjs';
 import { androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath, screenOrientation } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
-import { ANDROID_PLUGIN_FOLDERS, buildPlugins, checkLinkedPlugins, debugRuntimeImports, elfMachine, importedDlls, planAndroidPlugins, planPlugins, pluginCmake, pluginLibraryName, pluginMode, pluginPlatform, readPluginList } from './lib/plugins.mjs';
+import { RESERVED_LIBRARY_NAMES, ANDROID_PLUGIN_FOLDERS, buildPlugins, checkLibrary, checkLinkedPlugins, debugRuntimeImports, elfMachine, importedDlls, planAndroidPlugins, planPlugins, pluginCmake, pluginLibraryName, pluginMode, pluginPlatform, readPluginList } from './lib/plugins.mjs';
 import {
   ANDROID_FOREGROUNDS, WEB_ICONS, androidIconDir, appliesIcon, centred, decodePng, effectiveIcon, encodeIco, encodePng,
   flattened, iconFile, iconResourcePath, iosIconCatalog, loadIcon, resized, webIconDir, writeAndroidIcon, writeIconResource,
@@ -26,7 +26,7 @@ import { ANDROID_SIGNING_ENV, androidSigningEnv, resolveAndroidSigning, signingP
 import { MANIFEST_NAME, cookPack, crc32, findSevenZip, packFiles, writeZip } from './lib/cook.mjs';
 import { resolveRequest } from './lib/serve.mjs';
 import { applyEnv, checkToolchains, commandInvocation, findOnPath, parseVersion, systemProbe, versionAtLeast } from './lib/toolchains.mjs';
-import { buildsRemotely, checkedToolchains, ENGINE_ROOT, main, markerInfo, parseArguments, resolveConfig, UsageError } from './n2build.mjs';
+import { buildsRemotely, checkedToolchains, ENGINE_ROOT, main, markerInfo, parseArguments, requirePluginConsent, resolveConfig, USAGE, UsageError } from './n2build.mjs';
 import { findAppBundle, iosConfigureArgs, iosSettings, packageIos, pickSimulator, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
 import { DIRECTIONS, allowedDirections } from './lib/orientations.mjs';
 import { checkPushed, dispatchAndFollow, gitState, pickRun, workflowInputs, workflowTemplate } from './lib/remote.mjs';
@@ -1306,6 +1306,10 @@ test('the workflow template: dispatch inputs only, a pinned macOS runner, n2buil
     "name: 'n2build-${{ inputs.target }}'", 'repository: EpicNicks/N2Engine', 'include-hidden-files: true']) {
     assert.ok(text.includes(piece), piece);
   }
+  // Each step that builds or runs the game passes the consent flag (a comment that names it is not enough)
+  const steps = text.split('\n').filter((line) => /^\s*run: .*n2build\.mjs (build|run) /.test(line));
+  assert.equal(steps.length, 2);
+  for (const step of steps) assert.ok(step.includes(' --allow-plugins'), step);
   assert.ok(!/\$\{\{\s*secrets\./.test(text), 'no secret is used by the simulator workflow');
 });
 
@@ -1704,6 +1708,23 @@ test('the plugin list: read by the engine\'s rules', () => {
   for (const build of bad) assert.throws(() => readPluginList({ build }), /^Error: build/, JSON.stringify(build));
 });
 
+test('the plugin list: Windows device names and the names of system and engine libraries are refused', () => {
+  for (const name of ['con', 'NUL', 'Com1', 'lpt9', 'version', 'WinMM', 'kernel32', 'OpenAL32', 'm']) {
+    assert.throws(() => readPluginList({ build: { plugins: ['ok', name] } }), new RegExp(`^Error: build\\.plugins: '${name}' is `), name);
+  }
+  const allowed = ['console', 'com10', 'versions', 'my-winmm', 'n2sample'];
+  assert.deepEqual(readPluginList({ build: { plugins: allowed } }), allowed);
+});
+
+test('the reserved plugin names are the engine\'s', (t) => {
+  const source = fs.readFileSync(path.join(ENGINE_ROOT, 'engine', 'src', 'plugins', 'PluginRegistry.cpp'), 'utf8');
+  const list = /ReservedLibraries = std::to_array<std::string_view>\(\{([\s\S]*?)\}\);/.exec(source)?.[1];
+  // The engine's side comes with the editor host's pull request (#501); from then on this compares them
+  if (!list) return t.skip('this engine has no list of reserved names yet');
+  const engine = [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual([...RESERVED_LIBRARY_NAMES].sort(), engine.sort());
+});
+
 test('plugin platforms come from target.json: desktop targets only, this machine\'s architecture when none is named', () => {
   assert.deepEqual(pluginPlatform(targets.get('windows'), 'x64'), { system: 'windows', folder: 'windows-x86_64' });
   assert.deepEqual(pluginPlatform(targets.get('linux'), 'x64'), { system: 'linux', folder: 'linux-x86_64' });
@@ -1782,6 +1803,18 @@ test('a Windows library that uses the MSVC debug runtime is recognised', () => {
     assert.deepEqual(check('debug.dll', fakeDll(['KERNEL32.dll', dll])), [dll], dll);
   }
   assert.deepEqual(check('delayed.dll', fakeDll(['KERNEL32.dll'], ['ucrtbased.dll'])), ['ucrtbased.dll']);
+  // The release runtime's DLLs are packaged with a warning that names them; the Universal CRT is Windows' own
+  const packaged = (...imports) => {
+    const library = path.join(dir, 'shared.dll');
+    fs.writeFileSync(library, fakeDll(['KERNEL32.dll', ...imports]));
+    return checkLibrary({ name: 's', file: 's.dll', system: 'windows', library });
+  };
+  for (const dll of ['VCRUNTIME140.dll', 'vcruntime140_1.dll', 'MSVCP140.dll', 'MSVCP140_ATOMIC_WAIT.dll', 'msvcr120.dll', 'CONCRT140.dll', 'vcomp140.dll', 'mfc140u.dll']) {
+    assert.match(packaged(dll), /'s': s\.dll uses the MSVC runtime DLLs.*redistributable/, dll);
+    assert.ok(packaged(dll).includes(dll), dll);
+  }
+  assert.equal(packaged(), null);
+  assert.equal(packaged('ucrtbase.dll', 'api-ms-win-crt-runtime-l1-1-0.dll', 'msvcrt.dll', 'msvcp_win.dll'), null);
   assert.equal(check('text.dll', Buffer.from('not a library')), null);
   assert.equal(check('empty.dll', Buffer.alloc(0)), null);
   assert.equal(check('short.dll', fakeDll(['KERNEL32.dll']).subarray(0, 0x100)), null);
@@ -1818,6 +1851,10 @@ test('building plugins: configure and build, the library checked; any failure fa
   await assert.rejects(buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter, run: never }), /'w' is not packaged.*ucrtbased\.dll/);
   fs.writeFileSync(library, fakeDll(['KERNEL32.dll']));
   assert.deepEqual(await buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter, run: never }), [{ name: 'w', file: 'w.dll', source: library }]);
+  const warned = capture();
+  fs.writeFileSync(library, fakeDll(['KERNEL32.dll', 'VCRUNTIME140.dll']));
+  assert.equal((await buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter: warned.reporter, run: never })).length, 1);
+  assert.deepEqual(warned.lines.filter((line) => line.type === 'warning').map((line) => /VCRUNTIME140\.dll/.test(line.text)), [true]);
 });
 
 test('a desktop package carries the plugins beside the player and lists them; without plugins it has no list', () => {
@@ -1959,4 +1996,34 @@ test('build: the web and iOS link plugins and Android builds them; each says so 
   assert.ok(said(android, 'plugin a: built by Gradle from plugins/a'));
   assert.ok(said(android, '-Pn2.plugins=a'));
   assert.match((await run(prebuilt, 'android', androidProbe())).result.error, /no prebuilt library plugins\/w\/bin\/android-arm64\/libw\.so/);
+});
+
+test('build and run: a project that lists plugins needs --allow-plugins, before anything is checked or run', async () => {
+  const project = pluginProject(['a'], { 'plugins/a/CMakeLists.txt': 'x' });
+  const ctx = () => fakeProbe({ files: ['/usr/bin/cmake', '/usr/bin/ninja', '/usr/bin/c++'], env: { HOME: tmp('n2build-home-') },
+    commands: { cmake: 'cmake version 3.30.0', ninja: '1.12', 'c++': 'g++ 14.2.0' } });
+  const call = async (...args) => {
+    const { reporter, lines } = capture();
+    const code = await main([...args, '--target', 'linux', '--project', project, '--json'], { ctx: ctx(), reporter });
+    return { code, result: lines.at(-1) };
+  };
+  for (const args of [['build'], ['run'], ['run', '--no-build']]) {
+    const refused = await call(...args);
+    assert.equal(refused.code, 1, args.join(' '));
+    assert.match(refused.result.error, /lists native plugins \(build\.plugins: a\).*CMakeLists\.txt.*pass --allow-plugins/, args.join(' '));
+  }
+  assert.ok(!fs.existsSync(path.join(project, '.n2')), 'nothing was built');
+  // A dry run runs nothing; a project without plugins needs no flag
+  assert.equal((await call('build', '--dry-run')).code, 0);
+  // So run, which would start the game, has no dry run, with the flag or without
+  for (const args of [['run'], ['run', '--no-build'], ['run', '--allow-plugins']]) {
+    assert.throws(() => parseArguments([...args, '--target', 'linux', '--project', project, '--dry-run']), UsageError, args.join(' '));
+    const refused = await call(...args, '--dry-run');
+    assert.equal(refused.code, 2, args.join(' '));
+    assert.match(refused.result.error, /run takes no --dry-run/, args.join(' '));
+  }
+  assert.doesNotThrow(() => requirePluginConsent([], {}));
+  assert.doesNotThrow(() => requirePluginConsent(['a'], { allowPlugins: true }));
+  assert.deepEqual(parseArguments(['build', '--target', 'linux', '--project', 'p', '--allow-plugins']).options.allowPlugins, true);
+  assert.match(USAGE, /--allow-plugins/);
 });

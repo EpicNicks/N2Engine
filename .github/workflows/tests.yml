@@ -1162,7 +1162,7 @@ jobs:
             fs.writeFileSync(process.argv[1], JSON.stringify({ signingProfiles: { ci: { android: {
               keystore: process.argv[2], keyAlias: "upload", storePassword: { env: "N2_CI_STORE_PASSWORD" } } } } }, null, 2));
           ' "$XDG_DATA_HOME/n2engine/n2build.json" "$RUNNER_TEMP/ci.jks"
-          node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/two_plugins" --config release --signing ci --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/TwoPlugins" --json > "$RUNNER_TEMP/release.jsonl" || { cat "$RUNNER_TEMP/release.jsonl"; exit 1; }
+          node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/two_plugins" --config release --signing ci --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/TwoPlugins" --allow-plugins --json > "$RUNNER_TEMP/release.jsonl" || { cat "$RUNNER_TEMP/release.jsonl"; exit 1; }
           tail -1 "$RUNNER_TEMP/release.jsonl"
           if grep -qF "$N2_CI_STORE_PASSWORD" "$RUNNER_TEMP/release.jsonl"; then echo "::error::The signing password appeared in n2build's output"; exit 1; fi
           pkg="$RUNNER_TEMP/package/TwoPlugins"
@@ -1445,10 +1445,10 @@ jobs:
           project="$RUNNER_TEMP/two_plugins"
           cp -r tests/projects/two_plugins "$project"
           cp -r samples/native-plugin "$project/plugins/n2sample"
-          node tools/n2build/n2build.mjs build --target ios --project "$project" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/TwoPlugins"
+          node tools/n2build/n2build.mjs build --target ios --project "$project" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/TwoPlugins" --allow-plugins
           for attempt in 1 2; do
             started=$SECONDS
-            node tools/n2build/n2build.mjs run --target ios --project "$project" --config debug --out "$RUNNER_TEMP/package/TwoPlugins" --no-build --seconds 60 | tee plugins-run.txt
+            node tools/n2build/n2build.mjs run --target ios --project "$project" --config debug --out "$RUNNER_TEMP/package/TwoPlugins" --no-build --seconds 60 --allow-plugins | tee plugins-run.txt
             if [ $(( SECONDS - started )) -lt 55 ]; then
               echo "::error::attempt $attempt: the app ended after $(( SECONDS - started )) s, before its 60 seconds: it exited early (a crash?), not retried"
               exit 1
