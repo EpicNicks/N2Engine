@@ -14,8 +14,10 @@ cmake --build build-sample-plugin --config Release
 
 ## Using it
 
-No player and no editor host loads plugins yet: a program loads one itself, with
-`Plugins::PluginRegistry::Instance().Load(absolutePath)`. Then a script can call it:
+In a game, copy this folder's `CMakeLists.txt` and `src/` to the project's `plugins/n2sample/`, and list it in
+`project.n2proj`: `"build": { "plugins": ["n2sample"] }`. `n2build` then builds and packages it for a desktop target, and
+the player loads it (to run the project without packaging, build the library into
+`plugins/n2sample/bin/<system>-<arch>/`; see the reference). The editor host loads no plugins. A script calls it:
 
 ```lua
 local sample = Plugins.Get("n2sample")

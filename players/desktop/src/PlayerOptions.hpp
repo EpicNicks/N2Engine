@@ -61,6 +61,30 @@ namespace N2Engine::Player
                              const std::function<bool(const std::filesystem::path &)> &isDirectory,
                              const std::function<bool(const std::filesystem::path &)> &isFile);
 
+    /// Where the player looks for the libraries of the game's native plugins; an empty folder is not looked at
+    struct PluginFolders
+    {
+        /// A packaged game: the executable's folder, which holds the libraries themselves
+        std::filesystem::path packageDirectory;
+        /// A project folder run as it is: the libraries are in its plugins/<name>/bin/<system>-<arch>/
+        std::filesystem::path projectDirectory;
+    };
+
+    /**
+     * Where a game's plugin libraries are (docs/scripting-lua.html#native-plugins-folders). A packaged game is a pack, or
+     * the "game" folder beside the executable: its libraries are beside the executable and nowhere else, never inside
+     * what holds the game's files. Any other folder is a project, with its own plugins folder; what is beside the
+     * executable is not part of it.
+     *
+     * executableDir is the executable's folder as the system says it, empty when it does not: a packaged game then has
+     * nowhere to look. defaultGameDir is the folder the player takes without an argument, which then rests on a guess at
+     * the executable's folder (argv0). A game in it is packaged too, so the default game is not taken for a project when
+     * executableDir is unknown. If the guess is wrong as well (argv0 a bare name found on the PATH), a package's game
+     * folder that is named by hand is not recognised, and is treated as a project.
+     */
+    PluginFolders ResolvePluginFolders(const GameLocation &game, const std::filesystem::path &executableDir,
+                                       const std::filesystem::path &defaultGameDir);
+
     /// "OpenGL", "Vulkan" or "software", for the window title and messages
     std::string_view RenderBackendTitle(RenderBackend backend);
 }

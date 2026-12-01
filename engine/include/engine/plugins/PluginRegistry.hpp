@@ -32,9 +32,9 @@ namespace N2Engine::Plugins
 
     /**
      * The native plugins of this process (issue #480; docs/scripting-lua.html#native-plugins; the interface they are
-     * written against is plugins/include/n2plugin.h). A plugin is arbitrary native code: nothing in the engine, its
-     * players or the editor host calls Load by itself, and a caller must only pass a library it trusts. A plugin is
-     * never unloaded. Main thread only.
+     * written against is plugins/include/n2plugin.h). A plugin is arbitrary native code: the engine loads none by
+     * itself (a player does, for the ones its project lists: LoadGamePlugins), and a caller must only pass a library it
+     * trusts. A plugin is never unloaded. Main thread only.
      */
     class PluginRegistry
     {
@@ -49,15 +49,21 @@ namespace N2Engine::Plugins
         /// Whether this platform loads plugin libraries (not the web or iOS, which link plugins in)
         [[nodiscard]] static bool LoadsLibraries();
 
+        /// Whether text is a plugin name: letters, digits, '-' and '_', at most MaxNameLength, not empty
+        [[nodiscard]] static bool IsPluginName(std::string_view name);
+
         /**
          * Loads a shared library and runs its entry function n2_plugin_init. `library` must be an absolute path of a
          * file: the system's library search path is never used for it. An error says what was wrong (a missing file or
-         * entry function, another ABI, a name taken, the plugin's own refusal) and leaves nothing loaded.
+         * entry function, another ABI, a name taken, the plugin's own refusal) and leaves nothing loaded. With an
+         * expectedName, a plugin that calls itself anything else is refused too.
          */
-        std::expected<const Plugin *, std::string> Load(const std::filesystem::path &library);
+        std::expected<const Plugin *, std::string> Load(const std::filesystem::path &library,
+                                                        std::string_view expectedName = {});
 
         /// As Load for an entry function that is already in the program (a statically linked plugin)
-        std::expected<const Plugin *, std::string> Register(n2_plugin_init_function init);
+        std::expected<const Plugin *, std::string> Register(n2_plugin_init_function init,
+                                                            std::string_view expectedName = {});
 
         /// The plugin of that name, or null
         [[nodiscard]] const Plugin *Find(std::string_view name) const;
@@ -71,7 +77,8 @@ namespace N2Engine::Plugins
         PluginRegistry();
         ~PluginRegistry();
 
-        std::expected<const Plugin *, std::string> Start(n2_plugin_init_function init, const std::filesystem::path &path);
+        std::expected<const Plugin *, std::string> Start(n2_plugin_init_function init, const std::filesystem::path &path,
+                                                         std::string_view expectedName);
 
         std::vector<std::unique_ptr<Record>> _records;
         /// The host tables of entries that were refused: a plugin may still hold one
