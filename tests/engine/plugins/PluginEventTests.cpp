@@ -30,6 +30,7 @@
 #include "engine/physics2d/Physics2DWorld.hpp"
 #include "engine/physics2d/Rigidbody2D.hpp"
 #include "engine/plugins/PluginComponent.hpp"
+#include "engine/plugins/PluginComponentType.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 #include "engine/plugins/PluginWorld.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
@@ -52,14 +53,26 @@ namespace
         std::string what;
         n2_contact contact{};
         bool hadContact = false;
+        n2_object self = 0;
+        int nameCode = -1;     // what the world table answered to get_name(self) inside the callback
+        std::string name;
     };
 
     std::vector<Seen> g_seen;
 
-    int RecordContact(const char *what, const n2_contact *contact)
+    int RecordContact(const char *what, const n2_component_call *call, const n2_contact *contact)
     {
         Seen seen;
         seen.what = what;
+        seen.self = call->self;
+        char name[64] = {};
+        seen.nameCode = call->world->get_name(call->world->context, call->self, name, sizeof(name), nullptr);
+        seen.name = name;
+        // An event may change the world: the other object is switched off when the callback returns
+        if (contact != nullptr && contact->other != 0 && std::string(what) == "collision_enter")
+        {
+            call->world->set_active(call->world->context, contact->other, 0);
+        }
         if (contact != nullptr)
         {
             std::memcpy(&seen.contact, contact, sizeof(n2_contact));
@@ -70,14 +83,14 @@ namespace
     }
 
 #define N2_RECORD_CONTACT(name)                                                                                        \
-    int name(void *, const n2_component_call *, const n2_contact *contact, char *, std::uint32_t)                     \
+    int name(void *, const n2_component_call *call, const n2_contact *contact, char *, std::uint32_t)                 \
     {                                                                                                                  \
-        return RecordContact(#name, contact);                                                                         \
+        return RecordContact(#name, call, contact);                                                                   \
     }
 #define N2_RECORD_POINTER(name)                                                                                        \
-    int name(void *, const n2_component_call *, char *, std::uint32_t)                                                \
+    int name(void *, const n2_component_call *call, char *, std::uint32_t)                                            \
     {                                                                                                                  \
-        return RecordContact(#name, nullptr);                                                                         \
+        return RecordContact(#name, call, nullptr);                                                                   \
     }
 
     N2_RECORD_CONTACT(collision_enter)
@@ -262,6 +275,8 @@ TEST_F(PluginEventTest, EveryCallbackGetsItsEventAndTheContactFromTheReceiversSi
     trigger2d.otherGameObject = other.get();
 
     recorder->OnCollisionEnter(collision);
+    EXPECT_FALSE(other->IsActive()) << "the set_active asked for in the event, applied when it returned";
+    other->SetActive(true);
     recorder->OnCollisionStay(collision);
     recorder->OnCollisionExit(collision);
     recorder->OnTriggerEnter(trigger);
@@ -320,6 +335,13 @@ TEST_F(PluginEventTest, EveryCallbackGetsItsEventAndTheContactFromTheReceiversSi
     EXPECT_EQ(flat.relative_velocity[0], 2.0);
     EXPECT_EQ(g_seen[9].contact.other, otherHandle);
     EXPECT_FALSE(g_seen[12].hadContact);
+    // Every event reached the world table, with its own object
+    for (const Seen &seen : g_seen)
+    {
+        EXPECT_EQ(seen.self, Plugins::HandleOf(*object)) << seen.what;
+        EXPECT_EQ(seen.nameCode, N2_OK) << seen.what;
+        EXPECT_EQ(seen.name, "Receiver") << seen.what;
+    }
 
     // A contact with nobody on the other side (a collider that was removed)
     g_seen.clear();
@@ -345,7 +367,7 @@ TEST_F(PluginEventTest, NoEventReachesAComponentThatHasNotStartedOrHasEnded)
     EXPECT_TRUE(g_seen.empty());
 }
 
-TEST_F(PluginEventTest, TheSamplesCounterCountsAndReachesTheWorldFromAnEvent)
+TEST_F(PluginEventTest, TheSamplesCounterCountsEveryKindOfEvent)
 {
     const GameObject::Ptr object = GameObject::Create("Counted");
     const GameObject::Ptr other = GameObject::Create("Other");
@@ -491,3 +513,17 @@ TEST_F(PluginPhysics2DEventTest, TheSamplesCounterCountsALandingAndATriggerIn2D)
 }
 
 #endif
+
+TEST_F(PluginEventTest, ACallbackTheStructSizeCoversOnlyInPartIsLeftNull)
+{
+    n2_component described{};
+    described.name = "Partial";
+    described.on_collision_enter = &collision_enter;
+    described.on_collision_stay = &collision_stay;
+    // Ends four bytes into on_collision_stay: enter is covered, stay is not
+    described.struct_size = static_cast<std::uint32_t>(offsetof(n2_component, on_collision_stay) + 4);
+    const auto type = Plugins::ReadPluginComponentType(&described);
+    ASSERT_TRUE(type.has_value()) << type.error();
+    EXPECT_EQ(type->functions.on_collision_enter, &collision_enter);
+    EXPECT_EQ(type->functions.on_collision_stay, nullptr);
+}

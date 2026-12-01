@@ -295,8 +295,11 @@ namespace N2Engine::Plugins
             return std::unexpected(std::string("a component description is null, or its struct_size is too small"));
         }
         PluginComponentType type;
-        std::memcpy(&type.functions, component,
-                    std::min<std::size_t>(component->struct_size, sizeof(type.functions)));
+        // Every member after the first version's is a function pointer: one the struct_size covers only in part is
+        // left null, never copied as half a pointer
+        std::size_t covered = std::min<std::size_t>(component->struct_size, sizeof(type.functions));
+        covered = kComponentSize + (covered - kComponentSize) / sizeof(void (*)()) * sizeof(void (*)());
+        std::memcpy(&type.functions, component, covered);
         const n2_component &source = type.functions;
 
         const auto name = BoundedText(source.name, PluginRegistry::MaxNameLength);
