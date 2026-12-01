@@ -24,6 +24,9 @@ endif()
 
 # A game's list of engine modules decides the options below (docs/project-modules.html)
 include(cmake/N2EngineModules.cmake)
+# A game's native plugins as part of the build: linked into the web and iOS players, built as libraries for Android
+# (docs/scripting-lua.html#native-plugins)
+include(cmake/N2EnginePlugins.cmake)
 
 option(N2ENGINE_BUILD_TESTS "Build unit tests" ON)
 option(N2ENGINE_USE_PHYSX "Use PhysX physics backend" ON)

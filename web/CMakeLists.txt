@@ -192,6 +192,9 @@ target_link_options(N2WebPlayer PRIVATE
     ${N2_WEB_GAME_PRELOAD}
 )
 n2_check_project_modules(N2WebPlayer)
+# The game's native plugins (build.plugins) are compiled from its plugins/ folder and linked into the player: a page
+# loads no library (cmake/N2EnginePlugins.cmake)
+n2_link_project_plugins(N2WebPlayer "${N2_WEB_PROJECT_DIR}")
 set_property(TARGET N2WebPlayer APPEND PROPERTY LINK_DEPENDS
     "${N2_WEB_SHELL}" "${CMAKE_CURRENT_SOURCE_DIR}/webgpu-library.js" "${CMAKE_CURRENT_SOURCE_DIR}/n2-saves.js"
     ${N2_WEB_GAME_DEPENDS})

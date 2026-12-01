@@ -142,6 +142,8 @@ namespace N2Engine::Plugins
 #endif
 #elif defined(__ANDROID__) && defined(__arm__)
         return "android-arm";
+#elif defined(__ANDROID__) && defined(__i386__)
+        return "android-x86";
 #else
         return {};
 #endif

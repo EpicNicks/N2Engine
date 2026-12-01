@@ -39,7 +39,7 @@ import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepare
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
 import { PACK_EXTENSION, cookPack, findSevenZip } from './lib/cook.mjs';
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
-import { buildPlugins, planPlugins, readPluginList, requirePluginPlatform } from './lib/plugins.mjs';
+import { buildPlugins, checkLinkedPlugins, planPlugins, pluginMode, readPluginList, requirePluginPlatform } from './lib/plugins.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
 import { findTool } from '../n2shader/lib/tools.mjs';
 import { PACK_KINDS } from './lib/descriptors.mjs';
@@ -220,10 +220,12 @@ async function build(descriptor, options, ctx, reporter) {
   if (project.settings.enabled === false) {
     reporter.warning(`The ${descriptor.name} target is turned off in this project (build.targets.${descriptor.name}.enabled); building it anyway`);
   }
-  // The project's native plugins (docs/scripting-lua.html#native-plugins-packaging). A target that packages none refuses
-  // the list here, before it builds anything, here or in GitHub Actions
+  // The project's native plugins (docs/scripting-lua.html#native-plugins-packaging). What a target can't take is refused
+  // here, before it builds anything, here or in GitHub Actions. Android's are checked with its ABIs (planAndroid)
   const pluginNames = pluginList(project);
-  if (pluginNames.length) requirePluginPlatform(descriptor, pluginNames);
+  const plugging = pluginNames.length ? pluginMode(descriptor) : null;
+  if (plugging === 'linked') checkLinkedPlugins({ projectDir, descriptor, names: pluginNames });
+  else if (pluginNames.length && plugging !== 'android') requirePluginPlatform(descriptor, pluginNames);
   requirePluginConsent(pluginNames, options);
   const physicsProblem = checkPhysics(project.modules, descriptor);
   const toolchains = checkedToolchains(descriptor, ctx);
@@ -258,7 +260,7 @@ async function build(descriptor, options, ctx, reporter) {
     return buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, ready: report.ok });
   }
   if (descriptor.package.kind === 'android') {
-    return buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, ready: report.ok });
+    return buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, ready: report.ok });
   }
   if (descriptor.package.kind === 'ios' && packFormat === 'folder') throw new BuildError('An iOS app holds the game as one pack: build with --pack zip, stored or 7z');
   // iOS: the pack and the app's identity are configure options (players/ios/CMakeLists.txt)
@@ -287,6 +289,7 @@ async function build(descriptor, options, ctx, reporter) {
     for (const plugin of plugins) {
       reporter.log('stdout', plugin.kind === 'build' ? `plugin ${plugin.name}: cmake ${plugin.configureArgs.join(' ')}` : `plugin ${plugin.name}: prebuilt ${plugin.library}`);
     }
+    if (plugging === 'linked') for (const name of pluginNames) reporter.log('stdout', `plugin ${name}: linked into the player from plugins/${name}`);
     return { ok: report.ok, dryRun: true, output: plan.packageDir, treeDir: plan.treeDir, ...(report.ok ? {} : { error: 'Not ready (see the doctor report)' }) };
   }
 
@@ -377,7 +380,7 @@ async function buildRemote({ descriptor, options, ctx, reporter, projectDir, pro
  * The Android build (docs/android.html): cook the pack into the tree's assets, copy the Gradle template in, and let Gradle
  * build libn2game.so (its CMake step, with the NDK) and the APK
  */
-async function buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, ready }) {
+async function buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, ready }) {
   if (packFormat === 'folder') throw new BuildError('An APK holds the game as one pack: build the android target with --pack zip, stored or 7z');
   const cmake = findOnPath('cmake', toolchains.env, ctx);
   // The signing profile: named by --signing or the project, resolved from the user's n2build.json (lib/signing.mjs). A
@@ -388,7 +391,7 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
     engineRoot: ENGINE_ROOT, projectDir, descriptor, config, modules: project.modules, settings: project.settings,
     info: toolchains.info, cmakeDir: cmakeInstallDir(cmake), buildRoot: options.buildDir ? path.resolve(options.buildDir) : null,
     outDir: options.out, gameName: project.name, signingProfile: profileName, strictFp: strictFpFor(projectDir, descriptor.name, reporter),
-    icon: icon !== null,
+    icon: icon !== null, pluginNames,
   });
   const gradle = toolchains.info.gradle ?? 'gradle';
   if (options.dryRun) {
@@ -397,6 +400,10 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
     reporter.log('stdout', `game: ${packFormat} pack ${plan.packFile}`);
     reporter.log('stdout', `gradle ${plan.gradleArgs.join(' ')}`);
     reporter.log('stdout', `apk: ${plan.apk}`);
+    for (const plugin of plan.plugins) {
+      reporter.log('stdout', plugin.kind === 'build' ? `plugin ${plugin.name}: built by Gradle from plugins/${plugin.name}`
+        : `plugin ${plugin.name}: prebuilt ${plugin.libraries.map((library) => library.source).join(', ')}`);
+    }
     if (plan.aab) reporter.log('stdout', `aab: ${plan.aab}`);
     reporter.log('stdout', `signing: ${plan.signingProfile ? `the profile "${plan.signingProfile}" (read when the build runs)` : plan.signed ? 'the SDK debug key' : 'none (an unsigned APK)'}`);
     reporter.log('stdout', `package: ${plan.packageDir}`);

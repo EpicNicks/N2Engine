@@ -14,7 +14,7 @@ export const RUN_KINDS = ['executable', 'web-server', 'android-device', 'ios-sim
 export const REMOTE_KINDS = ['github-actions'];
 export const PACK_KINDS = ['zip', 'stored', '7z', 'folder'];
 export const PHYSICS3D_VALUES = ['none', 'physx', 'jolt', 'both'];
-// What a desktop target's native plugin libraries are for (package.plugins; lib/plugins.mjs)
+// What a desktop target's native plugin libraries are for, or that its player links them (package.plugins; lib/plugins.mjs)
 export const PLUGIN_SYSTEMS = ['windows', 'linux', 'macos'];
 export const PLUGIN_ARCHITECTURES = ['x86_64', 'arm64'];
 const NAME = /^[a-z][a-z0-9-]{0,31}$/;
@@ -98,15 +98,22 @@ export function validateDescriptor(raw, file) {
   // The game's pack (docs/packs.html): zip, stored (an uncompressed zip), 7z, or folder (the project folder as it is).
   // Absent: zip for a desktop package, stored for the web (its server compresses the download)
   if (pack.pack !== undefined && !PACK_KINDS.includes(pack.pack)) fail(`package.pack must be one of ${PACK_KINDS.join(', ')}`);
-  // package.plugins: the target packages native plugins, built for this system and architecture (absent: this machine's)
+  // package.plugins: the target takes native plugins. {"system", "arch"}: it packages their libraries, built for this
+  // system and architecture (arch absent: this machine's). {"linked": true}: its player's CMake build links them in
   if (pack.plugins !== undefined) {
     const plugins = pack.plugins;
     if (pack.kind !== 'desktop') fail('package.plugins is for a desktop package');
-    if (plugins === null || typeof plugins !== 'object' || !PLUGIN_SYSTEMS.includes(plugins.system)) {
-      fail(`package.plugins.system must be one of ${PLUGIN_SYSTEMS.join(', ')}`);
-    }
-    if (plugins.arch !== undefined && !PLUGIN_ARCHITECTURES.includes(plugins.arch)) {
-      fail(`package.plugins.arch must be one of ${PLUGIN_ARCHITECTURES.join(', ')}`);
+    if (plugins !== null && typeof plugins === 'object' && plugins.linked !== undefined) {
+      if (plugins.linked !== true || plugins.system !== undefined || plugins.arch !== undefined) {
+        fail('package.plugins.linked must be true, without system or arch');
+      }
+    } else {
+      if (plugins === null || typeof plugins !== 'object' || !PLUGIN_SYSTEMS.includes(plugins.system)) {
+        fail(`package.plugins.system must be one of ${PLUGIN_SYSTEMS.join(', ')}`);
+      }
+      if (plugins.arch !== undefined && !PLUGIN_ARCHITECTURES.includes(plugins.arch)) {
+        fail(`package.plugins.arch must be one of ${PLUGIN_ARCHITECTURES.join(', ')}`);
+      }
     }
   }
   const run = raw.run;
