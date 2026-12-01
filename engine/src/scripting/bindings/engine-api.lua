@@ -924,13 +924,14 @@ function GameObject:Destroy() end
 ---@return Component
 function GameObject:AddComponent(typeName) end
 
----Get a component by type name (same names as AddComponent)
+---Get a component by type name (same names as AddComponent), or a native plugin's by "<plugin>.<component>" as a
+---PluginComponent (nil when its plugin is not loaded)
 ---@param typeName string
 ---@return Component|nil nil when the object has no component of that type
 function GameObject:GetComponent(typeName) end
 
 ---Every component of a type, in the object's order (GetComponent's is the first), as a plain array, empty for none
----(same names as AddComponent)
+---(same names as AddComponent, or a native plugin's "<plugin>.<component>")
 ---@param typeName string
 ---@return Component[]
 function GameObject:GetComponents(typeName) end
@@ -3575,6 +3576,31 @@ function PhysicsMaterial.Bouncy() end
 ---Get a metal material
 ---@return PhysicsMaterial
 function PhysicsMaterial.Metal() end
+
+---A component of a native plugin, from GameObject:GetComponent("<plugin>.<component>") (docs/scripting-lua.html#native-fields).
+---Its fields read and write as members (spinner.angle, spinner.speed = 90), by their kinds: boolean, integer, number,
+---string, Vector2, Vector3, Vector4, Quaternion, Color, and an enum as its option's name. A write is checked and clamped
+---as the editor's is; an unknown field, a value of another kind or one the field cannot take is an error.
+---@class PluginComponent : Component
+PluginComponent = {}
+
+---The type's name, "<plugin>.<component>"
+---@return string
+function PluginComponent:GetTypeName() end
+
+---The names of the type's fields, in their declared order
+---@return string[]
+function PluginComponent:GetFieldNames() end
+
+---The field's value (reaches a field whose name a method has)
+---@param name string
+---@return any
+function PluginComponent:GetField(name) end
+
+---Sets the field as the editor does (reaches a field whose name a method has)
+---@param name string
+---@param value any
+function PluginComponent:SetField(name, value) end
 
 ---@class Rigidbody : Component
 Rigidbody = {}

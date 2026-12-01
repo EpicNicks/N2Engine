@@ -295,6 +295,8 @@ namespace N2Engine::Plugins
         record->host.struct_size = static_cast<std::uint32_t>(sizeof(n2_host));
         record->host.abi = N2_PLUGIN_ABI;
         record->host.context = record.get();
+        // What this engine offers beyond the first ABI 1 tables (n2plugin.h): the world table (P7a), the events (P7b) and other components' fields (P7c)
+        record->host.engine_features = N2_FEATURE_WORLD | N2_FEATURE_EVENTS | N2_FEATURE_FIELDS;
         record->host.log = [](void *context, const std::int32_t level, const char *text)
         {
             if (context == nullptr || text == nullptr)

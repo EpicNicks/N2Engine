@@ -7,6 +7,19 @@ It also registers a component, `n2sample.Spinner`, which turns an `angle` by `sp
 whole `turns`; the other fields show the remaining kinds. Add it to an object by that type name once the plugin is
 loaded. Reference: [`docs/scripting-lua.html#native-components`](../../docs/scripting-lua.html#native-components).
 
+A second component, `n2sample.Mover`, uses the world table its callbacks get: it moves its object by `velocity` units a
+second and finds the child named `target`, keeps its handle across frames, and lifts it to `lift` (a new child of that
+name is found again once the first is destroyed). Reference:
+[`docs/scripting-lua.html#native-world`](../../docs/scripting-lua.html#native-world).
+
+A third, `n2sample.Counter`, counts the physics and pointer events its object gets (collisions and triggers in 3D and
+2D, clicks, hovering). It is registered only by an engine whose `engine_features` say it calls those events. Reference:
+[`docs/scripting-lua.html#native-events`](../../docs/scripting-lua.html#native-events).
+
+Another plugin reaches these components' fields through its world table, and a script through
+`gameObject:GetComponent("n2sample.Spinner")` (`spinner.speed = 90`). Reference:
+[`docs/scripting-lua.html#native-fields`](../../docs/scripting-lua.html#native-fields).
+
 ## Building it
 
 It needs a C compiler and `plugins/include/n2plugin.h`, nothing else of the engine:
