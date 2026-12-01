@@ -72,6 +72,25 @@ namespace N2Engine::Plugins
         void OnDisable() override;
         void OnDestroy() override;
 
+        // Events (docs/scripting-lua.html#native-events): the plugin's callbacks with the contact, when it has them
+        void OnCollisionEnter(const Physics::Collision &collision) override;
+        void OnCollisionStay(const Physics::Collision &collision) override;
+        void OnCollisionExit(const Physics::Collision &collision) override;
+        void OnTriggerEnter(Physics::Trigger trigger) override;
+        void OnTriggerStay(Physics::Trigger trigger) override;
+        void OnTriggerExit(Physics::Trigger trigger) override;
+        void OnCollisionEnter2D(const Physics2D::Collision2D &collision) override;
+        void OnCollisionStay2D(const Physics2D::Collision2D &collision) override;
+        void OnCollisionExit2D(const Physics2D::Collision2D &collision) override;
+        void OnTriggerEnter2D(const Physics2D::Trigger2D &trigger) override;
+        void OnTriggerStay2D(const Physics2D::Trigger2D &trigger) override;
+        void OnTriggerExit2D(const Physics2D::Trigger2D &trigger) override;
+        void OnMouseEnter() override;
+        void OnMouseExit() override;
+        void OnMouseDown() override;
+        void OnMouseUp() override;
+        void OnMouseUpAsButton() override;
+
     private:
         /// NotStarted until OnAttach made the instance; Over once destroyed, or when it could not be made
         enum class State : std::uint8_t { NotStarted, Running, Over };
@@ -81,6 +100,13 @@ namespace N2Engine::Plugins
 
         /// Runs one of the plugin's callbacks over the field values, while the instance exists
         void Call(n2_component_function function, const char *what, double deltaTime);
+
+        /// The same for a physics callback, with its contact
+        void CallContact(n2_contact_function function, const char *what, const n2_contact &contact);
+
+        /// What Call and CallContact share: `invoke(instance, call, error, capacity)` runs the callback
+        template <typename Invoke>
+        void Run(const char *what, double deltaTime, const Invoke &invoke);
 
         /// Logs the component's first failure
         void ReportFailure(const char *what, const std::string &why);
