@@ -12,6 +12,10 @@ second and finds the child named `target`, keeps its handle across frames, and l
 name is found again once the first is destroyed). Reference:
 [`docs/scripting-lua.html#native-world`](../../docs/scripting-lua.html#native-world).
 
+A third, `n2sample.Counter`, counts the physics and pointer events its object gets (collisions and triggers in 3D and
+2D, clicks, hovering). It is registered only by an engine whose `engine_features` say it calls those events. Reference:
+[`docs/scripting-lua.html#native-events`](../../docs/scripting-lua.html#native-events).
+
 ## Building it
 
 It needs a C compiler and `plugins/include/n2plugin.h`, nothing else of the engine:
