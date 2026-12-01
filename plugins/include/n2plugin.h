@@ -192,6 +192,7 @@ typedef uint64_t n2_object;
 /* The longest name or tag a find function takes, in bytes */
 #define N2_WORLD_MAX_NAME 4096u
 
+/* Functions are only appended to n2_world: call one that a later header added only when world->struct_size covers it */
 typedef struct n2_world
 {
     uint32_t struct_size;
@@ -223,7 +224,8 @@ typedef struct n2_world
     int (*find_object)(void *context, n2_object in_scene_of, const char *name, n2_object *found);
     int (*find_object_with_tag)(void *context, n2_object in_scene_of, const char *tag, n2_object *found);
     /* Destroys the object and its children as a script's GameObject:Destroy does: at the end of the frame, with its
-     * components' on_disable and on_destroy. Destroying one already being destroyed does nothing. */
+     * components' on_disable and on_destroy. Destroying one already being destroyed does nothing. An object in no scene
+     * is gone at once (its components never attached), so its handle answers N2_GONE from then on. */
     int (*destroy)(void *context, n2_object object);
 
     /* ----- Transforms: N2_NO_TRANSFORM for an object without one ----- */
@@ -231,7 +233,7 @@ typedef struct n2_world
     /* x, y, z in `space` (N2_SPACE_*) */
     int (*get_position)(void *context, n2_object object, uint32_t space, double *xyz);
     int (*set_position)(void *context, n2_object object, uint32_t space, const double *xyz);
-    /* A quaternion x, y, z, w. A rotation set is normalised; one of length zero is refused. */
+    /* A quaternion x, y, z, w. A rotation set is normalised; one of length zero (or below 1e-30) is refused. */
     int (*get_rotation)(void *context, n2_object object, uint32_t space, double *xyzw);
     int (*set_rotation)(void *context, n2_object object, uint32_t space, const double *xyzw);
     /* x, y, z. The world scale is the one a script's Positionable:GetScale and SetScale use: per axis, with no shear, and
