@@ -104,21 +104,21 @@
 node tools/n2build/n2build.mjs doctor --target web                    # what the target needs, and what is missing
 node tools/n2build/n2build.mjs build  --target windows --project path/to/game --archive zip
 node tools/n2build/n2build.mjs run    --target web --project path/to/game   # build, then serve on http://127.0.0.1:8080/</code></pre>
-<p>Two more commands: <code>cook</code> makes the game's pack alone (<a href="packs.html#cook">The cook step</a>), and <code>apple-workflow</code> writes the GitHub Actions workflow that builds iOS and macOS off a Mac (<a href="apple.html#remote">Building in GitHub Actions</a>).</p>
+<p>Three more commands: <code>plugins</code> builds a project's native plugins into its <code>plugins</code> folder (<a href="scripting-lua.html#native-plugins-into-project">Native plugins</a>), <code>cook</code> makes the game's pack alone (<a href="packs.html#cook">The cook step</a>), and <code>apple-workflow</code> writes the GitHub Actions workflow that builds iOS and macOS off a Mac (<a href="apple.html#remote">Building in GitHub Actions</a>).</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th>Option</th><th>Commands</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>--target NAME</code></td><td>doctor, build, run</td><td>A target from <code>list</code></td></tr>
-<tr><td><code>--project DIR</code></td><td>build, run (doctor: optional)</td><td>The game: a folder with <code>project.n2proj</code> and <code>assets/</code>. With doctor, also runs the <a href="#physics">physics check</a></td></tr>
-<tr><td><code>--config debug|release</code></td><td>build, run</td><td>Default <code>release</code>. On the web, <code>debug</code> is the dev profile and <code>release</code> the size profile (<a href="web-build.html">Web build</a>)</td></tr>
+<tr><td><code>--target NAME</code></td><td>doctor, build, run, plugins</td><td>A target from <code>list</code>. <code>plugins</code> takes a desktop one, and without it uses this system's</td></tr>
+<tr><td><code>--project DIR</code></td><td>build, run, plugins (doctor: optional)</td><td>The game: a folder with <code>project.n2proj</code> and <code>assets/</code>. With doctor, also runs the <a href="#physics">physics check</a></td></tr>
+<tr><td><code>--config debug|release</code></td><td>build, run, plugins</td><td>Default <code>release</code>. On the web, <code>debug</code> is the dev profile and <code>release</code> the size profile (<a href="web-build.html">Web build</a>)</td></tr>
 <tr><td><code>--out DIR</code></td><td>build, run</td><td>The package folder. Default: <code>&lt;project&gt;/.n2/out/&lt;target&gt;-&lt;config&gt;/&lt;game name&gt;</code></td></tr>
-<tr><td><code>--build-dir DIR</code></td><td>build, run</td><td>Where build trees go. Default: <code>&lt;project&gt;/.n2/build</code></td></tr>
+<tr><td><code>--build-dir DIR</code></td><td>build, run, plugins</td><td>Where build trees go. Default: <code>&lt;project&gt;/.n2/build</code></td></tr>
 <tr><td><code>--archive zip|7z</code></td><td>build</td><td>Also writes <code>&lt;package&gt;.zip</code> or <code>.7z</code> beside the package folder, with CMake's own archiver</td></tr>
-<tr><td><code>--jobs N</code></td><td>build, run</td><td>Parallel compile jobs. Default: the machine's processor count</td></tr>
-<tr><td><code>--dry-run</code></td><td>build</td><td>Prints the build tree, the CMake commands and the package folder, and runs nothing. <code>run</code> refuses it, since it starts the game</td></tr>
+<tr><td><code>--jobs N</code></td><td>build, run, plugins</td><td>Parallel compile jobs. Default: the machine's processor count</td></tr>
+<tr><td><code>--dry-run</code></td><td>build, plugins</td><td>Prints the build tree, the CMake commands and the package folder, and runs nothing. <code>run</code> refuses it, since it starts the game</td></tr>
 <tr><td><code>--pack zip|stored|7z|folder</code></td><td>build, cook (not <code>folder</code>)</td><td>How the game's files are packaged (<a href="packs.html#formats">Pack formats</a>)</td></tr>
-<tr><td><code>--allow-plugins</code></td><td>build, run</td><td>Needed when the project lists <a href="scripting-lua.html#native-plugins-packaging">native plugins</a> (<code>build.plugins</code>): their code runs on this machine, their <code>CMakeLists.txt</code> when they are built and their libraries when the game runs. Without it such a project is refused before anything runs (a <code>--dry-run</code> needs none). The editor passes it only after you have said you trust the project</td></tr>
+<tr><td><code>--allow-plugins</code></td><td>build, run, <a href="scripting-lua.html#native-plugins-into-project">plugins</a></td><td>Needed when the project (for <code>run</code>, also the package) lists <a href="scripting-lua.html#native-plugins-packaging">native plugins</a> (<code>build.plugins</code>): their code runs on this machine, their <code>CMakeLists.txt</code> when they are built and their libraries when the game runs. Without it such a project is refused before anything runs (a <code>--dry-run</code> needs none). The editor passes it only after you have said you trust the project</td></tr>
 <tr><td><code>--signing PROFILE</code></td><td>build</td><td>A signing profile from your <code>n2build.json</code> instead of the project's (<a href="android.html#signing">Android signing</a>)</td></tr>
 <tr><td><code>--device SERIAL</code>, <code>--seconds N</code></td><td>run (Android; <code>--seconds</code> also the iOS simulator)</td><td>The device to run on, and how long to follow the game's log (<a href="android.html#run">Running on a device</a>)</td></tr>
 <tr><td><code>--no-build</code></td><td>run</td><td>Runs the package already built</td></tr>

@@ -738,7 +738,15 @@ static int add_turner(const n2_host *host)
 </table>
 </div>
 <p>A library is loaded by an absolute path in one of these real folders, never through a <code>res://</code> or <code>user://</code> path, a mounted pack or the system&rsquo;s library search path.</p>
-<p>To run a project that is not packaged, build each plugin into its <code>bin</code> folder yourself (n2build does not write into the project). For the sample, copied to <code>plugins/n2sample</code>, on Linux (on Windows run it from a Visual Studio x64 prompt with <code>-G Ninja</code> and the <code>windows-x86_64</code> folder):</p>
+<p id="native-plugins-into-project">To run a project that is not packaged, or to use its plugins in the editor, each library must be in its <code>bin</code> folder. <code>n2build plugins</code> builds them there:</p>
+<pre class="lang-shell"><code>node tools/n2build/n2build.mjs plugins --project /path/to/game --allow-plugins</code></pre>
+<ul>
+<li>Every listed plugin with a <code>CMakeLists.txt</code> is built as a package builds it (<a href="#native-plugins-packaging">below</a>), in the target&rsquo;s build tree, and its library is written to <code>plugins/&lt;name&gt;/bin/&lt;system&gt;-&lt;arch&gt;/</code>, over what is there. One without sources keeps the library it brought.</li>
+<li>The target is a desktop one that this machine builds: this system&rsquo;s without <code>--target</code>. <code>--config</code>, <code>--build-dir</code>, <code>--jobs</code> and <code>--dry-run</code> are as for <code>build</code>.</li>
+<li>It runs the project&rsquo;s code, so it needs <code>--allow-plugins</code> as <code>build</code> does.</li>
+<li>Close an editor host or a game that has a plugin loaded first: Windows does not let a loaded library be replaced. Nothing is written through a link that leaves the plugin&rsquo;s folder.</li>
+</ul>
+<p>By hand, for the sample copied to <code>plugins/n2sample</code>, on Linux (on Windows run it from a Visual Studio x64 prompt with <code>-G Ninja</code> and the <code>windows-x86_64</code> folder):</p>
 <pre class="lang-shell"><code>cmake -S plugins/n2sample -B build-n2sample -DCMAKE_BUILD_TYPE=Release \
   -DN2_PLUGIN_INCLUDE_DIR=/path/to/engine/plugins/include \
   -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PWD/plugins/n2sample/bin/linux-x86_64"
