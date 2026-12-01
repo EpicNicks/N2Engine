@@ -520,8 +520,8 @@ TEST_F(PluginEventTest, ACallbackTheStructSizeCoversOnlyInPartIsLeftNull)
     described.name = "Partial";
     described.on_collision_enter = &collision_enter;
     described.on_collision_stay = &collision_stay;
-    // Ends four bytes into on_collision_stay: enter is covered, stay is not
-    described.struct_size = static_cast<std::uint32_t>(offsetof(n2_component, on_collision_stay) + 4);
+    // Ends one byte into on_collision_stay (on every target: 32-bit pointers too): enter is covered, stay is not
+    described.struct_size = static_cast<std::uint32_t>(offsetof(n2_component, on_collision_stay) + 1);
     const auto type = Plugins::ReadPluginComponentType(&described);
     ASSERT_TRUE(type.has_value()) << type.error();
     EXPECT_EQ(type->functions.on_collision_enter, &collision_enter);
