@@ -16,6 +16,10 @@ A third, `n2sample.Counter`, counts the physics and pointer events its object ge
 2D, clicks, hovering). It is registered only by an engine whose `engine_features` say it calls those events. Reference:
 [`docs/scripting-lua.html#native-events`](../../docs/scripting-lua.html#native-events).
 
+Another plugin reaches these components' fields through its world table, and a script through
+`gameObject:GetComponent("n2sample.Spinner")` (`spinner.speed = 90`). Reference:
+[`docs/scripting-lua.html#native-fields`](../../docs/scripting-lua.html#native-fields).
+
 ## Building it
 
 It needs a C compiler and `plugins/include/n2plugin.h`, nothing else of the engine:

@@ -8,6 +8,7 @@
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -30,6 +31,16 @@ namespace N2Engine::Scripting::Bindings
     void BindScriptComponents(LuaRuntime &runtime);
     /// MaterialInstance, the Material table and the Model table
     void BindMaterialAndModel(LuaRuntime &runtime);
+    /// PluginComponent, the reference to a native plugin's component (LuaPluginComponentBindings.cpp)
+    void BindPluginComponents(LuaRuntime &runtime);
+
+    /// A loaded plugin's component as a PluginComponent reference; nil for any other component, a missing one included
+    sol::object PluginComponentToLua(Component &component, lua_State *state);
+    /// The reference's validity and identity when `object` is a PluginComponent reference
+    std::optional<ComponentRefBase> PluginComponentRefOf(const sol::object &object);
+    /// GetComponent and GetComponents for a "<plugin>.<component>" name: only components of a loaded plugin's type
+    sol::object GetPluginComponent(const GameObject &gameObject, const std::string &typeName, sol::this_state state);
+    sol::object GetPluginComponents(const GameObject &gameObject, const std::string &typeName, sol::this_state state);
 
     /// A slot's material as an instance handle, or nil for an empty slot; `adopt` puts the handle's clone into the slot on
     /// its first write (empty: writes go straight to the material)

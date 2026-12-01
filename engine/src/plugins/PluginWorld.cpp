@@ -7,6 +7,8 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -15,11 +17,16 @@
 #include "engine/GameObjectScene.hpp"
 #include "engine/Logger.hpp"
 #include "engine/Positionable.hpp"
+#include "engine/plugins/PluginComponent.hpp"
+#include "engine/plugins/PluginComponentType.hpp"
 
 namespace N2Engine::Plugins
 {
     namespace
     {
+        /// Objects and components take their numbers from one counter, so no number names both
+        n2_object g_nextHandle = 1;
+
         /// The handles given so far. Main thread only: the callbacks, the only callers, run there.
         class Handles
         {
@@ -39,7 +46,7 @@ namespace N2Engine::Plugins
                 {
                     Sweep();
                 }
-                const n2_object handle = _next++;
+                const n2_object handle = g_nextHandle++;
                 _objects.emplace(handle, weak);
                 _handles.emplace(std::move(weak), handle);
                 return handle;
@@ -88,7 +95,6 @@ namespace N2Engine::Plugins
 
             static constexpr std::size_t kFirstSweep = 1024;
 
-            n2_object _next = 1;
             std::size_t _sweepAt = kFirstSweep;
             std::unordered_map<n2_object, std::weak_ptr<GameObject>> _objects;
             /// By owner, not by address: an address can be reused by the next object, an owner block cannot while a
@@ -99,6 +105,86 @@ namespace N2Engine::Plugins
         Handles &TheHandles()
         {
             static Handles handles;
+            return handles;
+        }
+
+        /// The plugin components given handles (find_component), checked as a script's component reference is: gone
+        /// once the component is freed or its object's teardown is over
+        class ComponentHandles
+        {
+        public:
+            n2_component_handle Of(PluginComponent &component)
+            {
+                std::weak_ptr<const bool> lifetime = component.GetLifetimeToken();
+                if (const auto found = _handles.find(lifetime); found != _handles.end())
+                {
+                    return found->second;
+                }
+                if (_entries.size() >= _sweepAt)
+                {
+                    Sweep();
+                }
+                const n2_component_handle handle = g_nextHandle++;
+                _entries.emplace(handle, Entry{component.GetGameObject().weak_from_this(), lifetime, &component});
+                _handles.emplace(std::move(lifetime), handle);
+                return handle;
+            }
+
+            PluginComponent *Find(const n2_component_handle handle)
+            {
+                const auto found = _entries.find(handle);
+                if (found == _entries.end())
+                {
+                    return nullptr;
+                }
+                if (!Live(found->second))
+                {
+                    _handles.erase(found->second.lifetime);
+                    _entries.erase(found);
+                    return nullptr;
+                }
+                return found->second.component;
+            }
+
+        private:
+            struct Entry
+            {
+                std::weak_ptr<GameObject> owner;
+                std::weak_ptr<const bool> lifetime;
+                PluginComponent *component = nullptr;
+            };
+
+            static bool Live(const Entry &entry)
+            {
+                const GameObject::Ptr owner = entry.owner.lock();
+                return owner && !entry.lifetime.expired() && !owner->IsTornDown();
+            }
+
+            void Sweep()
+            {
+                for (auto it = _entries.begin(); it != _entries.end();)
+                {
+                    if (!Live(it->second))
+                    {
+                        _handles.erase(it->second.lifetime);
+                        it = _entries.erase(it);
+                    }
+                    else
+                    {
+                        ++it;
+                    }
+                }
+                _sweepAt = std::max<std::size_t>(1024, _entries.size() * 2);
+            }
+
+            std::size_t _sweepAt = 1024;
+            std::unordered_map<n2_component_handle, Entry> _entries;
+            std::map<std::weak_ptr<const bool>, n2_component_handle, std::owner_less<>> _handles;
+        };
+
+        ComponentHandles &TheComponentHandles()
+        {
+            static ComponentHandles handles;
             return handles;
         }
 
@@ -506,6 +592,140 @@ namespace N2Engine::Plugins
             return N2_OK;
         }
 
+        // ----- fields of plugin components -----
+
+        int FindComponent(void *, const n2_object handle, const char *typeName, n2_component_handle *found)
+        {
+            GameObject::Ptr object;
+            if (const int code = Resolve("find_component", handle, object); code != N2_OK)
+            {
+                return code;
+            }
+            std::string wanted;
+            if (found == nullptr || !ReadName(typeName, wanted))
+            {
+                return N2_BAD_VALUE;
+            }
+            n2_component_handle result = 0;
+            for (const auto &component : object->GetAllComponents())
+            {
+                auto *plugin = dynamic_cast<PluginComponent *>(component.get());
+                if (plugin != nullptr && !plugin->IsMissing() && plugin->GetTypeName() == wanted)
+                {
+                    result = TheComponentHandles().Of(*plugin);
+                    break;
+                }
+            }
+            *found = result;
+            return N2_OK;
+        }
+
+        /// The live component and its field for a field function, or the code to answer with
+        int ResolveField(const char *function, const n2_component_handle handle, const char *name,
+                         PluginComponent *&component, std::size_t &index)
+        {
+            if (const int now = Now(function); now != N2_OK)
+            {
+                return now;
+            }
+            component = TheComponentHandles().Find(handle);
+            if (component == nullptr)
+            {
+                return N2_GONE;
+            }
+            std::string wanted;
+            if (!ReadName(name, wanted))
+            {
+                return N2_BAD_VALUE;
+            }
+            const std::optional<std::size_t> found = component->FindField(wanted);
+            if (!found)
+            {
+                return N2_NO_FIELD;
+            }
+            index = *found;
+            return N2_OK;
+        }
+
+        int GetField(void *, const n2_component_handle handle, const char *name, std::uint32_t *kind,
+                     n2_field_value *value)
+        {
+            PluginComponent *component = nullptr;
+            std::size_t index = 0;
+            if (const int code = ResolveField("get_field", handle, name, component, index); code != N2_OK)
+            {
+                return code;
+            }
+            if (value == nullptr)
+            {
+                return N2_BAD_VALUE;
+            }
+            const PluginField &field = component->GetType()->fields[index];
+            const PluginValue &current = component->GetValue(index);
+            if (field.kind == N2_FIELD_STRING)
+            {
+                if (value->text.capacity > 0 && value->text.data == nullptr)
+                {
+                    return N2_BAD_VALUE;
+                }
+                const std::size_t copied = std::min<std::size_t>(current.text.size(), value->text.capacity);
+                if (copied > 0)
+                {
+                    std::memcpy(value->text.data, current.text.data(), copied);
+                }
+                value->text.length = static_cast<std::uint32_t>(current.text.size());
+            }
+            else if (field.kind == N2_FIELD_BOOL || field.kind == N2_FIELD_INT || field.kind == N2_FIELD_ENUM)
+            {
+                value->integer = current.integer;
+            }
+            else
+            {
+                std::memcpy(value->number, current.number.data(), sizeof(value->number));
+            }
+            if (kind != nullptr)
+            {
+                *kind = field.kind;
+            }
+            return N2_OK;
+        }
+
+        int SetField(void *, const n2_component_handle handle, const char *name, const n2_field_value *value)
+        {
+            PluginComponent *component = nullptr;
+            std::size_t index = 0;
+            if (const int code = ResolveField("set_field", handle, name, component, index); code != N2_OK)
+            {
+                return code;
+            }
+            if (component->IsInCallback())
+            {
+                return N2_NOT_NOW;
+            }
+            const PluginField &field = component->GetType()->fields[index];
+            if (value == nullptr ||
+                (field.kind == N2_FIELD_STRING && value->text.length > 0 && value->text.data == nullptr))
+            {
+                return N2_BAD_VALUE;
+            }
+            // Checked as a callback's write, then set through the editor's path, which clamps to the range
+            const std::optional<PluginValue> taken = PluginValueFromCall(field, *value, value->text.data);
+            if (!taken)
+            {
+                return N2_BAD_VALUE;
+            }
+            try
+            {
+                component->SetEditorFields(nlohmann::json{{field.info.name, PluginValueToJson(field, *taken)}},
+                                           nullptr);
+            }
+            catch (const std::invalid_argument &)
+            {
+                return N2_BAD_VALUE;
+            }
+            return N2_OK;
+        }
+
         n2_world MakeWorld()
         {
             n2_world world{};
@@ -528,6 +748,9 @@ namespace N2Engine::Plugins
             world.set_rotation = &SetRotation;
             world.get_scale = &GetScale;
             world.set_scale = &SetScale;
+            world.find_component = &FindComponent;
+            world.get_field = &GetField;
+            world.set_field = &SetField;
             return world;
         }
     }
