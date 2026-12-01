@@ -748,6 +748,15 @@ namespace N2Engine::Plugins
         try
         {
             const WorldCallScope scope;
+            // Cleared whichever way the call ends
+            struct InCallback
+            {
+                bool &flag;
+                explicit InCallback(bool &f) : flag(f) { flag = true; }
+                InCallback(const InCallback &) = delete;
+                InCallback &operator=(const InCallback &) = delete;
+                ~InCallback() { flag = false; }
+            } const inCallback(_inCallback);
             code = invoke(_instance, &call, message.data(), static_cast<std::uint32_t>(message.size()));
         }
         catch (const std::exception &e)
@@ -790,6 +799,22 @@ namespace N2Engine::Plugins
                 _kept[i].reset();
             }
         }
+    }
+
+    std::optional<std::size_t> PluginComponent::FindField(const std::string_view name) const
+    {
+        if (_type == nullptr)
+        {
+            return std::nullopt;
+        }
+        for (std::size_t i = 0; i < _type->fields.size(); ++i)
+        {
+            if (_type->fields[i].info.name == name)
+            {
+                return i;
+            }
+        }
+        return std::nullopt;
     }
 
     void PluginComponent::ReportFailure(const char *what, const std::string &why)

@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -42,6 +43,20 @@ namespace N2Engine::Plugins
 
         /// True when no loaded plugin offers the type
         [[nodiscard]] bool IsMissing() const { return _type == nullptr; }
+
+        /// The type, or null when missing
+        [[nodiscard]] const PluginComponentType *GetType() const { return _type; }
+
+        /// The value of the type's field `index` as the engine keeps it (during the component's own callback, the
+        /// value it had when the callback began). Not for a missing component.
+        [[nodiscard]] const PluginValue &GetValue(const std::size_t index) const { return _values[index]; }
+
+        /// The index of the type's field named `name`, or nullopt (always for a missing component)
+        [[nodiscard]] std::optional<std::size_t> FindField(std::string_view name) const;
+
+        /// True while one of the plugin's callbacks runs for this component: its fields are then the callback's, and
+        /// written back when it returns, so nothing else may set them meanwhile
+        [[nodiscard]] bool IsInCallback() const { return _inCallback; }
 
         [[nodiscard]] std::string GetTypeName() const override { return _typeName; }
 
@@ -121,6 +136,7 @@ namespace N2Engine::Plugins
         nlohmann::json _extra = nlohmann::json::object();
 
         void *_instance = nullptr;
+        bool _inCallback = false;
         /// The object's handle in the world table (PluginWorld), made at the first callback
         n2_object _self = 0;
         State _state = State::NotStarted;
