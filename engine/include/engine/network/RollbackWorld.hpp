@@ -29,6 +29,11 @@ namespace N2Engine::Physics
     class IPhysicsBackend;
 }
 
+namespace N2Engine::Plugins
+{
+    struct Plugin;
+}
+
 namespace N2Engine::Network
 {
     /**
@@ -128,19 +133,34 @@ namespace N2Engine::Network
         std::optional<std::uint32_t> rng;
         /// The registered DeterministicRandom streams (RollbackWorld::AddRandomStream), in registration order
         std::vector<std::uint32_t> streams;
+
+        /// The simulation state of one native plugin with state callbacks (docs/netcode.html#plugin-state)
+        struct PluginState
+        {
+            std::string name;
+            std::string version;
+            /// What the plugin's save callback wrote
+            std::vector<std::byte> bytes;
+
+            friend bool operator==(const PluginState &, const PluginState &) = default;
+        };
+        /// Ascending by name, one per plugin of RollbackWorld::StatePlugins (format 4)
+        std::vector<PluginState> plugins;
     };
 
     /// The bytes of a snapshot that travel to a late joiner or a spectator (netcode C6): "N2WS", a format version (2: the
-    /// body handles were added; 3: the 2D part, each object's 2D bodies and the parked objects), the tick, the id counter,
+    /// body handles were added; 3: the 2D part, each object's 2D bodies and the parked objects; 4: the native plugins'
+    /// state), the tick, the id counter,
     /// the random streams, each object (id, owner, spawned and active flags, prefab, layout hash, its replicated fields as
     /// CBOR, the root body state, its bodies' handles, its 2D bodies), each parked object (id, owner, spawned flag, park
-    /// reason and tick, prefab, its bodies' handles, its 2D bodies), the physics bytes, the 2D physics bytes, and an
-    /// FNV-1a 64-bit checksum of all of it.
+    /// reason and tick, prefab, its bodies' handles, its 2D bodies), the physics bytes, the 2D physics bytes, each native
+    /// plugin's state (name, version, bytes), and an FNV-1a 64-bit checksum of all of it.
     /// Little-endian. The physics parts are still the backends' own bytes: they restore only on the same build, and only
     /// into a backend with the same bodies (see RestoreForJoin).
     [[nodiscard]] std::vector<std::uint8_t> SerializeWorldSnapshot(const WorldSnapshot &snapshot);
-    /// The inverse. Every length is checked against the bytes present and against kMaxNetworkObjects and
-    /// kMaxSerializedSnapshotBytes before anything is taken; the error names the first thing wrong.
+    /// The inverse. Every length is checked against the bytes present and against kMaxNetworkObjects,
+    /// kMaxSerializedSnapshotBytes and the plugin state limits (Plugins::MaxStateBytes and MaxTotalStateBytes) before
+    /// anything is taken; the error names the first thing wrong. Another format is refused.
     [[nodiscard]] std::expected<WorldSnapshot, std::string> DeserializeWorldSnapshot(std::span<const std::uint8_t> bytes);
     /// The largest serialised snapshot accepted (64 MiB)
     inline constexpr std::size_t kMaxSerializedSnapshotBytes = 64u * 1024u * 1024u;
@@ -191,8 +211,8 @@ namespace N2Engine::Network
      * scene.
      *
      * SIM STATE = what a snapshot holds: the net id set and each object's owner, spawn flag, prefab, active flag and every
-     * replicated field (NetworkTransform included), the id counter, the global seeded RNG stream, and the physics world
-     * (IPhysicsBackend::SaveState). Lua script state is part of it only through the script's declared replicated fields
+     * replicated field (NetworkTransform included), the id counter, the global seeded RNG stream, the physics world
+     * (IPhysicsBackend::SaveState) and the state of every native plugin with state callbacks (StatePlugins). Lua script state is part of it only through the script's declared replicated fields
      * (LuaComponent::SerializeReplicated), exactly as the design asks; locals, closures and coroutines are not captured.
      * Everything else (audio, particles, UI, a component's non-replicated fields) is presentation, rebuilt from sim state or
      * left alone.
@@ -216,19 +236,21 @@ namespace N2Engine::Network
     {
     public:
         /// `physics` may be null (a world with no physics, or a backend that cannot snapshot: then the snapshot has no
-        /// physics part and Restore leaves the backend alone)
-        RollbackWorld(NetworkWorld &world, Physics::IPhysicsBackend *physics) noexcept;
+        /// physics part and Restore leaves the backend alone). The native plugins with state callbacks that are loaded
+        /// now become StatePlugins: load a project's plugins before the session starts.
+        RollbackWorld(NetworkWorld &world, Physics::IPhysicsBackend *physics);
         RollbackWorld(const RollbackWorld &) = delete;
         RollbackWorld &operator=(const RollbackWorld &) = delete;
 
         /// Writes the state before tick `tick` into `out` (replacing it). False, with the reason in LastError, when the
-        /// physics backend refuses to save.
+        /// physics backend refuses to save, or a plugin's save fails or writes past its limit (also logged).
         [[nodiscard]] bool Save(std::uint32_t tick, WorldSnapshot &out);
 
         /// Puts a snapshot back. Everything that can be refused is checked first and nothing changes in that case: an
-        /// object of the snapshot that is neither registered nor parked (released too early), or a layout that changed.
-        /// A failure inside the physics restore (after the objects were rewound) is reported too, and the world is then
-        /// not usable: the session must stop.
+        /// object of the snapshot that is neither registered nor parked (released too early), a layout that changed, or
+        /// plugin states that are not of exactly StatePlugins, by name and version. A failure inside the physics restore
+        /// or a plugin's load (after the objects were rewound) is reported too, and the world is then not usable: the
+        /// session must stop. The plugins load last.
         [[nodiscard]] std::expected<void, std::string> Restore(const WorldSnapshot &snapshot);
 
         /// A late joiner or spectator (netcode C6) takes a snapshot another peer made, into a world bound to the same
@@ -250,7 +272,8 @@ namespace N2Engine::Network
         /// 2D body matched, and when this build cannot read the Box2D image the networked objects' 2D bodies are put back
         /// from their saved poses and velocities instead. Errors: a scene object of the snapshot missing here, a prefab
         /// that does not instantiate, a 2D part with no 2D world here or a 2D world here and no 2D part, a 2D state that
-        /// broke the world, anything Restore refuses.
+        /// broke the world, anything Restore refuses. A peer whose plugins with state callbacks are not the snapshot's
+        /// (one missing here, one more here, or another version) is refused before anything changes.
         [[nodiscard]] std::expected<JoinRestoreResult, std::string> RestoreForJoin(const WorldSnapshot &snapshot);
 
         /// The simulation spawns `prefab` for `owner` at tick `tick`: the next net id, a parked object of that id and
@@ -281,6 +304,12 @@ namespace N2Engine::Network
         /// covered.
         void AddRandomStream(Math::DeterministicRandom &stream) { _streams.push_back(&stream); }
 
+        /// The native plugins whose state Save, Restore and RestoreForJoin cover, ordered by name
+        [[nodiscard]] const std::vector<const Plugins::Plugin *> &StatePlugins() const noexcept { return _statePlugins; }
+        /// Replaces them (those of `plugins` that have state callbacks; they must outlive this object), for a host that
+        /// keeps its own list. Call it before the first Save.
+        void SetStatePlugins(std::span<const Plugins::Plugin *const> plugins);
+
         [[nodiscard]] NetworkWorld &World() noexcept { return _world; }
         [[nodiscard]] const NetworkWorld &World() const noexcept { return _world; }
         [[nodiscard]] const RollbackWorldStats &Stats() const noexcept { return _stats; }
@@ -299,6 +328,8 @@ namespace N2Engine::Network
         };
 
         [[nodiscard]] bool PhysicsActive() const;
+        /// Whether the snapshot's plugin states are of exactly StatePlugins
+        [[nodiscard]] std::expected<void, std::string> CheckPluginStates(const WorldSnapshot &snapshot) const;
         /// Restore, with the 2D part left out when `with2D` is false (RestoreForJoin puts it back itself, renamed)
         [[nodiscard]] std::expected<void, std::string> RestoreImpl(const WorldSnapshot &snapshot, bool with2D);
         /// A pooled object's Rigidbodies (the root's and its descendants') go back to their poses with zero velocities
@@ -310,6 +341,9 @@ namespace N2Engine::Network
         Physics::IPhysicsBackend *_physics;
         LayoutCache _layouts;
         std::vector<Math::DeterministicRandom *> _streams;
+        std::vector<const Plugins::Plugin *> _statePlugins;
+        /// The plugin save failure logged last, so one that repeats (a spectator's request asked again) is logged once
+        std::string _loggedPluginError;
         /// Pooled objects waiting for CommitSpawns
         std::vector<std::uint32_t> _uncommitted;
         /// By net id: the replicated fields of a spawned object right after it was instantiated

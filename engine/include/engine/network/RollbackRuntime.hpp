@@ -65,7 +65,8 @@ namespace N2Engine::Network
      *   - save and restore are RollbackWorld::Save and Restore, the confirmed hook releases despawned objects no snapshot
      *     needs (ReleaseConfirmed), the resimulated hook the unclaimed pool (ReleasePool);
      *   - the state-hash tree is BuildStateHashTree of the NetworkWorld WITH the physics leaf (HashSimulatedState, which
-     *     skips parked bodies), so a rollback peer and a lockstep peer of this runtime hash a confirmed tick alike;
+     *     skips parked bodies) and a leaf for each native plugin with state callbacks (RollbackWorld::StatePlugins), so a
+     *     rollback peer and a lockstep peer of this runtime hash a confirmed tick alike;
      *   - a spectator (session.spectate) starts from a player's snapshot through RollbackWorld::RestoreForJoin; a restore
      *     whose physics part the backend refused ends the session unless allowInexactPhysics (CheckJoinPhysics);
      *   - with driveApplication, Application::Tick calls Update with the frame's delta in place of its fixed steps;

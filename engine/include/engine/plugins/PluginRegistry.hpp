@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <memory>
 #include <span>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +35,8 @@ namespace N2Engine::Plugins
         /// The component types it registered, in that order; unchanged once the plugin is loaded (its components point
         /// at them). Each is in the ComponentRegistry under its typeName.
         std::vector<PluginComponentType> components;
+        /// The simulation state callbacks it registered (all three set), for rollback netcode (PluginState.hpp)
+        std::optional<n2_state_hooks> state;
     };
 
     /**
@@ -49,6 +52,11 @@ namespace N2Engine::Plugins
         static constexpr std::size_t MaxFunctions = 1024;
         /// The longest plugin or function name
         static constexpr std::size_t MaxNameLength = 64;
+        /// The most loaded plugins that may have simulation state callbacks
+        static constexpr std::size_t MaxStatePlugins = 64;
+        /// The longest version of a plugin (it is logged, hashed into the join fingerprint and travels in a rollback
+        /// snapshot)
+        static constexpr std::size_t MaxVersionLength = 64;
 
         static PluginRegistry &Instance();
 
@@ -89,6 +97,13 @@ namespace N2Engine::Plugins
         /// Every loaded plugin, in the order they were loaded
         [[nodiscard]] std::vector<const Plugin *> Loaded() const;
 
+        /**
+         * Takes a plugin out of Find and Loaded, and its component types out of the ComponentRegistry; false when there is
+         * none of that name. Nothing is freed or unloaded, so pointers to it and to its functions stay usable. TESTS ONLY: a test that must leave the process's list as it
+         * found it. A plugin is never unloaded in a running game or editor, and nothing outside the tests calls this.
+         */
+        bool ForgetForTesting(std::string_view name);
+
         PluginRegistry(const PluginRegistry &) = delete;
         PluginRegistry &operator=(const PluginRegistry &) = delete;
 
@@ -102,7 +117,7 @@ namespace N2Engine::Plugins
                                                          std::string_view expectedName);
 
         std::vector<std::unique_ptr<Record>> _records;
-        /// The host tables of entries that were refused: a plugin may still hold one
+        /// The host tables of entries that were refused (and of plugins ForgetForTesting took out): a plugin may still hold one
         std::vector<std::unique_ptr<Record>> _refused;
     };
 }

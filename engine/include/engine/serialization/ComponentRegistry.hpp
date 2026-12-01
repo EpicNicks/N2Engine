@@ -132,6 +132,17 @@ namespace N2Engine
         }
 
         /**
+         * Takes a type out of the registry, so that it is registered no longer. TESTS ONLY, through
+         * PluginRegistry::ForgetForTesting: a type stays registered for the life of a running game or editor.
+         */
+        void Unregister(const std::string &typeName)
+        {
+            _creators.erase(typeName);
+            _singletons.erase(typeName);
+            _schemas.erase(typeName);
+        }
+
+        /**
          * Get all registered type names
          */
         [[nodiscard]] std::vector<std::string> GetRegisteredTypes() const

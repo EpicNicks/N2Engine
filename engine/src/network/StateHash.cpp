@@ -1,18 +1,36 @@
 #include "engine/network/StateHash.hpp"
 
 #include <array>
+#include <format>
+#include <map>
+#include <string>
 #include <vector>
 
 #include "engine/GameObjectScene.hpp"
+#include "engine/Logger.hpp"
 #include "engine/network/NetworkObject.hpp"
 #include "engine/network/NetworkWorld.hpp"
 #include "engine/network/ReplicationLayout.hpp"
 #include "engine/physics/IPhysicsBackend.hpp"
 #include "engine/physics2d/Physics2DWorld.hpp"
+#include "engine/plugins/PluginState.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 
 namespace N2Engine::Network
 {
+    // The plugin leaves' ids stay clear of the physics leaves, however many plugins there are: StatefulPlugins keeps at
+    // most MaxStatePlugins of them
+    static_assert(static_cast<std::size_t>(kPluginFieldId) + Plugins::PluginRegistry::MaxStatePlugins <= kPhysics2DFieldId);
+
+    namespace
+    {
+        /// The error each plugin's hash callback last failed with, as logged: a failing hash is logged once, not on every
+        /// tree build (every checkpoint and every resimulation reaching it), and again only after a hash that worked or
+        /// with another message. Keyed by the plugin, which outlives a session; main thread only, as every call into a
+        /// plugin.
+        std::map<const Plugins::Plugin *, std::string> g_loggedHashErrors;
+    }
+
     std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t tick)
     {
         return BuildStateHashTree(world, layouts, tick, nullptr);
@@ -21,6 +39,17 @@ namespace N2Engine::Network
     std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t tick,
                                                       const Physics::IPhysicsBackend *const physics)
     {
+        const std::vector<const Plugins::Plugin *> loaded = Plugins::PluginRegistry::Instance().Loaded();
+        return BuildStateHashTree(world, layouts, tick, physics, loaded);
+    }
+
+    std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t tick,
+                                                      const Physics::IPhysicsBackend *const physics,
+                                                      const std::span<const Plugins::Plugin *const> given)
+    {
+        // Whatever list the caller has (RollbackWorld::StatePlugins is already this): only those with callbacks, in name
+        // order, one per name, at most MaxStatePlugins, so every peer gives each plugin the same leaf
+        const std::vector<const Plugins::Plugin *> plugins = Plugins::StatefulPlugins(given);
         N2Net::HashTreeBuilder builder(tick);
         const WorldReferences references(world);
 
@@ -47,7 +76,7 @@ namespace N2Engine::Network
                 physics2DHash = world2D->HashSimulatedState();
             }
         }
-        if (physicsHash.has_value() || physics2DHash.has_value())
+        if (physicsHash.has_value() || physics2DHash.has_value() || !plugins.empty())
         {
             if (!builder.AddObject(kPhysicsObjectId))
             {
@@ -60,6 +89,31 @@ namespace N2Engine::Network
             if (physics2DHash.has_value() && !builder.AddField(kPhysicsObjectId, kPhysics2DFieldId, leaf(*physics2DHash)))
             {
                 return std::nullopt;
+            }
+            for (std::size_t i = 0; i < plugins.size(); ++i)
+            {
+                const Plugins::Plugin &plugin = *plugins[i];
+                // The version too: players who start together with different ones differ at the first checkpoint
+                std::vector<std::uint8_t> bytes(plugin.name.begin(), plugin.name.end());
+                bytes.push_back(0);
+                bytes.insert(bytes.end(), plugin.version.begin(), plugin.version.end());
+                bytes.push_back(0);
+                if (const auto hash = Plugins::HashState(plugin); hash.has_value())
+                {
+                    const auto encoded = leaf(*hash);
+                    bytes.insert(bytes.end(), encoded.begin(), encoded.end());
+                    g_loggedHashErrors.erase(&plugin);
+                }
+                else if (const auto logged = g_loggedHashErrors.find(&plugin);
+                         logged == g_loggedHashErrors.end() || logged->second != hash.error())
+                {
+                    Logger::Error(std::format("State hash of tick {}: {}", tick, hash.error()));
+                    g_loggedHashErrors[&plugin] = hash.error();
+                }
+                if (!builder.AddField(kPhysicsObjectId, static_cast<std::uint16_t>(kPluginFieldId + i), bytes))
+                {
+                    return std::nullopt;
+                }
             }
         }
 
@@ -110,6 +164,23 @@ namespace N2Engine::Network
     std::string DescribeHashedField(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t objectId,
                                     const std::uint16_t fieldId)
     {
+        const std::vector<const Plugins::Plugin *> loaded = Plugins::PluginRegistry::Instance().Loaded();
+        return DescribeHashedField(world, layouts, objectId, fieldId, loaded);
+    }
+
+    std::string DescribeHashedField(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t objectId,
+                                    const std::uint16_t fieldId,
+                                    const std::span<const Plugins::Plugin *const> given)
+    {
+        if (objectId == kPhysicsObjectId && fieldId >= kPluginFieldId && fieldId < kPhysics2DFieldId)
+        {
+            // Normalised as BuildStateHashTree does, so the place names the same plugin
+            const std::vector<const Plugins::Plugin *> plugins = Plugins::StatefulPlugins(given);
+            if (static_cast<std::size_t>(fieldId - kPluginFieldId) < plugins.size())
+            {
+                return "<plugin " + plugins[fieldId - kPluginFieldId]->name + ">";
+            }
+        }
         if (objectId == kPhysicsObjectId && fieldId == kPhysicsFieldId)
         {
             return "<physics>";
