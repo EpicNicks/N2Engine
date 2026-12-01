@@ -532,8 +532,8 @@ TEST_F(PluginWorldTest, SetActiveTakesEffectWhenTheCallbackReturnsSoNoCallbackIs
     };
     hand->OnUpdate();
     EXPECT_TRUE(object->IsActive());
-    EXPECT_EQ(g_events, (std::vector<std::string>{"update", "update over", "disable", "enable"}))
-        << "the first is no change: the object was active";
+    EXPECT_EQ(g_events, (std::vector<std::string>{"update", "update over", "enable", "disable", "enable"}))
+        << "the object was inactive: each of the three changes it";
     g_onUpdate = nullptr;
 }
 
