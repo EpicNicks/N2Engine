@@ -162,6 +162,111 @@ typedef struct n2_field
     const char *tooltip;     /* may be null */
 } n2_field;
 
+/*
+ * The world (docs/scripting-lua.html#native-world): what a component's callback may look at and change beyond its own
+ * fields. Not part of the first ABI 1 headers: n2_component_call carries it only when its struct_size covers `world`.
+ *
+ * An object is named by a handle, an n2_object: a number, 0 meaning none. A handle stays usable across callbacks and is
+ * checked on every use: once its object is destroyed (its teardown over) or its scene unloaded, every function given it
+ * answers N2_GONE. A number is never handed out twice in a process. Handles are this process's own: never save, hash or
+ * send one, nor put one in register_state's bytes.
+ *
+ * Each function returns N2_OK or one of the codes below, and writes its results only on N2_OK. They work only during a
+ * component callback, on the thread that runs it; at another time they answer N2_NOT_NOW (logged once). None of them
+ * runs a callback: set_active and destroy take effect after the callback that asked returns.
+ */
+typedef uint64_t n2_object;
+
+/* A plugin component, named the same way: a number, 0 meaning none, never reused; the field functions below take it */
+typedef uint64_t n2_component_handle;
+
+/* What an n2_world function returns */
+#define N2_OK 0
+#define N2_GONE 1         /* the object (or component) is gone, its scene unloaded, or the handle is 0 or never given */
+#define N2_NO_TRANSFORM 2 /* the object has no transform (GameObject::HasPositionable) */
+#define N2_NO_FIELD 3     /* the component's type has no field of that name */
+#define N2_BAD_VALUE 4    /* a null pointer, a number that is not finite or beyond a float, an index out of range, ... */
+#define N2_NOT_NOW 5      /* not during a component callback, or not on its thread */
+
+/* The space of a transform function's values */
+#define N2_SPACE_LOCAL 0u /* relative to the parent's transform (the world's for a root object) */
+#define N2_SPACE_WORLD 1u
+
+/* The longest name or tag a find function takes, in bytes */
+#define N2_WORLD_MAX_NAME 4096u
+
+/* Functions are only appended to n2_world: call one that a later header added only when world->struct_size covers it */
+typedef struct n2_world
+{
+    uint32_t struct_size;
+    uint32_t reserved;
+    void *context; /* pass it back to the functions below */
+
+    /* ----- Objects ----- */
+
+    /* The object's name or tag, UTF-8. Writes at most `capacity` - 1 bytes and a terminating zero into `buffer` (nothing
+     * when `capacity` is 0, and `buffer` may then be null), and the whole length in bytes into `length` unless it is null:
+     * the text was cut when *length >= capacity. */
+    int (*get_name)(void *context, n2_object object, char *buffer, uint32_t capacity, uint32_t *length);
+    int (*get_tag)(void *context, n2_object object, char *buffer, uint32_t capacity, uint32_t *length);
+    /* The object's own active flag, and whether it is active in the hierarchy (its parents too); either may be null */
+    int (*get_active)(void *context, n2_object object, int32_t *self, int32_t *in_hierarchy);
+    /* Sets the object's own active flag (0 or not) after the callback returns: get_active answers the old value until
+     * then. Several of them take effect in the order they were made. */
+    int (*set_active)(void *context, n2_object object, int32_t active);
+    /* 0 for a root object */
+    int (*get_parent)(void *context, n2_object object, n2_object *parent);
+    int (*get_child_count)(void *context, n2_object object, uint32_t *count);
+    /* N2_BAD_VALUE for an index past the last child */
+    int (*get_child)(void *context, n2_object object, uint32_t index, n2_object *child);
+    /* A child named exactly `name`: the first such child, or with `recursive` non-zero, failing that, the first found in
+     * each child's descendants in turn (a script's FindChild and FindChildRecursive); 0 when none is */
+    int (*find_child)(void *context, n2_object object, const char *name, int32_t recursive, n2_object *child);
+    /* The first object of `in_scene_of`'s scene named `name`, or tagged `tag`; 0 when none is, or when that object is in
+     * no scene */
+    int (*find_object)(void *context, n2_object in_scene_of, const char *name, n2_object *found);
+    int (*find_object_with_tag)(void *context, n2_object in_scene_of, const char *tag, n2_object *found);
+    /* Destroys the object and its children as a script's GameObject:Destroy does: at the end of the frame, with its
+     * components' on_disable and on_destroy. Destroying one already being destroyed does nothing. An object in no scene
+     * is gone at once (its components never attached), so its handle answers N2_GONE from then on. */
+    int (*destroy)(void *context, n2_object object);
+
+    /* ----- Transforms: N2_NO_TRANSFORM for an object without one ----- */
+
+    /* x, y, z in `space` (N2_SPACE_*) */
+    int (*get_position)(void *context, n2_object object, uint32_t space, double *xyz);
+    int (*set_position)(void *context, n2_object object, uint32_t space, const double *xyz);
+    /* A quaternion x, y, z, w. A rotation set is normalised; one of length zero (or below 1e-30) is refused. */
+    int (*get_rotation)(void *context, n2_object object, uint32_t space, double *xyzw);
+    int (*set_rotation)(void *context, n2_object object, uint32_t space, const double *xyzw);
+    /* x, y, z. The world scale is the one a script's Positionable:GetScale and SetScale use: per axis, with no shear, and
+     * a world scale set under a parent with a zero axis keeps the local value on that axis. */
+    int (*get_scale)(void *context, n2_object object, uint32_t space, double *xyz);
+    int (*set_scale)(void *context, n2_object object, uint32_t space, const double *xyz);
+
+    /* ----- Fields of plugin components (docs/scripting-lua.html#native-fields). Appended after the first n2_world:
+     * call them only when world->struct_size covers them, or check N2_FEATURE_FIELDS. ----- */
+
+    /* The first component of type `type_name` ("<plugin>.<component>", this plugin's or another's) on the object, or 0
+     * when it has none. Engine components are not reachable: their names find nothing, and so does a component whose
+     * plugin is not loaded. The handle is checked as an object's is: N2_GONE once the component is removed or its object
+     * is gone. */
+    int (*find_component)(void *context, n2_object object, const char *type_name, n2_component_handle *found);
+    /* The field's value, in the member its kind uses (n2_field.kind), and its kind into `kind` unless it is null. For a
+     * string the caller gives the room: value->text.data and value->text.capacity; at most capacity bytes are copied, and
+     * NO terminating zero is added (unlike get_name) and text.length is the whole length, so the text was cut when length > capacity. With
+     * a capacity of 0 only the length is written. During the component's own callback the value is the one it had when
+     * the callback began: the callback has its fields in call->fields. N2_NO_FIELD for a name the type does not have. */
+    int (*get_field)(void *context, n2_component_handle component, const char *field, uint32_t *kind,
+                     n2_field_value *value);
+    /* Sets the field as the editor does: a value outside a range is clamped to it, and a read-only field
+     * (N2_FIELD_READ_ONLY) or a value the field cannot take (not finite, beyond a float, a string over its capacity or
+     * not UTF-8, an index outside the options, a quaternion of length zero) is N2_BAD_VALUE, setting nothing. A string is text.data and text.length. N2_NOT_NOW for a component
+     * whose own callback runs (the calling one among them: its fields are written back when the callback returns; write
+     * call->fields instead). N2_NO_FIELD for a name the type does not have. */
+    int (*set_field)(void *context, n2_component_handle component, const char *field, const n2_field_value *value);
+} n2_world;
+
 /* What a callback gets. Valid during the call only. */
 typedef struct n2_component_call
 {
@@ -170,6 +275,12 @@ typedef struct n2_component_call
     n2_field_value *fields; /* in the order they were declared; read and write */
     void *user;             /* n2_component.user */
     double delta_time;      /* seconds, in on_update, on_fixed_update and on_late_update; else 0 */
+
+    /* ----- Appended after ABI 1's first fields: read them only when struct_size covers them, that is when
+     * struct_size >= offsetof(n2_component_call, world) + sizeof(call->world). An older engine's call ends above. ----- */
+
+    n2_object self;         /* the component's object */
+    const n2_world *world;  /* the world table; the pointer stays valid until the process ends */
 } n2_component_call;
 
 /*
@@ -178,6 +289,28 @@ typedef struct n2_component_call
  */
 typedef int (*n2_component_function)(void *instance, const n2_component_call *call, char *error,
                                      uint32_t error_capacity);
+
+/*
+ * What a physics callback gets besides the call (docs/scripting-lua.html#native-events), from the receiver's side.
+ * Valid during the call only. Members are only appended: read one past the first ones only when struct_size covers it.
+ */
+typedef struct n2_contact
+{
+    uint32_t struct_size;
+    uint32_t point_count;         /* the contact points of the first touching pair of colliders; 0 for a trigger, and
+                                     when the engine reports none (an exit) */
+    n2_object other;              /* the other object (a world table handle); 0 when the engine names none, or when
+                                     that object's teardown is over */
+    double point[3];              /* the first contact point, in world space; zeros without one. 2D: z is 0 */
+    double normal[3];             /* at that point, from the other collider to this one; zeros without one. 2D: z is 0 */
+    double relative_velocity[3];  /* this body's velocity minus the other's (2D: after the step's solve); zeros for a
+                                     trigger. 2D: z is 0 */
+} n2_contact;
+
+/* A physics callback: a component callback with the contact (delta_time is 0). Returns as n2_component_function
+ * does. */
+typedef int (*n2_contact_function)(void *instance, const n2_component_call *call, const n2_contact *contact,
+                                   char *error, uint32_t error_capacity);
 
 /* A component type. Zero the struct and set what it uses; every function may be null. */
 typedef struct n2_component
@@ -204,6 +337,33 @@ typedef struct n2_component
     n2_component_function on_late_update;
     n2_component_function on_disable;
     n2_component_function on_destroy;
+
+    /* ----- Events, appended after ABI 1's first members (docs/scripting-lua.html#native-events). An engine reads only
+     * the description its own header knows, so an older one never calls these and says nothing: a plugin that needs
+     * them checks n2_host.engine_features for N2_FEATURE_EVENTS before it registers the component. Each is called
+     * where the engine calls a component's own OnCollisionEnter, OnMouseDown, ... ----- */
+
+    /* 3D physics: collisions, and triggers (point_count 0) */
+    n2_contact_function on_collision_enter;
+    n2_contact_function on_collision_stay;
+    n2_contact_function on_collision_exit;
+    n2_contact_function on_trigger_enter;
+    n2_contact_function on_trigger_stay;
+    n2_contact_function on_trigger_exit;
+    /* 2D physics */
+    n2_contact_function on_collision_enter_2d;
+    n2_contact_function on_collision_stay_2d;
+    n2_contact_function on_collision_exit_2d;
+    n2_contact_function on_trigger_enter_2d;
+    n2_contact_function on_trigger_stay_2d;
+    n2_contact_function on_trigger_exit_2d;
+    /* The pointer and this object (left button): it moved onto it, moved off it, pressed over it, released after a press
+     * on it (wherever the pointer is), released over it after a press on it (a click; before on_mouse_up) */
+    n2_component_function on_mouse_enter;
+    n2_component_function on_mouse_exit;
+    n2_component_function on_mouse_down;
+    n2_component_function on_mouse_up;
+    n2_component_function on_mouse_up_as_button;
 } n2_component;
 
 /*
@@ -272,7 +432,19 @@ typedef struct n2_host
      * that registers them has its version in every snapshot; at most 64 loaded plugins may have them.
      * Returns 0, or non-zero when refused (the plugin then fails to load). */
     int (*register_state)(void *context, const n2_state_hooks *hooks);
+
+    /* ----- What the engine offers beyond the first ABI 1 tables. Read it only when struct_size covers it, that is when
+     * struct_size >= offsetof(n2_host, engine_features) + sizeof(host->engine_features); an engine whose table ends
+     * before it offers none of the features below. ----- */
+
+    uint64_t engine_features; /* N2_FEATURE_* bits */
 } n2_host;
+
+/* n2_host.engine_features. A plugin that needs a feature refuses to load without its bit (an error from the entry
+ * function) rather than run without it: an older engine ignores what it does not know, without saying so. */
+#define N2_FEATURE_WORLD 1u  /* n2_component_call has self and world (docs/scripting-lua.html#native-world) */
+#define N2_FEATURE_EVENTS 2u /* n2_component's physics and pointer callbacks are called */
+#define N2_FEATURE_FIELDS 4u /* n2_world has find_component, get_field and set_field */
 
 /* What the plugin says about itself. The host sets struct_size; the entry function fills in the rest. */
 typedef struct n2_plugin_info

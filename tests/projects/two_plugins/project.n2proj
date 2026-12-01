@@ -16,6 +16,7 @@
   "formatVersion": 1,
   "name": "two_plugins",
   "projectId": "6b23658a-6ccb-47d2-a5cb-392a7cc744d9",
-  "scenes": [],
-  "settings": {}
+  "scenes": ["res://scenes/Main.scene"],
+  "settings": {},
+  "startupScene": "res://scenes/Main.scene"
 }

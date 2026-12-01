@@ -25,6 +25,7 @@
 #include "engine/physics2d/Joint2D.hpp"
 #include "engine/physics2d/Rigidbody2D.hpp"
 #include "engine/physics2d/SoftBody2D.hpp"
+#include "engine/plugins/PluginComponentType.hpp"
 #include "engine/rendering/Light.hpp"
 #include "engine/rendering/LineRenderer.hpp"
 #include "engine/rendering/MeshRenderer.hpp"
@@ -179,21 +180,41 @@ namespace N2Engine::Scripting::Bindings
 
     sol::object AddComponentByName(GameObject &gameObject, const std::string &typeName, sol::this_state state)
     {
+        if (Plugins::IsPluginComponentTypeName(typeName))
+        {
+            throw std::runtime_error(std::format("AddComponent: '{}' is a native plugin's component, which scripts "
+                                                 "cannot add yet: add it to the object in the editor",
+                                                 typeName));
+        }
         return FindAccess(typeName).add(gameObject, state);
     }
 
     sol::object GetComponentByName(const GameObject &gameObject, const std::string &typeName, sol::this_state state)
     {
+        // A plugin's component (docs/scripting-lua.html#native-fields): nil when the object has none, and when its
+        // plugin is not loaded
+        if (Plugins::IsPluginComponentTypeName(typeName))
+        {
+            return GetPluginComponent(gameObject, typeName, state);
+        }
         return FindAccess(typeName).get(gameObject, state);
     }
 
     sol::object GetComponentsByName(const GameObject &gameObject, const std::string &typeName, sol::this_state state)
     {
+        if (Plugins::IsPluginComponentTypeName(typeName))
+        {
+            return GetPluginComponents(gameObject, typeName, state);
+        }
         return FindAccess(typeName).getAll(gameObject, state);
     }
 
     sol::object ComponentToLua(Component &component, lua_State *state)
     {
+        if (sol::object plugin = PluginComponentToLua(component, state); plugin.valid() && plugin != sol::lua_nil)
+        {
+            return plugin;
+        }
         for (const auto &access : ComponentTable() | std::views::values)
         {
             if (sol::object typed = access.asLua(component, state); typed.valid())
@@ -214,6 +235,10 @@ namespace N2Engine::Scripting::Bindings
                 {
                     return ref;
                 }
+            }
+            if (auto plugin = PluginComponentRefOf(object))
+            {
+                return plugin;
             }
             if (object.is<ComponentRef<Component>>())
             {
@@ -246,5 +271,6 @@ namespace N2Engine::Scripting::Bindings
         BindEffectComponents(runtime);
         BindScriptComponents(runtime);
         BindMaterialAndModel(runtime);
+        BindPluginComponents(runtime);
     }
 }

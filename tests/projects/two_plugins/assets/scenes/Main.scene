@@ -1,0 +1,64 @@
+{
+  "name": "Main",
+  "rootGameObjects": [
+    {
+      "uuid": "5d0c7a1e-2b64-4f3a-9c18-7e2a40b1c901",
+      "name": "PluginReporter",
+      "tag": "Untagged",
+      "layer": 0,
+      "isActive": true,
+      "components": [
+        {
+          "type": "LuaComponent",
+          "data": {
+            "uuid": "5d0c7a1e-2b64-4f3a-9c18-7e2a40b1c902",
+            "isActive": true,
+            "scriptPath": "res://scripts/PluginReporter.lua",
+            "scriptData": {}
+          }
+        }
+      ],
+      "children": []
+    },
+    {
+      "uuid": "5d0c7a1e-2b64-4f3a-9c18-7e2a40b1c911",
+      "name": "Mover",
+      "tag": "Untagged",
+      "layer": 0,
+      "isActive": true,
+      "positionable": {
+        "localPosition": { "x": 0.0, "y": 0.0, "z": 0.0 },
+        "localRotation": { "w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0 },
+        "localScale": { "x": 1.0, "y": 1.0, "z": 1.0 }
+      },
+      "components": [
+        {
+          "type": "n2sample.Mover",
+          "data": {
+            "uuid": "5d0c7a1e-2b64-4f3a-9c18-7e2a40b1c912",
+            "isActive": true,
+            "velocity": { "x": 0.5, "y": 0.0, "z": 0.0 },
+            "target": "Marker",
+            "lift": 2.0
+          }
+        }
+      ],
+      "children": [
+        {
+          "uuid": "5d0c7a1e-2b64-4f3a-9c18-7e2a40b1c921",
+          "name": "Marker",
+          "tag": "Untagged",
+          "layer": 0,
+          "isActive": true,
+          "positionable": {
+            "localPosition": { "x": 0.0, "y": 0.0, "z": 0.0 },
+            "localRotation": { "w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0 },
+            "localScale": { "x": 1.0, "y": 1.0, "z": 1.0 }
+          },
+          "components": [],
+          "children": []
+        }
+      ]
+    }
+  ]
+}

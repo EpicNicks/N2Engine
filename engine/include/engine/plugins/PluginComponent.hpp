@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -43,6 +44,20 @@ namespace N2Engine::Plugins
         /// True when no loaded plugin offers the type
         [[nodiscard]] bool IsMissing() const { return _type == nullptr; }
 
+        /// The type, or null when missing
+        [[nodiscard]] const PluginComponentType *GetType() const { return _type; }
+
+        /// The value of the type's field `index` as the engine keeps it (during the component's own callback, the
+        /// value it had when the callback began). Not for a missing component.
+        [[nodiscard]] const PluginValue &GetValue(const std::size_t index) const { return _values[index]; }
+
+        /// The index of the type's field named `name`, or nullopt (always for a missing component)
+        [[nodiscard]] std::optional<std::size_t> FindField(std::string_view name) const;
+
+        /// True while one of the plugin's callbacks runs for this component: its fields are then the callback's, and
+        /// written back when it returns, so nothing else may set them meanwhile
+        [[nodiscard]] bool IsInCallback() const { return _inCallback; }
+
         [[nodiscard]] std::string GetTypeName() const override { return _typeName; }
 
         [[nodiscard]] nlohmann::json Serialize() const override;
@@ -72,6 +87,25 @@ namespace N2Engine::Plugins
         void OnDisable() override;
         void OnDestroy() override;
 
+        // Events (docs/scripting-lua.html#native-events): the plugin's callbacks with the contact, when it has them
+        void OnCollisionEnter(const Physics::Collision &collision) override;
+        void OnCollisionStay(const Physics::Collision &collision) override;
+        void OnCollisionExit(const Physics::Collision &collision) override;
+        void OnTriggerEnter(Physics::Trigger trigger) override;
+        void OnTriggerStay(Physics::Trigger trigger) override;
+        void OnTriggerExit(Physics::Trigger trigger) override;
+        void OnCollisionEnter2D(const Physics2D::Collision2D &collision) override;
+        void OnCollisionStay2D(const Physics2D::Collision2D &collision) override;
+        void OnCollisionExit2D(const Physics2D::Collision2D &collision) override;
+        void OnTriggerEnter2D(const Physics2D::Trigger2D &trigger) override;
+        void OnTriggerStay2D(const Physics2D::Trigger2D &trigger) override;
+        void OnTriggerExit2D(const Physics2D::Trigger2D &trigger) override;
+        void OnMouseEnter() override;
+        void OnMouseExit() override;
+        void OnMouseDown() override;
+        void OnMouseUp() override;
+        void OnMouseUpAsButton() override;
+
     private:
         /// NotStarted until OnAttach made the instance; Over once destroyed, or when it could not be made
         enum class State : std::uint8_t { NotStarted, Running, Over };
@@ -81,6 +115,13 @@ namespace N2Engine::Plugins
 
         /// Runs one of the plugin's callbacks over the field values, while the instance exists
         void Call(n2_component_function function, const char *what, double deltaTime);
+
+        /// The same for a physics callback, with its contact
+        void CallContact(n2_contact_function function, const char *what, const n2_contact &contact);
+
+        /// What Call and CallContact share: `invoke(instance, call, error, capacity)` runs the callback
+        template <typename Invoke>
+        void Run(const char *what, double deltaTime, const Invoke &invoke);
 
         /// Logs the component's first failure
         void ReportFailure(const char *what, const std::string &why);
@@ -95,6 +136,9 @@ namespace N2Engine::Plugins
         nlohmann::json _extra = nlohmann::json::object();
 
         void *_instance = nullptr;
+        bool _inCallback = false;
+        /// The object's handle in the world table (PluginWorld), made at the first callback
+        n2_object _self = 0;
         State _state = State::NotStarted;
         bool _reportedFailure = false;
         /// What a callback is given, kept between calls so that one allocates nothing
