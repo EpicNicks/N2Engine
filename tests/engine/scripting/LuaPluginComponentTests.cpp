@@ -39,8 +39,13 @@ namespace
         info->abi = N2_PLUGIN_ABI;
         info->name = "p7luakinds";
         info->version = "1";
-        n2_field fields[3];
+        n2_field fields[4];
         std::memset(fields, 0, sizeof(fields));
+        fields[3].name = "count";
+        fields[3].kind = N2_FIELD_INT;
+        fields[3].flags = N2_FIELD_RANGE;
+        fields[3].minimum = 0.0;
+        fields[3].maximum = 10.0;
         fields[0].name = "flat";
         fields[0].kind = N2_FIELD_VECTOR2;
         fields[1].name = "four";
@@ -52,7 +57,7 @@ namespace
         shape.field_size = sizeof(n2_field);
         shape.name = "Shape";
         shape.fields = fields;
-        shape.field_count = 3;
+        shape.field_count = 4;
         return host->register_component(host->context, &shape);
     }
 
@@ -152,7 +157,7 @@ TEST_F(LuaPluginComponentTest, AScriptsWriteIsClampedAndCheckedAsTheEditorsIs)
     // What the editor makes of the same writes
     const GameObject::Ptr edited = GameObject::Create("Edited");
     PluginComponent *byEditor = Add(*edited, "n2sample.Spinner");
-    byEditor->SetEditorFields({{"speed", 3600.0}, {"angle", 7.0}, {"turns", 3}, {"running", false},
+    byEditor->SetEditorFields({{"speed", 3600.0}, {"angle", 7.0}, {"running", false},
                                {"direction", "Backward"}, {"label", "set by a script"},
                                {"axis", {{"x", 1.0}, {"y", 0.0}, {"z", 0.0}}},
                                {"tint", {{"r", 1.0}, {"g", 0.0}, {"b", 0.0}, {"a", 0.5}}}},
@@ -161,7 +166,6 @@ TEST_F(LuaPluginComponentTest, AScriptsWriteIsClampedAndCheckedAsTheEditorsIs)
         spinner.speed = 5000          -- the range is 0 to 3600
         if spinner.speed ~= 3600 then return "not clamped: " .. tostring(spinner.speed) end
         spinner.angle = 7
-        spinner.turns = 3.0           -- a whole float is an integer
         spinner.running = false
         spinner.direction = "Backward"
         spinner:SetField("label", "set by a script")
@@ -172,7 +176,7 @@ TEST_F(LuaPluginComponentTest, AScriptsWriteIsClampedAndCheckedAsTheEditorsIs)
               "");
     const json saved = _spinner->Serialize();
     const json expected = byEditor->Serialize();
-    for (const char *field : {"speed", "angle", "turns", "running", "direction", "label", "axis", "tint"})
+    for (const char *field : {"speed", "angle", "running", "direction", "label", "axis", "tint"})
     {
         EXPECT_EQ(saved.at(field), expected.at(field)) << field;
     }
@@ -184,14 +188,16 @@ TEST_F(LuaPluginComponentTest, AScriptsWriteIsClampedAndCheckedAsTheEditorsIs)
         EXPECT_NE(result.find(expected), std::string::npos) << statement << " gave: " << result;
     };
     refused("spinner.label = string.rep('x', 40)", "at most 32 bytes");
-    refused("spinner.direction = 'Sideways'", "direction");
+    refused("spinner.direction = 'Sideways'", "Field 'direction': 'Sideways' is not one of Forward, Backward");
+    refused("spinner.turns = 3", "Field 'turns' is read-only");
     refused("spinner.speed = 'fast'", "n2sample.Spinner.speed takes a number, not a string");
-    refused("spinner.turns = 1.5", "takes an integer");
+
     refused("spinner.axis = 3", "takes a Vector3");
     refused("spinner.nothing = 1", "n2sample.Spinner has no field 'nothing'. Its fields: speed, angle, turns");
     refused("local x = spinner.nothing", "has no field 'nothing'");
     EXPECT_EQ(_spinner->Serialize().at("label"), "set by a script");
     EXPECT_EQ(_spinner->Serialize().at("direction"), "Backward");
+    EXPECT_EQ(_spinner->Serialize().at("turns"), 0);
 }
 
 TEST_F(LuaPluginComponentTest, VectorsOfFourAndQuaternionsKeepTheirComponents)
@@ -202,16 +208,24 @@ TEST_F(LuaPluginComponentTest, VectorsOfFourAndQuaternionsKeepTheirComponents)
         local shape = object:GetComponent("p7luakinds.Shape")
         shape.flat = Vector2(1, 2)
         shape.four = Vector4(4, 1, 2, 3)  -- w, x, y, z
-        shape.turn = Quaternion(0.5, 0.5, 0.5, 0.5)
+        shape.turn = Quaternion(0, 1, 0, 0)   -- w, x, y, z: half a turn about x
+        shape.count = 4.0                    -- a whole float is an integer
+        if math.type(shape.count) ~= "integer" or shape.count ~= 4 then return "count" end
+        shape.count = 50                     -- the range is 0 to 10
+        if shape.count ~= 10 then return "count not clamped" end
+        local ok, message = pcall(function() shape.count = 1.5 end)
+        if ok or not string.find(message, "takes an integer", 1, true) then return "1.5: " .. tostring(message) end
         local f, v, q = shape.flat, shape.four, shape.turn
         if f.x ~= 1 or f.y ~= 2 then return "flat" end
         if v.w ~= 4 or v.x ~= 1 or v.y ~= 2 or v.z ~= 3 then return "four" end
-        if q.w ~= 0.5 or q.x ~= 0.5 then return "turn" end
+        if q.w ~= 0 or q.x ~= 1 then return "turn" end
         return ""
     )"),
               "");
     const json saved = dynamic_cast<PluginComponent *>(_object->GetAllComponents().back().get())->Serialize();
     EXPECT_EQ(saved.at("four"), (json{{"x", 1.0}, {"y", 2.0}, {"z", 3.0}, {"w", 4.0}}));
+    EXPECT_EQ(saved.at("turn"), (json{{"x", 1.0}, {"y", 0.0}, {"z", 0.0}, {"w", 0.0}}));
+    EXPECT_EQ(saved.at("count"), 10);
 }
 
 TEST_F(LuaPluginComponentTest, GetComponentsListsThemAndAbsentOrMissingOnesAreNil)

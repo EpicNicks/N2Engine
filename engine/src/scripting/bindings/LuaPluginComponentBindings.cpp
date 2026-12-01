@@ -22,6 +22,7 @@
 #include "engine/plugins/PluginComponent.hpp"
 #include "engine/plugins/PluginComponentType.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
+#include "engine/serialization/FieldInfo.hpp"
 
 namespace N2Engine::Scripting::Bindings
 {
@@ -221,6 +222,11 @@ namespace N2Engine::Scripting::Bindings
             const std::size_t index = RequireField(*component, name);
             const PluginField &field = component->GetType()->fields[index];
             const json given = LuaToJson(*component, field, value);
+            // The editor's own check first (EditorServer's SetComponentValues): read-only fields and its messages
+            if (const auto problem = ValidateFieldValues(component->DescribeFields(), json{{field.info.name, given}}))
+            {
+                throw std::runtime_error(std::format("{}: {}", component->GetTypeName(), *problem));
+            }
             try
             {
                 // The editor's path: clamped to a range, all or nothing

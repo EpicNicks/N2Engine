@@ -253,15 +253,15 @@ typedef struct n2_world
      * is gone. */
     int (*find_component)(void *context, n2_object object, const char *type_name, n2_component_handle *found);
     /* The field's value, in the member its kind uses (n2_field.kind), and its kind into `kind` unless it is null. For a
-     * string the caller gives the room: value->text.data and value->text.capacity; at most capacity bytes are copied (no
-     * terminating zero is added) and text.length is the whole length, so the text was cut when length > capacity. With
+     * string the caller gives the room: value->text.data and value->text.capacity; at most capacity bytes are copied, and
+     * NO terminating zero is added (unlike get_name) and text.length is the whole length, so the text was cut when length > capacity. With
      * a capacity of 0 only the length is written. During the component's own callback the value is the one it had when
      * the callback began: the callback has its fields in call->fields. N2_NO_FIELD for a name the type does not have. */
     int (*get_field)(void *context, n2_component_handle component, const char *field, uint32_t *kind,
                      n2_field_value *value);
-    /* Sets the field as the editor does: a value outside a range is clamped to it, and one the field cannot take (not
-     * finite, beyond a float, a string over its capacity or not UTF-8, an index outside the options, a quaternion of
-     * length zero) is N2_BAD_VALUE, setting nothing. A string is text.data and text.length. N2_NOT_NOW for a component
+    /* Sets the field as the editor does: a value outside a range is clamped to it, and a read-only field
+     * (N2_FIELD_READ_ONLY) or a value the field cannot take (not finite, beyond a float, a string over its capacity or
+     * not UTF-8, an index outside the options, a quaternion of length zero) is N2_BAD_VALUE, setting nothing. A string is text.data and text.length. N2_NOT_NOW for a component
      * whose own callback runs (the calling one among them: its fields are written back when the callback returns; write
      * call->fields instead). N2_NO_FIELD for a name the type does not have. */
     int (*set_field)(void *context, n2_component_handle component, const char *field, const n2_field_value *value);
