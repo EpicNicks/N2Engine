@@ -423,6 +423,7 @@ namespace ProtocolVectors
             {"AssetPreview",[](BufferWriter &w,const json &f){const auto pixels=FromHex(StringField(f,"pixels"));WriteAssetPreview(w,f.at("info"),pixels);}},
             {"AssetDetail", [](BufferWriter &w, const json &f) { WriteAssetDetail(w, f.at("info")); }},
             {"ShaderInfo", [](BufferWriter &w, const json &f) { WriteShaderInfo(w, f.at("info")); }},
+            {"Plugins", [](BufferWriter &w, const json &f) { WritePlugins(w, f.at("info")); }},
             {"PrefabOverrides", [](BufferWriter &w, const json &f) { WritePrefabOverrides(w, f.at("info")); }},
             {"TextData", [](BufferWriter &w, const json &f) { WriteTextData(w, StringField(f, "text")); }},
             {"AssetCreated", [](BufferWriter &w, const json &f)

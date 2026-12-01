@@ -23,7 +23,8 @@ const PLUGIN_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
 // Names no plugin may have, compared without case: no file can be called by a Windows device name, and a library called
 // as a system, graphics or player library would shadow it beside a packaged game's executable. The engine's list is
-// PluginRegistry::ReservedLibraryNames (engine/src/plugins/PluginRegistry.cpp); a test compares the two
+// PluginRegistry::ReservedLibraryNames (engine/src/plugins/PluginRegistry.cpp); a test compares it with this one and
+// with the one the player's CMake build reads (cmake/N2EnginePlugins.cmake)
 const DEVICE_NAME = /^(con|prn|aux|nul|(com|lpt)[0-9])$/;
 export const RESERVED_LIBRARY_NAMES = [
   // Windows

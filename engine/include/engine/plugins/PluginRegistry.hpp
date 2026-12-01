@@ -3,6 +3,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -49,8 +50,20 @@ namespace N2Engine::Plugins
         /// Whether this platform loads plugin libraries (not the web or iOS, which link plugins in)
         [[nodiscard]] static bool LoadsLibraries();
 
-        /// Whether text is a plugin name: letters, digits, '-' and '_', at most MaxNameLength, not empty
+        /// Whether text is a plugin name: letters, digits, '-' and '_', at most MaxNameLength, not empty, and not a
+        /// reserved name (ReservedNameReason)
         [[nodiscard]] static bool IsPluginName(std::string_view name);
+
+        /**
+         * Why a name made of a plugin name's characters is still refused, compared without ASCII case; empty when it is
+         * not. A Windows device name (CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9) is no file name on Windows, and
+         * the name of a system or engine library (kernel32, d3d11, vulkan-1, libc, PhysX_64, OpenAL32, ...) would make a
+         * plugin's library shadow it beside a packaged game's executable. The whole list is ReservedLibraryNames.
+         */
+        [[nodiscard]] static std::string_view ReservedNameReason(std::string_view name);
+
+        /// The library names ReservedNameReason refuses, lower-case
+        [[nodiscard]] static std::span<const std::string_view> ReservedLibraryNames();
 
         /**
          * Loads a shared library and runs its entry function n2_plugin_init. `library` must be an absolute path of a

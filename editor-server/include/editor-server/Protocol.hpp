@@ -11,7 +11,7 @@ namespace N2Engine::Editor
 {
     /// The version of protocol.json this server implements (ProtocolSpecTest pins the two equal). Hello compares the
     /// client's with it: the same major version is compatible, whatever the minor and patch versions.
-    inline constexpr std::string_view ProtocolVersion = "1.36.0";
+    inline constexpr std::string_view ProtocolVersion = "1.37.0";
 
     struct ProtocolVersionNumber
     {
@@ -125,6 +125,8 @@ namespace N2Engine::Editor
         GetEngineHealth = 0x50,
         // Host stats for the Profiler (since 1.28.0)
         GetEngineStats = 0x54,
+        // The project's native plugins: loaded or left out, and why (since 1.37.0)
+        GetPlugins = 0x55,
         GetComponentTypes = 0x60,
         AddComponent = 0x61,
         RemoveComponent = 0x62,
@@ -206,6 +208,7 @@ namespace N2Engine::Editor
         EngineStats = 0x27,
         ShaderInfo = 0x28,
         PrefabOverrides = 0x29,
+        Plugins = 0x2A,
         AssetList = 0xA0,
         AssetDetail = 0xA1,
         TextData = 0xA2,

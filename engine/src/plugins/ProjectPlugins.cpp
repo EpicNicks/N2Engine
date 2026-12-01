@@ -20,6 +20,65 @@ namespace N2Engine::Plugins
             return std::ranges::equal(a, b, [&lower](const char x, const char y) { return lower(x) == lower(y); });
         }
 
+        /// Whether two names of a path are the same: without ASCII case on Windows, whose folders compare so
+        bool SameName(const std::filesystem::path &a, const std::filesystem::path &b)
+        {
+#ifdef _WIN32
+            const auto lower = [](const wchar_t c) { return c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c - L'A' + L'a') : c; };
+            return std::ranges::equal(a.native(), b.native(),
+                                      [&lower](const wchar_t x, const wchar_t y) { return lower(x) == lower(y); });
+#else
+            return a.native() == b.native();
+#endif
+        }
+
+        /// Whether `path` lies under `folder`, name by name (both canonical)
+        bool IsUnder(const std::filesystem::path &path, const std::filesystem::path &folder)
+        {
+            auto inside = path.begin();
+            for (const std::filesystem::path &part : folder)
+            {
+                if (inside == path.end() || !SameName(*inside, part))
+                {
+                    return false;
+                }
+                ++inside;
+            }
+            return inside != path.end();
+        }
+
+        /**
+         * The real path of a library found in the project's plugins/<name>/bin/<system>-<arch>/, or why it is refused: a
+         * symbolic link or a junction anywhere from plugins/ down (the folder, bin/, the file) may lead elsewhere, and a
+         * plugin is loaded only from inside its own folder. The project folder itself may be reached through a link.
+         */
+        std::expected<std::filesystem::path, std::string> ProjectLibrary(const std::filesystem::path &projectDirectory,
+                                                                         const std::string &name,
+                                                                         const std::filesystem::path &candidate)
+        {
+            std::error_code error;
+            const std::filesystem::path project = std::filesystem::canonical(projectDirectory, error);
+            if (error)
+            {
+                return std::unexpected(std::format("the project folder {} can't be resolved: {}",
+                                                   IO::PathToUtf8(projectDirectory), error.message()));
+            }
+            const std::filesystem::path library = std::filesystem::canonical(candidate, error);
+            if (error)
+            {
+                return std::unexpected(
+                    std::format("{} can't be resolved: {}", IO::PathToUtf8(candidate), error.message()));
+            }
+            if (!IsUnder(library, project / "plugins" / name))
+            {
+                return std::unexpected(std::format(
+                    "{} leads outside the project's plugins/{}/ folder, to {} (a symbolic link or junction); a plugin is "
+                    "loaded only from inside its own folder",
+                    IO::PathToUtf8(candidate), name, IO::PathToUtf8(library)));
+            }
+            return library;
+        }
+
         /// The loaded plugin or why there is none
         std::expected<const Plugin *, std::string> LoadOne(const std::string &name, const PluginSources &sources)
         {
@@ -42,27 +101,38 @@ namespace N2Engine::Plugins
             }
 
             const std::string file = PluginLibraryFileName(name);
-            std::vector<std::filesystem::path> candidates;
+            std::string looked;
+            // PathToUtf8: a folder the code page can't spell (generic_string would throw on Windows) is still named
+            const auto lookedAt = [&looked](const std::filesystem::path &candidate)
+            { looked += std::format("{}{}", looked.empty() ? "" : " or ", IO::PathToUtf8(candidate)); };
+
             if (!sources.packageDirectory.empty())
             {
-                candidates.push_back(sources.packageDirectory / file);
-            }
-            if (!sources.projectDirectory.empty())
-            {
-                candidates.push_back(sources.projectDirectory / "plugins" / name / "bin" / PluginPlatformFolder() / file);
-            }
-
-            std::string looked;
-            for (const std::filesystem::path &candidate : candidates)
-            {
+                const std::filesystem::path candidate = sources.packageDirectory / file;
                 std::error_code error;
                 const std::filesystem::path library = std::filesystem::absolute(candidate, error);
                 if (!error && std::filesystem::is_regular_file(library, error))
                 {
                     return registry.Load(library, name);
                 }
-                // PathToUtf8: a folder the code page can't spell (generic_string would throw on Windows) is still named
-                looked += std::format("{}{}", looked.empty() ? "" : " or ", IO::PathToUtf8(candidate));
+                lookedAt(candidate);
+            }
+            if (!sources.projectDirectory.empty())
+            {
+                const std::filesystem::path candidate =
+                    sources.projectDirectory / "plugins" / name / "bin" / PluginPlatformFolder() / file;
+                std::error_code error;
+                if (std::filesystem::is_regular_file(candidate, error))
+                {
+                    // Loaded by its real path, once that is known to be inside the plugin's folder
+                    auto library = ProjectLibrary(sources.projectDirectory, name, candidate);
+                    if (!library)
+                    {
+                        return std::unexpected(std::move(library.error()));
+                    }
+                    return registry.Load(*library, name);
+                }
+                lookedAt(candidate);
             }
             return std::unexpected(looked.empty() ? std::string("there is nowhere to load it from")
                                                   : std::format("no library {}", looked));
@@ -96,6 +166,14 @@ namespace N2Engine::Plugins
         }
         for (const nlohmann::json &entry : *plugins)
         {
+            if (entry.is_string())
+            {
+                const std::string &text = entry.get_ref<const std::string &>();
+                if (const std::string_view reserved = PluginRegistry::ReservedNameReason(text); !reserved.empty())
+                {
+                    return std::unexpected(std::format("build.plugins: '{}' can't be a plugin's name: {}", text, reserved));
+                }
+            }
             if (!entry.is_string() || !PluginRegistry::IsPluginName(entry.get_ref<const std::string &>()))
             {
                 return std::unexpected(std::format(
@@ -166,7 +244,10 @@ namespace N2Engine::Plugins
             // A name becomes part of a path: checked here too, whoever made the list
             if (!PluginRegistry::IsPluginName(name))
             {
-                report.failed.push_back({name, "not a plugin name"});
+                const std::string_view reserved = PluginRegistry::ReservedNameReason(name);
+                report.failed.push_back(
+                    {name, reserved.empty() ? std::string("not a plugin name")
+                                            : std::format("not a plugin name: {}", reserved)});
                 continue;
             }
             if (auto loaded = LoadOne(name, sources))
