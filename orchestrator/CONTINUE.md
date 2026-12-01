@@ -2,7 +2,20 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
-## Current state (2026-11-28; read first)
+## Current state (2026-11-30; read first)
+
+Native plugins (#480): **stages P2 to P6 are merged**, with the editor's side. #480 stays open for P7.
+
+- **Merged, in this order:** #500 (cross-platform icon, 16913762; protocol 1.36.0), #502 P2 (7f5e0b1f), #503 P5 (a56829cf), #501 P3 (4c5e7776), frontend #95 (fecc7bac), frontend #96 (93765f86), #505 P4 (3cfe20e6), #504 P6 (426310c0).
+- **How they were merged:** P2 and P5 after green CI and the owner's go. Then the owner allowed, for this run, merging whatever merges cleanly without waiting for CI and fixing failures afterwards; P3, P4 and P6 went in with their checks unfinished. At 22:05 local no check of those commits had failed; the push runs of 3cfe20e6 and 426310c0, the first to compile P4 and P6 with the rest, were not finished: **check them**.
+- **Not independently reviewed:** frontend #95; the changes P3, P4 and P6 got after their first review, their merges with `master` included; the later commits of frontend #96. P5's own code was reviewed by the orchestrator only (its merge commit had a fresh reviewer).
+- **Accepted deviations (user, 2026-11-30):** P2: own `n2player-files.txt` with plugins, a debug-runtime library fails the build, static release runtime on Windows, targets that package no plugins refuse them, `LoadGamePlugins` and UTF-8 paths in the base. P3: asks at restart, Play and Build when the list appears or changes; a changed answer restarts the editor host, one given at Play does not; closing the first prompt is "Don't allow"; one answer per folder. P4: no protocol change; a missing plugin's values read-only in the engine; own field kinds; 256 components, 64 fields. P5: plugins build inside the player's CMake tree; `N2_PLUGIN_LIBRARY_TYPE`; web and iOS from sources; the list is part of the Android tree key; CI's signed Android release builds the two-plugin game; `android-x86`, `LinkedPlugins.hpp`. P6: state callbacks all or none; `ForgetForTesting`; `RollbackWorld`'s constructor not `noexcept`; no warning without a `LockstepRuntime`.
+- **Reconciled at the merge:** one plugin version limit (printable ASCII, at most 64, P4's); `ForgetForTesting` also unregisters component types (no test pins it).
+- **Owner decisions:** 1, 3, 4, 6, 8 built; 7, 10 accepted; 2 in frontend #97 (open); 5 in #506 (open); 9 designed in `proposals/native-plugins-p7.md` (**needs the user's approval**, five questions); 11 filed as #507. Also filed: #508 (a spectator with other stateful plugins is refused only after the snapshot).
+- **Not verified:** Done on 2026-11-30 against a locally built 426310c0 Windows host (Release, no PhysX, Jolt or Vulkan) and the editor: the edit host and play hosts with and without `--allow-plugins` and `--read-only`, a remote client, the editor's question, change of answer and restart in an off-screen Electron window (the native dialogs replaced by recorded answers), the sample's component added and edited in the editor, a script calling a plugin that `n2build plugins` (#506) built, and a missing plugin's saved values (frontend #97). Still not verified: the native dialog on screen, the MCP bridge's `--launch --allow-plugins`. One project through the whole path (function and component, packaged, played in the editor, in a rollback session); a physical device; arm64 Android libraries run; a private target with plugins.
+- **Next free protocol minor: 1.38.0. Next free snapshot format: 5.** No wire version moved.
+
+## Current state (2026-11-28)
 
 The run of `orchestrator/proposals/open-issues-plan-2026-11-28.md` (open issues #480, #478, #445, #424, #422, #149), with the user's go for every recommendation in it.
 
