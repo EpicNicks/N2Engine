@@ -2,7 +2,21 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
-## Current state (2026-11-30; read first)
+## Current state (2026-12-01; read first)
+
+Native plugins (#480) stage **P7 is built as three stacked pull requests, all reviewed, none merged** (merging is the owner's call; ask first with the deviations below). #480 stays open until they merge; no stage after P7 is designed.
+
+- **Master CI checked first:** the push runs of c52ddf4b (#506) and adf0cf14 (#509) both completed green; nothing needed fixing.
+- **#510 P7a** (branch `native-plugins-p7a`, base `master`): the world table. `n2_component_call` gets `self` and `world`; `n2_world` has object functions (name, tag, active get/set, parent, children, find child, find by name and tag in the scene, destroy) and transforms (local and world position, rotation, scale as doubles) over `n2_object` handles (one per object, never reused, `N2_GONE` once torn down). Only inside a component callback on its thread (`N2_NOT_NOW`); `set_active` waits for the callback's end, `destroy` for the frame's. Sample `n2sample.Mover`. `tests/projects/two_plugins` now starts from `assets/scenes/Main.scene` (Android and iOS); their CI steps require the Mover's line. `PluginWorldTest.*`. CI green on 953a8f11 (Android included); the Apple jobs passed on the first head 030100a3 (whose only failure was the test the review fixed).
+- **#511 P7b** (base `native-plugins-p7a`): 17 appended event callbacks on `n2_component` (3D and 2D collisions and triggers with an `n2_contact`; mouse enter, exit, down, up, up-as-button) and `n2_host.engine_features` (`N2_FEATURE_WORLD`, `N2_FEATURE_EVENTS`). Sample `n2sample.Counter`, registered only with the bit. `PluginEventTest.*`, `PluginPhysicsEventTest/*` (Jolt, PhysX), `PluginPhysics2DEventTest.*`. CI green on 5cd92b62.
+- **#512 P7c** (base `native-plugins-p7b`): `find_component`, `get_field`, `set_field` (`N2_FEATURE_FIELDS`); Lua `GetComponent("<plugin>.<component>")` gives a `PluginComponent` whose fields read and write as members. Writes from plugins and Lua pass the editor's `ValidateFieldValues` then `SetEditorFields` (read-only refused, ranges clamped, the editor's messages). `PluginFieldTest.*`, `LuaPluginComponentTest.*`. CI green on 79cf9c66, and the Apple jobs (macOS, iOS, iOS with MoltenVK, the Metal spike) passed on a manual dispatch of that head, which holds all three stages.
+- **Reviews:** each PR had an independent review, and each round of fixes a second one. Real bugs found and fixed: a wrong expected event order (P7a), a flush that could terminate, a half-covered appended pointer copied (P7b), a test that would fail on wasm32, read-only fields writable from Lua and plugins against the editor's rule (P7c).
+- **Deviations to put to the owner (also in each PR body):** P7a: web and desktop acceptance through `engine_tests` (the web player with scripting starts from `scene.lua`, Lua cannot add a plugin component), not a game run; `space` arguments instead of separate local/world functions; `get_active` also gives in-hierarchy; `find_child` recursive flag; `set_active` deferred. P7b: the refusal of an older engine shown against a truncated host table in a test; the sample leaves its Counter out instead of refusing; a world bit in `engine_features`. P7c: extra Lua methods (`GetField`, `SetField`, `GetTypeName`, `GetFieldNames`) and `get_field`'s kind; no Lua call lists all of an object's components, and a script's reference field cannot be declared with a plugin type.
+- **Merging the stack:** merge #510 into master, retarget #511 to master (GitHub does it when the base branch is deleted, or `gh pr edit 511 --base master`), let its CI run, then #512 likewise. Read each merged tree, not only conflicts.
+- **Worktrees:** `E:\Code\Projects\n2engine-p7a`, `n2engine-p7b`, `n2engine-p7c`, `n2engine-ledger-p7` (no PhysX junctions: nothing was built locally).
+- **Next free protocol minor: 1.38.0. Next free snapshot format: 5.** Plugin ABI still 1. No wire version moved.
+
+## Current state (2026-11-30)
 
 Native plugins (#480): **stages P2 to P6 are merged**, with the editor's side. #480 stays open for P7, whose design is approved and not started (next: P7a, `proposals/native-plugins-p7.md`).
 
