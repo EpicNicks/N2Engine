@@ -1238,7 +1238,8 @@ jobs:
             adb logcat -d | grep -E "N2Engine Android player: the (Vulkan|software) renderer|Using Vulkan renderer|Vulkan renderer:" | tail -5
             bash scripts/android-resume-check.sh com.n2engine.luademovk
             bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/SceneLoad" 90 "android_scene_load: the second scene is running"
-            bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/TwoPlugins" 90 "two_plugins: n2sample.sum=250.0 n2-second.sum=55"
+            bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/TwoPlugins" 90 "two_plugins: n2sample.Mover moved its object and lifted Marker to y=2.0"
+            adb logcat -d | grep -F "two_plugins: n2sample.sum=250.0 n2-second.sum=55"
             adb logcat -d | grep -F "Native plugin n2prebuilt 1.0 loaded"
 
   # The Metal spike (build targets stage 13; orchestrator/proposals/metal-spike.md): the engine's Vulkan renderer and its
@@ -1453,8 +1454,9 @@ jobs:
 
       # Native plugins linked into the iOS app (#480; docs/apple.html#plugins): tests/projects/two_plugins with the sample
       # plugin copied in as plugins/n2sample. The game calls a function of each plugin and logs both answers, again every
-      # 60 frames, so a log stream that starts late still sees the line. Tried once more as the step above, when the line
-      # is missing from a run that lasted
+      # 60 frames, so a log stream that starts late still sees the line; its startup scene's n2sample.Mover moves its
+      # object and lifts a child it finds through the world table, which the game logs as well. Tried once more as the
+      # step above, when a line is missing from a run that lasted
       - name: Build and run a game with native plugins in the simulator
         if: matrix.target == 'ios' && !matrix.moltenvk
         run: |
@@ -1470,11 +1472,12 @@ jobs:
               echo "::error::attempt $attempt: the app ended after $(( SECONDS - started )) s, before its 60 seconds: it exited early (a crash?), not retried"
               exit 1
             fi
-            if grep -q "two_plugins: n2sample.sum=250.0 n2-second.sum=55" plugins-run.txt; then
-              echo "both plugins answered (attempt $attempt)"
+            if grep -q "two_plugins: n2sample.sum=250.0 n2-second.sum=55" plugins-run.txt &&
+              grep -q "two_plugins: n2sample.Mover moved its object and lifted Marker to y=2.0" plugins-run.txt; then
+              echo "both plugins answered and the Mover moved (attempt $attempt)"
               exit 0
             fi
-            echo "::warning::attempt $attempt: the simulator log lacks the plugins' line"
+            echo "::warning::attempt $attempt: the simulator log lacks the plugins' line or the Mover's"
           done
           exit 1
 

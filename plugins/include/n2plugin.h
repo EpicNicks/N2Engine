@@ -162,6 +162,84 @@ typedef struct n2_field
     const char *tooltip;     /* may be null */
 } n2_field;
 
+/*
+ * The world (docs/scripting-lua.html#native-world): what a component's callback may look at and change beyond its own
+ * fields. Not part of the first ABI 1 headers: n2_component_call carries it only when its struct_size covers `world`.
+ *
+ * An object is named by a handle, an n2_object: a number, 0 meaning none. A handle stays usable across callbacks and is
+ * checked on every use: once its object is destroyed (its teardown over) or its scene unloaded, every function given it
+ * answers N2_GONE. A number is never handed out twice in a process. Handles are this process's own: never save, hash or
+ * send one, nor put one in register_state's bytes.
+ *
+ * Each function returns N2_OK or one of the codes below, and writes its results only on N2_OK. They work only during a
+ * component callback, on the thread that runs it; at another time they answer N2_NOT_NOW (logged once). None of them
+ * runs a callback: set_active and destroy take effect after the callback that asked returns.
+ */
+typedef uint64_t n2_object;
+
+/* What an n2_world function returns */
+#define N2_OK 0
+#define N2_GONE 1         /* the object was destroyed or its scene unloaded, or the handle is 0 or was never given */
+#define N2_NO_TRANSFORM 2 /* the object has no transform (GameObject::HasPositionable) */
+#define N2_NO_FIELD 3     /* reserved for the field functions of a later stage */
+#define N2_BAD_VALUE 4    /* a null pointer, a number that is not finite or beyond a float, an index out of range, ... */
+#define N2_NOT_NOW 5      /* not during a component callback, or not on its thread */
+
+/* The space of a transform function's values */
+#define N2_SPACE_LOCAL 0u /* relative to the parent's transform (the world's for a root object) */
+#define N2_SPACE_WORLD 1u
+
+/* The longest name or tag a find function takes, in bytes */
+#define N2_WORLD_MAX_NAME 4096u
+
+typedef struct n2_world
+{
+    uint32_t struct_size;
+    uint32_t reserved;
+    void *context; /* pass it back to the functions below */
+
+    /* ----- Objects ----- */
+
+    /* The object's name or tag, UTF-8. Writes at most `capacity` - 1 bytes and a terminating zero into `buffer` (nothing
+     * when `capacity` is 0, and `buffer` may then be null), and the whole length in bytes into `length` unless it is null:
+     * the text was cut when *length >= capacity. */
+    int (*get_name)(void *context, n2_object object, char *buffer, uint32_t capacity, uint32_t *length);
+    int (*get_tag)(void *context, n2_object object, char *buffer, uint32_t capacity, uint32_t *length);
+    /* The object's own active flag, and whether it is active in the hierarchy (its parents too); either may be null */
+    int (*get_active)(void *context, n2_object object, int32_t *self, int32_t *in_hierarchy);
+    /* Sets the object's own active flag (0 or not) after the callback returns: get_active answers the old value until
+     * then. Several of them take effect in the order they were made. */
+    int (*set_active)(void *context, n2_object object, int32_t active);
+    /* 0 for a root object */
+    int (*get_parent)(void *context, n2_object object, n2_object *parent);
+    int (*get_child_count)(void *context, n2_object object, uint32_t *count);
+    /* N2_BAD_VALUE for an index past the last child */
+    int (*get_child)(void *context, n2_object object, uint32_t index, n2_object *child);
+    /* A child named exactly `name`: the first such child, or with `recursive` non-zero, failing that, the first found in
+     * each child's descendants in turn (a script's FindChild and FindChildRecursive); 0 when none is */
+    int (*find_child)(void *context, n2_object object, const char *name, int32_t recursive, n2_object *child);
+    /* The first object of `in_scene_of`'s scene named `name`, or tagged `tag`; 0 when none is, or when that object is in
+     * no scene */
+    int (*find_object)(void *context, n2_object in_scene_of, const char *name, n2_object *found);
+    int (*find_object_with_tag)(void *context, n2_object in_scene_of, const char *tag, n2_object *found);
+    /* Destroys the object and its children as a script's GameObject:Destroy does: at the end of the frame, with its
+     * components' on_disable and on_destroy. Destroying one already being destroyed does nothing. */
+    int (*destroy)(void *context, n2_object object);
+
+    /* ----- Transforms: N2_NO_TRANSFORM for an object without one ----- */
+
+    /* x, y, z in `space` (N2_SPACE_*) */
+    int (*get_position)(void *context, n2_object object, uint32_t space, double *xyz);
+    int (*set_position)(void *context, n2_object object, uint32_t space, const double *xyz);
+    /* A quaternion x, y, z, w. A rotation set is normalised; one of length zero is refused. */
+    int (*get_rotation)(void *context, n2_object object, uint32_t space, double *xyzw);
+    int (*set_rotation)(void *context, n2_object object, uint32_t space, const double *xyzw);
+    /* x, y, z. The world scale is the one a script's Positionable:GetScale and SetScale use: per axis, with no shear, and
+     * a world scale set under a parent with a zero axis keeps the local value on that axis. */
+    int (*get_scale)(void *context, n2_object object, uint32_t space, double *xyz);
+    int (*set_scale)(void *context, n2_object object, uint32_t space, const double *xyz);
+} n2_world;
+
 /* What a callback gets. Valid during the call only. */
 typedef struct n2_component_call
 {
@@ -170,6 +248,12 @@ typedef struct n2_component_call
     n2_field_value *fields; /* in the order they were declared; read and write */
     void *user;             /* n2_component.user */
     double delta_time;      /* seconds, in on_update, on_fixed_update and on_late_update; else 0 */
+
+    /* ----- Appended after ABI 1's first fields: read them only when struct_size covers them, that is when
+     * struct_size >= offsetof(n2_component_call, world) + sizeof(call->world). An older engine's call ends above. ----- */
+
+    n2_object self;         /* the component's object */
+    const n2_world *world;  /* the world table; the pointer stays valid until the process ends */
 } n2_component_call;
 
 /*

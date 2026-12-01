@@ -17,6 +17,7 @@
 #include "engine/Time.hpp"
 #include "engine/network/ReplicationCodec.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
+#include "engine/plugins/PluginWorld.hpp"
 #include "engine/serialization/ComponentRegistry.hpp"
 #include "engine/serialization/JsonLimits.hpp"
 
@@ -503,11 +504,28 @@ namespace N2Engine::Plugins
         call.fields = _callValues.data();
         call.user = _type->functions.user;
         call.delta_time = deltaTime;
+        if (_self == 0)
+        {
+            _self = HandleOf(_gameObject);
+        }
+        call.self = _self;
+        call.world = &World();
 
         std::array<char, N2_PLUGIN_ERROR_CAPACITY> message{};
         int code = 0;
+        // What the callback asked of the world through set_active waits for its end, and is applied after the values
+        // are written back, also when it failed: the world's changes are made as they are asked for and are not undone
+        // with the fields
+        struct Flush
+        {
+            Flush() = default;
+            Flush(const Flush &) = delete;
+            Flush &operator=(const Flush &) = delete;
+            ~Flush() { FlushWorldChanges(); }
+        } const flush;
         try
         {
+            const WorldCallScope scope;
             code = function(_instance, &call, message.data(), static_cast<std::uint32_t>(message.size()));
         }
         catch (const std::exception &e)
