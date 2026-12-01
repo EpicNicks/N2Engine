@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "engine/Logger.hpp"
+#include "engine/io/ResourcePath.hpp"
 
 #if defined(N2ENGINE_PLATFORM_WEB) || defined(N2ENGINE_PLATFORM_IOS)
 #define N2_PLUGIN_LIBRARIES 0
@@ -49,7 +50,7 @@ namespace N2Engine::Plugins
             {
                 return plugin.name;
             }
-            return plugin.path.empty() ? std::string("(starting)") : plugin.path.filename().string();
+            return plugin.path.empty() ? std::string("(starting)") : IO::PathToUtf8(plugin.path.filename());
         }
 
         bool IsNameCharacter(const char c)
@@ -181,7 +182,8 @@ namespace N2Engine::Plugins
     std::expected<const Plugin *, std::string> PluginRegistry::Load(const std::filesystem::path &library,
                                                                     const std::string_view expectedName)
     {
-        const std::string shown = library.string();
+        // Never throws, unlike string() for a folder the Windows code page can't spell
+        const std::string shown = IO::PathToUtf8(library);
 #if N2_PLUGIN_LIBRARIES
         if (!library.is_absolute())
         {
@@ -324,7 +326,7 @@ namespace N2Engine::Plugins
             return 0;
         };
 
-        const std::string label = path.empty() ? std::string("(linked in)") : path.string();
+        const std::string label = path.empty() ? std::string("(linked in)") : IO::PathToUtf8(path);
         n2_plugin_info info{};
         info.struct_size = static_cast<std::uint32_t>(sizeof(n2_plugin_info));
         std::array<char, N2_PLUGIN_ERROR_CAPACITY> message{};

@@ -5,7 +5,9 @@
 #include <system_error>
 #include <utility>
 
+#include "engine/Logger.hpp"
 #include "engine/io/ProjectFile.hpp"
+#include "engine/io/ResourcePath.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 
 namespace N2Engine::Plugins
@@ -59,20 +61,20 @@ namespace N2Engine::Plugins
             if (error)
             {
                 return std::unexpected(std::format("the project folder {} can't be resolved: {}",
-                                                   projectDirectory.generic_string(), error.message()));
+                                                   IO::PathToUtf8(projectDirectory), error.message()));
             }
             const std::filesystem::path library = std::filesystem::canonical(candidate, error);
             if (error)
             {
                 return std::unexpected(
-                    std::format("{} can't be resolved: {}", candidate.generic_string(), error.message()));
+                    std::format("{} can't be resolved: {}", IO::PathToUtf8(candidate), error.message()));
             }
             if (!IsUnder(library, project / "plugins" / name))
             {
                 return std::unexpected(std::format(
                     "{} leads outside the project's plugins/{}/ folder, to {} (a symbolic link or junction); a plugin is "
                     "loaded only from inside its own folder",
-                    candidate.generic_string(), name, library.generic_string()));
+                    IO::PathToUtf8(candidate), name, IO::PathToUtf8(library)));
             }
             return library;
         }
@@ -100,8 +102,9 @@ namespace N2Engine::Plugins
 
             const std::string file = PluginLibraryFileName(name);
             std::string looked;
+            // PathToUtf8: a folder the code page can't spell (generic_string would throw on Windows) is still named
             const auto lookedAt = [&looked](const std::filesystem::path &candidate)
-            { looked += std::format("{}{}", looked.empty() ? "" : " or ", candidate.generic_string()); };
+            { looked += std::format("{}{}", looked.empty() ? "" : " or ", IO::PathToUtf8(candidate)); };
 
             if (!sources.packageDirectory.empty())
             {
@@ -217,6 +220,8 @@ namespace N2Engine::Plugins
 #endif
 #elif defined(__ANDROID__) && defined(__arm__)
         return "android-arm";
+#elif defined(__ANDROID__) && defined(__i386__)
+        return "android-x86";
 #else
         return {};
 #endif
@@ -253,6 +258,22 @@ namespace N2Engine::Plugins
             {
                 report.failed.push_back({name, std::move(loaded.error())});
             }
+        }
+        return report;
+    }
+
+    PluginLoadReport LoadGamePlugins(const IO::ProjectFile &project, const PluginSources &sources)
+    {
+        const auto names = ReadProjectPluginList(project);
+        if (!names)
+        {
+            Logger::Error(std::format("No native plugin is loaded: {}", names.error()));
+            return {};
+        }
+        PluginLoadReport report = LoadProjectPlugins(*names, sources);
+        for (const PluginFailure &failure : report.failed)
+        {
+            Logger::Error(std::format("The native plugin '{}' is not loaded: {}", failure.name, failure.reason));
         }
         return report;
     }

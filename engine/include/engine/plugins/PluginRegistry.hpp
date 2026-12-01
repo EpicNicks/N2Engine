@@ -33,9 +33,9 @@ namespace N2Engine::Plugins
 
     /**
      * The native plugins of this process (issue #480; docs/scripting-lua.html#native-plugins; the interface they are
-     * written against is plugins/include/n2plugin.h). A plugin is arbitrary native code: nothing in the engine, its
-     * players or the editor host calls Load by itself, and a caller must only pass a library it trusts. A plugin is
-     * never unloaded. Main thread only.
+     * written against is plugins/include/n2plugin.h). A plugin is arbitrary native code: the engine loads none by
+     * itself (a player does, for the ones its project lists: LoadGamePlugins), and a caller must only pass a library it
+     * trusts. A plugin is never unloaded. Main thread only.
      */
     class PluginRegistry
     {

@@ -866,6 +866,8 @@ jobs:
           test -f "$pkg/game.n2pack"
           test -f "$pkg/game.n2pack.manifest.json"
           test ! -e "$pkg/game"
+          # A project that lists no native plugins is packaged as before: no plugin list beside the player
+          test ! -e "$pkg/n2player-files.txt"
           unzip -l "$pkg/game.n2pack" | tee pack.txt
           grep -q " project.n2proj$" pack.txt
           grep -q " assets/scene.lua$" pack.txt
@@ -890,6 +892,12 @@ jobs:
           node tools/n2build/n2build.mjs run --targets-dir samples/private-targets --target sample-console --project lua_project --out "$RUNNER_TEMP/package/Sample" --no-build --frames 90 | tee sample.txt
           grep -q "sample-console: the platform's own renderer" sample.txt
           grep -Eq "sample-console: frame 90, 640x360, pixels [0-9a-f]{16}" sample.txt
+
+      # Native plugins (issue #480, docs/testing.html#ci-native-plugins): a packaged game calls the sample plugin, built by
+      # n2build and then prebuilt; lua_project's build tree is reused, and the checkout put back afterwards
+      - name: Native plugins in a package (build, package, run)
+        timeout-minutes: 15
+        run: node scripts/native-plugin-package-check.mjs --target linux --project lua_project --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/plugin-packages"
 
   # The Windows and web packages through n2build too (build targets follow-up): the same commands the editor's Build button
   # runs, so the packaging the other jobs do with CMake directly is also checked the way people get it. Windows: the
@@ -1023,6 +1031,14 @@ jobs:
           if [ "$status" -ne 0 ]; then echo "::error::The packaged player exited with $status (a missing DLL stops it before it logs anything)"; exit 1; fi
           grep -q "PhysX initialized successfully" run.log
 
+      # Native plugins (issue #480, docs/testing.html#ci-native-plugins): a packaged game calls the sample plugin, built by
+      # n2build and then prebuilt, and a debug runtime build of it is refused; the same build tree again
+      - name: Native plugins in a package (build, package, run)
+        if: matrix.target == 'windows'
+        shell: bash
+        timeout-minutes: 20
+        run: node scripts/native-plugin-package-check.mjs --target windows --project lua_project --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/plugin-packages"
+
       - name: n2build run (web, node smoke, 30 frames)
         if: matrix.target == 'web'
         run: node tools/n2build/n2build.mjs run --target web --project lua_project --out "$RUNNER_TEMP/package/LuaDemo" --no-build --frames 30
@@ -1118,6 +1134,76 @@ jobs:
           cp -r tests/projects/android_scene_load "$RUNNER_TEMP/lua_project_vk"
           node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/lua_project_vk" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/SceneLoad"
 
+      # Stage 9: a release build signed with a signing profile, made here with a throwaway keystore. The password goes to
+      # keytool and to n2build only through environment variables (keytool's -storepass:env), never a command line; the
+      # profile in n2build.json names the variable, not the password. The build must give a signed APK and an AAB, and the
+      # password must appear in none of n2build's output.
+      - name: A throwaway keystore and a signing profile
+        run: |
+          echo "N2_CI_STORE_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+          echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg" >> "$GITHUB_ENV"
+
+      # The signed game is the one with native plugins (#480; docs/android.html#plugins), for two ABIs:
+      # tests/projects/two_plugins with the sample plugin copied in as plugins/n2sample, both built from their sources for
+      # each ABI, and a third that comes only as prebuilt libraries in its bin/ (the sample again, compiled here with the
+      # NDK's clang under another name). All three must be in the APK and the AAB, and the app must extract them
+      - name: The project with native plugins
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/two_plugins"
+          cp -r tests/projects/two_plugins "$project"
+          cp -r samples/native-plugin "$project/plugins/n2sample"
+          ndk="$(node -e 'console.log(require("./targets/android/target.json").pins["android-ndk"])')"
+          clang="$ANDROID_HOME/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          for pair in "android-x86_64 x86_64-linux-android26" "android-arm64 aarch64-linux-android26"; do
+            set -- $pair
+            mkdir -p "$project/plugins/n2prebuilt/bin/$1"
+            "$clang" --target="$2" -O2 -shared -fPIC -fvisibility=hidden '-DN2_SAMPLE_PLUGIN_NAME="n2prebuilt"' -Iplugins/include \
+              samples/native-plugin/src/sample.c -o "$project/plugins/n2prebuilt/bin/$1/libn2prebuilt.so"
+          done
+          node -e '
+            const fs = require("fs"); const file = process.argv[1]; const p = JSON.parse(fs.readFileSync(file, "utf8"));
+            p.build.plugins.push("n2prebuilt");
+            p.build.targets.android.abis = ["x86_64", "arm64-v8a"];
+            fs.writeFileSync(file, JSON.stringify(p, null, 2));
+          ' "$project/project.n2proj"
+
+      - name: n2build build (android, release, signed with the profile, three native plugins)
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storetype PKCS12 -alias upload -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=N2Engine CI" -storepass:env N2_CI_STORE_PASSWORD -noprompt
+          mkdir -p "$XDG_DATA_HOME/n2engine"
+          node -e '
+            const fs = require("fs");
+            fs.writeFileSync(process.argv[1], JSON.stringify({ signingProfiles: { ci: { android: {
+              keystore: process.argv[2], keyAlias: "upload", storePassword: { env: "N2_CI_STORE_PASSWORD" } } } } }, null, 2));
+          ' "$XDG_DATA_HOME/n2engine/n2build.json" "$RUNNER_TEMP/ci.jks"
+          node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/two_plugins" --config release --signing ci --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/TwoPlugins" --allow-plugins --json > "$RUNNER_TEMP/release.jsonl" || { cat "$RUNNER_TEMP/release.jsonl"; exit 1; }
+          tail -1 "$RUNNER_TEMP/release.jsonl"
+          if grep -qF "$N2_CI_STORE_PASSWORD" "$RUNNER_TEMP/release.jsonl"; then echo "::error::The signing password appeared in n2build's output"; exit 1; fi
+          pkg="$RUNNER_TEMP/package/TwoPlugins"
+          ls -la "$pkg"
+          test -f "$pkg/two_plugins.aab"
+          if grep -qF "ci.jks" "$pkg/.n2build-package.json"; then echo "::error::The marker names the keystore"; exit 1; fi
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs "$pkg/two_plugins.apk" | tee certs.txt
+          grep -q "CN=N2Engine CI" certs.txt
+          unzip -l "$pkg/two_plugins.apk" > plugins-apk.txt
+          unzip -l "$pkg/two_plugins.aab" > plugins-aab.txt
+          grep "\.so$" plugins-apk.txt plugins-aab.txt
+          for abi in x86_64 arm64-v8a; do
+            for name in n2sample n2-second n2prebuilt; do
+              grep -q " lib/$abi/lib$name.so$" plugins-apk.txt || { echo "::error::The APK has no lib/$abi/lib$name.so"; exit 1; }
+              grep -q " base/lib/$abi/lib$name.so$" plugins-aab.txt || { echo "::error::The AAB has no base/lib/$abi/lib$name.so"; exit 1; }
+            done
+          done
+          # No plugin travels in the pack: libraries are loaded from the app's native library folder only
+          unzip -p "$pkg/two_plugins.apk" assets/game.n2pack > plugins-game.n2pack
+          if unzip -l plugins-game.n2pack | grep -E "plugins/|\.so$"; then echo "::error::The game's pack holds a plugin file"; exit 1; fi
+          "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$pkg/two_plugins.apk" > manifest.txt
+          grep "extractNativeLibs" manifest.txt | grep -Eq "=(true|\(type 0x12\)0xffffffff)" || { grep -n "extractNativeLibs" manifest.txt; echo "::error::The app with plugins does not extract its native libraries"; exit 1; }
+
       # Android guarantees an x86_64 app SSE4.2, not AVX: a build with AVX dies as its library loads on an emulator or
       # device without it. This runner's emulator has AVX, so only the compiler's flags can show it
       - name: No AVX in the x86_64 builds
@@ -1152,35 +1238,8 @@ jobs:
             adb logcat -d | grep -E "N2Engine Android player: the (Vulkan|software) renderer|Using Vulkan renderer|Vulkan renderer:" | tail -5
             bash scripts/android-resume-check.sh com.n2engine.luademovk
             bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/SceneLoad" 90 "android_scene_load: the second scene is running"
-
-      # Stage 9: a release build signed with a signing profile, made here with a throwaway keystore. The password goes to
-      # keytool and to n2build only through environment variables (keytool's -storepass:env), never a command line; the
-      # profile in n2build.json names the variable, not the password. The build must give a signed APK and an AAB, and the
-      # password must appear in none of n2build's output.
-      - name: A throwaway keystore and a signing profile
-        run: |
-          echo "N2_CI_STORE_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
-          echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg" >> "$GITHUB_ENV"
-
-      - name: n2build build (android, release, signed with the profile)
-        run: |
-          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storetype PKCS12 -alias upload -keyalg RSA -keysize 2048 -validity 2 \
-            -dname "CN=N2Engine CI" -storepass:env N2_CI_STORE_PASSWORD -noprompt
-          mkdir -p "$XDG_DATA_HOME/n2engine"
-          node -e '
-            const fs = require("fs");
-            fs.writeFileSync(process.argv[1], JSON.stringify({ signingProfiles: { ci: { android: {
-              keystore: process.argv[2], keyAlias: "upload", storePassword: { env: "N2_CI_STORE_PASSWORD" } } } } }, null, 2));
-          ' "$XDG_DATA_HOME/n2engine/n2build.json" "$RUNNER_TEMP/ci.jks"
-          node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/lua_project" --config release --signing ci --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/LuaDemoRelease" --json > "$RUNNER_TEMP/release.jsonl"
-          tail -1 "$RUNNER_TEMP/release.jsonl"
-          if grep -qF "$N2_CI_STORE_PASSWORD" "$RUNNER_TEMP/release.jsonl"; then echo "::error::The signing password appeared in n2build's output"; exit 1; fi
-          pkg="$RUNNER_TEMP/package/LuaDemoRelease"
-          ls -la "$pkg"
-          test -f "$pkg/lua_project.aab"
-          if grep -qF "ci.jks" "$pkg/.n2build-package.json"; then echo "::error::The marker names the keystore"; exit 1; fi
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs "$pkg/lua_project.apk" | tee certs.txt
-          grep -q "CN=N2Engine CI" certs.txt
+            bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/TwoPlugins" 90 "two_plugins: n2sample.sum=250.0 n2-second.sum=55"
+            adb logcat -d | grep -F "Native plugin n2prebuilt 1.0 loaded"
 
   # The Metal spike (build targets stage 13; orchestrator/proposals/metal-spike.md): the engine's Vulkan renderer and its
   # test suite on MoltenVK, on a macOS runner. A spike measures, it does not gate: no step fails the job, and the result
@@ -1392,6 +1451,33 @@ jobs:
           done
           exit 1
 
+      # Native plugins linked into the iOS app (#480; docs/apple.html#plugins): tests/projects/two_plugins with the sample
+      # plugin copied in as plugins/n2sample. The game calls a function of each plugin and logs both answers, again every
+      # 60 frames, so a log stream that starts late still sees the line. Tried once more as the step above, when the line
+      # is missing from a run that lasted
+      - name: Build and run a game with native plugins in the simulator
+        if: matrix.target == 'ios' && !matrix.moltenvk
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/two_plugins"
+          cp -r tests/projects/two_plugins "$project"
+          cp -r samples/native-plugin "$project/plugins/n2sample"
+          node tools/n2build/n2build.mjs build --target ios --project "$project" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/TwoPlugins" --allow-plugins
+          for attempt in 1 2; do
+            started=$SECONDS
+            node tools/n2build/n2build.mjs run --target ios --project "$project" --config debug --out "$RUNNER_TEMP/package/TwoPlugins" --no-build --seconds 60 --allow-plugins | tee plugins-run.txt
+            if [ $(( SECONDS - started )) -lt 55 ]; then
+              echo "::error::attempt $attempt: the app ended after $(( SECONDS - started )) s, before its 60 seconds: it exited early (a crash?), not retried"
+              exit 1
+            fi
+            if grep -q "two_plugins: n2sample.sum=250.0 n2-second.sum=55" plugins-run.txt; then
+              echo "both plugins answered (attempt $attempt)"
+              exit 0
+            fi
+            echo "::warning::attempt $attempt: the simulator log lacks the plugins' line"
+          done
+          exit 1
+
       # When the run fails: the app's crash report, if the simulator wrote one, and the simulator's log for the app
       - name: The iOS app's crash report and log (on failure)
         if: failure() && matrix.target == 'ios'
@@ -1403,7 +1489,7 @@ jobs:
           if [ -n "$report" ]; then head -c 16000 "$report"; else echo "no crash report for N2Game"; fi
           xcrun simctl spawn booted log show --last 5m --style compact --predicate 'process == "N2Game"' 2>/dev/null | tail -80 || true
           # Why the app ended, as the system saw it (launchd, SpringBoard, the crash reporter)
-          xcrun simctl spawn booted log show --last 5m --style compact --predicate 'process != "N2Game" AND eventMessage CONTAINS[c] "lua_project"' 2>/dev/null | tail -40 || true
+          xcrun simctl spawn booted log show --last 5m --style compact --predicate 'process != "N2Game" AND (eventMessage CONTAINS[c] "lua_project" OR eventMessage CONTAINS[c] "twoplugins")' 2>/dev/null | tail -40 || true
           if [ "${{ matrix.moltenvk }}" = true ]; then
             # The simulator draws through SimMetalHost on the Mac: its own crash report, if it crashed
             for dir in ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports; do
@@ -2463,6 +2549,24 @@ jobs:
             echo "[LATE-PACKS-SIZE] $line"
             echo "    $line" >> "$GITHUB_STEP_SUMMARY"
           done
+
+      # Native plugins linked into the web player (#480; docs/scripting-lua.html#native-plugins-static):
+      # tests/projects/two_plugins with the sample plugin copied in as plugins/n2sample, a C plugin and a C++ one linked
+      # together. The game calls a function of each, fails to start when one is missing or answers wrong, and prints both
+      # answers: the node smoke's output must hold that line
+      - name: Build and run a project with native plugins
+        if: matrix.profile == 'size'
+        run: |
+          set -e -o pipefail
+          . "$HOME/emsdk/emsdk_env.sh"
+          rm -rf build-web-plugins-project
+          cp -r tests/projects/two_plugins build-web-plugins-project
+          cp -r samples/native-plugin build-web-plugins-project/plugins/n2sample
+          emcmake cmake -S . -B build-web-plugins -G Ninja -DCMAKE_BUILD_TYPE=Release -DN2ENGINE_WEB_PROFILE=size -DN2ENGINE_BUILD_TESTS=OFF -DN2ENGINE_USE_JOLT=ON -DN2ENGINE_PROJECT=build-web-plugins-project 2>&1 | tee configure-plugins.log
+          grep -q "Native plugins linked into N2WebPlayer: n2sample, n2-second" configure-plugins.log
+          cmake --build build-web-plugins --target web-package -- -k 0
+          node scripts/web-package-smoke.mjs build-web-plugins/web-package 30 320x180 --precompressed 2>&1 | tee smoke-plugins.log
+          grep -q "two_plugins: n2sample.sum=250.0 n2-second.sum=55" smoke-plugins.log
 
       - name: Build and check the web package (speed profile)
         if: matrix.profile == 'speed'
