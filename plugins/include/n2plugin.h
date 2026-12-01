@@ -177,11 +177,14 @@ typedef struct n2_field
  */
 typedef uint64_t n2_object;
 
+/* A plugin component, named the same way: a number, 0 meaning none, never reused; the field functions below take it */
+typedef uint64_t n2_component_handle;
+
 /* What an n2_world function returns */
 #define N2_OK 0
-#define N2_GONE 1         /* the object was destroyed or its scene unloaded, or the handle is 0 or was never given */
+#define N2_GONE 1         /* the object (or component) is gone, its scene unloaded, or the handle is 0 or never given */
 #define N2_NO_TRANSFORM 2 /* the object has no transform (GameObject::HasPositionable) */
-#define N2_NO_FIELD 3     /* reserved for the field functions of a later stage */
+#define N2_NO_FIELD 3     /* the component's type has no field of that name */
 #define N2_BAD_VALUE 4    /* a null pointer, a number that is not finite or beyond a float, an index out of range, ... */
 #define N2_NOT_NOW 5      /* not during a component callback, or not on its thread */
 
@@ -240,6 +243,28 @@ typedef struct n2_world
      * a world scale set under a parent with a zero axis keeps the local value on that axis. */
     int (*get_scale)(void *context, n2_object object, uint32_t space, double *xyz);
     int (*set_scale)(void *context, n2_object object, uint32_t space, const double *xyz);
+
+    /* ----- Fields of plugin components (docs/scripting-lua.html#native-fields). Appended after the first n2_world:
+     * call them only when world->struct_size covers them, or check N2_FEATURE_FIELDS. ----- */
+
+    /* The first component of type `type_name` ("<plugin>.<component>", this plugin's or another's) on the object, or 0
+     * when it has none. Engine components are not reachable: their names find nothing, and so does a component whose
+     * plugin is not loaded. The handle is checked as an object's is: N2_GONE once the component is removed or its object
+     * is gone. */
+    int (*find_component)(void *context, n2_object object, const char *type_name, n2_component_handle *found);
+    /* The field's value, in the member its kind uses (n2_field.kind), and its kind into `kind` unless it is null. For a
+     * string the caller gives the room: value->text.data and value->text.capacity; at most capacity bytes are copied (no
+     * terminating zero is added) and text.length is the whole length, so the text was cut when length > capacity. With
+     * a capacity of 0 only the length is written. During the component's own callback the value is the one it had when
+     * the callback began: the callback has its fields in call->fields. N2_NO_FIELD for a name the type does not have. */
+    int (*get_field)(void *context, n2_component_handle component, const char *field, uint32_t *kind,
+                     n2_field_value *value);
+    /* Sets the field as the editor does: a value outside a range is clamped to it, and one the field cannot take (not
+     * finite, beyond a float, a string over its capacity or not UTF-8, an index outside the options, a quaternion of
+     * length zero) is N2_BAD_VALUE, setting nothing. A string is text.data and text.length. N2_NOT_NOW for a component
+     * whose own callback runs (the calling one among them: its fields are written back when the callback returns; write
+     * call->fields instead). N2_NO_FIELD for a name the type does not have. */
+    int (*set_field)(void *context, n2_component_handle component, const char *field, const n2_field_value *value);
 } n2_world;
 
 /* What a callback gets. Valid during the call only. */
@@ -419,6 +444,7 @@ typedef struct n2_host
  * function) rather than run without it: an older engine ignores what it does not know, without saying so. */
 #define N2_FEATURE_WORLD 1u  /* n2_component_call has self and world (docs/scripting-lua.html#native-world) */
 #define N2_FEATURE_EVENTS 2u /* n2_component's physics and pointer callbacks are called */
+#define N2_FEATURE_FIELDS 4u /* n2_world has find_component, get_field and set_field */
 
 /* What the plugin says about itself. The host sets struct_size; the entry function fills in the rest. */
 typedef struct n2_plugin_info
