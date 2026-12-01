@@ -717,18 +717,19 @@ static int add_turner(const n2_host *host)
         return 1;                                 /* an older engine: no world table */
     }
     world = call-&gt;world;
-    if (*target == 0 || world-&gt;get_position(world-&gt;context, *target, N2_SPACE_WORLD, position) == N2_GONE)
+    if (*target == 0 || world-&gt;get_position(world-&gt;context, *target, N2_SPACE_WORLD, position) != N2_OK)
     {
-        *target = 0;                              /* destroyed, or never found: look again */
+        *target = 0;                              /* gone, never found, or without a transform: look again */
         world-&gt;find_object(world-&gt;context, call-&gt;self, "Player", target);
         return 0;
     }
     return world-&gt;set_position(world-&gt;context, call-&gt;self, N2_SPACE_WORLD, position) == N2_OK ? 0 : 1;
 }</code></pre>
 <ul>
+<li><strong>Later functions.</strong> Functions are only appended to <code>n2_world</code>: call one that a later header added only when <code>world-&gt;struct_size</code> covers it.</li>
 <li><strong>Handles.</strong> An object is named by an <code>n2_object</code>, a 64-bit number, 0 meaning none. An object gets the same number every time it is asked about, and no number is given to two objects while the process runs. A handle stays usable across callbacks, so a component can keep one in its instance, and it is checked on every use: once the object&rsquo;s teardown is over (it was destroyed, or its scene was unloaded or cleared) every function given it answers <code>N2_GONE</code>, when a script&rsquo;s reference to the same object starts to fail. So do 0 and a number never given. Handles belong to the process: never save, hash or send one, and keep them out of the bytes of <a href="netcode.html#rollback-plugin-state">simulation state</a>.</li>
 <li><strong>When.</strong> Only during a component callback, on the thread that runs it. At any other time, and from a thread of the plugin&rsquo;s own, every function answers <code>N2_NOT_NOW</code>; the first such call in a process is logged.</li>
-<li><strong>Results.</strong> Each function returns <code>N2_OK</code> or a code and writes its results only on <code>N2_OK</code>. <code>N2_GONE</code>: above. <code>N2_NO_TRANSFORM</code>: a transform function on an object without one. <code>N2_BAD_VALUE</code>: a null pointer, a space that is neither <code>N2_SPACE_LOCAL</code> nor <code>N2_SPACE_WORLD</code>, a child index past the last, a name without its terminating zero within 4096 bytes (<code>N2_WORLD_MAX_NAME</code>), a number that is not finite or is beyond a float&rsquo;s range, or a rotation of length zero. <code>N2_NOT_NOW</code>: above. <code>N2_NO_FIELD</code> is reserved for a later stage.</li>
+<li><strong>Results.</strong> Each function returns <code>N2_OK</code> or a code and writes its results only on <code>N2_OK</code>. <code>N2_GONE</code>: above. <code>N2_NO_TRANSFORM</code>: a transform function on an object without one. <code>N2_BAD_VALUE</code>: a null pointer, a space that is neither <code>N2_SPACE_LOCAL</code> nor <code>N2_SPACE_WORLD</code>, a child index past the last, a name without its terminating zero within 4096 bytes (<code>N2_WORLD_MAX_NAME</code>), a number that is not finite or is beyond a float&rsquo;s range, or a rotation of length zero (below 1e-30). <code>N2_NOT_NOW</code>: above. <code>N2_NO_FIELD</code> is reserved for a later stage.</li>
 </ul>
 <div class="table-wrap">
 <table>
@@ -740,7 +741,7 @@ static int add_turner(const n2_host *host)
 <tr><td><code>get_parent</code>, <code>get_child_count</code>, <code>get_child</code></td><td>The parent (0 for a root object), the number of children, a child by its index from 0.</td></tr>
 <tr><td><code>find_child</code></td><td>A child by its exact name, as a script&rsquo;s <code>FindChild</code>, or with <code>recursive</code> as <code>FindChildRecursive</code>; 0 when there is none.</td></tr>
 <tr><td><code>find_object</code>, <code>find_object_with_tag</code></td><td>The first object of the given object&rsquo;s scene with that name or tag, as <code>Scene:FindGameObject</code> and <code>FindGameObjectWithTag</code>; 0 when there is none or the object is in no scene.</td></tr>
-<tr><td><code>destroy</code></td><td>As a script&rsquo;s <code>GameObject:Destroy</code>: the object and its children are destroyed at the end of the frame, with their components&rsquo; <code>on_disable</code> and <code>on_destroy</code>. Until then its handle still works.</td></tr>
+<tr><td><code>destroy</code></td><td>As a script&rsquo;s <code>GameObject:Destroy</code>: the object and its children are destroyed at the end of the frame, with their components&rsquo; <code>on_disable</code> and <code>on_destroy</code>. Until then its handle still works. An object in no scene is gone at once (its components never attached), and its handle answers <code>N2_GONE</code> straight away.</td></tr>
 <tr><td><code>get_position</code>, <code>set_position</code>, <code>get_rotation</code>, <code>set_rotation</code>, <code>get_scale</code>, <code>set_scale</code></td><td>In <code>N2_SPACE_LOCAL</code> (relative to the parent&rsquo;s transform, the world&rsquo;s for a root object) or <code>N2_SPACE_WORLD</code>, as doubles: x, y, z, and a quaternion as x, y, z, w. The engine keeps floats, so a value set is rounded to them. A rotation set is normalised first. The world scale is the one a script&rsquo;s <code>Positionable:GetScale</code> and <code>SetScale</code> use.</td></tr>
 </tbody>
 </table>
