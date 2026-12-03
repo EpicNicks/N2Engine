@@ -232,6 +232,69 @@ namespace N2Engine::UI
         return result;
     }
 
+    UINavigator::~UINavigator()
+    {
+        SetConsumeInput(false);
+    }
+
+    void UINavigator::SetConsumeInput(const bool consume)
+    {
+        _consumeInput = consume;
+        if (consume)
+        {
+            Input::InputConsumer::Set(this);
+        }
+        else if (Input::InputConsumer::Get() == this)
+        {
+            Input::InputConsumer::Set(nullptr);
+        }
+    }
+
+    bool UINavigator::IsKeyConsumed(const Input::Key key) const
+    {
+        if (!_consumeInput || !_enabled || !GetSelected())
+        {
+            return false;
+        }
+        using Input::Key;
+        switch (key)
+        {
+        case Key::Up:
+        case Key::Down:
+        case Key::Left:
+        case Key::Right:
+        case Key::Tab:
+        case Key::Enter:
+        case Key::KpEnter:
+        case Key::Space:
+        case Key::Escape:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    bool UINavigator::IsGamepadButtonConsumed(const Input::GamepadButton button) const
+    {
+        if (!_consumeInput || !_enabled || !GetSelected())
+        {
+            return false;
+        }
+        using Input::GamepadButton;
+        return button == GamepadButton::DpadUp || button == GamepadButton::DpadDown ||
+               button == GamepadButton::DpadLeft || button == GamepadButton::DpadRight ||
+               button == GamepadButton::South || button == GamepadButton::East;
+    }
+
+    bool UINavigator::IsGamepadAxisConsumed(const Input::GamepadAxis axis) const
+    {
+        if (!_consumeInput || !_enabled || !GetSelected())
+        {
+            return false;
+        }
+        return axis == Input::GamepadAxis::LeftX || axis == Input::GamepadAxis::LeftY;
+    }
+
     GameObject *UINavigator::GetSelected() const
     {
         return Alive(_selected.lock().get()).get();
