@@ -7,6 +7,7 @@
 #include <math/VectorN.hpp>
 #include <renderer/common/Renderer.hpp>
 
+#include "engine/input/InputConsumer.hpp"
 #include "engine/ui/Navigation.hpp"
 
 namespace N2Engine
@@ -42,7 +43,10 @@ namespace N2Engine::UI
      *
      * Nothing is selected until a script selects something (SetSelected), so a game that never does sees no change: its
      * keys and buttons are not taken by the UI, and clicking selects nothing. Once something is selected, a click on
-     * another selectable element selects that one. The input is not consumed: action maps and Input.GetKey see it too.
+     * another selectable element selects that one. By default the input is not consumed: action maps and
+     * Input.GetKey see it too. SetConsumeInput(true) (issue #478) makes the action maps' bindings read the keys and
+     * gamepad inputs the navigator uses as not pressed while something is selected; Input.GetKey and the mouse still
+     * see them.
      *
      * Selectable elements are active objects with a RectTransform and an enabled, interactable Button or Slider, on a
      * screen-space overlay canvas, or on the world-space canvas the selection is on. A Navigation component changes how
@@ -56,9 +60,14 @@ namespace N2Engine::UI
      * The selected object's components get OnSelect, OnDeselect, OnSubmit and OnCancel (Component; Lua scripts too).
      * Application owns one and updates it each frame after the pointer, before Scene::Update. Main thread only.
      */
-    class UINavigator
+    class UINavigator final : public Input::InputConsumer
     {
     public:
+        UINavigator() = default;
+        ~UINavigator() override;
+        UINavigator(const UINavigator &) = delete;
+        UINavigator &operator=(const UINavigator &) = delete;
+
         /// Seconds a held direction waits before it repeats, and then between repeats (Unity's input module)
         static constexpr float DefaultRepeatDelay = 0.5f;
         static constexpr float DefaultRepeatInterval = 0.1f;
@@ -74,6 +83,18 @@ namespace N2Engine::UI
         /// Whether Update reads input (default true). The selection and the methods below work either way.
         [[nodiscard]] bool IsEnabled() const { return _enabled; }
         void SetEnabled(const bool enabled) { _enabled = enabled; }
+        /// Whether the input the navigator uses is taken from the action maps while something is selected and it is
+        /// enabled (default false: they see it too). The arrows, Tab, Enter, keypad Enter, Space and Escape, and a
+        /// gamepad's d-pad, left stick, South and East buttons. Turning it on installs this navigator as the
+        /// Input::InputConsumer (one at a time: the last to turn it on); the bindings check it live, so deselecting or
+        /// SetEnabled(false) gives the input back at once. The raw reads (Keyboard::GetKey, Input.GetKey), the mouse and
+        /// touch are not affected.
+        [[nodiscard]] bool IsConsumingInput() const { return _consumeInput; }
+        void SetConsumeInput(bool consume);
+        [[nodiscard]] bool IsKeyConsumed(Input::Key key) const override;
+        [[nodiscard]] bool IsGamepadButtonConsumed(Input::GamepadButton button) const override;
+        [[nodiscard]] bool IsGamepadAxisConsumed(Input::GamepadAxis axis) const override;
+
         void SetRepeat(const float delay, const float interval)
         {
             _repeatDelay = delay;
@@ -110,6 +131,7 @@ namespace N2Engine::UI
     private:
         std::weak_ptr<GameObject> _selected;
         bool _enabled = true;
+        bool _consumeInput = false;
         float _repeatDelay = DefaultRepeatDelay;
         float _repeatInterval = DefaultRepeatInterval;
         // Per held input (up, down, left, right, next, previous): seconds until it fires again; below 0: not held
