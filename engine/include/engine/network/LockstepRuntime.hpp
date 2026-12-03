@@ -124,6 +124,13 @@ namespace N2Engine::Network
         /// A readable name for a leaf the bisection reported (DescribeHashedField); optional
         std::function<std::string(std::uint32_t objectId, std::uint16_t fieldId)> describeField;
         std::function<void(const LockstepEvent &)> observer;
+        /// The plugins with state callbacks this peer's snapshots and state hash cover, by name and version (lockstep wire
+        /// version 4): sent in the Join or Spectate, so the relay refuses a client whose set is not the session's before a
+        /// snapshot goes over (PluginMismatch). Asked once, when the link to the relay is up, and sorted by name. Unset:
+        /// none. RollbackRuntime sets it to its RollbackWorld::StatePlugins (ToPluginVersions); a host that builds its
+        /// own state hash over a RollbackWorld does the same. A list that cannot be sent (over kMaxHandshakePlugins, a
+        /// name twice, a name or version no plugin may have) fails the runtime.
+        std::function<std::vector<PluginVersion>()> statePlugins;
 
         // ===== Rollback (netcode C5) =====
         /// 0 (the default): lockstep, a tick runs only on confirmed input. 1 to kMaxRollbackWindow: rollback, a tick runs
@@ -259,7 +266,10 @@ namespace N2Engine::Network
      * Native plugins (issue #480): at construction each loaded plugin without state callbacks is named in a warning,
      * since nothing of what it keeps is in a snapshot or a state hash (RollbackWorld covers those that have them). The
      * list is the process's (PluginRegistry::Loaded): the runtime reaches the world only through the host's callbacks,
-     * so a host that narrows a RollbackWorld's list (SetStatePlugins) is not warned about the plugins it left out.
+     * so a host that narrows a RollbackWorld's list (SetStatePlugins) is not warned about the plugins it left out. The
+     * Join or Spectate lists the plugins with callbacks (statePlugins, wire version 4); a relay refuses a client whose
+     * list is not the session's (Refusal() PluginMismatch, RefusedPlugin() and Error() naming the plugin and both
+     * versions) before it is seated or sent a snapshot.
      *
      * Single-threaded. The SimulationClock's tick counter is Time::GetTick(), process-wide; the runtime touches it only
      * with ownsTickCounter.
@@ -310,6 +320,8 @@ namespace N2Engine::Network
         [[nodiscard]] std::uint32_t TickRate() const noexcept { return tickRate_; }
         [[nodiscard]] const std::string &Error() const noexcept { return error_; }
         [[nodiscard]] RefuseReason Refusal() const noexcept { return refusal_; }
+        /// A PluginMismatch refusal's plugin and both versions (Error() names them too); nullopt otherwise
+        [[nodiscard]] const std::optional<PluginMismatch> &RefusedPlugin() const noexcept { return refusedPlugin_; }
         [[nodiscard]] const LockstepRuntimeStats &Stats() const noexcept { return stats_; }
         [[nodiscard]] const std::optional<LockstepStopInfo> &StopInfo() const noexcept { return stop_; }
         [[nodiscard]] const N2Net::HashTreeHistory &History() const noexcept { return history_; }
@@ -440,6 +452,7 @@ namespace N2Engine::Network
         std::optional<LockstepStopInfo> stop_;
         std::string error_;
         RefuseReason refusal_ = RefuseReason::None;
+        std::optional<PluginMismatch> refusedPlugin_;
         LockstepRuntimeStats stats_;
     };
 }
