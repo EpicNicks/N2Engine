@@ -524,6 +524,26 @@ TEST_F(LuaUITest, ScalesACanvasForTheWindow)
     static_cast<void>(UI::UISystem::CollectGraphics(*scene, Vector2i{800, 900}));
     EXPECT_FLOAT_EQ(Eval<float>("lua_ui_scaled:GetComponent('CanvasScaler'):GetAppliedScale()"), 3.0f);
 
+    // The physical-size mode: unknown DPI uses the fallback, UI.SetScreenDpi sets the screen's
+    Run(R"(
+        local scaler = lua_ui_scaled:GetComponent("CanvasScaler")
+        scaler:SetUIScaleMode("ConstantPhysicalSize")
+        scaler:SetPhysicalUnit("Inches")
+        scaler:SetFallbackScreenDpi(100)
+        assert(not pcall(function() scaler:SetPhysicalUnit("Furlongs") end))
+        assert(scaler:GetPhysicalUnit() == "Inches")
+        assert(scaler:GetFallbackScreenDpi() == 100)
+        assert(UI.GetScreenDpi() == 0)
+    )");
+    EXPECT_EQ(Eval<std::string>("lua_ui_scaled:GetComponent('CanvasScaler'):GetUIScaleMode()"), "ConstantPhysicalSize");
+    static_cast<void>(UI::UISystem::CollectGraphics(*scene, Vector2i{800, 900}));
+    EXPECT_FLOAT_EQ(Eval<float>("lua_ui_scaled:GetComponent('CanvasScaler'):GetAppliedScale()"), 100.0f);
+    Run("UI.SetScreenDpi(160)");
+    EXPECT_FLOAT_EQ(Eval<float>("UI.GetScreenDpi()"), 160.0f);
+    static_cast<void>(UI::UISystem::CollectGraphics(*scene, Vector2i{800, 900}));
+    EXPECT_FLOAT_EQ(Eval<float>("lua_ui_scaled:GetComponent('CanvasScaler'):GetAppliedScale()"), 160.0f);
+    Run("UI.SetScreenDpi(0)");
+
     Run("lua_ui_scaled = nil; lua_ui_scaled_panel = nil");
 }
 

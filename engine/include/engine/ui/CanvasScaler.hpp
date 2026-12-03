@@ -17,13 +17,28 @@ namespace N2Engine
 
 namespace N2Engine::UI
 {
-    /// How a CanvasScaler picks the size of a canvas unit (Unity's CanvasScaler.uiScaleMode, without physical sizes)
+    /// How a CanvasScaler picks the size of a canvas unit (Unity's CanvasScaler.uiScaleMode)
     enum class CanvasScaleMode : std::uint8_t
     {
         /// A canvas unit is scaleFactor pixels
         ConstantPixelSize,
         /// A canvas unit is whatever makes the viewport match the reference resolution (the default)
-        ScaleWithScreenSize
+        ScaleWithScreenSize,
+        /// A canvas unit is a physical length (physicalUnit) on the screen: the scale is the screen's DPI over the unit's
+        /// per inch. The DPI is UISystem::GetScreenDpi, or fallbackScreenDpi when none is known
+        ConstantPhysicalSize
+    };
+
+    /// The length one canvas unit is with ConstantPhysicalSize (Unity's CanvasScaler.Unit)
+    enum class PhysicalUnit : std::uint8_t
+    {
+        Centimeters,
+        Millimeters,
+        Inches,
+        /// 1/72 inch (the default)
+        Points,
+        /// 1/6 inch
+        Picas
     };
 
     /// How ScaleWithScreenSize fits a viewport whose aspect differs from the reference's (Unity's screenMatchMode)
@@ -39,7 +54,16 @@ namespace N2Engine::UI
 
     N2_SERIALIZE_ENUM(CanvasScaleMode, {
                       { CanvasScaleMode::ScaleWithScreenSize, "ScaleWithScreenSize" },
-                      { CanvasScaleMode::ConstantPixelSize, "ConstantPixelSize" }
+                      { CanvasScaleMode::ConstantPixelSize, "ConstantPixelSize" },
+                      { CanvasScaleMode::ConstantPhysicalSize, "ConstantPhysicalSize" }
+                      })
+
+    N2_SERIALIZE_ENUM(PhysicalUnit, {
+                      { PhysicalUnit::Centimeters, "Centimeters" },
+                      { PhysicalUnit::Millimeters, "Millimeters" },
+                      { PhysicalUnit::Inches, "Inches" },
+                      { PhysicalUnit::Points, "Points" },
+                      { PhysicalUnit::Picas, "Picas" }
                       })
 
     N2_SERIALIZE_ENUM(ScreenMatchMode, {
@@ -60,6 +84,9 @@ namespace N2Engine::UI
      * ScaleWithScreenSize: with w = viewport width / referenceResolution.x and h likewise for the height, s is
      * 2^(lerp(log2 w, log2 h, matchWidthOrHeight)) for MatchWidthOrHeight (0 the width's ratio, 1 the height's, in between
      * a geometric mix, as Unity's), min(w, h) for Expand and max(w, h) for Shrink. ConstantPixelSize: s = scaleFactor.
+     * ConstantPhysicalSize: s = dpi / (units of physicalUnit per inch: 2.54 cm, 25.4 mm, 1 in, 72 pt, 6 pica), where dpi is
+     * the screen's pixels per inch (UISystem::SetScreenDpi; no platform host reports one yet) or, when that is not a
+     * positive finite number, fallbackScreenDpi (96).
      * A reference resolution, scale factor or result that is not a positive finite number gives 1.
      *
      * Ignored on a world-space canvas (its object's scale is the size of a unit) and on any object without the root
@@ -85,8 +112,15 @@ namespace N2Engine::UI
         [[nodiscard]] float GetMatchWidthOrHeight() const { return _matchWidthOrHeight; }
         void SetMatchWidthOrHeight(const float match) { _matchWidthOrHeight = match; }
 
-        /// The scale these settings give for a viewport (pixels per canvas unit); 1 for an empty viewport
-        [[nodiscard]] float ComputeScale(const Vector2i &viewport) const;
+        [[nodiscard]] PhysicalUnit GetPhysicalUnit() const { return _physicalUnit; }
+        void SetPhysicalUnit(const PhysicalUnit unit) { _physicalUnit = unit; }
+        /// The DPI ConstantPhysicalSize assumes when the screen's is unknown
+        [[nodiscard]] float GetFallbackScreenDpi() const { return _fallbackScreenDpi; }
+        void SetFallbackScreenDpi(const float dpi) { _fallbackScreenDpi = dpi; }
+
+        /// The scale these settings give for a viewport (pixels per canvas unit); 1 for an empty viewport. screenDpi is the
+        /// screen's pixels per inch, 0 when unknown (ConstantPhysicalSize only)
+        [[nodiscard]] float ComputeScale(const Vector2i &viewport, float screenDpi = 0.0f) const;
         /// The scale the last layout used (1 before any)
         [[nodiscard]] float GetAppliedScale() const { return _appliedScale; }
         /// Called by the layout
@@ -100,6 +134,8 @@ namespace N2Engine::UI
         Math::Vector2 _referenceResolution{800.0f, 600.0f};
         ScreenMatchMode _screenMatchMode = ScreenMatchMode::MatchWidthOrHeight;
         float _matchWidthOrHeight = 0.0f;
+        PhysicalUnit _physicalUnit = PhysicalUnit::Points;
+        float _fallbackScreenDpi = 96.0f;
         float _appliedScale = 1.0f;
     };
 }

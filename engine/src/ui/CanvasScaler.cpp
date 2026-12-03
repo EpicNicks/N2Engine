@@ -17,9 +17,12 @@ namespace N2Engine::UI
         RegisterMember("matchWidthOrHeight", _matchWidthOrHeight)
             .Range(0.0, 1.0)
             .Tooltip("0 follows the width, 1 the height");
+        RegisterMember("physicalUnit", _physicalUnit).Tooltip("The length of a canvas unit, with ConstantPhysicalSize");
+        RegisterMember("fallbackScreenDpi", _fallbackScreenDpi)
+            .Tooltip("The pixels per inch assumed when the screen's is unknown, with ConstantPhysicalSize");
     }
 
-    float CanvasScaler::ComputeScale(const Vector2i &viewport) const
+    float CanvasScaler::ComputeScale(const Vector2i &viewport, const float screenDpi) const
     {
         const auto usable = [](const float value) { return std::isfinite(value) && value > 0.0f; };
         if (viewport[0] <= 0 || viewport[1] <= 0)
@@ -30,6 +33,34 @@ namespace N2Engine::UI
         if (_uiScaleMode == CanvasScaleMode::ConstantPixelSize)
         {
             scale = _scaleFactor;
+        }
+        else if (_uiScaleMode == CanvasScaleMode::ConstantPhysicalSize)
+        {
+            float dpi = usable(screenDpi) ? screenDpi : _fallbackScreenDpi;
+            if (!usable(dpi))
+            {
+                dpi = 96.0f;
+            }
+            float perInch = 72.0f;
+            switch (_physicalUnit)
+            {
+            case PhysicalUnit::Centimeters:
+                perInch = 2.54f;
+                break;
+            case PhysicalUnit::Millimeters:
+                perInch = 25.4f;
+                break;
+            case PhysicalUnit::Inches:
+                perInch = 1.0f;
+                break;
+            case PhysicalUnit::Points:
+                perInch = 72.0f;
+                break;
+            case PhysicalUnit::Picas:
+                perInch = 6.0f;
+                break;
+            }
+            scale = dpi / perInch;
         }
         else
         {
