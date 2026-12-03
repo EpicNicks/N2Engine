@@ -5107,7 +5107,7 @@ namespace N2Engine::Editor
         case CommandType::BuildStart:
         case CommandType::BuildCancel:
         case CommandType::GetBuildState:
-            HandleBuild(clientSocket, cmd, payload);
+            HandleBuild(clientSocket, commandType, payload);
             break;
         case CommandType::SetImportSettings:
             HandleSetImportSettings(clientSocket, payload);
@@ -13223,8 +13223,9 @@ namespace N2Engine::Editor
         SendResponse(clientSocket, response.Release());
     }
 
-    void EditorServer::HandleBuild(const int clientSocket, const CommandType command, const std::vector<uint8_t> &payload)
+    void EditorServer::HandleBuild(const int clientSocket, const uint8_t commandType, const std::vector<uint8_t> &payload)
     {
+        const auto command = static_cast<CommandType>(commandType);
         BufferReader reader(payload);
         BuildDoctorCmd doctor;
         BuildStartCmd start;
