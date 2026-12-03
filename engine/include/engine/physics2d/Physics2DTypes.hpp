@@ -67,7 +67,8 @@ namespace N2Engine::Physics2D
     };
 
     /// What OnCollisionEnter2D, Stay2D and Exit2D receive, from the receiver's point of view. A side's Rigidbody2D is null
-    /// when it has none (a collider alone gets its own static body), and a collider that was removed is null.
+    /// when it has none (a collider alone gets its own static body), and a collider that was removed is null. A SoftBody2D's
+    /// side has neither: its gameObject is the soft body's object.
     struct Collision2D
     {
         GameObject *gameObject = nullptr;

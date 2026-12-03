@@ -588,6 +588,10 @@ namespace N2Engine::Physics2D
                     {
                         b2DestroyBody(node);
                     }
+                    for (const ShapeKey key : soft->second.shapes)
+                    {
+                        _softShapes.erase(key);
+                    }
                     _softBodies.erase(soft);
                 }
                 b2DestroyBody(it->second.id); // Box2D ends the body's joints with it
@@ -605,7 +609,16 @@ namespace N2Engine::Physics2D
                 body->enabled = enabled;
                 if (const auto soft = _softBodies.find(handle); soft != _softBodies.end())
                 {
-                    // A soft body comes back where it was: its nodes are not at its owner's pose
+                    // A soft body comes back where it was: its nodes are not at its owner's pose. As for any body, its pairs
+                    // end with it, and those that still overlap start again with an Enter.
+                    if (enabled)
+                    {
+                        _resyncTriggers = true;
+                    }
+                    else
+                    {
+                        _tracker.EndBody(handle);
+                    }
                     for (const b2BodyId node : soft->second.nodes)
                     {
                         enabled ? b2Body_Enable(node) : b2Body_Disable(node);
@@ -1301,7 +1314,8 @@ namespace N2Engine::Physics2D
                 std::vector<RawHit> raw;
                 for (const ShapeKey key : candidates)
                 {
-                    const ShapeRecord &shape = _shapes.at(key);
+                    // A soft body's node lies in the plane of the soft body's object
+                    const ShapeView shape = ViewOf(key);
                     const BodyRecord *body = Find(shape.body);
                     GameObject *object = shape.collider ? &shape.collider->GetGameObject() : body ? body->owner : nullptr;
                     const Positionable *positionable = object ? object->GetPositionable() : nullptr;
@@ -1315,7 +1329,7 @@ namespace N2Engine::Physics2D
                         continue; // behind the ray's start, or beyond its end
                     }
                     const Math::Vector2 at(origin.x + dx * distance, origin.y + dy * distance);
-                    if (b2Shape_TestPoint(shape.id, ToPos(at.x, at.y)))
+                    if (b2Shape_TestPoint(b2LoadShapeId(key), ToPos(at.x, at.y)))
                     {
                         raw.push_back({key, at, Math::Vector2(), distance});
                     }
@@ -1365,13 +1379,16 @@ namespace N2Engine::Physics2D
                 shapeDef.material = b2DefaultSurfaceMaterial();
                 shapeDef.material.friction = NonNegative(desc.material.dynamicFriction, shapeDef.material.friction, "friction");
                 shapeDef.material.restitution = NonNegative(desc.material.restitution, shapeDef.material.restitution, "restitution");
-                shapeDef.enableContactEvents = false;
-                shapeDef.enableSensorEvents = false;
+                // The nodes raise collision and trigger messages as their centre's body (issue #478)
+                shapeDef.enableContactEvents = true;
+                shapeDef.enableSensorEvents = true;
                 b2Circle circle{};
                 circle.radius = desc.nodeRadius;
 
-                // The centre's shape only gives it mass: it collides with nothing
+                // The centre's shape only gives it mass: it collides with nothing and raises nothing
                 b2ShapeDef centreShape = shapeDef;
+                centreShape.enableContactEvents = false;
+                centreShape.enableSensorEvents = false;
                 centreShape.filter.categoryBits = 0;
                 centreShape.filter.maskBits = 0;
                 centreShape.filter.groupIndex = soft.group;
@@ -1412,6 +1429,7 @@ namespace N2Engine::Physics2D
                     spring(soft.nodes[i], soft.nodes[(i + 2) % count], desc.edgeFrequency, desc.edgeDamping);
                     spring(centreRecord->id, soft.nodes[i], desc.shapeFrequency, desc.shapeDamping);
                 }
+                IndexSoftShapes(centre, soft);
                 _softBodies.insert_or_assign(centre, std::move(soft));
                 return centre;
             }
@@ -1774,6 +1792,7 @@ namespace N2Engine::Physics2D
                 }
                 // The soft records name the old handles too; RestoreImpl takes them from the state
                 _softBodies.clear();
+                _softShapes.clear();
                 _bodies = std::move(renamed);
                 // The shape records name the old handles; RestoreImpl rebuilds them, the touches and the targets from the state
                 _shapes.clear();
@@ -2041,13 +2060,34 @@ namespace N2Engine::Physics2D
                     }
                 }
 
+                // A soft body whose centre is gone (its component was removed since) goes with it. Before the touches, which
+                // may name its nodes.
+                for (auto it = softBodies.begin(); it != softBodies.end();)
+                {
+                    if (_bodies.contains(it->first))
+                    {
+                        ++it;
+                        continue;
+                    }
+                    for (const b2BodyId node : it->second.nodes)
+                    {
+                        if (b2Body_IsValid(node))
+                        {
+                            b2DestroyBody(node);
+                        }
+                    }
+                    it = softBodies.erase(it);
+                }
+                _softBodies = std::move(softBodies);
+                IndexAllSoftShapes();
+
                 // The touching pairs of the saved instant, without the ones of a body or shape that is gone
                 const auto keep = [this](ContactTracker2D::TouchMap &touches)
                 {
                     for (auto it = touches.begin(); it != touches.end();)
                     {
                         std::erase_if(it->second, [this](const ContactTracker2D::ShapePair &pair)
-                                      { return !_shapes.contains(pair.onA) || !_shapes.contains(pair.onB); });
+                                      { return !KnowsShape(pair.onA) || !KnowsShape(pair.onB); });
                         if (it->second.empty() || !_bodies.contains(it->first.a) || !_bodies.contains(it->first.b))
                         {
                             it = touches.erase(it);
@@ -2074,24 +2114,6 @@ namespace N2Engine::Physics2D
                               { return !b2Joint_IsValid(entry.second.id) || !_bodies.contains(entry.second.self) ||
                                        (entry.second.other.IsValid() && !_bodies.contains(entry.second.other)); });
                 _joints = std::move(joints);
-                // A soft body whose centre is gone (its component was removed since) goes with it
-                for (auto it = softBodies.begin(); it != softBodies.end();)
-                {
-                    if (_bodies.contains(it->first))
-                    {
-                        ++it;
-                        continue;
-                    }
-                    for (const b2BodyId node : it->second.nodes)
-                    {
-                        if (b2Body_IsValid(node))
-                        {
-                            b2DestroyBody(node);
-                        }
-                    }
-                    it = softBodies.erase(it);
-                }
-                _softBodies = std::move(softBodies);
 
                 // The transforms follow the restored poses, as after a step; the writes are not the game moving the object
                 _syncing = true;
@@ -2119,6 +2141,10 @@ namespace N2Engine::Physics2D
 
             [[nodiscard]] bool KeepsShape(const ShapeKey key, const QueryTriggers triggers) const
             {
+                if (_softShapes.contains(key))
+                {
+                    return true; // a soft body's node: solid, never a trigger
+                }
                 const auto it = _shapes.find(key);
                 return it != _shapes.end() && !(triggers == QueryTriggers::Ignore && it->second.isTrigger);
             }
@@ -2135,6 +2161,52 @@ namespace N2Engine::Physics2D
                 int layer = 0;
                 int group = 0;
             };
+
+            /// A soft body's node shape, as queries and messages see it: a shape of the centre body, without a collider
+            struct SoftShape
+            {
+                PhysicsBodyHandle centre;
+                std::uint32_t node = 0;
+                ShapeKey first = 0; // the body's node 0, which stands for all its nodes where one entry per body is reported
+            };
+
+            /// Who a shape belongs to: a collider's shape (collider set) or a soft body's node (soft set)
+            struct ShapeView
+            {
+                PhysicsBodyHandle body;
+                Collider2D *collider = nullptr;
+                const SoftShape *soft = nullptr;
+            };
+
+            /// For a shape a query or event found, which must be a collider's or a soft node's
+            [[nodiscard]] ShapeView ViewOf(const ShapeKey key) const
+            {
+                if (const auto soft = _softShapes.find(key); soft != _softShapes.end())
+                {
+                    return {soft->second.centre, nullptr, &soft->second};
+                }
+                const ShapeRecord &shape = _shapes.at(key);
+                return {shape.body, shape.collider, nullptr};
+            }
+
+            [[nodiscard]] bool KnowsShape(const ShapeKey key) const { return _shapes.contains(key) || _softShapes.contains(key); }
+
+            void IndexSoftShapes(const PhysicsBodyHandle centre, const SoftRecord &soft)
+            {
+                for (std::size_t i = 0; i < soft.shapes.size(); ++i) // never empty for a body this world made
+                {
+                    _softShapes.insert_or_assign(soft.shapes[i], SoftShape{centre, static_cast<std::uint32_t>(i), soft.shapes.front()});
+                }
+            }
+
+            void IndexAllSoftShapes()
+            {
+                _softShapes.clear();
+                for (const auto &[centre, soft] : _softBodies)
+                {
+                    IndexSoftShapes(centre, soft);
+                }
+            }
 
             /// The owner's SoftBody2D, when `handle` is its body
             [[nodiscard]] static SoftBody2D *SoftBodyOf(GameObject *owner, const PhysicsBodyHandle handle)
@@ -2520,6 +2592,13 @@ namespace N2Engine::Physics2D
             {
                 const auto bodyOf = [this](const ShapeKey key, PhysicsBodyHandle &body, bool &isTrigger)
                 {
+                    // A soft body's node is a shape of its centre: the pairs, and so the messages, are the whole body's
+                    if (const auto soft = _softShapes.find(key); soft != _softShapes.end())
+                    {
+                        body = soft->second.centre;
+                        isTrigger = false;
+                        return true;
+                    }
                     const auto it = _shapes.find(key);
                     if (it == _shapes.end())
                     {
@@ -2611,24 +2690,25 @@ namespace N2Engine::Physics2D
 
             void ReadContacts(const ContactTracker2D::BodyPair &pair, const ContactTracker2D::ShapePair &shapes, ContactTracker2D::ContactData &data)
             {
-                const auto shapeA = _shapes.find(shapes.onA);
-                const BodyRecord *bodyA = Find(pair.a);
-                const BodyRecord *bodyB = Find(pair.b);
-                if (shapeA == _shapes.end() || !bodyA || !bodyB)
+                // Either shape may be a soft body's node; a shape removed since has no contacts to read
+                if (!KnowsShape(shapes.onA) || !KnowsShape(shapes.onB) || !Find(pair.a) || !Find(pair.b))
                 {
                     return;
                 }
-                const b2Vec2 velocityA = b2Body_GetLinearVelocity(bodyA->id);
-                const b2Vec2 velocityB = b2Body_GetLinearVelocity(bodyB->id);
+                const b2ShapeId shapeA = b2LoadShapeId(shapes.onA);
+                const b2ShapeId shapeB = b2LoadShapeId(shapes.onB);
+                // The bodies the shapes are on: for a node, the node's own body, whose velocity is the one at the contact
+                const b2Vec2 velocityA = b2Body_GetLinearVelocity(b2Shape_GetBody(shapeA));
+                const b2Vec2 velocityB = b2Body_GetLinearVelocity(b2Shape_GetBody(shapeB));
                 data.velocityAMinusB = Math::Vector2(velocityA.x - velocityB.x, velocityA.y - velocityB.y);
 
-                const int capacity = b2Shape_GetContactCapacity(shapeA->second.id);
+                const int capacity = b2Shape_GetContactCapacity(shapeA);
                 if (capacity <= 0)
                 {
                     return;
                 }
                 _contactBuffer.resize(static_cast<std::size_t>(capacity));
-                const int count = b2Shape_GetContactData(shapeA->second.id, _contactBuffer.data(), capacity);
+                const int count = b2Shape_GetContactData(shapeA, _contactBuffer.data(), capacity);
                 for (int i = 0; i < count; ++i)
                 {
                     const b2ContactData &contact = _contactBuffer[static_cast<std::size_t>(i)];
@@ -2722,32 +2802,45 @@ namespace N2Engine::Physics2D
                 }
                 QueryContext context{this, triggers, 0.0f, {}, {}};
                 b2World_OverlapShape(_world, ToPos(center.x, center.y), &proxy, MakeQueryFilter(layerMask), &CollectOverlap, &context);
+                // A soft body is one entry however many of its nodes overlap, as a collider is
+                for (ShapeKey &key : context.overlaps)
+                {
+                    if (const auto soft = _softShapes.find(key); soft != _softShapes.end())
+                    {
+                        key = soft->second.first;
+                    }
+                }
                 std::ranges::sort(context.overlaps, [this](const ShapeKey a, const ShapeKey b) { return Precedes(a, b); });
                 context.overlaps.erase(std::unique(context.overlaps.begin(), context.overlaps.end()), context.overlaps.end());
                 for (const ShapeKey key : context.overlaps)
                 {
-                    const ShapeRecord &shape = _shapes.at(key);
+                    const ShapeView shape = ViewOf(key);
                     const BodyRecord &body = _bodies.at(shape.body);
                     hits.push_back({body.owner, body.rigidbody, shape.collider, shape.body});
                 }
                 return static_cast<int>(hits.size());
             }
 
-            /// By body handle, then the order the colliders were registered on it (QueryRules)
+            /// By body handle, then the order the colliders were registered on it (QueryRules); a soft body's nodes by their
+            /// index, after any collider of the same body (a centre has none)
             [[nodiscard]] bool Precedes(const ShapeKey a, const ShapeKey b) const
             {
-                const ShapeRecord &shapeA = _shapes.at(a);
-                const ShapeRecord &shapeB = _shapes.at(b);
+                const ShapeView shapeA = ViewOf(a);
+                const ShapeView shapeB = ViewOf(b);
                 if (!(shapeA.body == shapeB.body))
                 {
                     return HandleLess{}(shapeA.body, shapeB.body);
+                }
+                if (shapeA.soft || shapeB.soft)
+                {
+                    return shapeA.soft && shapeB.soft ? shapeA.soft->node < shapeB.soft->node : shapeB.soft != nullptr;
                 }
                 const auto &colliders = _bodies.at(shapeA.body).colliders;
                 return std::ranges::find(colliders, shapeA.collider) < std::ranges::find(colliders, shapeB.collider);
             }
 
             /// QueryRules' order: the single-hit pick taken again and again. Nearest first, and hits within the tie tolerance of the
-            /// nearest by body handle, then collider order.
+            /// nearest by body handle, then collider order. A soft body is one hit, its nearest node's: the others are dropped.
             int FinishHits(std::vector<RawHit> &raw, std::vector<RaycastHit2D> &hits) const
             {
                 hits.clear();
@@ -2767,7 +2860,7 @@ namespace N2Engine::Physics2D
                             pick = it;
                         }
                     }
-                    const ShapeRecord &shape = _shapes.at(pick->shape);
+                    const ShapeView shape = ViewOf(pick->shape);
                     const BodyRecord &body = _bodies.at(shape.body);
                     RaycastHit2D hit;
                     hit.hit = true;
@@ -2780,6 +2873,15 @@ namespace N2Engine::Physics2D
                     hit.bodyHandle = shape.body;
                     hits.push_back(hit);
                     raw.erase(pick);
+                    if (shape.soft)
+                    {
+                        const PhysicsBodyHandle centre = shape.soft->centre;
+                        std::erase_if(raw, [this, centre](const RawHit &other)
+                                      {
+                                          const auto soft = _softShapes.find(other.shape);
+                                          return soft != _softShapes.end() && soft->second.centre == centre;
+                                      });
+                    }
                 }
                 return static_cast<int>(hits.size());
             }
@@ -2802,6 +2904,8 @@ namespace N2Engine::Physics2D
             b2BodyId _ground = b2_nullBodyId;
             // By centre handle: the hash and the state list them in that order
             std::map<PhysicsBodyHandle, SoftRecord, HandleLess> _softBodies;
+            // Every soft body's node shapes, by shape key (only ever looked up)
+            std::map<ShapeKey, SoftShape> _softShapes;
         };
     }
 

@@ -317,11 +317,10 @@ namespace N2Engine::Physics2D
         };
         const auto readContacts = [this](const Event &event)
         {
+            // The host leaves it empty for a shape that is gone. Not asked through colliderOf: a 2D soft body's node is a
+            // shape with no collider, and it has contacts.
             ContactData data;
-            if (_host.colliderOf(event.shapes.onA) && _host.colliderOf(event.shapes.onB))
-            {
-                _host.readContacts(event.pair, event.shapes, data);
-            }
+            _host.readContacts(event.pair, event.shapes, data);
             return data;
         };
 

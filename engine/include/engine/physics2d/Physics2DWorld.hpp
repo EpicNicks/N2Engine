@@ -101,7 +101,8 @@ namespace N2Engine::Physics2D
 
     /// A soft body (SoftBody2D builds it): a ring of small circle bodies joined to their neighbours and to a centre body by
     /// distance springs. The centre is a body of this world owned by `owner` (no Rigidbody2D, no collider, it collides with
-    /// nothing); its handle names the soft body. docs/physics2d.html#soft-bodies
+    /// nothing); its handle names the soft body. Queries and collision and trigger messages see the nodes as shapes of the
+    /// centre body with no collider: one hit, overlap or pair per soft body. docs/physics2d.html#soft-bodies
     struct SoftBodyDesc2D
     {
         GameObject *owner = nullptr;

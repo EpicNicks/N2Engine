@@ -42,7 +42,9 @@ namespace N2Engine::Physics2D
      * A deformable 2D body on Box2D (issue #445; docs/physics2d.html#soft-bodies), drawn as a filled shape. Its outline is a
      * ring of small circle bodies (the nodes), joined by distance springs to their neighbours and next-but-one neighbours
      * (the edge springs) and to a centre body at the object's position (the shape springs). The nodes collide with other 2D
-     * colliders by the object's layer, never with each other; queries, trigger and collision messages do not see them.
+     * colliders by the object's layer, never with each other. Queries and picking find the nodes (not the area between
+     * them) and report the object with no collider; collision and trigger messages come to the object as one body, with
+     * no collider and no Rigidbody2D on its side (issue #478).
      *
      * The body is made in the first FixedUpdate from the object's world position, rotation and scale. After that the
      * object's position follows the centre (its rotation is left alone), moving the object moves the whole body, and a
