@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.37.0";
+        public const string ProtocolVersion = "1.38.0";
     }
 
     public enum CommandType : byte
@@ -113,6 +113,11 @@ namespace N2Engine.Editor.Protocol
         GetEngineStats = 0x54,
         GetShaderInfo = 0xB5,
         GetPlugins = 0x55,
+        BuildList = 0x56,
+        BuildDoctor = 0x57,
+        BuildStart = 0x58,
+        BuildCancel = 0x59,
+        GetBuildState = 0x5A,
     }
 
     public enum ResponseType : byte
@@ -168,6 +173,7 @@ namespace N2Engine.Editor.Protocol
         ShaderInfo = 0x28,
         PrefabOverrides = 0x29,
         Plugins = 0x2A,
+        Build = 0x2B,
     }
 
     public struct Vec3
@@ -1224,6 +1230,60 @@ namespace N2Engine.Editor.Protocol
         public PluginStatus[] Plugins { get; set; }
     }
 
+    public class BuildLine
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("seq")]
+        public double Seq { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("text")]
+        public string Text { get; set; }
+    }
+
+    public class BuildState
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public double Id { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("status")]
+        public string Status { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("target")]
+        public string Target { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("config")]
+        public string Config { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("startedAtMs")]
+        public double StartedAtMs { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("endedAtMs")]
+        public double? EndedAtMs { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("exitCode")]
+        public double? ExitCode { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("error")]
+        public string? Error { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("firstSeq")]
+        public double FirstSeq { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("nextSeq")]
+        public double NextSeq { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("lines")]
+        public BuildLine[] Lines { get; set; }
+    }
+
+    public class BuildInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("allowed")]
+        public bool Allowed { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("gate")]
+        public string Gate { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("reason")]
+        public string Reason { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("detail")]
+        public string? Detail { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ok")]
+        public bool Ok { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("error")]
+        public string? Error { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("events")]
+        public System.Text.Json.JsonElement[]? Events { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("state")]
+        public BuildState? State { get; set; }
+    }
+
     public struct SetViewportSizeRequest
     {
         public int Width;
@@ -1655,6 +1715,22 @@ namespace N2Engine.Editor.Protocol
         public string UuidOrPath;
     }
 
+    public struct BuildDoctorRequest
+    {
+        public string Target;
+    }
+
+    public struct BuildStartRequest
+    {
+        public string Target;
+        public string Config;
+    }
+
+    public struct GetBuildStateRequest
+    {
+        public uint AfterSeq;
+    }
+
     public struct FrameDataResponse
     {
         public uint Width;
@@ -1989,6 +2065,12 @@ namespace N2Engine.Editor.Protocol
     public struct PluginsResponse
     {
         /// <summary>JSON text: PluginsInfo</summary>
+        public string Info;
+    }
+
+    public struct BuildResponse
+    {
+        /// <summary>JSON text: BuildInfo</summary>
         public string Info;
     }
 

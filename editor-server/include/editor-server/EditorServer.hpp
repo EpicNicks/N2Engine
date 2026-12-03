@@ -34,6 +34,7 @@
 #include "editor-server/EditorCamera.hpp"
 #include "editor-server/EventRing.hpp"
 #include "editor-server/FrameTracker.hpp"
+#include "editor-server/HostBuild.hpp"
 #include "editor-server/HostPlugins.hpp"
 #include "editor-server/LogCoalescer.hpp"
 #include "editor-server/PreAuthSlots.hpp"
@@ -495,6 +496,21 @@ namespace N2Engine::Editor
          * listing what the project lists. Main thread.
          */
         void SetPlugins(HostPlugins plugins) { _plugins = std::move(plugins); }
+
+        /**
+         * Lets this host build the project on its own machine (--allow-builds; BuildList, BuildDoctor, BuildStart,
+         * BuildCancel and GetBuildState, since 1.38.0, docs/logging-and-editor.html#host-build). Only the host's command
+         * line calls it: nothing a client sends opens the gate. `tooling` is the Node and n2build the host found, and
+         * allowPlugins whether the host itself was started with --allow-plugins (n2build is given --allow-plugins only
+         * then). A server never given this answers the build commands with a closed gate. Main thread, after SetProject.
+         */
+        void SetBuild(bool allowed, BuildTooling tooling, bool allowPlugins)
+        {
+            _buildAllowed = allowed;
+            _buildTooling = std::move(tooling);
+            _buildAllowPlugins = allowPlugins;
+            _build.reset();
+        }
 
         /**
          * What OpenScene runs: reads the .scene file at path (a res:// path), builds it (Scene::FromJSON, validated;
@@ -1235,6 +1251,8 @@ namespace N2Engine::Editor
         void HandleGetOpenScene(int clientSocket);
         void HandleGetProjectInfo(int clientSocket);
         void HandleGetPlugins(int clientSocket);
+        /// BuildList, BuildDoctor, BuildStart, BuildCancel and GetBuildState (1.38.0): all answer one BuildInfo
+        void HandleBuild(int clientSocket, CommandType command, const std::vector<uint8_t> &payload);
 
         void HandleUndo(int clientSocket);
         void HandleRedo(int clientSocket);
@@ -1570,6 +1588,12 @@ namespace N2Engine::Editor
         std::optional<ProjectState> _project;
         /// SetPlugins; empty on a server no host gave one
         std::optional<HostPlugins> _plugins;
+        /// SetBuild: --allow-builds, the tools found, and --allow-plugins; all closed on a server no host gave one
+        bool _buildAllowed{false};
+        BuildTooling _buildTooling;
+        bool _buildAllowPlugins{false};
+        /// The runner, made by the first build command with an open gate; its build ends with the server
+        std::unique_ptr<HostBuildRunner> _build;
 
         /// The Lua editor extensions (--editor-extensions): null on a host without the flag
         std::unique_ptr<ExtensionHost> _extensions;

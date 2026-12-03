@@ -407,6 +407,46 @@ namespace N2Engine::Editor::Protocol
         }
     };
 
+    /// BuildDoctor (since 1.38.0)
+    struct BuildDoctorCmd
+    {
+        /// A target name of BuildList
+        std::string target;
+
+        static BuildDoctorCmd Deserialize(BufferReader &r)
+        {
+            return {r.ReadString()};
+        }
+    };
+
+    /// BuildStart (since 1.38.0): one target of the open project, and nothing else a client could name
+    struct BuildStartCmd
+    {
+        std::string target;
+        /// "" (the project's own), "debug" or "release"
+        std::string config;
+
+        static BuildStartCmd Deserialize(BufferReader &r)
+        {
+            BuildStartCmd cmd;
+            cmd.target = r.ReadString();
+            cmd.config = r.ReadString();
+            return cmd;
+        }
+    };
+
+    /// GetBuildState (since 1.38.0)
+    struct GetBuildStateCmd
+    {
+        /// The newest log line the client has seen (its seq), or 0 for every line the host holds
+        uint32_t afterSeq;
+
+        static GetBuildStateCmd Deserialize(BufferReader &r)
+        {
+            return {r.ReadU32()};
+        }
+    };
+
     struct SetImportSettingsCmd
     {
         /// A res:// path to an indexed asset
@@ -1335,6 +1375,17 @@ namespace N2Engine::Editor::Protocol
         WriteJson(payload, info);
 
         w.WriteU8(static_cast<uint8_t>(ResponseType::Plugins));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// The response of the five build commands (since 1.38.0): one BuildInfo object
+    inline void WriteBuild(BufferWriter &w, const nlohmann::json &info)
+    {
+        BufferWriter payload;
+        WriteJson(payload, info);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::Build));
         w.WriteU32(static_cast<uint32_t>(payload.Size()));
         w.WriteBytes(payload.Data());
     }

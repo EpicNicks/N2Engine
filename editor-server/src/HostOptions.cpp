@@ -177,6 +177,11 @@ namespace N2Engine::Editor
                 options.allowPlugins = true;
                 continue;
             }
+            if (arg == "--allow-builds")
+            {
+                options.allowBuilds = true;
+                continue;
+            }
             if (arg == "--no-rate-limit")
             {
                 options.noRateLimit = true;
@@ -581,6 +586,14 @@ Options:
                             none of their functions. A --read-only host loads none with or without it. The
                             host says what it left out, and why, in its log and to GetPlugins. Pass it to the
                             editing host and to its play hosts alike
+  --allow-builds            Let an admin build the project on this machine: BuildList, BuildDoctor, BuildStart,
+                            BuildCancel and GetBuildState run n2build here (Node, and tools/n2build/n2build.mjs
+                            found as the shader cook finds its script, or at N2BUILD_PATH), which runs CMake, a
+                            compiler and the build scripts of the project's native plugins. OFF by default and a
+                            decision of whoever starts the host; no client command turns it on. A --read-only host
+                            never builds, and one with no --project has nothing to build. Native plugins are built
+                            only when --allow-plugins is given too. Builds go to the project's own .n2/build and
+                            .n2/out
   --no-rate-limit           Turn off the failed-Hello rate limiting. By default, with --token-env or
                             --tokens-file, an address that fails 3 Hellos is backed off (1 s, doubling to
                             5 min; its connections are closed at once, before any TLS handshake), and with

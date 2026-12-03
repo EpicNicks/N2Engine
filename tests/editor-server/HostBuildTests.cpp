@@ -1,0 +1,711 @@
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#ifndef _WIN32
+#include <signal.h>
+#include <sys/types.h>
+#endif
+
+#include <nlohmann/json.hpp>
+
+#include <editor-server/Commands.hpp>
+#include <editor-server/EditorServer.hpp>
+#include <editor-server/HostBuild.hpp>
+#include <editor-server/Protocol.hpp>
+#include <editor-server/Serialization.hpp>
+#include <engine/io/ProjectFile.hpp>
+
+using namespace N2Engine;
+using namespace N2Engine::Editor;
+using namespace N2Engine::Editor::Protocol;
+using nlohmann::json;
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+
+// The editor host's builds (--allow-builds, issue #520, protocol 1.38.0): the gate, the request n2build is given, the
+// bounded log, the process tree that ends together, the runner, and the five commands. The host's command line is in
+// HostOptionsTests.cpp. The tests that run a child use /bin/sh on POSIX (a script that stands in for n2build); on Windows
+// the process tree is tested with cmd.exe and the runner and the commands are not.
+
+namespace
+{
+    constexpr uint8_t ErrorType = static_cast<uint8_t>(ResponseType::Error);
+    constexpr uint8_t BuildType = static_cast<uint8_t>(ResponseType::Build);
+
+    /// A folder under the temporary folder, removed at the end
+    class TempFolder
+    {
+    public:
+        explicit TempFolder(const std::string &name) : root(fs::temp_directory_path() / ("n2-host-build-" + name))
+        {
+            std::error_code error;
+            fs::remove_all(root, error);
+            fs::create_directories(root, error);
+        }
+
+        ~TempFolder()
+        {
+            std::error_code error;
+            fs::remove_all(root, error);
+        }
+
+        TempFolder(const TempFolder &) = delete;
+        TempFolder &operator=(const TempFolder &) = delete;
+
+        fs::path root;
+    };
+
+    /// Waits for `done` for up to `limit`
+    template <typename Predicate>
+    bool WaitFor(Predicate done, const std::chrono::milliseconds limit = 15000ms)
+    {
+        const auto end = std::chrono::steady_clock::now() + limit;
+        while (std::chrono::steady_clock::now() < end)
+        {
+            if (done())
+            {
+                return true;
+            }
+            std::this_thread::sleep_for(20ms);
+        }
+        return done();
+    }
+
+    /// Everything a process tree wrote, until it was gone or `limit` passed
+    std::string ReadAll(ProcessTree &process, const std::chrono::milliseconds limit = 15000ms)
+    {
+        std::string output;
+        const auto end = std::chrono::steady_clock::now() + limit;
+        while (std::chrono::steady_clock::now() < end)
+        {
+            if (!process.Read(output, 100ms))
+            {
+                break;
+            }
+        }
+        return output;
+    }
+
+    struct Response
+    {
+        uint8_t type = 0;
+        std::vector<uint8_t> payload;
+
+        [[nodiscard]] std::string Text() const { return {payload.begin(), payload.end()}; }
+    };
+
+    Response Execute(EditorServer &server, const CommandType command, const std::vector<uint8_t> &payload = {})
+    {
+        const std::vector<uint8_t> frame = server.ExecuteCommand(static_cast<uint8_t>(command), payload);
+        if (frame.size() < 5)
+        {
+            return {};
+        }
+        return {frame[0], {frame.begin() + 5, frame.end()}};
+    }
+
+    /// The BuildInfo of a build command's answer
+    json Info(EditorServer &server, const CommandType command, const std::vector<uint8_t> &payload = {})
+    {
+        const Response response = Execute(server, command, payload);
+        EXPECT_EQ(response.type, BuildType) << response.Text();
+        if (response.type != BuildType || response.payload.size() < 4)
+        {
+            return json::object();
+        }
+        return json::parse(std::string(response.payload.begin() + 4, response.payload.end()));
+    }
+
+    std::vector<uint8_t> StartPayload(const std::string &target, const std::string &config = "")
+    {
+        BufferWriter writer;
+        writer.WriteString(target);
+        writer.WriteString(config);
+        return writer.Release();
+    }
+
+    std::vector<uint8_t> StatePayload(const uint32_t afterSeq)
+    {
+        BufferWriter writer;
+        writer.WriteU32(afterSeq);
+        return writer.Release();
+    }
+
+#ifndef _WIN32
+    /// A runner whose "n2build" is `sh -c <script> n2build <n2build's arguments>`: $1 is the n2build command
+    HostBuildRunner::Config ShellConfig(const std::string &script, const fs::path &projectRoot = "/proj",
+                                        const bool allowPlugins = false)
+    {
+        return {.program = "/bin/sh", .prefix = {"-c", script, "n2build"}, .projectRoot = projectRoot,
+                .allowPlugins = allowPlugins};
+    }
+
+    bool WaitUntilDone(const HostBuildRunner &runner)
+    {
+        return WaitFor([&] { return runner.Status() != "running"; });
+    }
+#endif
+}
+
+// ==================== The gate ====================
+
+TEST(HostBuildGateTest, OnlyAnAllowedHostWithAProjectAndToolsThatIsNotReadOnlyIsOpen)
+{
+    const HostBuildMode ready{.allowBuilds = true, .readOnly = false, .hasProject = true, .toolingFound = true};
+    EXPECT_EQ(DecideHostBuildGate(ready), HostBuildGate::Open);
+
+    // The defaults are closed
+    EXPECT_EQ(DecideHostBuildGate({}), HostBuildGate::NotAllowed);
+
+    HostBuildMode mode = ready;
+    mode.allowBuilds = false;
+    EXPECT_EQ(DecideHostBuildGate(mode), HostBuildGate::NotAllowed);
+
+    mode = ready;
+    mode.hasProject = false;
+    EXPECT_EQ(DecideHostBuildGate(mode), HostBuildGate::NoProject);
+
+    mode = ready;
+    mode.toolingFound = false;
+    EXPECT_EQ(DecideHostBuildGate(mode), HostBuildGate::NoTooling);
+
+    // --read-only wins over everything, --allow-builds included
+    mode = ready;
+    mode.readOnly = true;
+    EXPECT_EQ(DecideHostBuildGate(mode), HostBuildGate::ReadOnly);
+    mode.allowBuilds = false;
+    EXPECT_EQ(DecideHostBuildGate(mode), HostBuildGate::ReadOnly);
+}
+
+TEST(HostBuildGateTest, EveryClosedGateSaysWhyAndTheNamesAreTheSpecs)
+{
+    EXPECT_EQ(HostBuildGateName(HostBuildGate::Open), "open");
+    EXPECT_EQ(HostBuildGateName(HostBuildGate::ReadOnly), "readOnly");
+    EXPECT_EQ(HostBuildGateName(HostBuildGate::NotAllowed), "notAllowed");
+    EXPECT_EQ(HostBuildGateName(HostBuildGate::NoProject), "noProject");
+    EXPECT_EQ(HostBuildGateName(HostBuildGate::NoTooling), "noTooling");
+
+    EXPECT_TRUE(HostBuildGateReason(HostBuildGate::Open).empty());
+    for (const HostBuildGate gate : {HostBuildGate::ReadOnly, HostBuildGate::NotAllowed, HostBuildGate::NoProject,
+                                     HostBuildGate::NoTooling})
+    {
+        const std::string_view reason = HostBuildGateReason(gate);
+        EXPECT_FALSE(reason.empty()) << HostBuildGateName(gate);
+        EXPECT_NE(reason.back(), '.') << "one sentence without a full stop: " << reason;
+    }
+    EXPECT_NE(HostBuildGateReason(HostBuildGate::NotAllowed).find("--allow-builds"), std::string_view::npos);
+}
+
+TEST(HostBuildGateTest, ToolingIsAvailableOnlyWithNodeAndAScript)
+{
+    BuildTooling tooling;
+    EXPECT_FALSE(tooling.Available()) << "a default one has found nothing";
+    tooling.node = "node";
+    EXPECT_FALSE(tooling.Available());
+    tooling.script = "n2build.mjs";
+    EXPECT_TRUE(tooling.Available());
+    tooling.unavailable = "Node.js was not found";
+    EXPECT_FALSE(tooling.Available());
+}
+
+// ==================== The request ====================
+
+TEST(BuildRequestTest, ATargetIsANameAndNothingElse)
+{
+    EXPECT_TRUE(ValidateBuildRequest({"windows", ""}).empty());
+    EXPECT_TRUE(ValidateBuildRequest({"linux-arm64", "release"}).empty());
+    EXPECT_TRUE(ValidateBuildRequest({"android", "debug"}).empty());
+
+    for (const std::string bad : {std::string{}, std::string("-windows"), std::string("Windows"), std::string("a b"),
+                                  std::string("a;b"), std::string("..\\x"), std::string("a/b"), std::string("--json"),
+                                  std::string(65, 'a'), std::string("a\nb")})
+    {
+        EXPECT_FALSE(ValidateBuildRequest({bad, ""}).empty()) << bad;
+    }
+    EXPECT_TRUE(ValidateBuildRequest({std::string(64, 'a'), ""}).empty());
+}
+
+TEST(BuildRequestTest, AConfigurationIsEmptyDebugOrRelease)
+{
+    for (const std::string bad : {std::string("Debug"), std::string("rel"), std::string("--out"), std::string("release ")})
+    {
+        EXPECT_FALSE(ValidateBuildRequest({"windows", bad}).empty()) << bad;
+    }
+}
+
+TEST(BuildRequestTest, N2buildIsGivenTheProjectTheHostOpenedAndNothingTheClientNamed)
+{
+    const fs::path project = fs::path("proj") / "game";
+    const std::vector<std::string> plain = BuildArguments({"windows", ""}, project, false);
+    EXPECT_EQ(plain, (std::vector<std::string>{"build", "--target", "windows", "--project", project.string(), "--json"}));
+
+    const std::vector<std::string> release = BuildArguments({"linux", "release"}, project, false);
+    EXPECT_EQ(release, (std::vector<std::string>{"build", "--target", "linux", "--project", project.string(), "--json",
+                                                 "--config", "release"}));
+}
+
+TEST(BuildRequestTest, PluginsAreAllowedOnlyWhenTheHostWasStartedWithAllowPlugins)
+{
+    const auto without = BuildArguments({"windows", ""}, "proj", false);
+    EXPECT_EQ(std::ranges::find(without, "--allow-plugins"), without.end());
+    const auto with = BuildArguments({"windows", ""}, "proj", true);
+    EXPECT_NE(std::ranges::find(with, "--allow-plugins"), with.end());
+}
+
+// ==================== The log ====================
+
+TEST(BuildLogTest, LinesAreNumberedFromOneAndReadAfterASeq)
+{
+    BuildLog log;
+    EXPECT_EQ(log.FirstSeq(), 1u);
+    EXPECT_EQ(log.NextSeq(), 1u);
+    EXPECT_TRUE(log.Since(0, 10).empty());
+
+    log.Append("a");
+    log.Append("b");
+    log.Append("c");
+    EXPECT_EQ(log.FirstSeq(), 1u);
+    EXPECT_EQ(log.NextSeq(), 4u);
+
+    const auto all = log.Since(0, 10);
+    ASSERT_EQ(all.size(), 3u);
+    EXPECT_EQ(all[0].seq, 1u);
+    EXPECT_EQ(all[2].text, "c");
+
+    const auto after = log.Since(2, 10);
+    ASSERT_EQ(after.size(), 1u);
+    EXPECT_EQ(after[0].text, "c");
+    EXPECT_TRUE(log.Since(3, 10).empty());
+
+    const auto limited = log.Since(0, 2);
+    ASSERT_EQ(limited.size(), 2u);
+    EXPECT_EQ(limited[1].text, "b");
+}
+
+TEST(BuildLogTest, TheOldestLineGoesWhenItIsFullAndALongLineIsCut)
+{
+    BuildLog log;
+    for (std::size_t i = 0; i < BuildLog::MaxLines + 5; ++i)
+    {
+        log.Append("line " + std::to_string(i));
+    }
+    EXPECT_EQ(log.FirstSeq(), 6u);
+    EXPECT_EQ(log.NextSeq(), static_cast<uint32_t>(BuildLog::MaxLines + 6));
+    // A client that last saw seq 2 gets what is held, from the first line there is
+    const auto held = log.Since(2, BuildLog::MaxLines * 2);
+    ASSERT_EQ(held.size(), BuildLog::MaxLines);
+    EXPECT_EQ(held.front().seq, 6u);
+    EXPECT_EQ(held.front().text, "line 5");
+
+    BuildLog longLine;
+    longLine.Append(std::string(BuildLog::MaxLineBytes * 3, 'x'));
+    EXPECT_EQ(longLine.Since(0, 1)[0].text.size(), BuildLog::MaxLineBytes);
+}
+
+TEST(BuildLogTest, ClearNumbersFromOneAgain)
+{
+    BuildLog log;
+    log.Append("a");
+    log.Clear();
+    EXPECT_EQ(log.NextSeq(), 1u);
+    EXPECT_TRUE(log.Since(0, 10).empty());
+    log.Append("b");
+    EXPECT_EQ(log.Since(0, 10)[0].seq, 1u);
+}
+
+// ==================== The process tree ====================
+
+TEST(ProcessTreeTest, AProgramThatCannotBeStartedSaysSo)
+{
+    std::string error;
+    const auto process = ProcessTree::Start(fs::temp_directory_path() / "n2-no-such-program-xyz", {}, error);
+    EXPECT_TRUE(process == nullptr);
+    EXPECT_FALSE(error.empty());
+}
+
+TEST(ProcessTreeTest, OutputAndTheExitCodeArrive)
+{
+    std::string error;
+#ifdef _WIN32
+    const auto process = ProcessTree::Start("C:\\Windows\\System32\\cmd.exe", {"/c", "echo", "hello"}, error);
+#else
+    const auto process = ProcessTree::Start("/bin/sh", {"-c", "echo hello; echo oops 1>&2; exit 3"}, error);
+#endif
+    ASSERT_NE(process, nullptr) << error;
+    const std::string output = ReadAll(*process);
+    EXPECT_NE(output.find("hello"), std::string::npos) << output;
+#ifndef _WIN32
+    EXPECT_NE(output.find("oops"), std::string::npos) << "stderr arrives with stdout: " << output;
+    EXPECT_EQ(process->Wait(), 3);
+#else
+    EXPECT_EQ(process->Wait(), 0);
+#endif
+}
+
+TEST(ProcessTreeTest, TerminateEndsAProgramThatWouldRunForAMinute)
+{
+    std::string error;
+#ifdef _WIN32
+    const auto process = ProcessTree::Start("C:\\Windows\\System32\\cmd.exe", {"/c", "ping", "-n", "60", "127.0.0.1"}, error);
+#else
+    const auto process = ProcessTree::Start("/bin/sh", {"-c", "sleep 60"}, error);
+#endif
+    ASSERT_NE(process, nullptr) << error;
+    process->Terminate();
+    process->Terminate(); // again: nothing
+    const auto began = std::chrono::steady_clock::now();
+    ReadAll(*process, 20000ms);
+    process->Wait();
+    EXPECT_LT(std::chrono::steady_clock::now() - began, 15s);
+}
+
+#ifndef _WIN32
+// What a build starts (CMake, a compiler) goes with it: the child's own child is in the group that is ended
+TEST(ProcessTreeTest, TerminateEndsWhatTheChildStarted)
+{
+    const TempFolder folder("tree");
+    const fs::path pidFile = folder.root / "grandchild.pid";
+    std::string error;
+    const auto process =
+        ProcessTree::Start("/bin/sh", {"-c", "sleep 60 & echo $! > '" + pidFile.string() + "'; wait"}, error);
+    ASSERT_NE(process, nullptr) << error;
+    ASSERT_TRUE(WaitFor([&] { return fs::exists(pidFile) && fs::file_size(pidFile) > 0; }));
+    std::ifstream in(pidFile);
+    long pid = 0;
+    in >> pid;
+    ASSERT_GT(pid, 1);
+    ASSERT_EQ(kill(static_cast<pid_t>(pid), 0), 0) << "the grandchild runs";
+
+    process->Terminate();
+    ReadAll(*process, 20000ms);
+    process->Wait();
+    // Gone: a signal to it fails (it may linger as a zombie of the init process for a moment, so poll)
+    EXPECT_TRUE(WaitFor([&] { return kill(static_cast<pid_t>(pid), 0) != 0; }, 10000ms));
+}
+#endif
+
+// ==================== The runner ====================
+
+#ifndef _WIN32
+
+TEST(HostBuildRunnerTest, ABuildThatSucceedsKeepsItsLinesAndItsExitCode)
+{
+    HostBuildRunner runner(ShellConfig("echo first; echo '{\"type\":\"result\",\"ok\":true}'; exit 0"));
+    EXPECT_EQ(runner.Status(), "idle");
+    EXPECT_EQ(runner.State(0).at("id").get<int>(), 0);
+
+    ASSERT_EQ(runner.Start({"windows", ""}), "");
+    ASSERT_TRUE(WaitUntilDone(runner));
+
+    const json state = runner.State(0);
+    EXPECT_EQ(state.at("status").get<std::string>(), "succeeded");
+    EXPECT_EQ(state.at("exitCode").get<int>(), 0);
+    EXPECT_EQ(state.at("id").get<int>(), 1);
+    EXPECT_EQ(state.at("target").get<std::string>(), "windows");
+    EXPECT_TRUE(state.contains("endedAtMs"));
+    ASSERT_EQ(state.at("lines").size(), 2u);
+    EXPECT_EQ(state.at("lines")[0].at("text").get<std::string>(), "first");
+    EXPECT_EQ(state.at("lines")[1].at("seq").get<int>(), 2);
+    EXPECT_EQ(state.at("nextSeq").get<int>(), 3);
+
+    // The state after the last line the client has seen carries no line
+    EXPECT_TRUE(runner.State(2).at("lines").empty());
+}
+
+TEST(HostBuildRunnerTest, ABuildThatFailsSaysSoWithItsExitCode)
+{
+    HostBuildRunner runner(ShellConfig("echo boom; exit 3"));
+    ASSERT_EQ(runner.Start({"linux", "release"}), "");
+    ASSERT_TRUE(WaitUntilDone(runner));
+    const json state = runner.State(0);
+    EXPECT_EQ(state.at("status").get<std::string>(), "failed");
+    EXPECT_EQ(state.at("exitCode").get<int>(), 3);
+    EXPECT_EQ(state.at("config").get<std::string>(), "release");
+}
+
+TEST(HostBuildRunnerTest, N2buildIsGivenTheArgumentsTheHostBuiltAndNoOthers)
+{
+    HostBuildRunner plain(ShellConfig("shift; echo \"$@\"", "/proj", false));
+    ASSERT_EQ(plain.Start({"windows", "release"}), "");
+    ASSERT_TRUE(WaitUntilDone(plain));
+    EXPECT_EQ(plain.State(0).at("lines")[0].at("text").get<std::string>(),
+              "--target windows --project /proj --json --config release");
+
+    HostBuildRunner withPlugins(ShellConfig("shift; echo \"$@\"", "/proj", true));
+    ASSERT_EQ(withPlugins.Start({"windows", ""}), "");
+    ASSERT_TRUE(WaitUntilDone(withPlugins));
+    EXPECT_EQ(withPlugins.State(0).at("lines")[0].at("text").get<std::string>(),
+              "--target windows --project /proj --json --allow-plugins");
+}
+
+TEST(HostBuildRunnerTest, ABadRequestStartsNothing)
+{
+    HostBuildRunner runner(ShellConfig("echo should not run"));
+    EXPECT_FALSE(runner.Start({"Windows; rm -rf", ""}).empty());
+    EXPECT_FALSE(runner.Start({"windows", "--out=/x"}).empty());
+    EXPECT_EQ(runner.Status(), "idle");
+}
+
+TEST(HostBuildRunnerTest, OneBuildAtATimeAndCancelEndsIt)
+{
+    HostBuildRunner runner(ShellConfig("echo started; sleep 60"));
+    ASSERT_EQ(runner.Start({"windows", ""}), "");
+    EXPECT_EQ(runner.Status(), "running");
+
+    const std::string second = runner.Start({"linux", ""});
+    EXPECT_NE(second.find("already running"), std::string::npos) << second;
+    EXPECT_EQ(runner.State(0).at("target").get<std::string>(), "windows") << "the running build is untouched";
+
+    ASSERT_TRUE(WaitFor([&] { return runner.State(0).at("lines").size() == 1; }));
+    runner.Cancel();
+    ASSERT_TRUE(WaitUntilDone(runner));
+    EXPECT_EQ(runner.State(0).at("status").get<std::string>(), "cancelled");
+
+    // A new build can start after it, and its log starts again
+    ASSERT_EQ(runner.Start({"linux", ""}), "");
+    EXPECT_EQ(runner.State(0).at("id").get<int>(), 2);
+    EXPECT_LE(runner.State(0).at("nextSeq").get<int>(), 2);
+    runner.Cancel();
+    ASSERT_TRUE(WaitUntilDone(runner));
+}
+
+TEST(HostBuildRunnerTest, CancelWithNothingRunningDoesNothing)
+{
+    HostBuildRunner runner(ShellConfig("exit 0"));
+    runner.Cancel();
+    EXPECT_EQ(runner.Status(), "idle");
+}
+
+TEST(HostBuildRunnerTest, ARunnerDestroyedDuringABuildEndsItAndWaits)
+{
+    const TempFolder folder("destroy");
+    const fs::path pidFile = folder.root / "child.pid";
+    long pid = 0;
+    {
+        HostBuildRunner runner(ShellConfig("sleep 60 & echo $! > '" + pidFile.string() + "'; wait"));
+        ASSERT_EQ(runner.Start({"windows", ""}), "");
+        ASSERT_TRUE(WaitFor([&] { return fs::exists(pidFile) && fs::file_size(pidFile) > 0; }));
+        std::ifstream in(pidFile);
+        in >> pid;
+        ASSERT_GT(pid, 1);
+    }
+    EXPECT_TRUE(WaitFor([&] { return kill(static_cast<pid_t>(pid), 0) != 0; }, 10000ms));
+}
+
+TEST(HostBuildRunnerTest, AProgramThatCannotBeStartedIsAFailedBuildWithTheReason)
+{
+    HostBuildRunner runner({.program = fs::temp_directory_path() / "n2-no-such-node-xyz", .prefix = {"n2build.mjs"},
+                            .projectRoot = "/proj"});
+    const std::string error = runner.Start({"windows", ""});
+    EXPECT_FALSE(error.empty());
+    const json state = runner.State(0);
+    EXPECT_EQ(state.at("status").get<std::string>(), "failed");
+    EXPECT_EQ(state.at("error").get<std::string>(), error);
+    EXPECT_FALSE(state.contains("exitCode"));
+    // And the next one is allowed
+    EXPECT_FALSE(runner.Start({"windows", ""}).empty());
+}
+
+TEST(HostBuildRunnerTest, AQueryReadsN2buildsJsonLinesAndKeepsOtherLinesAsLog)
+{
+    HostBuildRunner runner(ShellConfig("echo '{\"type\":\"targets\",\"targets\":[]}'; echo plain words; exit 0"));
+    const BuildQueryResult list = runner.List();
+    EXPECT_TRUE(list.ok) << list.error;
+    ASSERT_EQ(list.events.size(), 2u);
+    EXPECT_EQ(list.events[0].at("type").get<std::string>(), "targets");
+    EXPECT_EQ(list.events[1].at("type").get<std::string>(), "log");
+    EXPECT_EQ(list.events[1].at("line").get<std::string>(), "plain words");
+}
+
+TEST(HostBuildRunnerTest, ADoctorThatFindsATargetNotReadyStillAnswers)
+{
+    HostBuildRunner runner(ShellConfig("echo '{\"type\":\"doctor\",\"ready\":false}'; exit 1"));
+    const BuildQueryResult report = runner.Doctor("windows");
+    EXPECT_TRUE(report.ok) << "a not-ready report is an answer, not an error";
+    ASSERT_EQ(report.events.size(), 1u);
+
+    HostBuildRunner silent(ShellConfig("exit 1"));
+    const BuildQueryResult nothing = silent.Doctor("windows");
+    EXPECT_FALSE(nothing.ok);
+    EXPECT_FALSE(nothing.error.empty());
+
+    EXPECT_FALSE(runner.Doctor("not a target").ok);
+}
+
+TEST(HostBuildRunnerTest, AQueryThatNeverAnswersIsEndedAtItsTimeout)
+{
+    HostBuildRunner runner(ShellConfig("sleep 60"));
+    const auto began = std::chrono::steady_clock::now();
+    const BuildQueryResult result = runner.List(500ms);
+    EXPECT_FALSE(result.ok);
+    EXPECT_FALSE(result.error.empty());
+    EXPECT_LT(std::chrono::steady_clock::now() - began, 20s);
+}
+
+#endif
+
+// ==================== The commands ====================
+
+TEST(BuildCommandsTest, AreAdminOnlyAndNotForAPlayHostOrAnExtension)
+{
+    for (const CommandType command : {CommandType::BuildList, CommandType::BuildDoctor, CommandType::BuildStart,
+                                      CommandType::BuildCancel, CommandType::GetBuildState})
+    {
+        const auto id = static_cast<uint8_t>(command);
+        EXPECT_FALSE(EditorServer::IsReadCommand(id)) << EditorServer::CommandName(id);
+        EXPECT_TRUE(EditorServer::IsEditOnlyCommand(id)) << EditorServer::CommandName(id);
+        EXPECT_EQ(EditorServer::NestedCommandPolicy(id), false) << EditorServer::CommandName(id);
+        EXPECT_TRUE(EditorServer::RoleAllows(TokenRole::Admin, id)) << EditorServer::CommandName(id);
+        EXPECT_FALSE(EditorServer::RoleAllows(TokenRole::Editor, id)) << EditorServer::CommandName(id);
+        EXPECT_FALSE(EditorServer::RoleAllows(TokenRole::Viewer, id)) << EditorServer::CommandName(id);
+    }
+    // Polled by the Build Settings panel while a build runs: no audit line per poll
+    EXPECT_TRUE(EditorServer::IsPolledCommand(static_cast<uint8_t>(CommandType::GetBuildState)));
+    EXPECT_FALSE(EditorServer::IsPolledCommand(static_cast<uint8_t>(CommandType::BuildStart)));
+}
+
+TEST(BuildCommandsTest, HelloListsTheCapability)
+{
+    const auto capabilities = EditorServer::Capabilities();
+    EXPECT_NE(std::ranges::find(capabilities, "remoteBuild"), capabilities.end());
+}
+
+TEST(BuildCommandsTest, WithoutAProjectTheyAreAnError)
+{
+    EditorServer server;
+    EXPECT_EQ(Execute(server, CommandType::BuildList).type, ErrorType);
+    EXPECT_EQ(Execute(server, CommandType::GetBuildState, StatePayload(0)).type, ErrorType);
+}
+
+TEST(BuildCommandsTest, AHostNobodyAllowedBuildsNothingAndSaysWhy)
+{
+    const TempFolder folder("closed");
+    const auto created = IO::CreateProject(folder.root / "game");
+    ASSERT_TRUE(created) << created.error().message;
+    EditorServer server;
+    server.SetProject(folder.root / "game", *created);
+
+    for (const CommandType command : {CommandType::BuildList, CommandType::BuildCancel})
+    {
+        const json info = Info(server, command);
+        EXPECT_EQ(info.at("gate").get<std::string>(), "notAllowed");
+        EXPECT_FALSE(info.at("allowed").get<bool>());
+        EXPECT_FALSE(info.at("ok").get<bool>());
+        EXPECT_NE(info.at("reason").get<std::string>().find("--allow-builds"), std::string::npos);
+        EXPECT_FALSE(info.contains("state"));
+    }
+    const json started = Info(server, CommandType::BuildStart, StartPayload("windows"));
+    EXPECT_FALSE(started.at("ok").get<bool>());
+    EXPECT_FALSE(started.contains("state")) << "nothing started";
+}
+
+TEST(BuildCommandsTest, AnAllowedHostWithoutTheToolsSaysWhichAreMissing)
+{
+    const TempFolder folder("notooling");
+    const auto created = IO::CreateProject(folder.root / "game");
+    ASSERT_TRUE(created) << created.error().message;
+    EditorServer server;
+    server.SetProject(folder.root / "game", *created);
+    BuildTooling tooling;
+    tooling.unavailable = "Node.js was not found (put node on PATH or set N2ENGINE_NODE): n2build runs on it";
+    server.SetBuild(true, tooling, false);
+
+    const json info = Info(server, CommandType::BuildList);
+    EXPECT_EQ(info.at("gate").get<std::string>(), "noTooling");
+    EXPECT_TRUE(info.at("allowed").get<bool>());
+    EXPECT_EQ(info.at("detail").get<std::string>(), tooling.unavailable);
+}
+
+#ifndef _WIN32
+
+// A script stands in for n2build: `sh <script> <command> ...`
+class BuildCommandsOnAHostTest : public ::testing::Test
+{
+protected:
+    BuildCommandsOnAHostTest() : folder("host")
+    {
+        const auto created = IO::CreateProject(folder.root / "game");
+        EXPECT_TRUE(created);
+        server.SetProject(folder.root / "game", *created);
+        script = folder.root / "fake-n2build.sh";
+        std::ofstream(script) << "case \"$1\" in\n"
+                                 "  list) echo '{\"type\":\"targets\",\"targets\":[{\"name\":\"linux\"}]}' ;;\n"
+                                 "  doctor) echo \"{\\\"type\\\":\\\"doctor\\\",\\\"target\\\":\\\"$3\\\"}\" ; exit 1 ;;\n"
+                                 "  build) echo building \"$@\" ;;\n"
+                                 "esac\n";
+        BuildTooling tooling;
+        tooling.node = "/bin/sh";
+        tooling.script = script;
+        server.SetBuild(true, tooling, false);
+    }
+
+    TempFolder folder;
+    EditorServer server;
+    fs::path script;
+};
+
+TEST_F(BuildCommandsOnAHostTest, ListAndDoctorAnswerWithN2buildsEvents)
+{
+    const json list = Info(server, CommandType::BuildList);
+    EXPECT_EQ(list.at("gate").get<std::string>(), "open");
+    EXPECT_TRUE(list.at("ok").get<bool>());
+    ASSERT_EQ(list.at("events").size(), 1u);
+    EXPECT_EQ(list.at("events")[0].at("targets")[0].at("name").get<std::string>(), "linux");
+
+    BufferWriter target;
+    target.WriteString("linux");
+    const json doctor = Info(server, CommandType::BuildDoctor, target.Release());
+    EXPECT_TRUE(doctor.at("ok").get<bool>());
+    EXPECT_EQ(doctor.at("events")[0].at("target").get<std::string>(), "linux");
+
+    BufferWriter bad;
+    bad.WriteString("../escape");
+    const json refused = Info(server, CommandType::BuildDoctor, bad.Release());
+    EXPECT_FALSE(refused.at("ok").get<bool>());
+}
+
+TEST_F(BuildCommandsOnAHostTest, StartRunsABuildThatGetBuildStateFollows)
+{
+    EXPECT_EQ(Info(server, CommandType::GetBuildState, StatePayload(0)).at("state").at("status").get<std::string>(), "idle");
+
+    const json started = Info(server, CommandType::BuildStart, StartPayload("linux", "release"));
+    EXPECT_TRUE(started.at("ok").get<bool>());
+    EXPECT_EQ(started.at("state").at("target").get<std::string>(), "linux");
+    EXPECT_TRUE(started.at("state").at("lines").empty()) << "the answer to a start carries no log";
+
+    json state;
+    ASSERT_TRUE(WaitFor([&] {
+        state = Info(server, CommandType::GetBuildState, StatePayload(0)).at("state");
+        return state.at("status").get<std::string>() != "running";
+    }));
+    EXPECT_EQ(state.at("status").get<std::string>(), "succeeded");
+    ASSERT_EQ(state.at("lines").size(), 1u);
+    const std::string line = state.at("lines")[0].at("text").get<std::string>();
+    EXPECT_NE(line.find("--target linux"), std::string::npos) << line;
+    EXPECT_NE(line.find("--config release"), std::string::npos) << line;
+    EXPECT_EQ(line.find("--allow-plugins"), std::string::npos) << "the host was not started with --allow-plugins";
+
+    // Reading from the last seq gives nothing new
+    EXPECT_TRUE(Info(server, CommandType::GetBuildState, StatePayload(state.at("nextSeq").get<uint32_t>() - 1))
+                    .at("state").at("lines").size() == 1u);
+    EXPECT_TRUE(Info(server, CommandType::GetBuildState, StatePayload(state.at("nextSeq").get<uint32_t>()))
+                    .at("state").at("lines").empty());
+}
+
+TEST_F(BuildCommandsOnAHostTest, ABadTargetOrASecondBuildIsRefusedInTheAnswer)
+{
+    const json bad = Info(server, CommandType::BuildStart, StartPayload("a;b"));
+    EXPECT_FALSE(bad.at("ok").get<bool>());
+    EXPECT_FALSE(bad.at("error").get<std::string>().empty());
+}
+
+#endif

@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.37.0";
+export const PROTOCOL_VERSION = "1.38.0";
 
 // ==================== Types ====================
 
@@ -612,6 +612,36 @@ export interface PluginsInfo {
   plugins: PluginStatus[];
 }
 
+export interface BuildLine {
+  seq: number;
+  text: string;
+}
+
+export interface BuildState {
+  id: number;
+  status: string;
+  target: string;
+  config: string;
+  startedAtMs: number;
+  endedAtMs?: number;
+  exitCode?: number;
+  error?: string;
+  firstSeq: number;
+  nextSeq: number;
+  lines: BuildLine[];
+}
+
+export interface BuildInfo {
+  allowed: boolean;
+  gate: string;
+  reason: string;
+  detail?: string;
+  ok: boolean;
+  error?: string;
+  events?: unknown[];
+  state?: BuildState;
+}
+
 // ==================== Ids ====================
 
 export const CommandType = {
@@ -714,6 +744,11 @@ export const CommandType = {
   GetEngineStats: 0x54,
   GetShaderInfo: 0xB5,
   GetPlugins: 0x55,
+  BuildList: 0x56,
+  BuildDoctor: 0x57,
+  BuildStart: 0x58,
+  BuildCancel: 0x59,
+  GetBuildState: 0x5A,
 } as const;
 
 export type CommandType = typeof CommandType[keyof typeof CommandType];
@@ -770,6 +805,7 @@ export const ResponseType = {
   ShaderInfo: 0x28,
   PrefabOverrides: 0x29,
   Plugins: 0x2A,
+  Build: 0x2B,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -875,6 +911,11 @@ export const CommandResponse = {
   GetEngineStats: "EngineStats",
   GetShaderInfo: "ShaderInfo",
   GetPlugins: "Plugins",
+  BuildList: "Build",
+  BuildDoctor: "Build",
+  BuildStart: "Build",
+  BuildCancel: "Build",
+  GetBuildState: "Build",
 } as const;
 
 // ==================== Messages ====================
@@ -1221,6 +1262,19 @@ export interface GetShaderInfoRequest {
   uuidOrPath: string;
 }
 
+export interface BuildDoctorRequest {
+  target: string;
+}
+
+export interface BuildStartRequest {
+  target: string;
+  config: string;
+}
+
+export interface GetBuildStateRequest {
+  afterSeq: number;
+}
+
 /** Ok has no payload */
 export type OkResponse = Record<string, never>;
 
@@ -1481,6 +1535,10 @@ export interface ShaderInfoResponse {
 
 export interface PluginsResponse {
   info: PluginsInfo;
+}
+
+export interface BuildResponse {
+  info: BuildInfo;
 }
 
 export interface ErrorCodedResponse {
@@ -2872,6 +2930,50 @@ export function decodeGetShaderInfoRequest(payload: Uint8Array): GetShaderInfoRe
   return { uuidOrPath };
 }
 
+/** BuildDoctor's request payload (without the frame header) */
+export function encodeBuildDoctorRequest(value: BuildDoctorRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.target);
+  return writer.finish();
+}
+
+/** Reads BuildDoctor's request payload; bytes after the last field are ignored */
+export function decodeBuildDoctorRequest(payload: Uint8Array): BuildDoctorRequest {
+  const reader = new ProtocolReader(payload);
+  const target = reader.string();
+  return { target };
+}
+
+/** BuildStart's request payload (without the frame header) */
+export function encodeBuildStartRequest(value: BuildStartRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.target);
+  writer.string(value.config);
+  return writer.finish();
+}
+
+/** Reads BuildStart's request payload; bytes after the last field are ignored */
+export function decodeBuildStartRequest(payload: Uint8Array): BuildStartRequest {
+  const reader = new ProtocolReader(payload);
+  const target = reader.string();
+  const config = reader.string();
+  return { target, config };
+}
+
+/** GetBuildState's request payload (without the frame header) */
+export function encodeGetBuildStateRequest(value: GetBuildStateRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.u32(value.afterSeq);
+  return writer.finish();
+}
+
+/** Reads GetBuildState's request payload; bytes after the last field are ignored */
+export function decodeGetBuildStateRequest(payload: Uint8Array): GetBuildStateRequest {
+  const reader = new ProtocolReader(payload);
+  const afterSeq = reader.u32();
+  return { afterSeq };
+}
+
 /** Ok's (empty) payload */
 export function encodeOkResponse(_value: OkResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -3689,6 +3791,20 @@ export function decodePluginsResponse(payload: Uint8Array): PluginsResponse {
   return { info };
 }
 
+/** Build's payload (without the frame header) */
+export function encodeBuildResponse(value: BuildResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  return writer.finish();
+}
+
+/** Reads Build's payload; bytes after the last field are ignored */
+export function decodeBuildResponse(payload: Uint8Array): BuildResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as BuildInfo;
+  return { info };
+}
+
 /** ErrorCoded's payload (without the frame header) */
 export function encodeErrorCodedResponse(value: ErrorCodedResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -3776,6 +3892,9 @@ export const RequestCodecs = {
   GetPrefabOverrides: { encode: encodeGetPrefabOverridesRequest, decode: decodeGetPrefabOverridesRequest },
   GetEngineStats: { encode: encodeGetEngineStatsRequest, decode: decodeGetEngineStatsRequest },
   GetShaderInfo: { encode: encodeGetShaderInfoRequest, decode: decodeGetShaderInfoRequest },
+  BuildDoctor: { encode: encodeBuildDoctorRequest, decode: decodeBuildDoctorRequest },
+  BuildStart: { encode: encodeBuildStartRequest, decode: decodeBuildStartRequest },
+  GetBuildState: { encode: encodeGetBuildStateRequest, decode: decodeGetBuildStateRequest },
 } as const;
 
 /** Each response's codecs */
@@ -3830,5 +3949,6 @@ export const ResponseCodecs = {
   EngineStats: { encode: encodeEngineStatsResponse, decode: decodeEngineStatsResponse },
   ShaderInfo: { encode: encodeShaderInfoResponse, decode: decodeShaderInfoResponse },
   Plugins: { encode: encodePluginsResponse, decode: decodePluginsResponse },
+  Build: { encode: encodeBuildResponse, decode: decodeBuildResponse },
   ErrorCoded: { encode: encodeErrorCodedResponse, decode: decodeErrorCodedResponse },
 } as const;
