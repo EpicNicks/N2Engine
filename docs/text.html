@@ -108,6 +108,7 @@
 <li><a href="#text-shader-software">The software text shader</a></li>
 <li><a href="#text-backends">Backend support</a></li>
 <li><a href="#text-golden">Golden-image tests</a></li>
+<li><a href="#text-renderer-rich">Rich text</a></li>
 <li><a href="#text-renderer-lua">From Lua and scene files</a></li>
 </ol>
 </li>
@@ -384,8 +385,19 @@ const auto layout = font-&gt;Layout("Hello, world", options);
 <p>The same cases run on the Vulkan renderer with OpenGL's expectations <span class="badge">PR #165</span>: an antialiased edge instead of a hard one (every pixel is the text colour blended with the background, read thresholded at half coverage for the structural checks), and Transparent-queue text writing no depth, so a quad drawn behind it afterwards covers it. <a href="testing.html#vulkan-text-tests">The rule and the cross-backend comparison</a>.</p>
 <p class="src">Tests: <code>tests/renderer/software/SoftwareRendererGoldenTests.cpp</code>, <code>tests/engine/rendering/SoftwareTextGoldenTests.cpp</code>; on Vulkan <code>tests/renderer/vulkan/VulkanTextShaderTests.cpp</code>, <code>VulkanTextGoldenTests.cpp</code></p>
 
+<h3 id="text-renderer-rich">Rich text <span class="badge">issue #478</span></h3>
+<p><code>TextRenderer</code> reads the same markup as <a href="ui.html#text-rich"><code>UIText</code></a>: <code>&lt;b&gt;</code>, <code>&lt;i&gt;</code>, <code>&lt;color=...&gt;</code>, <code>&lt;size=...&gt;</code> and <code>&lt;noparse&gt;</code>, with the same rules for names, nesting and bad markup (see the table there). The parser (<code>Text::ParseRichText</code>) and the drawing helpers (<code>Rendering::TextDrawing::RichMetrics</code>, <code>RichVertexColor</code>, <code>BuildStyledMesh</code>) are shared with <code>UIText</code>, so the two cannot drift apart.</p>
+<ul>
+<li><strong>Off by default.</strong> <code>SetRichText(true)</code> / <code>GetRichText()</code> turn it on; with it off a <code>&lt;</code> in the text stays text, so existing scenes draw as before. <code>GetPlainText()</code> is the text without its tags when it is on. The setting is saved with the scene as <code>_richText</code> (a scene saved before it existed loads with it off).</li>
+<li><strong>Sizes are world units.</strong> <code>&lt;size=0.5&gt;</code> is 0.5 world units per em; <code>&lt;size=150%&gt;</code> is a share of <code>fontSize</code> (at most 100 times it). A line is as high as its largest character.</li>
+<li><strong>Colour.</strong> A <code>&lt;color&gt;</code> replaces the text's colour for its part and its alpha multiplies the text's. The colours are in the mesh's vertices, so changing <code>SetColor</code> on text with a colour tag builds the mesh again (text without one still changes only a material uniform).</li>
+<li><strong>Bold and italic come from the one font face:</strong> bold draws each glyph twice, 0.04 em apart (and advances that much more); italic slants the glyphs by 0.2. No separate bold or italic face is used.</li>
+<li><strong>Not supported:</strong> sprite and link tags. <code>GetWorldBounds()</code> and <code>GetLayout()</code> are those of the shown text (without the tags), laid out with each character's size.</li>
+</ul>
+<p class="src">Source: <code>engine/src/rendering/TextRenderer.cpp</code> &mdash; <code>GetParsed</code>, <code>GetLayout</code>, <code>RenderInQueue</code>; <code>engine/src/rendering/TextDrawing.cpp</code>; tests: <code>TextRendererRichTextTest.*</code> (<code>tests/engine/rendering/TextRendererTests.cpp</code>), <code>TextRendererTest.LuaCanAddAndConfigureIt</code></p>
+
 <h3 id="text-renderer-lua">From Lua and scene files</h3>
-<p><code>GameObject:AddComponent("TextRenderer")</code> returns a handle with <code>SetText</code>/<code>GetText</code>, <code>SetColor</code>/<code>GetColor</code>, <code>SetFontSize</code>, <code>SetMaxWidth</code>, <code>SetLineSpacing</code> and <code>SetLetterSpacing</code> (each with its getter), plus:</p>
+<p><code>GameObject:AddComponent("TextRenderer")</code> returns a handle with <code>SetText</code>/<code>GetText</code>, <code>SetColor</code>/<code>GetColor</code>, <code>SetFontSize</code>, <code>SetMaxWidth</code>, <code>SetLineSpacing</code> and <code>SetLetterSpacing</code> (each with its getter), plus <code>SetRichText</code>/<code>GetRichText</code> and <code>GetPlainText</code> (<a href="#text-renderer-rich">rich text</a>), and:</p>
 <ul>
 <li><code>SetAlignment(horizontal, vertical)</code> with the names <code>"Left"</code>, <code>"Center"</code>, <code>"Right"</code> and <code>"Top"</code>, <code>"Middle"</code>, <code>"Bottom"</code>, <code>"Baseline"</code>. An unknown name is a Lua error and changes neither alignment. <code>GetAlignment()</code> returns both names.</li>
 <li><code>SetFont(path)</code> loads a font through <code>Resources</code> (for example <code>"res://fonts/Title.ttf"</code>); <code>SetFont(nil)</code> goes back to the default font. A path that doesn't load a font is a Lua error and keeps the current font.</li>
@@ -407,7 +419,8 @@ SceneManager.GetCurrentScene():AddRootGameObject(label)</code></pre>
     "_text": "Score: 0", "_font": null, "_fontSize": 0.5,
     "_color": { "r": 1.0, "g": 1.0, "b": 0.0, "a": 1.0 },
     "_horizontalAlign": "Center", "_verticalAlign": "Middle",
-    "_maxWidth": 0.0, "_lineSpacing": 1.0, "_letterSpacing": 0.0
+    "_maxWidth": 0.0, "_lineSpacing": 1.0, "_letterSpacing": 0.0,
+    "_richText": false
   }
 }</code></pre>
 <p class="src">Source: <code>engine/src/rendering/TextRenderer.cpp</code> — <code>TextRenderer::RenderInQueue</code>, <code>TextRenderer::GetLayout</code>, <code>TextRenderer::BuildMesh</code>; <code>engine/include/engine/text/TextJson.hpp</code>; <code>engine/src/scripting/bindings/LuaRendererComponentBindings.cpp</code>; tests: <code>TextRendererMeshTest.*</code>, <code>TextRendererTest.*</code> (<code>tests/engine/rendering/TextRendererTests.cpp</code>)</p>

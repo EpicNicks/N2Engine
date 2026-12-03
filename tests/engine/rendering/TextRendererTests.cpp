@@ -743,6 +743,149 @@ TEST(TextRendererTest, DestroyingTheObjectInASceneReleasesItsResources)
 }
 
 // ============================================================================
+// Rich text (issue #478): the tags UIText reads, drawn in the world
+// ============================================================================
+
+TEST(TextRendererRichTextTest, OffByDefaultSoTagsAreText)
+{
+    auto object = MakeText("Rich", "<b>x</b>");
+    TextRenderer &text = *object.text;
+    EXPECT_FALSE(text.GetRichText());
+    EXPECT_EQ(text.GetPlainText(), "<b>x</b>");
+    EXPECT_EQ(text.GetLayout().quads.size(), 8u);
+    text.SetRichText(true);
+    EXPECT_EQ(text.GetPlainText(), "x");
+    EXPECT_EQ(text.GetLayout().quads.size(), 1u);
+    text.SetRichText(false);
+    EXPECT_EQ(text.GetLayout().quads.size(), 8u) << "and back";
+}
+
+TEST(TextRendererRichTextTest, SizesChangeTheLayoutAndFollowTheFontSize)
+{
+    auto object = MakeText("Rich", "ab<size=200%>cd</size>");
+    TextRenderer &text = *object.text;
+    text.SetRichText(true);
+    text.SetFontSize(0.5f);
+    const Text::TextLayout &layout = text.GetLayout();
+    ASSERT_EQ(layout.quads.size(), 4u);
+    EXPECT_GT(layout.quads[2].position.Height(), 1.5f * layout.quads[0].position.Height());
+
+    // <size=N> is in world units: the same height as 200% of a size N / 2
+    text.SetText("<size=0.8>a</size>");
+    const float tall = text.GetLayout().bounds.Height();
+    text.SetFontSize(0.8f);
+    EXPECT_NEAR(text.GetLayout().bounds.Height(), tall, 1e-3f);
+}
+
+TEST(TextRendererRichTextTest, AColorTagColoursTheVerticesAndTheMaterialKeepsTheAlpha)
+{
+    RecordingRenderer renderer;
+    auto object = MakeText("Rich", "<color=#FF0000>a</color>b");
+    TextRenderer &text = *object.text;
+    text.SetRichText(true);
+    text.SetColor(Common::Color{0.0f, 1.0f, 0.0f, 0.5f});
+
+    text.Render(&renderer);
+    ASSERT_EQ(renderer.draws.size(), 1u);
+    const Renderer::Software::SWMesh *mesh = renderer.MeshOf(renderer.draws[0]);
+    ASSERT_NE(mesh, nullptr);
+    ASSERT_EQ(mesh->vertices.size(), 8u);
+    // The tagged character is red; the other has the text's colour with alpha 1 (the material carries the 0.5)
+    EXPECT_FLOAT_EQ(mesh->vertices[0].color[0], 1.0f);
+    EXPECT_FLOAT_EQ(mesh->vertices[0].color[1], 0.0f);
+    EXPECT_FLOAT_EQ(mesh->vertices[0].color[2], 0.0f);
+    EXPECT_FLOAT_EQ(mesh->vertices[4].color[0], 0.0f);
+    EXPECT_FLOAT_EQ(mesh->vertices[4].color[1], 1.0f);
+    EXPECT_FLOAT_EQ(mesh->vertices[4].color[3], 1.0f);
+
+    // A new text colour rebuilds the mesh, since the colour is in its vertices
+    text.SetColor(Common::Color{0.0f, 0.0f, 1.0f, 0.5f});
+    text.Render(&renderer);
+    mesh = renderer.MeshOf(renderer.draws.back());
+    ASSERT_NE(mesh, nullptr);
+    EXPECT_FLOAT_EQ(mesh->vertices[4].color[1], 0.0f);
+    EXPECT_FLOAT_EQ(mesh->vertices[4].color[2], 1.0f);
+    EXPECT_FLOAT_EQ(mesh->vertices[0].color[0], 1.0f);
+}
+
+TEST(TextRendererRichTextTest, ChangingATagsColourRebuildsTheMeshEvenWhenTheLayoutIsTheSame)
+{
+    RecordingRenderer renderer;
+    auto object = MakeText("Rich", "<color=#FF0000>a</color>");
+    TextRenderer &text = *object.text;
+    text.SetRichText(true);
+    text.Render(&renderer);
+    EXPECT_FLOAT_EQ(renderer.MeshOf(renderer.draws.back())->vertices[0].color[0], 1.0f);
+    text.SetText("<color=#0000FF>a</color>");
+    text.Render(&renderer);
+    const Renderer::Software::SWMesh *mesh = renderer.MeshOf(renderer.draws.back());
+    EXPECT_FLOAT_EQ(mesh->vertices[0].color[0], 0.0f);
+    EXPECT_FLOAT_EQ(mesh->vertices[0].color[2], 1.0f);
+}
+
+TEST(TextRendererRichTextTest, BoldDrawsTwiceAndItalicLeans)
+{
+    RecordingRenderer renderer;
+    auto object = MakeText("Rich", "<b>a</b>");
+    TextRenderer &text = *object.text;
+    text.SetRichText(true);
+    text.SetFontSize(1.0f);
+    text.Render(&renderer);
+    const Renderer::Software::SWMesh *bold = renderer.MeshOf(renderer.draws.back());
+    ASSERT_NE(bold, nullptr);
+    ASSERT_EQ(bold->vertices.size(), 8u) << "one glyph, drawn twice";
+    EXPECT_NEAR(bold->vertices[4].position[0] - bold->vertices[0].position[0], Rendering::TextDrawing::kBoldOffsetEms,
+                1e-4f);
+
+    text.SetText("<i>a</i>");
+    text.Render(&renderer);
+    const Renderer::Software::SWMesh *italic = renderer.MeshOf(renderer.draws.back());
+    ASSERT_NE(italic, nullptr);
+    ASSERT_EQ(italic->vertices.size(), 4u);
+    const Text::GlyphQuad &quad = text.GetLayout().quads[0];
+    // Bottom-left is the quad's own corner shifted by the slant; the top corners lean further right than the bottom ones
+    const float bottomShift = italic->vertices[0].position[0] - quad.position.minX;
+    const float topShift = italic->vertices[3].position[0] - quad.position.minX;
+    EXPECT_GT(topShift, bottomShift);
+    EXPECT_NEAR(topShift - bottomShift, Rendering::TextDrawing::kItalicSlant * quad.position.Height(), 1e-4f);
+
+    // Plain text is the plain mesh again
+    text.SetRichText(false);
+    text.Render(&renderer);
+    EXPECT_EQ(renderer.MeshOf(renderer.draws.back())->vertices.size(), text.GetLayout().quads.size() * 4);
+}
+
+TEST(TextRendererRichTextTest, RichTextWithoutStyleTagsDrawsTheSameMeshAsPlainText)
+{
+    RecordingRenderer renderer;
+    auto object = MakeText("Rich", "Hello <noparse><b></noparse>");
+    TextRenderer &text = *object.text;
+    text.SetRichText(true);
+    text.Render(&renderer);
+    const Renderer::Software::SWMesh *mesh = renderer.MeshOf(renderer.draws.back());
+    ASSERT_NE(mesh, nullptr);
+    const MeshData expected = TextRenderer::BuildMesh(text.GetLayout());
+    ASSERT_EQ(mesh->vertices.size(), expected.vertices.size());
+    EXPECT_EQ(mesh->indices, expected.indices);
+    EXPECT_EQ(text.GetPlainText(), "Hello <b>");
+}
+
+TEST(TextRendererRichTextTest, ItIsSavedWithTheScene)
+{
+    auto object = MakeText("RichSaved", "<b>x</b>");
+    object.text->SetRichText(true);
+    const auto scene = Scene::Create("TextRenderer_RichRoundTrip");
+    scene->AddRootGameObject(object.gameObject);
+    const nlohmann::json saved = scene->Serialize();
+    const auto loadedScene = Scene::FromJSON(saved);
+    ASSERT_NE(loadedScene, nullptr);
+    const auto *loaded = loadedScene->FindGameObject("RichSaved")->GetComponent<TextRenderer>();
+    ASSERT_NE(loaded, nullptr);
+    EXPECT_TRUE(loaded->GetRichText());
+    EXPECT_EQ(loaded->GetPlainText(), "x");
+}
+
+// ============================================================================
 // Serialization and scripting
 // ============================================================================
 
@@ -852,6 +995,13 @@ TEST(TextRendererTest, LuaCanAddAndConfigureIt)
         assert(text_test_renderer:GetMaxWidth() == 10)
         assert(text_test_renderer:GetLineSpacing() == 1.5)
         assert(text_test_renderer:GetLetterSpacing() == 0.25)
+        -- Rich text (issue #478)
+        assert(text_test_renderer:GetRichText() == false)
+        text_test_renderer:SetText("<b>Hi</b> <color=red>there</color>")
+        assert(text_test_renderer:GetPlainText() == "<b>Hi</b> <color=red>there</color>")
+        text_test_renderer:SetRichText(true)
+        assert(text_test_renderer:GetRichText())
+        assert(text_test_renderer:GetPlainText() == "Hi there", text_test_renderer:GetPlainText())
         text_test_go = nil
         text_test_renderer = nil
     )");

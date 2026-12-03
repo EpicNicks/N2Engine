@@ -354,6 +354,9 @@ namespace N2Engine::Scripting::Bindings
             "GetLineSpacing", Forward<TextRendererRef, &Rendering::TextRenderer::GetLineSpacing>(),
             "SetLetterSpacing", Forward<TextRendererRef, &Rendering::TextRenderer::SetLetterSpacing>(),
             "GetLetterSpacing", Forward<TextRendererRef, &Rendering::TextRenderer::GetLetterSpacing>(),
+            "SetRichText", Forward<TextRendererRef, &Rendering::TextRenderer::SetRichText>(),
+            "GetRichText", Forward<TextRendererRef, &Rendering::TextRenderer::GetRichText>(),
+            "GetPlainText", Forward<TextRendererRef, &Rendering::TextRenderer::GetPlainText>(),
             // Effects (Text::TextEffects), lengths in ems
             "SetOutline", [](const TextRendererRef &c, const float width, const Common::Color &color)
             {

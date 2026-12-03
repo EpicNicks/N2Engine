@@ -333,7 +333,21 @@ namespace N2Engine::Network
                 JoinMessage join;
                 join.payloadBytes = static_cast<std::uint8_t>(options_.layout.PayloadBytes());
                 join.layoutHash = options_.layout.Hash();
-                SendReliable(options_.spectate ? EncodeSpectate(join) : Encode(join));
+                if (options_.statePlugins)
+                {
+                    // Asked now, not at construction: a host may set its RollbackWorld's list after building the runtime
+                    join.statePlugins = options_.statePlugins();
+                    std::ranges::sort(join.statePlugins, {}, &PluginVersion::name);
+                }
+                const std::vector<std::uint8_t> bytes = options_.spectate ? EncodeSpectate(join) : Encode(join);
+                if (bytes.empty())
+                {
+                    Fail(std::format("its plugins with state callbacks cannot be listed in the {} (more than {}, a name "
+                                     "twice, or a name or version a plugin may not have)",
+                                     options_.spectate ? "spectate" : "join", kMaxHandshakePlugins));
+                    break;
+                }
+                SendReliable(bytes);
             }
             break;
         case N2Net::TransportEventType::PeerDisconnected:
@@ -400,10 +414,15 @@ namespace N2Engine::Network
             }
             break;
         case static_cast<std::uint8_t>(RelayMessage::Refuse):
-            if (const auto reason = DecodeRefuse(message))
+            if (const auto refuse = DecodeRefuseMessage(message))
             {
-                refusal_ = *reason;
-                error_ = std::format("the relay refused the join ({})", ToString(*reason));
+                refusal_ = refuse->reason;
+                refusedPlugin_ = refuse->plugin;
+                error_ = std::format("the relay refused the join ({})", ToString(refuse->reason));
+                if (refuse->plugin)
+                {
+                    error_ += ": " + Describe(*refuse->plugin) + ". " + FixSteps(*refuse->plugin);
+                }
                 state_ = LockstepState::Refused;
                 Notify(LockstepEvent::Type::Refused, 0, 0, error_);
             }

@@ -113,6 +113,12 @@ namespace N2Engine::UI
         /// nothing in a build with it.
         static void WarnIfNotInBuild(std::string_view who);
 
+        /// The screen's pixels per inch (of the viewport's pixels), which a CanvasScaler in ConstantPhysicalSize mode turns
+        /// into a scale. Not read from any platform yet: a game or host sets it, and 0 (the default, also what a value that
+        /// is not a positive finite number becomes) means unknown, so each scaler uses its own fallbackScreenDpi.
+        static void SetScreenDpi(float dpi);
+        [[nodiscard]] static float GetScreenDpi();
+
         /// Lays out every screen-space overlay canvas in the scene for the viewport and returns its graphics in
         /// draw order. Empty for an empty viewport. World-space canvases are skipped.
         [[nodiscard]] static std::vector<UIDrawItem> CollectGraphics(const Scene &scene, const Vector2i &viewport);

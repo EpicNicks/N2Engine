@@ -1608,6 +1608,19 @@ function TextRenderer:SetLetterSpacing(spacing) end
 ---@return number
 function TextRenderer:GetLetterSpacing() end
 
+---Reads tags in the text (default off): <b>, <i>, <color=#RRGGBB|#RRGGBBAA|#RGB|name>, <size=0.5> (world units) or
+---<size=150%>, each closed by </name>, and <noparse>. Anything else, a bad value or an unmatched closing tag is shown
+---as written; an unclosed tag lasts to the end
+---@param richText boolean
+function TextRenderer:SetRichText(richText) end
+
+---@return boolean
+function TextRenderer:GetRichText() end
+
+---The characters that show: the text without its tags when rich text is on
+---@return string
+function TextRenderer:GetPlainText() end
+
 ---An outline around the glyphs, drawn under them. Lengths are in ems; effects are limited to 90% of the
 ---font's SDF spread (1/6 em for the default font: about 0.15 em), with one warning when reduced.
 ---@param width number outline width in ems; 0 (the default) turns it off
@@ -1874,9 +1887,9 @@ function Canvas:SetSize(size) end
 ---@class CanvasScaler : Component
 CanvasScaler = {}
 
----@return "ConstantPixelSize"|"ScaleWithScreenSize"
+---@return "ConstantPixelSize"|"ConstantPhysicalSize"|"ScaleWithScreenSize"
 function CanvasScaler:GetUIScaleMode() end
----@param mode "ConstantPixelSize"|"ScaleWithScreenSize" an unknown name raises an error
+---@param mode "ConstantPixelSize"|"ConstantPhysicalSize"|"ScaleWithScreenSize" an unknown name raises an error
 function CanvasScaler:SetUIScaleMode(mode) end
 ---@return number
 function CanvasScaler:GetScaleFactor() end
@@ -1894,6 +1907,14 @@ function CanvasScaler:SetScreenMatchMode(mode) end
 function CanvasScaler:GetMatchWidthOrHeight() end
 ---@param match number 0 follows the width, 1 the height
 function CanvasScaler:SetMatchWidthOrHeight(match) end
+---@return "Centimeters"|"Millimeters"|"Inches"|"Points"|"Picas"
+function CanvasScaler:GetPhysicalUnit() end
+---@param unit "Centimeters"|"Millimeters"|"Inches"|"Points"|"Picas" the length of a canvas unit with ConstantPhysicalSize (Points by default); an unknown name raises an error
+function CanvasScaler:SetPhysicalUnit(unit) end
+---@return number
+function CanvasScaler:GetFallbackScreenDpi() end
+---@param dpi number the pixels per inch ConstantPhysicalSize assumes when the screen's is unknown (96 by default)
+function CanvasScaler:SetFallbackScreenDpi(dpi) end
 ---The scale the last layout used (1 before any)
 ---@return number
 function CanvasScaler:GetAppliedScale() end
@@ -2467,6 +2488,14 @@ function ContentSizeFitter:SetVerticalFit(mode) end
 ---@class UI
 UI = {}
 
+---Sets the screen's pixels per inch, which a CanvasScaler in ConstantPhysicalSize mode uses. The engine reads none from
+---the platform; 0 or anything that is not a positive number means unknown (each scaler then uses its fallback DPI).
+---@param dpi number
+function UI.SetScreenDpi(dpi) end
+---The DPI set by UI.SetScreenDpi, 0 when unknown
+---@return number
+function UI.GetScreenDpi() end
+
 ---A new root GameObject on the UI layer with a Canvas (add it to the scene with AddRootGameObject). With mode
 ---"WorldSpace" it also gets a transform scaled to 0.01 and a 100 x 100 RectTransform (1 x 1 world units).
 ---An unknown mode raises an error.
@@ -2540,6 +2569,11 @@ function UI.WasCancelPressed() end
 function UI.SetNavigationEnabled(enabled) end
 ---@return boolean
 function UI.IsNavigationEnabled() end
+---While something is selected, makes action maps read the keys and gamepad inputs navigation uses (arrows, Tab, Enter, Space, Escape, d-pad, left stick, South, East) as not pressed. Off by default. Input.GetKey and the mouse still see them.
+---@param consume boolean
+function UI.SetConsumeNavigationInput(consume) end
+---@return boolean
+function UI.IsConsumingNavigationInput() end
 
 ---@class Scene
 ---@field sceneName string The name of this scene
