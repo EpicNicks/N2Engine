@@ -1170,7 +1170,9 @@ namespace N2Engine::Scripting::Bindings
             "WasSubmitPressed", []() { return Navigator().WasSubmitPressed(); },
             "WasCancelPressed", []() { return Navigator().WasCancelPressed(); },
             "SetNavigationEnabled", [](const bool enabled) { Navigator().SetEnabled(enabled); },
-            "IsNavigationEnabled", []() { return Navigator().IsEnabled(); }
+            "IsNavigationEnabled", []() { return Navigator().IsEnabled(); },
+            "SetConsumeNavigationInput", [](const bool consume) { Navigator().SetConsumeInput(consume); },
+            "IsConsumingNavigationInput", []() { return Navigator().IsConsumingInput(); }
         );
     }
 }
