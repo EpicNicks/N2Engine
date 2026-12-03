@@ -1874,9 +1874,9 @@ function Canvas:SetSize(size) end
 ---@class CanvasScaler : Component
 CanvasScaler = {}
 
----@return "ConstantPixelSize"|"ScaleWithScreenSize"
+---@return "ConstantPixelSize"|"ConstantPhysicalSize"|"ScaleWithScreenSize"
 function CanvasScaler:GetUIScaleMode() end
----@param mode "ConstantPixelSize"|"ScaleWithScreenSize" an unknown name raises an error
+---@param mode "ConstantPixelSize"|"ConstantPhysicalSize"|"ScaleWithScreenSize" an unknown name raises an error
 function CanvasScaler:SetUIScaleMode(mode) end
 ---@return number
 function CanvasScaler:GetScaleFactor() end
@@ -1894,6 +1894,14 @@ function CanvasScaler:SetScreenMatchMode(mode) end
 function CanvasScaler:GetMatchWidthOrHeight() end
 ---@param match number 0 follows the width, 1 the height
 function CanvasScaler:SetMatchWidthOrHeight(match) end
+---@return "Centimeters"|"Millimeters"|"Inches"|"Points"|"Picas"
+function CanvasScaler:GetPhysicalUnit() end
+---@param unit "Centimeters"|"Millimeters"|"Inches"|"Points"|"Picas" the length of a canvas unit with ConstantPhysicalSize (Points by default); an unknown name raises an error
+function CanvasScaler:SetPhysicalUnit(unit) end
+---@return number
+function CanvasScaler:GetFallbackScreenDpi() end
+---@param dpi number the pixels per inch ConstantPhysicalSize assumes when the screen's is unknown (96 by default)
+function CanvasScaler:SetFallbackScreenDpi(dpi) end
 ---The scale the last layout used (1 before any)
 ---@return number
 function CanvasScaler:GetAppliedScale() end
@@ -2466,6 +2474,14 @@ function ContentSizeFitter:SetVerticalFit(mode) end
 
 ---@class UI
 UI = {}
+
+---Sets the screen's pixels per inch, which a CanvasScaler in ConstantPhysicalSize mode uses. The engine reads none from
+---the platform; 0 or anything that is not a positive number means unknown (each scaler then uses its fallback DPI).
+---@param dpi number
+function UI.SetScreenDpi(dpi) end
+---The DPI set by UI.SetScreenDpi, 0 when unknown
+---@return number
+function UI.GetScreenDpi() end
 
 ---A new root GameObject on the UI layer with a Canvas (add it to the scene with AddRootGameObject). With mode
 ---"WorldSpace" it also gets a transform scaled to 0.01 and a 100 x 100 RectTransform (1 x 1 world units).
