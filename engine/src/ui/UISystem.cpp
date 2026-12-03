@@ -274,6 +274,9 @@ namespace N2Engine::UI
         /// Set by the one warning of a build without the UI module, so the scene is not searched for canvases again
         bool g_leftOutWarned = false;
 #endif
+
+        /// UISystem::SetScreenDpi's value (0: unknown)
+        float g_screenDpi = 0.0f;
     }
 
     // The UI module (N2ENGINE_USE_UI, defined on this file, Image.cpp and UIText.cpp only by engine/CMakeLists.txt). Without
@@ -347,6 +350,16 @@ namespace N2Engine::UI
 #endif
     }
 
+    void UISystem::SetScreenDpi(const float dpi)
+    {
+        g_screenDpi = std::isfinite(dpi) && dpi > 0.0f ? dpi : 0.0f;
+    }
+
+    float UISystem::GetScreenDpi()
+    {
+        return g_screenDpi;
+    }
+
     std::vector<UIDrawItem> UISystem::CollectGraphics(const Scene &scene, const Vector2i &viewport)
     {
 #ifndef N2ENGINE_UI_ENABLED
@@ -379,7 +392,7 @@ namespace N2Engine::UI
             float scale = 1.0f;
             if (CanvasScaler *scaler = canvas.gameObject->GetComponent<CanvasScaler>(); scaler && scaler->IsActive())
             {
-                scale = scaler->ComputeScale(viewport);
+                scale = scaler->ComputeScale(viewport, g_screenDpi);
                 scaler->SetAppliedScale(scale);
             }
             const Rect canvasRect{0.0f, 0.0f, static_cast<float>(viewport[0]) / scale,

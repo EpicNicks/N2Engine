@@ -216,11 +216,13 @@ rect     = (pivotPos - pivot * size, size)
 <table>
 <thead><tr><th>Field</th><th>Meaning</th><th>Default</th></tr></thead>
 <tbody>
-<tr><td><code>uiScaleMode</code></td><td><code>ScaleWithScreenSize</code>, or <code>ConstantPixelSize</code> (<em>s</em> = <code>scaleFactor</code>)</td><td><code>ScaleWithScreenSize</code></td></tr>
+<tr><td><code>uiScaleMode</code></td><td><code>ScaleWithScreenSize</code>, <code>ConstantPixelSize</code> (<em>s</em> = <code>scaleFactor</code>) or <code>ConstantPhysicalSize</code> (see <a href="#scaler-physical">below</a>)</td><td><code>ScaleWithScreenSize</code></td></tr>
 <tr><td><code>referenceResolution</code></td><td>The size the UI is laid out for</td><td>(800, 600)</td></tr>
 <tr><td><code>screenMatchMode</code></td><td>With <em>w</em> = viewport width / reference width and <em>h</em> likewise: <code>MatchWidthOrHeight</code> gives 2^lerp(log2 <em>w</em>, log2 <em>h</em>, <code>matchWidthOrHeight</code>) (Unity's); <code>Expand</code> gives min(<em>w</em>, <em>h</em>), so the canvas is never smaller than the reference; <code>Shrink</code> gives max(<em>w</em>, <em>h</em>), so it is never larger</td><td><code>MatchWidthOrHeight</code></td></tr>
 <tr><td><code>matchWidthOrHeight</code></td><td>0 follows the width, 1 the height (clamped to 0..1)</td><td>0</td></tr>
 <tr><td><code>scaleFactor</code></td><td>Pixels per canvas unit with <code>ConstantPixelSize</code></td><td>1</td></tr>
+<tr><td><code>physicalUnit</code></td><td>The length of a canvas unit with <code>ConstantPhysicalSize</code>: <code>Centimeters</code>, <code>Millimeters</code>, <code>Inches</code>, <code>Points</code> (1/72 inch) or <code>Picas</code> (1/6 inch)</td><td><code>Points</code></td></tr>
+<tr><td><code>fallbackScreenDpi</code></td><td>The pixels per inch <code>ConstantPhysicalSize</code> assumes when the screen's is unknown</td><td>96</td></tr>
 </tbody>
 </table>
 </div>
@@ -228,10 +230,16 @@ rect     = (pivotPos - pivot * size, size)
 <li><strong>Which space is which.</strong> <code>GetRect()</code> of every element is in canvas units. The pointer, <code>UISystem::HitTest</code> and <code>UIDrawItem::clip</code> stay in window coordinates, and each element's <a href="#rotation">transform</a> (<code>GetLocalToCanvas</code>, <code>LocalToCanvas</code>, <code>CanvasToLocal</code>) carries the scale between them. A <code>Slider</code>, a <code>ScrollView</code> and a <code>RectMask</code> work as before. A <code>ScrollView</code>'s drag threshold stays in window pixels.</li>
 <li><strong>Text</strong> is drawn from its distance field, so it stays sharp at any scale; its font size and effects are in canvas units.</li>
 <li>A reference resolution, scale factor or result that is not a positive finite number gives a scale of 1. A disabled scaler scales nothing. It is ignored on a world-space canvas, whose object's scale already is the size of a unit, and on any object without the root canvas.</li>
-<li>Not done: Unity's <code>ConstantPhysicalSize</code> mode (no screen DPI is read).</li>
 </ul>
-<p>From Lua, add it with <code>canvas:AddComponent("CanvasScaler")</code>: <code>SetReferenceResolution</code>, <code>SetUIScaleMode</code>, <code>SetScreenMatchMode</code>, <code>SetMatchWidthOrHeight</code>, <code>SetScaleFactor</code>, the getters and <code>GetAppliedScale()</code> (the last layout's).</p>
-<p class="src">Source: <code>engine/include/engine/ui/CanvasScaler.hpp</code>; <code>engine/src/ui/CanvasScaler.cpp</code> &mdash; <code>ComputeScale</code>; <code>engine/src/ui/UISystem.cpp</code> &mdash; <code>CollectGraphics</code>; tests: <code>CanvasScalerTest.*</code> (<code>tests/engine/ui/CanvasScalerTests.cpp</code>), <code>LuaUITest.ScalesACanvasForTheWindow</code></p>
+<h3 id="scaler-physical">Constant physical size <span class="badge">issue #478</span></h3>
+<p>With <code>ConstantPhysicalSize</code> (Unity's) a canvas unit is a length on the screen, so a 40-unit button is the same size on a phone and a monitor. <em>s</em> = <em>dpi</em> / (units of <code>physicalUnit</code> per inch: 2.54 for <code>Centimeters</code>, 25.4 for <code>Millimeters</code>, 1 for <code>Inches</code>, 72 for <code>Points</code>, 6 for <code>Picas</code>). <em>dpi</em> is in the viewport's pixels per inch.</p>
+<ul>
+<li><strong>Where the DPI comes from.</strong> <code>UISystem::SetScreenDpi(dpi)</code> (Lua <code>UI.SetScreenDpi(dpi)</code>; read back with <code>GetScreenDpi</code>), which is process-wide and shared by every scaler. <strong>No platform host reports a DPI yet</strong>: the engine reads none from the window system (<code>IPlatformHost::ContentScale</code> is a window-to-pixel ratio, not a DPI), so until a game or host sets it the DPI is unknown.</li>
+<li><strong>Fallback.</strong> When the DPI is unknown (0, the default, or anything not a positive finite number), each scaler uses its own <code>fallbackScreenDpi</code> (96, the desktop convention); if that is not a positive finite number either, 96. So with the defaults a <code>Points</code> unit is 96/72 = 1.333 pixels, the same on every platform.</li>
+<li>The scale still falls back to 1 for an empty viewport or a result that is not a positive finite number.</li>
+</ul>
+<p>From Lua, add it with <code>canvas:AddComponent("CanvasScaler")</code>: <code>SetReferenceResolution</code>, <code>SetUIScaleMode</code>, <code>SetScreenMatchMode</code>, <code>SetMatchWidthOrHeight</code>, <code>SetScaleFactor</code>, <code>SetPhysicalUnit</code>, <code>SetFallbackScreenDpi</code>, the getters and <code>GetAppliedScale()</code> (the last layout's); <code>SetUIScaleMode</code> takes <code>"ConstantPhysicalSize"</code> too, and unknown mode or unit names raise an error.</p>
+<p class="src">Source: <code>engine/include/engine/ui/CanvasScaler.hpp</code>; <code>engine/src/ui/CanvasScaler.cpp</code> &mdash; <code>ComputeScale</code>; <code>engine/src/ui/UISystem.cpp</code> &mdash; <code>CollectGraphics</code>; tests: <code>CanvasScalerTest.*</code> (<code>tests/engine/ui/CanvasScalerTests.cpp</code>), <code>CanvasScalerTest.PhysicalSize*</code>, <code>LuaUITest.ScalesACanvasForTheWindow</code></p>
 
 <h2 id="order">Canvases and draw order <span class="badge">PR #50</span></h2>
 <p><code>UISystem::CollectGraphics(scene, viewport)</code> lays out the scene's screen-space overlay UI and returns its graphics in draw order. The UI pass and the overlay hit test both use it. World-space canvases <span class="badge">PR #67</span> are left out of it: each one is laid out on its own (<code>CollectWorldCanvasGraphics</code>) and draws in the scene's Transparent queue (<a href="#world">below</a>).</p>

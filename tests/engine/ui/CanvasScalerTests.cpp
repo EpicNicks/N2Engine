@@ -84,6 +84,69 @@ TEST(CanvasScalerTest, EachModeGivesItsScale)
     EXPECT_FLOAT_EQ(scaler->ComputeScale(wide), 1.5f);
 }
 
+TEST(CanvasScalerTest, PhysicalSizeIsTheScreenDpiOverTheUnitsPerInch)
+{
+    const auto object = UISystem::CreateCanvas("Canvas");
+    auto *scaler = object->AddComponent<CanvasScaler>();
+    scaler->SetUIScaleMode(CanvasScaleMode::ConstantPhysicalSize);
+    const Vector2i viewport{1600, 900};
+
+    // Points by default: a unit is 1/72 inch
+    EXPECT_EQ(scaler->GetPhysicalUnit(), PhysicalUnit::Points);
+    EXPECT_NEAR(scaler->ComputeScale(viewport, 144.0f), 2.0f, Tolerance);
+    scaler->SetPhysicalUnit(PhysicalUnit::Inches);
+    EXPECT_NEAR(scaler->ComputeScale(viewport, 144.0f), 144.0f, Tolerance);
+    scaler->SetPhysicalUnit(PhysicalUnit::Centimeters);
+    EXPECT_NEAR(scaler->ComputeScale(viewport, 254.0f), 100.0f, Tolerance);
+    scaler->SetPhysicalUnit(PhysicalUnit::Millimeters);
+    EXPECT_NEAR(scaler->ComputeScale(viewport, 254.0f), 10.0f, Tolerance);
+    scaler->SetPhysicalUnit(PhysicalUnit::Picas);
+    EXPECT_NEAR(scaler->ComputeScale(viewport, 96.0f), 16.0f, Tolerance);
+}
+
+TEST(CanvasScalerTest, PhysicalSizeFallsBackWhenTheScreenDpiIsUnknown)
+{
+    const auto object = UISystem::CreateCanvas("Canvas");
+    auto *scaler = object->AddComponent<CanvasScaler>();
+    scaler->SetUIScaleMode(CanvasScaleMode::ConstantPhysicalSize);
+    scaler->SetPhysicalUnit(PhysicalUnit::Inches);
+    const Vector2i viewport{1600, 900};
+
+    EXPECT_FLOAT_EQ(scaler->GetFallbackScreenDpi(), 96.0f);
+    EXPECT_FLOAT_EQ(scaler->ComputeScale(viewport), 96.0f) << "no DPI given: the fallback, 96";
+    EXPECT_FLOAT_EQ(scaler->ComputeScale(viewport, std::numeric_limits<float>::quiet_NaN()), 96.0f);
+    EXPECT_FLOAT_EQ(scaler->ComputeScale(viewport, -5.0f), 96.0f);
+    scaler->SetFallbackScreenDpi(110.0f);
+    EXPECT_FLOAT_EQ(scaler->ComputeScale(viewport), 110.0f);
+    EXPECT_FLOAT_EQ(scaler->ComputeScale(viewport, 200.0f), 200.0f) << "a known DPI wins over the fallback";
+    scaler->SetFallbackScreenDpi(0.0f);
+    EXPECT_FLOAT_EQ(scaler->ComputeScale(viewport), 96.0f) << "a bad fallback is 96";
+    EXPECT_FLOAT_EQ(scaler->ComputeScale(Vector2i{0, 900}, 200.0f), 1.0f) << "an empty viewport";
+}
+
+TEST(CanvasScalerTest, PhysicalSizeUsesTheSystemsScreenDpiInTheLayout)
+{
+    const auto scene = Scene::Create("PhysicalScaler");
+    const auto canvas = UISystem::CreateCanvas("Canvas");
+    scene->AddRootGameObject(canvas);
+    auto *scaler = canvas->AddComponent<CanvasScaler>();
+    scaler->SetUIScaleMode(CanvasScaleMode::ConstantPhysicalSize);
+    scaler->SetPhysicalUnit(PhysicalUnit::Points);
+
+    UISystem::SetScreenDpi(0.0f);
+    static_cast<void>(UISystem::CollectGraphics(*scene, Vector2i{960, 720}));
+    EXPECT_FLOAT_EQ(scaler->GetAppliedScale(), 96.0f / 72.0f) << "unknown: the fallback";
+
+    UISystem::SetScreenDpi(144.0f);
+    EXPECT_FLOAT_EQ(UISystem::GetScreenDpi(), 144.0f);
+    static_cast<void>(UISystem::CollectGraphics(*scene, Vector2i{960, 720}));
+    EXPECT_FLOAT_EQ(scaler->GetAppliedScale(), 2.0f);
+
+    UISystem::SetScreenDpi(-3.0f);
+    EXPECT_FLOAT_EQ(UISystem::GetScreenDpi(), 0.0f) << "not a positive number: unknown";
+    UISystem::SetScreenDpi(0.0f);
+}
+
 TEST(CanvasScalerTest, BadValuesScaleNothing)
 {
     const auto object = UISystem::CreateCanvas("Canvas");
@@ -218,6 +281,8 @@ TEST(CanvasScalerTest, ItIsSaved)
     scaler->SetReferenceResolution(Vector2{1920.0f, 1080.0f});
     scaler->SetScreenMatchMode(ScreenMatchMode::Shrink);
     scaler->SetMatchWidthOrHeight(0.25f);
+    scaler->SetPhysicalUnit(PhysicalUnit::Picas);
+    scaler->SetFallbackScreenDpi(110.0f);
     const nlohmann::json saved = scaler->Serialize();
 
     const auto other = UISystem::CreateCanvas("Other");
@@ -228,4 +293,6 @@ TEST(CanvasScalerTest, ItIsSaved)
     EXPECT_FLOAT_EQ(loaded->GetReferenceResolution().x, 1920.0f);
     EXPECT_EQ(loaded->GetScreenMatchMode(), ScreenMatchMode::Shrink);
     EXPECT_FLOAT_EQ(loaded->GetMatchWidthOrHeight(), 0.25f);
+    EXPECT_EQ(loaded->GetPhysicalUnit(), PhysicalUnit::Picas);
+    EXPECT_FLOAT_EQ(loaded->GetFallbackScreenDpi(), 110.0f);
 }
