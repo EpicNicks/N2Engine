@@ -693,6 +693,13 @@ TEST(LockstepProtocolTest, ThePluginListAndThePluginRefusalRoundTripAndRefuseWha
               "the stateful plugin 'c' is version \"1\" in the session and not loaded with state callbacks on the joining "
               "peer");
 
+    // The steps name the plugin and the versions to change between, whichever side lacks it
+    EXPECT_NE(FixSteps(PluginMismatch{"c", "1", "2"}).find("change plugin 'c' on this peer from version \"2\" to the session's \"1\""),
+              std::string::npos);
+    EXPECT_NE(FixSteps(PluginMismatch{"c", "1", std::nullopt}).find("install plugin 'c' version \"1\""), std::string::npos);
+    EXPECT_NE(FixSteps(PluginMismatch{"c", std::nullopt, "2"}).find("remove plugin 'c'"), std::string::npos);
+    EXPECT_NE(FixSteps(PluginMismatch{"c", "1", "2"}).find("restart this peer and join again"), std::string::npos);
+
     // The refusal carries the plugin; an empty version is not a missing plugin
     for (const PluginMismatch &plugin :
          {PluginMismatch{"beta", "2", "3"}, PluginMismatch{"beta", std::nullopt, ""}, PluginMismatch{"b", "", std::nullopt}})

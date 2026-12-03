@@ -214,6 +214,32 @@ namespace N2Engine::Network
                            side(mismatch.sessionVersion), side(mismatch.joinerVersion));
     }
 
+    std::string FixSteps(const PluginMismatch &mismatch)
+    {
+        std::string steps;
+        if (!mismatch.joinerVersion)
+        {
+            steps = std::format("install plugin '{}' version \"{}\" on this peer (list it in the project's plugins "
+                                "and check that it loads and registers state callbacks)",
+                                mismatch.name, mismatch.sessionVersion.value_or(""));
+        }
+        else if (!mismatch.sessionVersion)
+        {
+            steps = std::format("remove plugin '{}' from this peer (or build it without state callbacks), or have the "
+                                "players run it too",
+                                mismatch.name);
+        }
+        else
+        {
+            steps = std::format("change plugin '{}' on this peer from version \"{}\" to the session's \"{}\" (the "
+                                "version its library reports)",
+                                mismatch.name, *mismatch.joinerVersion, *mismatch.sessionVersion);
+        }
+        return std::format("To fix: {}, then restart this peer and join again. Every peer of a session must run the same "
+                           "plugins with state callbacks, at the same versions.",
+                           steps);
+    }
+
     std::vector<PluginVersion> ToPluginVersions(const std::span<const Plugins::Plugin *const> plugins)
     {
         std::vector<PluginVersion> out;
