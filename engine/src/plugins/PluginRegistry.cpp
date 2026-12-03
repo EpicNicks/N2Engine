@@ -13,7 +13,7 @@
 #include "engine/plugins/PluginComponent.hpp"
 #include "engine/serialization/ComponentRegistry.hpp"
 
-#if defined(N2ENGINE_PLATFORM_WEB) || defined(N2ENGINE_PLATFORM_IOS)
+#if defined(N2ENGINE_PLATFORM_WEB) || defined(N2ENGINE_PLATFORM_IOS) || defined(N2ENGINE_NO_PLUGIN_LIBRARIES)
 #define N2_PLUGIN_LIBRARIES 0
 #else
 #define N2_PLUGIN_LIBRARIES 1
