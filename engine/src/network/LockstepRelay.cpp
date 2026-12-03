@@ -96,20 +96,52 @@ namespace N2Engine::Network
         return false;
     }
 
-    void LockstepRelay::RefusePeer(Peer &peer, const RefuseReason reason, const std::string &why)
+    void LockstepRelay::RefusePeer(Peer &peer, const RefuseReason reason, const std::string &why,
+                                   const std::optional<PluginMismatch> &plugin)
     {
         if (peer.leaving)
         {
             return;
         }
         ++stats_.refused;
-        (void)Send(peer, EncodeRefuse(reason));
+        (void)Send(peer, Encode(RefuseMessage{reason, plugin}));
         Notify(RelayEvent::Type::Refused, 0, 0, why);
         // Stays connected a moment to receive it, then goes
         peer.leaveText = why;
         peer.leaveReason = DropReason::Left;
         peer.leaving = true;
         peer.lingerUntil = now_ + kRefuseLingerMicros;
+    }
+
+    bool LockstepRelay::RefuseOtherPlugins(Peer &peer, const std::vector<PluginVersion> &plugins)
+    {
+        if (!sessionPlugins_)
+        {
+            return false;
+        }
+        const auto mismatch = FindPluginMismatch(*sessionPlugins_, plugins);
+        if (!mismatch)
+        {
+            return false;
+        }
+        ++stats_.pluginMismatches;
+        RefusePeer(peer, RefuseReason::PluginMismatch,
+                   std::format("its plugins with state callbacks are not the session's: {}. {}", Describe(*mismatch),
+                               FixSteps(*mismatch)),
+                   mismatch);
+        return true;
+    }
+
+    void LockstepRelay::RefuseSpectatorsWithOtherPlugins()
+    {
+        for (auto &entry : peers_)
+        {
+            Peer &peer = entry.second;
+            if (peer.spectator && !peer.leaving)
+            {
+                (void)RefuseOtherPlugins(peer, peer.plugins);
+            }
+        }
     }
 
     std::uint32_t LockstepRelay::ConfirmedTick() const noexcept
@@ -370,6 +402,11 @@ namespace N2Engine::Network
             refuse(RefuseReason::LayoutMismatch, "its input layout is not the session's");
             return;
         }
+        // The session's plugins are the first player's (the relay itself may load none: N2Server's does not)
+        if (RefuseOtherPlugins(peer, join->statePlugins))
+        {
+            return;
+        }
         std::uint32_t slot = 0;
         while (slot < options_.slotCount && slotTaken_[slot])
         {
@@ -385,6 +422,7 @@ namespace N2Engine::Network
         peer.slot = slot;
         peer.identity = options_.identify ? options_.identify(peer.id) : std::nullopt;
         slotUser_[slot] = peer.identity ? std::optional<std::string>(peer.identity->user) : std::nullopt;
+        peer.plugins = join->statePlugins;
         ++stats_.joined;
 
         WelcomeMessage welcome;
@@ -399,6 +437,12 @@ namespace N2Engine::Network
         welcome.neutral = layout_.NeutralPayload();
         (void)Send(peer, Encode(welcome));
         Notify(RelayEvent::Type::Joined, slot, 0, "");
+        if (!sessionPlugins_)
+        {
+            // The first player seated sets them: a spectator that came before it is checked now
+            sessionPlugins_ = peer.plugins;
+            RefuseSpectatorsWithOtherPlugins();
+        }
 
         if (JoinedCount() == options_.slotCount)
         {
@@ -430,6 +474,11 @@ namespace N2Engine::Network
             RefusePeer(peer, RefuseReason::LayoutMismatch, "its input layout is not the session's");
             return;
         }
+        // Before any snapshot is asked for. With no player seated yet, it is checked when the first one is.
+        if (RefuseOtherPlugins(peer, spectate->statePlugins))
+        {
+            return;
+        }
         if (SpectatorCount() >= options_.maxSpectators)
         {
             RefusePeer(peer, RefuseReason::SessionFull, "every spectator place is taken");
@@ -437,6 +486,7 @@ namespace N2Engine::Network
         }
         peer.spectator = true;
         peer.identity = options_.identify ? options_.identify(peer.id) : std::nullopt;
+        peer.plugins = spectate->statePlugins;
         ++stats_.spectatorsJoined;
 
         WelcomeMessage welcome;
@@ -1111,6 +1161,7 @@ namespace N2Engine::Network
         dropTick_ = {};
         dropAt_ = {};
         slotUser_ = {};
+        sessionPlugins_.reset();
         roots_ = {};
         rootOrder_ = 0;
         forwardCount_ = 0;
@@ -1342,6 +1393,11 @@ namespace N2Engine::Network
             peers_.erase(found);
         }
 
+        if (state_ == RelayState::Lobby && JoinedCount() == 0)
+        {
+            // Every player left the lobby: the next one to be seated sets the session's plugins
+            sessionPlugins_.reset();
+        }
         if (state_ == RelayState::Running)
         {
             bool alive = false;

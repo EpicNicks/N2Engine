@@ -12,6 +12,11 @@
 #include "engine/network/n2net/Connection.hpp"
 #include "engine/network/n2net/Transport.hpp"
 
+namespace N2Engine::Plugins
+{
+    struct Plugin;
+}
+
 namespace N2Engine::Network
 {
     /**
@@ -31,7 +36,9 @@ namespace N2Engine::Network
      *     0x42 DropSlot  u8 slot, u32 fromTick, u8 reason: every peer applies it, so every peer synthesises that slot's
      *                    input from that tick on
      *     0x43 Stop      u8 reason, u32 tick, u8 slotA, u8 slotB, u64 rootA, u64 rootB: the session is over
-     *     0x44 Refuse    u8 reason: the join was refused
+     *     0x44 Refuse    u8 reason: the join was refused. A PluginMismatch (version 4) goes on with the plugin: u8 name
+     *                    length, name, then the session's version and the joiner's, each a u8 length (0xFF: that side
+     *                    has no such plugin with state callbacks) and its bytes
      *     0x45 From      u8 sender slot, then a bisect request or reply of that slot
      *     0x46 SnapshotRequest  u32 request id: send the relay a serialised snapshot of a confirmed tick (version 2)
      *     0x47 SnapshotPart     the body of a SnapshotData, to the spectator it was asked for (version 2)
@@ -42,7 +49,9 @@ namespace N2Engine::Network
      *                    OTHER slots that are dropped now and from which tick (a spectator never got their DropSlot)
      *     0x4A PromotionRefused  u8 reason (a RefuseReason): the spectator stays a spectator (version 3)
      *   client to relay (0x60 to 0x7F), reliable
-     *     0x60 Join      u16 version, u8 payloadBytes, u64 layoutHash
+     *     0x60 Join      u16 version, u8 payloadBytes, u64 layoutHash, u8 plugin count (at most kMaxHandshakePlugins),
+     *                    then for each plugin with state callbacks, in ascending name order, a u8 name length, the name,
+     *                    a u8 version length and the version (version 4)
      *     0x61 To        u8 target slot, then a bisect request or reply for that slot
      *     0x62 Pause     u8 paused (1 or 0): the page is hidden (a browser tab in the background), so a stall is not a drop yet
      *     0x63 Spectate  the body of a Join: join as a spectator, late or not (version 2). The Welcome's slot is
@@ -57,15 +66,28 @@ namespace N2Engine::Network
      * protocol's kWireVersion: a lockstep session does not speak the world protocol at all. Version 2 (netcode C5/C6)
      * added the spectator and snapshot messages and the NoSnapshot refusal. Version 3 (the first C5 follow-up, player
      * join after the start) added spectator-to-player promotion: Promote, Promoted, PromotionRefused, SlotRejoin and the
-     * NotAllowed and NotReady reasons. A client of another version is refused at its Join or Spectate.
+     * NotAllowed and NotReady reasons. Version 4 (issue #508) put the list of plugins with state callbacks (name and
+     * version) into the Join and Spectate, and added the PluginMismatch refusal, which names the plugin and both versions.
+     * A client of another version is refused at its Join or Spectate.
      */
-    inline constexpr std::uint16_t kLockstepWireVersion = 3;
+    inline constexpr std::uint16_t kLockstepWireVersion = 4;
     /// The slot of a spectator's Welcome: it owns no slot and sends no input
     inline constexpr std::uint8_t kSpectatorSlot = 0xFF;
     /// The most snapshot bytes one SnapshotData or SnapshotPart carries (the message less its 17-byte head, with room)
     inline constexpr std::size_t kMaxSnapshotPartBytes = 3584;
-    /// The largest session message: a bisect reply (kMaxBisectReplySize, 2569) plus the envelope, with room
-    inline constexpr std::size_t kLockstepMaxMessageBytes = 4096;
+    /// The most plugins a Join or Spectate lists (PluginRegistry::MaxStatePlugins)
+    inline constexpr std::size_t kMaxHandshakePlugins = 64;
+    /// The longest plugin name and version a Join, Spectate or Refuse carries (PluginRegistry::MaxNameLength and
+    /// MaxVersionLength)
+    inline constexpr std::size_t kMaxHandshakePluginName = 64;
+    inline constexpr std::size_t kMaxHandshakePluginVersion = 64;
+    /// The largest Join or Spectate: 13 bytes and kMaxHandshakePlugins plugins of the longest name and version (8333)
+    inline constexpr std::size_t kMaxJoinBytes =
+        13 + kMaxHandshakePlugins * (2 + kMaxHandshakePluginName + kMaxHandshakePluginVersion);
+    /// The largest session message: a Join or Spectate of kMaxJoinBytes, with room (a bisect reply, kMaxBisectReplySize
+    /// 2569 plus the envelope, is smaller). It was 4096 before version 4.
+    inline constexpr std::size_t kLockstepMaxMessageBytes = 10240;
+    static_assert(kMaxJoinBytes <= kLockstepMaxMessageBytes);
     /// Slots the relay seats: the replay format's cap (a session is recorded as an n2replay file)
     inline constexpr std::uint32_t kMaxRelaySlots = 4;
 
@@ -111,6 +133,9 @@ namespace N2Engine::Network
         /// A promotion: not now (the spectator is not in step yet or too far behind, or no join tick could be placed);
         /// it may ask again
         NotReady = 8,
+        /// The client's plugins with state callbacks (names and versions) are not the session's, which are those of the
+        /// first player seated (version 4). The Refuse names the first plugin that differs and both versions.
+        PluginMismatch = 9,
     };
 
     enum class DropReason : std::uint8_t
@@ -141,12 +166,60 @@ namespace N2Engine::Network
     [[nodiscard]] std::string_view ToString(DropReason reason) noexcept;
     [[nodiscard]] std::string_view ToString(StopReason reason) noexcept;
 
+    /// A plugin with state callbacks, as a Join or Spectate lists it
+    struct PluginVersion
+    {
+        std::string name;
+        std::string version;
+        bool operator==(const PluginVersion &) const = default;
+    };
+
+    /// The first plugin, in name order, whose version differs between the session and a joining client; a side without
+    /// it (not loaded, or loaded without state callbacks) has nullopt
+    struct PluginMismatch
+    {
+        std::string name;
+        std::optional<std::string> sessionVersion;
+        std::optional<std::string> joinerVersion;
+        bool operator==(const PluginMismatch &) const = default;
+    };
+
     struct JoinMessage
     {
         std::uint16_t version = kLockstepWireVersion;
         std::uint8_t payloadBytes = 0;
         std::uint64_t layoutHash = 0;
+        /// The plugins with state callbacks the client's simulation covers (version 4): ascending by name, one per name,
+        /// at most kMaxHandshakePlugins, each name 1 to 64 letters, digits, '-' and '_', each version printable ASCII of
+        /// at most 64 characters
+        std::vector<PluginVersion> statePlugins;
     };
+
+    /// A Refuse: the reason, and for PluginMismatch (only) the plugin
+    struct RefuseMessage
+    {
+        RefuseReason reason = RefuseReason::None;
+        std::optional<PluginMismatch> plugin;
+    };
+
+    /// Whether `plugins` may go into a Join (JoinMessage::statePlugins says what that takes)
+    [[nodiscard]] bool IsHandshakePluginList(std::span<const PluginVersion> plugins) noexcept;
+
+    /// The first plugin, by name, that `session` and `joiner` (each ascending by name) do not have alike; nullopt when
+    /// they are equal
+    [[nodiscard]] std::optional<PluginMismatch> FindPluginMismatch(std::span<const PluginVersion> session,
+                                                                   std::span<const PluginVersion> joiner);
+
+    /// Those of `plugins` that have state callbacks (Plugins::StatefulPlugins: ordered by name, one per name, at most
+    /// kMaxHandshakePlugins), as a Join lists them. What RollbackRuntime sends for its RollbackWorld::StatePlugins.
+    [[nodiscard]] std::vector<PluginVersion> ToPluginVersions(std::span<const Plugins::Plugin *const> plugins);
+
+    /// One line naming the plugin and both versions, for a log or an error: the stateful plugin 'x' is version "2" in
+    /// the session and version "1" on the joining peer
+    [[nodiscard]] std::string Describe(const PluginMismatch &mismatch);
+
+    /// What the joining peer's player does about it: install, update or remove the plugin, then restart and join again
+    [[nodiscard]] std::string FixSteps(const PluginMismatch &mismatch);
 
     struct WelcomeMessage
     {
@@ -215,8 +288,9 @@ namespace N2Engine::Network
         std::span<const std::uint8_t> inner;
     };
 
+    /// Empty when the plugin list is not IsHandshakePluginList
     [[nodiscard]] std::vector<std::uint8_t> Encode(const JoinMessage &message);
-    /// A Spectate: the bytes of a Join under type 0x63
+    /// A Spectate: the bytes of a Join under type 0x63 (empty as Encode's)
     [[nodiscard]] std::vector<std::uint8_t> EncodeSpectate(const JoinMessage &message);
     [[nodiscard]] std::vector<std::uint8_t> EncodeSnapshotRequest(std::uint32_t requestId);
     /// `type` is SnapshotData or SnapshotPart. Empty when the data is empty, over kMaxSnapshotPartBytes, or reaches past
@@ -226,7 +300,11 @@ namespace N2Engine::Network
     [[nodiscard]] std::vector<std::uint8_t> Encode(const DropSlotMessage &message);
     [[nodiscard]] std::vector<std::uint8_t> Encode(const StopMessage &message);
     [[nodiscard]] std::vector<std::uint8_t> EncodeStart();
+    /// A Refuse of any reason but PluginMismatch (that one needs its plugin: Encode(RefuseMessage))
     [[nodiscard]] std::vector<std::uint8_t> EncodeRefuse(RefuseReason reason);
+    /// Empty when the reason is PluginMismatch without a plugin (or with a name that is not a plugin's, a version too
+    /// long, or neither side's version), or another reason with one
+    [[nodiscard]] std::vector<std::uint8_t> Encode(const RefuseMessage &message);
     [[nodiscard]] std::vector<std::uint8_t> EncodePause(bool paused);
     /// Promote: `slot` below kMaxRelaySlots, or kSpectatorSlot for any dropped slot
     [[nodiscard]] std::vector<std::uint8_t> EncodePromote(std::uint8_t slot);
@@ -241,8 +319,9 @@ namespace N2Engine::Network
     /// Each decoder takes the whole message, type byte included, and refuses a wrong type, a short or long message and a
     /// value out of range (slot at or over kMaxRelaySlots, payload over 32 bytes, an unknown reason). A Welcome's slot
     /// may also be kSpectatorSlot.
-    [[nodiscard]] std::optional<JoinMessage> DecodeJoin(std::span<const std::uint8_t> bytes) noexcept;
-    [[nodiscard]] std::optional<JoinMessage> DecodeSpectate(std::span<const std::uint8_t> bytes) noexcept;
+    /// The plugin list too must be IsHandshakePluginList
+    [[nodiscard]] std::optional<JoinMessage> DecodeJoin(std::span<const std::uint8_t> bytes);
+    [[nodiscard]] std::optional<JoinMessage> DecodeSpectate(std::span<const std::uint8_t> bytes);
     [[nodiscard]] std::optional<std::uint32_t> DecodeSnapshotRequest(std::span<const std::uint8_t> bytes) noexcept;
     /// `type` is SnapshotData or SnapshotPart: 1 to kMaxSnapshotPartBytes bytes of data, offset + size within totalBytes
     [[nodiscard]] std::optional<SnapshotPartMessage> DecodeSnapshotPart(RelayMessage type,
@@ -250,7 +329,10 @@ namespace N2Engine::Network
     [[nodiscard]] std::optional<WelcomeMessage> DecodeWelcome(std::span<const std::uint8_t> bytes);
     [[nodiscard]] std::optional<DropSlotMessage> DecodeDropSlot(std::span<const std::uint8_t> bytes) noexcept;
     [[nodiscard]] std::optional<StopMessage> DecodeStop(std::span<const std::uint8_t> bytes) noexcept;
-    [[nodiscard]] std::optional<RefuseReason> DecodeRefuse(std::span<const std::uint8_t> bytes) noexcept;
+    /// The reason of a Refuse (DecodeRefuseMessage)
+    [[nodiscard]] std::optional<RefuseReason> DecodeRefuse(std::span<const std::uint8_t> bytes);
+    /// A Refuse with its plugin: exactly what Encode(RefuseMessage) writes, nothing after it
+    [[nodiscard]] std::optional<RefuseMessage> DecodeRefuseMessage(std::span<const std::uint8_t> bytes);
     /// The paused flag of a Pause message
     [[nodiscard]] std::optional<bool> DecodePause(std::span<const std::uint8_t> bytes) noexcept;
     /// The slot a Promote asks for: below kMaxRelaySlots, or kSpectatorSlot

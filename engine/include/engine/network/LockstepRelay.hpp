@@ -148,6 +148,9 @@ namespace N2Engine::Network
         /// Spectators seated in a dropped slot (Promote)
         std::uint64_t promotions = 0;
         std::uint64_t promotionsRefused = 0;
+        /// Joins and spectates refused because their plugins with state callbacks were not the session's (also counted
+        /// in refused)
+        std::uint64_t pluginMismatches = 0;
     };
 
     /// What the relay tells its observer (a host that logs)
@@ -233,6 +236,13 @@ namespace N2Engine::Network
      * gives a user its own dropped slot first. A dropped player comes back by spectating with its token and asking for any
      * slot (LockstepRuntimeOptions::rejoin): no message beyond wire version 3.
      *
+     * Plugins with state callbacks (wire version 4, issue #508). A Join and a Spectate list the client's plugins with
+     * state callbacks by name and version; a rollback snapshot restores only onto exactly that set. The relay loads no
+     * plugins of its own (N2Server's cannot), so the session's set is the first seated player's: a later Join or a
+     * Spectate whose set differs is refused (PluginMismatch, the Refuse naming the first plugin that differs, by name,
+     * and both versions; the Refused event's text says the same), before any slot or snapshot. A spectator that came
+     * before any player is checked when the first one is seated. A lobby that every player leaves forgets the set.
+     *
      * Single-threaded; call Update every pass with a monotonic microsecond clock. After a session ends (every client
      * gone, or the linger over) the relay is back in the Lobby for the next one.
      */
@@ -314,6 +324,8 @@ namespace N2Engine::Network
             bool promoted = false;
             /// Who it is (options.identify), asked at its Join or Spectate
             std::optional<RelayIdentity> identity;
+            /// The plugins with state callbacks its Join or Spectate listed
+            std::vector<PluginVersion> plugins;
         };
 
         struct HistoryTick
@@ -348,7 +360,13 @@ namespace N2Engine::Network
         /// The slot a promotion takes (kMaxRelaySlots for none, with the refusal set); see LockstepRelayOptions::identify
         std::uint32_t PickPromotionSlot(const Peer &peer, std::uint8_t wanted, RefuseReason &reason, std::string &why) const;
         void RefusePromotion(Peer &peer, RefuseReason reason, const std::string &why);
-        void RefusePeer(Peer &peer, RefuseReason reason, const std::string &why);
+        /// `plugin`: set for PluginMismatch only
+        void RefusePeer(Peer &peer, RefuseReason reason, const std::string &why,
+                        const std::optional<PluginMismatch> &plugin = std::nullopt);
+        /// Refuses the peer (PluginMismatch) when the session's plugins are known and `plugins` are not they; true if so
+        bool RefuseOtherPlugins(Peer &peer, const std::vector<PluginVersion> &plugins);
+        /// The session's plugins were just set: every spectator whose plugins differ is refused
+        void RefuseSpectatorsWithOtherPlugins();
         /// Asks for snapshots, times them out, passes their parts on
         void ServeSpectators();
         void SendSpectatorBundles(Peer &peer, std::span<std::uint8_t> buffer, std::size_t maxFrames);
@@ -388,6 +406,8 @@ namespace N2Engine::Network
         std::array<std::uint64_t, kMaxRelaySlots> dropAt_{};
         /// The user who plays (or played, for a dropped slot) each slot, when identify named it
         std::array<std::optional<std::string>, kMaxRelaySlots> slotUser_{};
+        /// The session's plugins with state callbacks: the first seated player's; nullopt until one is seated
+        std::optional<std::vector<PluginVersion>> sessionPlugins_;
         std::array<RootRecord, 16> roots_{};
         std::uint64_t rootOrder_ = 0;
         std::uint64_t now_ = 0;
