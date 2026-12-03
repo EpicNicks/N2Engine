@@ -11,6 +11,7 @@
 #include <utility>
 
 #include <renderer/common/IShader.hpp>
+#include <text/Utf8.hpp>
 
 #include "engine/Logger.hpp"
 
@@ -200,6 +201,107 @@ namespace N2Engine::Rendering::TextDrawing
                                                    -offsetY * settings.basePx / static_cast<float>(atlasHeight)}});
         }
         return finish();
+    }
+
+    std::vector<Text::CharacterMetrics> RichMetrics(const std::string &text, const std::span<const Text::RichStyle> styles)
+    {
+        std::vector<Text::CharacterMetrics> metrics(text.size());
+        std::size_t character = 0;
+        for (std::size_t position = 0; position < text.size() && character < styles.size(); ++character)
+        {
+            const std::size_t begin = position;
+            static_cast<void>(Text::DecodeUtf8Next(text, position));
+            const Text::RichStyle &style = styles[character];
+            for (std::size_t byte = begin; byte < position; ++byte)
+            {
+                metrics[byte] = Text::CharacterMetrics{style.scale, style.bold ? kBoldOffsetEms : 0.0f};
+            }
+        }
+        return metrics;
+    }
+
+    std::vector<std::uint32_t> CharacterOfQuads(const Text::TextLayout &layout, const std::string &text)
+    {
+        // The character index of each byte: lead bytes start a character, continuation bytes (10xxxxxx) don't
+        std::vector<std::uint32_t> characterOf(text.size() + 1, 0);
+        std::uint32_t character = 0;
+        for (std::size_t i = 0; i < text.size(); ++i)
+        {
+            if (i > 0 && (static_cast<unsigned char>(text[i]) & 0xC0) != 0x80)
+            {
+                ++character;
+            }
+            characterOf[i] = character;
+        }
+        std::vector<std::uint32_t> result;
+        result.reserve(layout.quads.size());
+        for (const Text::GlyphQuad &quad : layout.quads)
+        {
+            result.push_back(quad.cluster < text.size() ? characterOf[quad.cluster] : kNoCharacter);
+        }
+        return result;
+    }
+
+    Common::Color RichVertexColor(const Text::RichStyle &style, const Common::Color &drawColor, const Common::Color &tint)
+    {
+        return style.hasColor ? Common::Color{style.colorR * tint.r, style.colorG * tint.g, style.colorB * tint.b,
+                                              style.colorA}
+                              : Common::Color{drawColor.r, drawColor.g, drawColor.b, 1.0f};
+    }
+
+    Renderer::Common::MeshData BuildStyledMesh(const Text::TextLayout &lines, const Text::TextLayout &quads,
+                                               const std::span<const Text::RichStyle> quadStyles,
+                                               const std::span<const float> baselineShift, const float fontSize,
+                                               const std::span<const Common::Color> quadColors)
+    {
+        struct QuadStyle
+        {
+            float slant = 0.0f; // x moves by this per unit above the baseline (italic)
+            float baseline = 0.0f;
+            float doubled = 0.0f; // drawn again this far to the right (bold)
+        };
+        std::vector<QuadStyle> styles(quads.quads.size());
+        for (const Text::LineInfo &line : lines.lines)
+        {
+            for (std::size_t q = line.firstQuad; q < line.firstQuad + line.quadCount && q < styles.size(); ++q)
+            {
+                const Text::RichStyle style = q < quadStyles.size() ? quadStyles[q] : Text::RichStyle{};
+                const float shift = q < baselineShift.size() ? baselineShift[q] : 0.0f;
+                styles[q] = QuadStyle{style.italic ? kItalicSlant : 0.0f, line.baseline + shift,
+                                      style.bold ? kBoldOffsetEms * fontSize * style.scale : 0.0f};
+            }
+        }
+
+        const Renderer::Common::MeshData built = BuildMesh(quads, quadColors);
+        Renderer::Common::MeshData mesh;
+        const auto add = [&mesh](const Renderer::Common::Vertex (&corners)[4])
+        {
+            const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+            mesh.vertices.insert(mesh.vertices.end(), std::begin(corners), std::end(corners));
+            for (const std::uint32_t index : {0u, 1u, 2u, 0u, 2u, 3u})
+            {
+                mesh.indices.push_back(base + index);
+            }
+        };
+        for (std::size_t q = 0; q < styles.size() && (q + 1) * 4 <= built.vertices.size(); ++q)
+        {
+            Renderer::Common::Vertex corners[4];
+            for (std::size_t i = 0; i < 4; ++i)
+            {
+                corners[i] = built.vertices[q * 4 + i];
+                corners[i].position[0] += styles[q].slant * (corners[i].position[1] - styles[q].baseline);
+            }
+            add(corners);
+            if (styles[q].doubled > 0.0f)
+            {
+                for (Renderer::Common::Vertex &corner : corners)
+                {
+                    corner.position[0] += styles[q].doubled;
+                }
+                add(corners);
+            }
+        }
+        return mesh;
     }
 
     Renderer::Common::MeshData BuildMesh(const Text::TextLayout &layout, const std::span<const Common::Color> quadColors)

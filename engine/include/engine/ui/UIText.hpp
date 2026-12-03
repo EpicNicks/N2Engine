@@ -127,9 +127,9 @@ namespace N2Engine::UI
         [[nodiscard]] Text::TextLayout Measure(float rectWidth) const;
 
         /// How far bold text's second drawing is moved, and by how much a bold character's advance grows, in its ems
-        static constexpr float BoldOffsetEms = 0.04f;
+        static constexpr float BoldOffsetEms = Rendering::TextDrawing::kBoldOffsetEms;
         /// How far italic text leans: x moves by this much per unit above the baseline
-        static constexpr float ItalicSlant = 0.2f;
+        static constexpr float ItalicSlant = Rendering::TextDrawing::kItalicSlant;
 
         /// Whether the text doesn't fit its current rect (GetCurrentRect): a line wider than it, or more lines than its
         /// height holds. With Truncate or Ellipsis, whether something is left out.
