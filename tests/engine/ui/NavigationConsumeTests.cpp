@@ -9,6 +9,7 @@
 #include "engine/input/InputBinding.hpp"
 #include "engine/input/InputConsumer.hpp"
 #include "engine/input/InputTypes.hpp"
+#include "engine/input/InputValue.hpp"
 #include "engine/input/KeySource.hpp"
 #include "engine/ui/Button.hpp"
 #include "engine/ui/UINavigator.hpp"
