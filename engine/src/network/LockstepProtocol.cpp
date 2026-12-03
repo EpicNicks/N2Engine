@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 
 #include "engine/network/n2net/BisectProtocol.hpp"
 #include "engine/network/n2net/ByteIO.hpp"
 #include "engine/network/n2net/Lockstep.hpp"
+#include "engine/plugins/PluginRegistry.hpp"
+#include "engine/plugins/PluginState.hpp"
 
 namespace N2Engine::Network
 {
@@ -44,6 +47,207 @@ namespace N2Engine::Network
         {
             return !bytes.empty() && bytes[0] == static_cast<std::uint8_t>(type);
         }
+
+        static_assert(kMaxHandshakePlugins == Plugins::PluginRegistry::MaxStatePlugins);
+        static_assert(kMaxHandshakePluginName == Plugins::PluginRegistry::MaxNameLength);
+        static_assert(kMaxHandshakePluginVersion == Plugins::PluginRegistry::MaxVersionLength);
+
+        /// The characters of a plugin name (PluginRegistry::IsPluginName less its reserved names, which only matter for
+        /// a library's file)
+        bool IsWirePluginName(const std::string_view name) noexcept
+        {
+            return !name.empty() && name.size() <= kMaxHandshakePluginName &&
+                   std::ranges::all_of(name,
+                                       [](const char c)
+                                       {
+                                           return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                                                  (c >= '0' && c <= '9') || c == '_' || c == '-';
+                                       });
+        }
+
+        /// Printable ASCII of at most kMaxHandshakePluginVersion characters (empty included)
+        bool IsWirePluginVersion(const std::string_view version) noexcept
+        {
+            return version.size() <= kMaxHandshakePluginVersion &&
+                   std::ranges::all_of(version, [](const char c) { return c >= ' ' && c <= '~'; });
+        }
+
+        void PutText(std::vector<std::uint8_t> &out, const std::string_view text)
+        {
+            out.push_back(static_cast<std::uint8_t>(text.size()));
+            out.insert(out.end(), text.begin(), text.end());
+        }
+
+        /// `length` bytes as text; nullopt (and the reader failed) when fewer remain or the reader had failed
+        std::optional<std::string> ReadText(N2Net::ByteReader &reader, const std::uint8_t length)
+        {
+            const std::span<const std::uint8_t> bytes = reader.Bytes(length);
+            if (reader.Failed())
+            {
+                return std::nullopt;
+            }
+            return std::string(bytes.begin(), bytes.end());
+        }
+
+        /// The length byte of a Refuse's version that says the side has no such plugin
+        constexpr std::uint8_t kNoPlugin = 0xFF;
+        static_assert(kMaxHandshakePluginVersion < kNoPlugin);
+
+        void PutOptionalVersion(std::vector<std::uint8_t> &out, const std::optional<std::string> &version)
+        {
+            if (version)
+            {
+                PutText(out, *version);
+            }
+            else
+            {
+                out.push_back(kNoPlugin);
+            }
+        }
+
+        /// A Join or a Spectate (the same body under its own type byte)
+        std::vector<std::uint8_t> EncodeJoinAs(const RelayMessage type, const JoinMessage &message)
+        {
+            if (!IsHandshakePluginList(message.statePlugins))
+            {
+                return {};
+            }
+            std::vector<std::uint8_t> out;
+            out.push_back(static_cast<std::uint8_t>(type));
+            PutU16(out, message.version);
+            out.push_back(message.payloadBytes);
+            PutU64(out, message.layoutHash);
+            out.push_back(static_cast<std::uint8_t>(message.statePlugins.size()));
+            for (const PluginVersion &plugin : message.statePlugins)
+            {
+                PutText(out, plugin.name);
+                PutText(out, plugin.version);
+            }
+            return out;
+        }
+
+        std::optional<JoinMessage> DecodeJoinAs(const RelayMessage type, const std::span<const std::uint8_t> bytes)
+        {
+            if (!Starts(bytes, type) || bytes.size() > kMaxJoinBytes)
+            {
+                return std::nullopt;
+            }
+            N2Net::ByteReader reader(bytes.subspan(1));
+            JoinMessage message;
+            message.version = reader.U16();
+            message.payloadBytes = reader.U8();
+            message.layoutHash = ReadU64(reader);
+            const std::uint8_t count = reader.U8();
+            if (reader.Failed() || message.payloadBytes > N2Net::kMaxLockstepInputBytes || count > kMaxHandshakePlugins)
+            {
+                return std::nullopt;
+            }
+            for (std::uint8_t i = 0; i < count; ++i)
+            {
+                auto name = ReadText(reader, reader.U8());
+                if (!name)
+                {
+                    return std::nullopt;
+                }
+                auto version = ReadText(reader, reader.U8());
+                if (!version)
+                {
+                    return std::nullopt;
+                }
+                message.statePlugins.push_back(PluginVersion{std::move(*name), std::move(*version)});
+            }
+            if (reader.Remaining() != 0 || !IsHandshakePluginList(message.statePlugins))
+            {
+                return std::nullopt;
+            }
+            return message;
+        }
+    }
+
+    bool IsHandshakePluginList(const std::span<const PluginVersion> plugins) noexcept
+    {
+        if (plugins.size() > kMaxHandshakePlugins)
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < plugins.size(); ++i)
+        {
+            if (!IsWirePluginName(plugins[i].name) || !IsWirePluginVersion(plugins[i].version) ||
+                (i > 0 && !(plugins[i - 1].name < plugins[i].name)))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    std::optional<PluginMismatch> FindPluginMismatch(const std::span<const PluginVersion> session,
+                                                     const std::span<const PluginVersion> joiner)
+    {
+        std::size_t a = 0;
+        std::size_t b = 0;
+        while (a < session.size() || b < joiner.size())
+        {
+            if (b == joiner.size() || (a < session.size() && session[a].name < joiner[b].name))
+            {
+                return PluginMismatch{session[a].name, session[a].version, std::nullopt};
+            }
+            if (a == session.size() || joiner[b].name < session[a].name)
+            {
+                return PluginMismatch{joiner[b].name, std::nullopt, joiner[b].version};
+            }
+            if (session[a].version != joiner[b].version)
+            {
+                return PluginMismatch{session[a].name, session[a].version, joiner[b].version};
+            }
+            ++a;
+            ++b;
+        }
+        return std::nullopt;
+    }
+
+    std::string Describe(const PluginMismatch &mismatch)
+    {
+        const auto side = [](const std::optional<std::string> &version)
+        { return version ? std::format("version \"{}\"", *version) : std::string("not loaded with state callbacks"); };
+        return std::format("the stateful plugin '{}' is {} in the session and {} on the joining peer", mismatch.name,
+                           side(mismatch.sessionVersion), side(mismatch.joinerVersion));
+    }
+
+    std::string FixSteps(const PluginMismatch &mismatch)
+    {
+        std::string steps;
+        if (!mismatch.joinerVersion)
+        {
+            steps = std::format("install plugin '{}' version \"{}\" on this peer (list it in the project's plugins "
+                                "and check that it loads and registers state callbacks)",
+                                mismatch.name, mismatch.sessionVersion.value_or(""));
+        }
+        else if (!mismatch.sessionVersion)
+        {
+            steps = std::format("remove plugin '{}' from this peer (or build it without state callbacks), or have the "
+                                "players run it too",
+                                mismatch.name);
+        }
+        else
+        {
+            steps = std::format("change plugin '{}' on this peer from version \"{}\" to the session's \"{}\" (the "
+                                "version its library reports)",
+                                mismatch.name, *mismatch.joinerVersion, *mismatch.sessionVersion);
+        }
+        return std::format("To fix: {}, then restart this peer and join again. Every peer of a session must run the same "
+                           "plugins with state callbacks, at the same versions.",
+                           steps);
+    }
+
+    std::vector<PluginVersion> ToPluginVersions(const std::span<const Plugins::Plugin *const> plugins)
+    {
+        std::vector<PluginVersion> out;
+        for (const Plugins::Plugin *const plugin : Plugins::StatefulPlugins(plugins))
+        {
+            out.push_back(PluginVersion{plugin->name, plugin->version});
+        }
+        return out;
     }
 
     std::string_view ToString(const RefuseReason reason) noexcept
@@ -68,6 +272,8 @@ namespace N2Engine::Network
             return "not-allowed";
         case RefuseReason::NotReady:
             return "not-ready";
+        case RefuseReason::PluginMismatch:
+            return "plugin-mismatch";
         }
         return "unknown";
     }
@@ -106,19 +312,12 @@ namespace N2Engine::Network
 
     std::vector<std::uint8_t> Encode(const JoinMessage &message)
     {
-        std::vector<std::uint8_t> out;
-        out.push_back(static_cast<std::uint8_t>(RelayMessage::Join));
-        PutU16(out, message.version);
-        out.push_back(message.payloadBytes);
-        PutU64(out, message.layoutHash);
-        return out;
+        return EncodeJoinAs(RelayMessage::Join, message);
     }
 
     std::vector<std::uint8_t> EncodeSpectate(const JoinMessage &message)
     {
-        std::vector<std::uint8_t> out = Encode(message);
-        out[0] = static_cast<std::uint8_t>(RelayMessage::Spectate);
-        return out;
+        return EncodeJoinAs(RelayMessage::Spectate, message);
     }
 
     std::vector<std::uint8_t> EncodeSnapshotRequest(const std::uint32_t requestId)
@@ -198,6 +397,29 @@ namespace N2Engine::Network
         return {static_cast<std::uint8_t>(RelayMessage::Refuse), static_cast<std::uint8_t>(reason)};
     }
 
+    std::vector<std::uint8_t> Encode(const RefuseMessage &message)
+    {
+        if ((message.reason == RefuseReason::PluginMismatch) != message.plugin.has_value())
+        {
+            return {};
+        }
+        std::vector<std::uint8_t> out = EncodeRefuse(message.reason);
+        if (message.plugin)
+        {
+            const PluginMismatch &plugin = *message.plugin;
+            if (!IsWirePluginName(plugin.name) || (!plugin.sessionVersion && !plugin.joinerVersion) ||
+                (plugin.sessionVersion && !IsWirePluginVersion(*plugin.sessionVersion)) ||
+                (plugin.joinerVersion && !IsWirePluginVersion(*plugin.joinerVersion)))
+            {
+                return {};
+            }
+            PutText(out, plugin.name);
+            PutOptionalVersion(out, plugin.sessionVersion);
+            PutOptionalVersion(out, plugin.joinerVersion);
+        }
+        return out;
+    }
+
     std::vector<std::uint8_t> EncodePause(const bool paused)
     {
         return {static_cast<std::uint8_t>(RelayMessage::Pause), static_cast<std::uint8_t>(paused ? 1 : 0)};
@@ -254,34 +476,14 @@ namespace N2Engine::Network
         return out;
     }
 
-    std::optional<JoinMessage> DecodeJoin(const std::span<const std::uint8_t> bytes) noexcept
+    std::optional<JoinMessage> DecodeJoin(const std::span<const std::uint8_t> bytes)
     {
-        if (!Starts(bytes, RelayMessage::Join))
-        {
-            return std::nullopt;
-        }
-        N2Net::ByteReader reader(bytes.subspan(1));
-        JoinMessage message;
-        message.version = reader.U16();
-        message.payloadBytes = reader.U8();
-        message.layoutHash = ReadU64(reader);
-        if (reader.Failed() || reader.Remaining() != 0 || message.payloadBytes > N2Net::kMaxLockstepInputBytes)
-        {
-            return std::nullopt;
-        }
-        return message;
+        return DecodeJoinAs(RelayMessage::Join, bytes);
     }
 
-    std::optional<JoinMessage> DecodeSpectate(const std::span<const std::uint8_t> bytes) noexcept
+    std::optional<JoinMessage> DecodeSpectate(const std::span<const std::uint8_t> bytes)
     {
-        if (!Starts(bytes, RelayMessage::Spectate) || bytes.size() != 12)
-        {
-            return std::nullopt;
-        }
-        std::array<std::uint8_t, 12> join{};
-        std::copy(bytes.begin(), bytes.end(), join.begin());
-        join[0] = static_cast<std::uint8_t>(RelayMessage::Join);
-        return DecodeJoin(join);
+        return DecodeJoinAs(RelayMessage::Spectate, bytes);
     }
 
     std::optional<std::uint32_t> DecodeSnapshotRequest(const std::span<const std::uint8_t> bytes) noexcept
@@ -398,13 +600,61 @@ namespace N2Engine::Network
         return message;
     }
 
-    std::optional<RefuseReason> DecodeRefuse(const std::span<const std::uint8_t> bytes) noexcept
+    std::optional<RefuseReason> DecodeRefuse(const std::span<const std::uint8_t> bytes)
     {
-        if (!Starts(bytes, RelayMessage::Refuse) || bytes.size() != 2 || bytes[1] < 1 || bytes[1] > 8)
+        const auto message = DecodeRefuseMessage(bytes);
+        return message ? std::optional<RefuseReason>(message->reason) : std::nullopt;
+    }
+
+    std::optional<RefuseMessage> DecodeRefuseMessage(const std::span<const std::uint8_t> bytes)
+    {
+        if (!Starts(bytes, RelayMessage::Refuse) || bytes.size() < 2 || bytes[1] < 1 ||
+            bytes[1] > static_cast<std::uint8_t>(RefuseReason::PluginMismatch))
         {
             return std::nullopt;
         }
-        return static_cast<RefuseReason>(bytes[1]);
+        RefuseMessage message;
+        message.reason = static_cast<RefuseReason>(bytes[1]);
+        if (message.reason != RefuseReason::PluginMismatch)
+        {
+            if (bytes.size() != 2)
+            {
+                return std::nullopt;
+            }
+            return message;
+        }
+        N2Net::ByteReader reader(bytes.subspan(2));
+        PluginMismatch plugin;
+        auto name = ReadText(reader, reader.U8());
+        if (!name || !IsWirePluginName(*name))
+        {
+            return std::nullopt;
+        }
+        plugin.name = std::move(*name);
+        for (std::optional<std::string> *const version : {&plugin.sessionVersion, &plugin.joinerVersion})
+        {
+            const std::uint8_t length = reader.U8();
+            if (reader.Failed())
+            {
+                return std::nullopt;
+            }
+            if (length == kNoPlugin)
+            {
+                continue;
+            }
+            auto text = ReadText(reader, length);
+            if (!text || !IsWirePluginVersion(*text))
+            {
+                return std::nullopt;
+            }
+            *version = std::move(*text);
+        }
+        if (reader.Remaining() != 0 || (!plugin.sessionVersion && !plugin.joinerVersion))
+        {
+            return std::nullopt;
+        }
+        message.plugin = std::move(plugin);
+        return message;
     }
 
     std::optional<std::uint8_t> DecodePromote(const std::span<const std::uint8_t> bytes) noexcept
