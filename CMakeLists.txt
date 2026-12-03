@@ -30,6 +30,9 @@ include(cmake/N2EnginePlugins.cmake)
 
 option(N2ENGINE_BUILD_TESTS "Build unit tests" ON)
 option(N2ENGINE_USE_PHYSX "Use PhysX physics backend" ON)
+# ON compiles the native plugin loader without shared-library calls (dlopen, LoadLibrary), as the web and iOS builds do, for a
+# private target whose system has none (docs/private-targets.html#plugins). Only linked plugins load.
+option(N2ENGINE_NO_PLUGIN_LIBRARIES "Compile the native plugin loader without dlopen/LoadLibrary" OFF)
 # ON builds the vendored Jolt Physics (external/JoltPhysics) as the static library Jolt::Jolt, always cross-platform
 # deterministic (cmake/jolt/CMakeLists.txt), links it into the engine (the Jolt physics backend, selected by the project
 # setting physics.backend) and, with the tests, builds its smoke test (tests/jolt). OFF (the default) builds none of it

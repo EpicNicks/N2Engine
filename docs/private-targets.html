@@ -138,8 +138,8 @@
 </div>
 <ul>
 <li>A linked plugin follows <a href="scripting-lua.html#native-plugins-cmake">the rules for a plugin that a game build adds</a> and <a href="scripting-lua.html#native-plugins-static">the symbol rules</a>, and must compile with the target&rsquo;s toolchain.</li>
-<li>The engine&rsquo;s library loader (<code>PluginRegistry.cpp</code>) is compiled with the system&rsquo;s library calls (<code>dlopen</code>, or <code>LoadLibrary</code>) everywhere but the web and iOS. A system without them needs that compiled out, which no option does today.</li>
-<li>The sample below takes no plugins. No CI job builds a private target with either kind.</li>
+<li>The engine&rsquo;s library loader (<code>PluginRegistry.cpp</code>) is compiled with the system&rsquo;s library calls (<code>dlopen</code>, or <code>LoadLibrary</code>) everywhere but the web and iOS. A system without them configures with <code>-DN2ENGINE_NO_PLUGIN_LIBRARIES=ON</code>, which compiles them out as the web and iOS builds do; only linked plugins then load. CI builds the engine with it and checks that the loader has no <code>dlopen</code>, <code>dlsym</code> or <code>dlclose</code> call (the <code>n2build</code> job).</li>
+<li>The sample below takes no plugins. No CI job builds a private target with either kind of plugin support.</li>
 </ul>
 <p class="src">Source: <code>tools/n2build/lib/plugins.mjs</code> — <code>pluginMode</code>; <code>tools/n2build/lib/descriptors.mjs</code>; <code>cmake/N2EnginePlugins.cmake</code></p>
 
