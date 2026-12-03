@@ -1,11 +1,15 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -17,6 +21,7 @@
 #include "engine/network/LockstepRelay.hpp"
 #include "engine/network/LockstepRuntime.hpp"
 #include "engine/network/n2net/SimTransport.hpp"
+#include "engine/plugins/PluginRegistry.hpp"
 #include "engine/replay/GoldenReplay.hpp"
 #include "engine/replay/LockstepReplay.hpp"
 
@@ -75,7 +80,7 @@ namespace
     {
         World(const std::uint64_t seed, const std::uint32_t players, const SimLinkConfig &link,
               const std::function<void(LockstepRelayOptions &)> &tune = {})
-            : network(seed), layout(TestLayout())
+            : network(seed), layout(TestLayout()), clientLink(link)
         {
             relayTransport = &network.AddEndpoint();
             LockstepRelayOptions options;
@@ -101,13 +106,26 @@ namespace
 
         std::uint64_t Now() const { return network.NowMicros(); }
 
-        Client &AddClient(const std::size_t index, const InputLayout *layoutOverride = nullptr)
+        /// `plugins`: the plugins with state callbacks its join lists; `spectate`: a spectator. An index past the
+        /// endpoints made for the players gets a new one, linked like the others.
+        Client &AddClient(const std::size_t index, const InputLayout *layoutOverride = nullptr,
+                          const std::vector<PluginVersion> &plugins = {}, const bool spectate = false)
         {
+            while (clientTransports.size() <= index)
+            {
+                clientTransports.push_back(&network.AddEndpoint());
+                EXPECT_TRUE(network.Link(relayTransport->Id(), clientTransports.back()->Id(), clientLink));
+            }
             auto client = std::make_unique<Client>();
             Client &ref = *client;
             LockstepRuntimeOptions options;
             options.protocolId = 0x1234;
             options.layout = layoutOverride != nullptr ? *layoutOverride : layout;
+            options.spectate = spectate;
+            if (!plugins.empty())
+            {
+                options.statePlugins = [plugins] { return plugins; };
+            }
             options.peerName = "peer" + std::to_string(index);
             options.reportPath = TempPath("n2_lockstep_relay_test_" + std::to_string(reinterpret_cast<std::uintptr_t>(this)) +
                                           "_" + std::to_string(index) + ".json");
@@ -194,6 +212,7 @@ namespace
 
         SimNetwork network;
         InputLayout layout;
+        SimLinkConfig clientLink;
         SimTransport *relayTransport = nullptr;
         std::vector<SimTransport *> clientTransports;
         std::unique_ptr<LockstepRelay> relay;
@@ -504,6 +523,225 @@ TEST(LockstepRelayTest, AClientWithAnotherInputLayoutIsRefusedAndALateJoinerTooL
     EXPECT_EQ(bad.runtime->Refusal(), RefuseReason::LayoutMismatch);
     EXPECT_EQ(world.relay->Stats().refused, 1u);
     EXPECT_EQ(world.relay->JoinedCount(), 0u);
+}
+
+// ===== Plugins with state callbacks in the join (lockstep wire version 4, issue #508) =====
+
+namespace
+{
+    const RelayEvent *FindRefused(const std::vector<RelayEvent> &events)
+    {
+        const auto found = std::ranges::find_if(events, [](const RelayEvent &event)
+                                                { return event.type == RelayEvent::Type::Refused; });
+        return found == events.end() ? nullptr : &*found;
+    }
+}
+
+// The relay loads no plugins: the first player seated sets the session's, and a later player whose set differs is
+// refused, the plugin and both versions named to it and to the relay's observer
+TEST(LockstepRelayTest, APlayerWhosePluginsAreNotTheFirstPlayersIsRefusedNamingThePluginAndBothVersions)
+{
+    World world(51, 2, SimLinkConfig{.latencyMicros = 2'000});
+    std::vector<RelayEvent> relayEvents;
+    world.relay->SetObserver([&relayEvents](const RelayEvent &event) { relayEvents.push_back(event); });
+    Client &first = world.AddClient(0, nullptr, {{"alpha", "1.0"}, {"beta", "2"}});
+    ASSERT_TRUE(world.RunUntil([&] { return first.runtime->State() == LockstepState::Lobby; }, 4000));
+    Client &other = world.AddClient(1, nullptr, {{"alpha", "1.0"}, {"beta", "3"}});
+    ASSERT_TRUE(world.RunUntil([&] { return other.runtime->Finished(); }, 4000));
+    EXPECT_EQ(other.runtime->State(), LockstepState::Refused);
+    EXPECT_EQ(other.runtime->Refusal(), RefuseReason::PluginMismatch);
+    EXPECT_EQ(other.runtime->RefusedPlugin(), std::optional<PluginMismatch>(PluginMismatch{"beta", "2", "3"}));
+    const std::string named = "the stateful plugin 'beta' is version \"2\" in the session and version \"3\" on the joining peer";
+    EXPECT_NE(other.runtime->Error().find(named), std::string::npos) << other.runtime->Error();
+    const RelayEvent *const refused = FindRefused(relayEvents);
+    ASSERT_NE(refused, nullptr);
+    EXPECT_NE(refused->text.find(named), std::string::npos) << refused->text;
+    EXPECT_EQ(world.relay->Stats().pluginMismatches, 1u);
+    EXPECT_EQ(world.relay->JoinedCount(), 1u);
+    EXPECT_EQ(world.relay->State(), RelayState::Lobby);
+
+    // A player with the same set takes the free slot and the session runs
+    Client &same = world.AddClient(2, nullptr, {{"alpha", "1.0"}, {"beta", "2"}});
+    ASSERT_TRUE(world.RunUntil([&] { return first.runtime->TicksRun() >= 30 && same.runtime->TicksRun() >= 30; }));
+    EXPECT_EQ(world.relay->Stats().pluginMismatches, 1u);
+}
+
+// A spectator that comes before any player is held until the first player sets the session's plugins, then checked
+TEST(LockstepRelayTest, ASpectatorBeforeAnyPlayerIsCheckedWhenTheFirstPlayerIsSeated)
+{
+    World world(52, 1, SimLinkConfig{.latencyMicros = 2'000});
+    Client &stranger = world.AddClient(1, nullptr, {{"alpha", "1.0"}}, true);
+    Client &matching = world.AddClient(2, nullptr, {}, true);
+    ASSERT_TRUE(world.RunUntil([&] { return world.relay->SpectatorCount() == 2; }, 4000));
+    EXPECT_FALSE(stranger.runtime->Finished()) << "nothing to compare with yet";
+    world.AddClient(0);
+    ASSERT_TRUE(world.RunUntil([&] { return stranger.runtime->Finished(); }, 4000));
+    EXPECT_EQ(stranger.runtime->State(), LockstepState::Refused);
+    EXPECT_EQ(stranger.runtime->Refusal(), RefuseReason::PluginMismatch);
+    EXPECT_EQ(stranger.runtime->RefusedPlugin(),
+              std::optional<PluginMismatch>(PluginMismatch{"alpha", std::nullopt, "1.0"}));
+    EXPECT_NE(stranger.runtime->Error().find("'alpha' is not loaded with state callbacks in the session and version "
+                                             "\"1.0\" on the joining peer"),
+              std::string::npos)
+        << stranger.runtime->Error();
+    EXPECT_NE(matching.runtime->State(), LockstepState::Refused);
+    EXPECT_EQ(matching.runtime->Refusal(), RefuseReason::None);
+    EXPECT_EQ(world.relay->Stats().pluginMismatches, 1u);
+}
+
+// A lobby that every player left takes the next player's plugins
+TEST(LockstepRelayTest, ALobbyEveryPlayerLeftForgetsItsPlugins)
+{
+    World world(53, 2, SimLinkConfig{.latencyMicros = 2'000});
+    Client &first = world.AddClient(0, nullptr, {{"alpha", "1"}});
+    ASSERT_TRUE(world.RunUntil([&] { return first.runtime->State() == LockstepState::Lobby; }, 4000));
+    first.runtime->Leave();
+    // (endpoint 1 was linked at the start and is connected, unjoined: count the joined ones)
+    ASSERT_TRUE(world.RunUntil([&] { return world.relay->JoinedCount() == 0; }, 4000));
+    for (int i = 0; i < 200; ++i)
+    {
+        world.Step(); // the leaver is gone for good (its linger is over)
+    }
+    Client &next = world.AddClient(2, nullptr, {{"alpha", "2"}});
+    ASSERT_TRUE(world.RunUntil([&] { return next.runtime->State() == LockstepState::Lobby || next.runtime->Finished(); },
+                               4000));
+    EXPECT_EQ(next.runtime->State(), LockstepState::Lobby) << next.runtime->Error();
+    EXPECT_EQ(world.relay->Stats().pluginMismatches, 0u);
+}
+
+TEST(LockstepProtocolTest, ThePluginListAndThePluginRefusalRoundTripAndRefuseWhatIsWrong)
+{
+    EXPECT_EQ(kLockstepWireVersion, 4u);
+    const JoinMessage join{kLockstepWireVersion, 4, 77, {{"alpha", "1.0"}, {"beta-2_x", ""}}};
+    const auto bytes = Encode(join);
+    ASSERT_EQ(bytes.size(), 13u + (2 + 5 + 3) + (2 + 8 + 0));
+    const auto decoded = DecodeJoin(bytes);
+    ASSERT_TRUE(decoded.has_value());
+    EXPECT_EQ(decoded->statePlugins, join.statePlugins);
+    const auto spectate = DecodeSpectate(EncodeSpectate(join));
+    ASSERT_TRUE(spectate.has_value());
+    EXPECT_EQ(spectate->statePlugins, join.statePlugins);
+    for (std::size_t length = 0; length < bytes.size(); ++length)
+    {
+        EXPECT_FALSE(DecodeJoin(std::span<const std::uint8_t>(bytes.data(), length)).has_value()) << length;
+    }
+    auto longer = bytes;
+    longer.push_back(0);
+    EXPECT_FALSE(DecodeJoin(longer).has_value());
+
+    // What may not be listed: out of name order, a name twice, a name or version no plugin may have
+    const std::vector<std::vector<PluginVersion>> wrong = {
+        std::vector<PluginVersion>{PluginVersion{"beta", "1"}, PluginVersion{"alpha", "1"}},
+        std::vector<PluginVersion>{PluginVersion{"alpha", "1"}, PluginVersion{"alpha", "2"}},
+        std::vector<PluginVersion>{PluginVersion{"", "1"}},
+        std::vector<PluginVersion>{PluginVersion{"al pha", "1"}},
+        std::vector<PluginVersion>{PluginVersion{"alpha.x", "1"}},
+        std::vector<PluginVersion>{PluginVersion{std::string(65, 'a'), "1"}},
+        std::vector<PluginVersion>{PluginVersion{"alpha", std::string(65, '1')}},
+        std::vector<PluginVersion>{PluginVersion{"alpha", "tab\t"}},
+    };
+    for (const auto &list : wrong)
+    {
+        EXPECT_FALSE(IsHandshakePluginList(list)) << list.front().name;
+        JoinMessage bad = join;
+        bad.statePlugins = list;
+        EXPECT_TRUE(Encode(bad).empty()) << list.front().name;
+        EXPECT_TRUE(EncodeSpectate(bad).empty()) << list.front().name;
+    }
+    // ... nor received: the bytes of {aa, bb} with the first name changed
+    const auto pair = Encode(JoinMessage{kLockstepWireVersion, 4, 77, {{"aa", "1"}, {"bb", "1"}}});
+    ASSERT_TRUE(DecodeJoin(pair).has_value());
+    for (const char replaced : {'c', 'b', ' '})
+    {
+        auto changed = pair;
+        changed[14] = static_cast<std::uint8_t>(replaced);
+        changed[15] = static_cast<std::uint8_t>(replaced);
+        EXPECT_FALSE(DecodeJoin(changed).has_value()) << replaced;
+    }
+
+    // The most there may be: 64 plugins of the longest name and version, kMaxJoinBytes, within a message
+    std::vector<PluginVersion> most;
+    for (std::size_t i = 0; i < kMaxHandshakePlugins; ++i)
+    {
+        most.push_back({std::format("{:02}", i) + std::string(kMaxHandshakePluginName - 2, 'n'),
+                        std::string(kMaxHandshakePluginVersion, 'v')});
+    }
+    const auto largest = Encode(JoinMessage{kLockstepWireVersion, 4, 77, most});
+    ASSERT_EQ(largest.size(), kMaxJoinBytes);
+    EXPECT_LE(largest.size(), kLockstepMaxMessageBytes);
+    ASSERT_TRUE(DecodeJoin(largest).has_value());
+    EXPECT_EQ(DecodeJoin(largest)->statePlugins, most);
+    auto tooMany = largest;
+    tooMany[12] = static_cast<std::uint8_t>(kMaxHandshakePlugins + 1);
+    EXPECT_FALSE(DecodeJoin(tooMany).has_value());
+    most.push_back({"zz", "1"});
+    EXPECT_FALSE(IsHandshakePluginList(most));
+
+    // The first difference in name order, a side without the plugin as nullopt
+    using Mismatch = std::optional<PluginMismatch>;
+    const std::vector<PluginVersion> session = {{"a", "1"}, {"c", "1"}};
+    EXPECT_EQ(FindPluginMismatch(session, session), Mismatch());
+    EXPECT_EQ(FindPluginMismatch({}, {}), Mismatch());
+    EXPECT_EQ(FindPluginMismatch(session, std::vector<PluginVersion>{{"a", "1"}, {"c", "2"}}),
+              Mismatch(PluginMismatch{"c", "1", "2"}));
+    EXPECT_EQ(FindPluginMismatch(session, std::vector<PluginVersion>{{"a", "1"}, {"b", "1"}, {"c", "1"}}),
+              Mismatch(PluginMismatch{"b", std::nullopt, "1"}));
+    EXPECT_EQ(FindPluginMismatch(session, std::vector<PluginVersion>{{"a", "1"}}),
+              Mismatch(PluginMismatch{"c", "1", std::nullopt}));
+    EXPECT_EQ(FindPluginMismatch(session, std::vector<PluginVersion>{{"a", "2"}}), Mismatch(PluginMismatch{"a", "1", "2"}));
+    EXPECT_EQ(Describe(PluginMismatch{"c", "1", std::nullopt}),
+              "the stateful plugin 'c' is version \"1\" in the session and not loaded with state callbacks on the joining "
+              "peer");
+
+    // The refusal carries the plugin; an empty version is not a missing plugin
+    for (const PluginMismatch &plugin :
+         {PluginMismatch{"beta", "2", "3"}, PluginMismatch{"beta", std::nullopt, ""}, PluginMismatch{"b", "", std::nullopt}})
+    {
+        const auto refuse = Encode(RefuseMessage{RefuseReason::PluginMismatch, plugin});
+        ASSERT_FALSE(refuse.empty());
+        const auto back = DecodeRefuseMessage(refuse);
+        ASSERT_TRUE(back.has_value());
+        EXPECT_EQ(back->reason, RefuseReason::PluginMismatch);
+        EXPECT_EQ(back->plugin, std::optional<PluginMismatch>(plugin));
+        EXPECT_EQ(DecodeRefuse(refuse), RefuseReason::PluginMismatch);
+        for (std::size_t length = 0; length < refuse.size(); ++length)
+        {
+            EXPECT_FALSE(DecodeRefuseMessage(std::span<const std::uint8_t>(refuse.data(), length)).has_value()) << length;
+        }
+        auto trailing = refuse;
+        trailing.push_back(0);
+        EXPECT_FALSE(DecodeRefuseMessage(trailing).has_value());
+    }
+    EXPECT_TRUE(Encode(RefuseMessage{RefuseReason::PluginMismatch, std::nullopt}).empty());
+    EXPECT_TRUE(Encode(RefuseMessage{RefuseReason::SessionFull, PluginMismatch{"a", "1", "2"}}).empty());
+    EXPECT_TRUE(Encode(RefuseMessage{RefuseReason::PluginMismatch, PluginMismatch{"a", std::nullopt, std::nullopt}}).empty());
+    EXPECT_TRUE(Encode(RefuseMessage{RefuseReason::PluginMismatch, PluginMismatch{"a b", "1", "2"}}).empty());
+    EXPECT_EQ(Encode(RefuseMessage{RefuseReason::SessionFull}), EncodeRefuse(RefuseReason::SessionFull));
+    EXPECT_FALSE(DecodeRefuse(EncodeRefuse(RefuseReason::PluginMismatch)).has_value()) << "it needs its plugin";
+    EXPECT_FALSE(DecodeRefuse(std::vector<std::uint8_t>{0x44, 10}).has_value());
+    EXPECT_FALSE(DecodeRefuse(std::vector<std::uint8_t>{0x44, 3, 0}).has_value());
+    // Both versions missing is not a difference
+    EXPECT_FALSE(DecodeRefuse(std::vector<std::uint8_t>{0x44, 9, 1, 'a', 0xFF, 0xFF}).has_value());
+    EXPECT_EQ(ToString(RefuseReason::PluginMismatch), "plugin-mismatch");
+}
+
+// What RollbackRuntime lists: the plugins with callbacks, by name, one per name
+TEST(LockstepProtocolTest, ToPluginVersionsListsOnlyPluginsWithStateCallbacksInNameOrder)
+{
+    Plugins::Plugin beta;
+    beta.name = "beta";
+    beta.version = "2";
+    beta.state = n2_state_hooks{};
+    Plugins::Plugin alpha;
+    alpha.name = "alpha";
+    alpha.version = "1";
+    alpha.state = n2_state_hooks{};
+    Plugins::Plugin plain;
+    plain.name = "plain";
+    plain.version = "9";
+    const Plugins::Plugin *const plugins[] = {&beta, &plain, nullptr, &alpha};
+    EXPECT_EQ(ToPluginVersions(plugins), (std::vector<PluginVersion>{{"alpha", "1"}, {"beta", "2"}}));
+    EXPECT_TRUE(IsHandshakePluginList(ToPluginVersions(plugins)));
 }
 
 TEST(LockstepRelayTest, ASessionThatHasStartedRefusesALateJoiner)

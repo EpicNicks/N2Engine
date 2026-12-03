@@ -87,6 +87,8 @@ namespace N2Engine::Network
         { return BuildStateHashTree(_world, _rollback.Layouts(), tick, _physics, _rollback.StatePlugins()); };
         session.describeField = [this](const std::uint32_t objectId, const std::uint16_t fieldId)
         { return DescribeHashedField(_world, _rollback.Layouts(), objectId, fieldId, _rollback.StatePlugins()); };
+        // The plugins the snapshots and the hash cover, read when the join is sent (after a host's SetStatePlugins)
+        session.statePlugins = [this] { return ToPluginVersions(_rollback.StatePlugins()); };
 
         _runtime = std::make_unique<LockstepRuntime>(transport, std::move(session));
 

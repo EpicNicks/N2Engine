@@ -6,6 +6,7 @@
 #include <thread>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -182,6 +183,11 @@ namespace
                 }
                 return {};
             };
+            if (declarePlugins)
+            {
+                // As RollbackRuntime does: the plugins the snapshots and the hash cover, read when the join is sent
+                options.statePlugins = [raw] { return ToPluginVersions(raw->arena.rollback.StatePlugins()); };
+            }
             peer.runtime = std::make_unique<LockstepRuntime>(transport, std::move(options));
             peers.push_back(std::move(created));
             return peer;
@@ -229,6 +235,9 @@ namespace
         std::vector<std::unique_ptr<Peer>> peers;
         /// The next peer attached is a dropped player coming back (LockstepRuntimeOptions::rejoin)
         bool rejoinNext = false;
+        /// Peers attached list their plugins with state callbacks in the join (LockstepRuntimeOptions::statePlugins);
+        /// false: they list none, as a host that does not set it
+        bool declarePlugins = true;
     };
 
     SimLinkConfig LateLink()
@@ -263,10 +272,10 @@ namespace
 
 TEST(RollbackRuntimeProtocolTest, SpectateSnapshotRequestAndSnapshotPartsRoundTripAndRefuseWhatIsWrong)
 {
-    EXPECT_EQ(kLockstepWireVersion, 3u);
+    EXPECT_EQ(kLockstepWireVersion, 4u);
     const JoinMessage join{kLockstepWireVersion, 3, 0x1122334455667788ull};
     const auto spectate = EncodeSpectate(join);
-    ASSERT_EQ(spectate.size(), 12u);
+    ASSERT_EQ(spectate.size(), 13u) << "version 4: a plugin count after the layout hash";
     EXPECT_EQ(spectate[0], static_cast<std::uint8_t>(RelayMessage::Spectate));
     const auto decoded = DecodeSpectate(spectate);
     ASSERT_TRUE(decoded.has_value());
@@ -750,10 +759,72 @@ TEST(RollbackRuntimePluginTest, APluginsStateRidesRollbacksAndReachesALateSpecta
     EXPECT_GE(compared, 10u);
 }
 
-TEST(RollbackRuntimePluginTest, ASpectatorWithoutThePlayersPluginFailsAndThePlayerRunsOn)
+// Issue #508 (lockstep wire version 4): the Spectate lists the plugins, so the relay refuses the spectator at once,
+// before any snapshot is asked for, and both the spectator and the relay's observer name the plugin and both versions
+TEST(RollbackRuntimePluginTest, ASpectatorWithoutThePlayersPluginIsRefusedAtTheSpectateAndThePlayerRunsOn)
 {
     ShotPrefab prefab;
     RelaySession session(132, 1, SimLinkConfig{});
+    std::vector<RelayEvent> relayEvents;
+    session.relay->SetObserver([&relayEvents](const RelayEvent &event) { relayEvents.push_back(event); });
+    Peer &player = session.AddPeer(0, 0);
+    RelaySession::GivePlugin(player);
+    ASSERT_TRUE(session.RunUntil([&] { return player.runtime->ConfirmedTick() >= 60; }));
+    const std::string version = player.plugin->plugin.version;
+    Peer &spectator = session.AddPeer(1, 0, true);
+    spectator.arena.rollback.SetStatePlugins({});
+    ASSERT_TRUE(session.RunUntil([&] { return spectator.runtime->Finished(); }, 20000));
+    EXPECT_EQ(spectator.runtime->State(), LockstepState::Refused) << spectator.runtime->Error();
+    EXPECT_EQ(spectator.runtime->Refusal(), RefuseReason::PluginMismatch);
+    ASSERT_TRUE(spectator.runtime->RefusedPlugin().has_value());
+    EXPECT_EQ(*spectator.runtime->RefusedPlugin(), (PluginMismatch{"n2stateful", version, std::nullopt}));
+    const std::string expected = std::format(
+        "the stateful plugin 'n2stateful' is version \"{}\" in the session and not loaded with state callbacks on the "
+        "joining peer",
+        version);
+    EXPECT_NE(spectator.runtime->Error().find(expected), std::string::npos) << spectator.runtime->Error();
+    // The relay's side says the same, and no snapshot was asked for
+    const auto refused = std::ranges::find_if(relayEvents, [](const RelayEvent &event)
+                                              { return event.type == RelayEvent::Type::Refused; });
+    ASSERT_NE(refused, relayEvents.end());
+    EXPECT_NE(refused->text.find(expected), std::string::npos) << refused->text;
+    EXPECT_EQ(session.relay->Stats().pluginMismatches, 1u);
+    EXPECT_EQ(session.relay->Stats().snapshotRequests, 0u);
+    EXPECT_EQ(player.runtime->Stats().snapshotsSent, 0u);
+
+    const std::uint32_t at = player.runtime->TicksRun();
+    ASSERT_TRUE(session.RunUntil([&] { return player.runtime->TicksRun() >= at + 60; }));
+    EXPECT_EQ(player.runtime->State(), LockstepState::Running) << player.runtime->Error();
+}
+
+TEST(RollbackRuntimePluginTest, ASpectatorWithAnotherVersionOfThePluginIsRefusedWithBothVersions)
+{
+    ShotPrefab prefab;
+    RelaySession session(134, 1, SimLinkConfig{});
+    Peer &player = session.AddPeer(0, 0);
+    RelaySession::GivePlugin(player);
+    ASSERT_TRUE(session.RunUntil([&] { return player.runtime->ConfirmedTick() >= 60; }));
+    Peer &spectator = session.AddPeer(1, 0, true);
+    RelaySession::GivePlugin(spectator);
+    spectator.plugin->plugin.version = "0.0-other"; // the list holds a pointer to this copy
+    ASSERT_TRUE(session.RunUntil([&] { return spectator.runtime->Finished(); }, 20000));
+    EXPECT_EQ(spectator.runtime->State(), LockstepState::Refused) << spectator.runtime->Error();
+    EXPECT_EQ(spectator.runtime->Refusal(), RefuseReason::PluginMismatch);
+    EXPECT_EQ(spectator.runtime->RefusedPlugin(),
+              std::optional<PluginMismatch>(PluginMismatch{"n2stateful", player.plugin->plugin.version, "0.0-other"}));
+    EXPECT_NE(spectator.runtime->Error().find("version \"0.0-other\" on the joining peer"), std::string::npos)
+        << spectator.runtime->Error();
+    EXPECT_EQ(session.relay->Stats().snapshotRequests, 0u);
+    EXPECT_EQ(player.runtime->State(), LockstepState::Running) << player.runtime->Error();
+}
+
+// A host that does not list its plugins (statePlugins unset) still meets the check of the snapshot: the spectator fails
+// there, naming the plugin, and the player runs on
+TEST(RollbackRuntimePluginTest, AnUndeclaredDifferenceStillFailsTheSpectatorAtTheSnapshot)
+{
+    ShotPrefab prefab;
+    RelaySession session(132, 1, SimLinkConfig{});
+    session.declarePlugins = false;
     Peer &player = session.AddPeer(0, 0);
     RelaySession::GivePlugin(player);
     ASSERT_TRUE(session.RunUntil([&] { return player.runtime->ConfirmedTick() >= 60; }));
@@ -763,6 +834,7 @@ TEST(RollbackRuntimePluginTest, ASpectatorWithoutThePlayersPluginFailsAndThePlay
     EXPECT_EQ(spectator.runtime->State(), LockstepState::Failed);
     EXPECT_NE(spectator.runtime->Error().find("native plugin 'n2stateful'"), std::string::npos)
         << spectator.runtime->Error();
+    EXPECT_EQ(session.relay->Stats().pluginMismatches, 0u);
     const std::uint32_t at = player.runtime->TicksRun();
     ASSERT_TRUE(session.RunUntil([&] { return player.runtime->TicksRun() >= at + 60; }));
     EXPECT_EQ(player.runtime->State(), LockstepState::Running) << player.runtime->Error();
