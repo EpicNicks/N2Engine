@@ -68,8 +68,9 @@ namespace N2Engine::Physics2D
         {
             /// False when the body is gone
             std::function<bool(PhysicsBodyHandle, GameObject *&, Rigidbody2D *&)> describeBody;
-            /// Null when the shape is gone
+            /// Null when the shape is gone, and for a shape that has no collider (a soft body's node)
             std::function<Collider2D *(ShapeKey)> colliderOf;
+            /// Leaves `data` empty when either shape is gone
             std::function<void(const BodyPair &, const ShapePair &, ContactData &)> readContacts;
         };
 

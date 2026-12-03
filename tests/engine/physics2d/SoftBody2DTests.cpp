@@ -1,5 +1,6 @@
 // The 2D soft body (issue #445): SoftBody2D's shapes, its life in the 2D world (falling, resting, following and being
-// moved, pinning, disabling), that queries do not see it, rollback save and restore, drawing and serialization.
+// moved, pinning, disabling), queries and messages that see its nodes as one body (issue #478), rollback save and
+// restore, drawing and serialization.
 // docs/physics2d.html#soft-bodies. The simulation tests are compiled only with Box2D.
 
 #include <gtest/gtest.h>
@@ -17,6 +18,7 @@
 
 #include "engine/Application.hpp"
 #include "engine/Camera.hpp"
+#include "engine/Component.hpp"
 #include "engine/GameObject.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/Layers.hpp"
@@ -35,6 +37,39 @@ using Math::Vector3;
 
 namespace
 {
+#ifdef N2ENGINE_BOX2D_ENABLED
+    /// Counts the 2D messages its object receives
+    class SoftRecorder final : public Component
+    {
+    public:
+        explicit SoftRecorder(GameObject &gameObject) : Component(gameObject) {}
+        [[nodiscard]] std::string GetTypeName() const override { return "SoftRecorder2D"; }
+
+        void OnCollisionEnter2D(const Collision2D &c) override
+        {
+            ++collisionEnter;
+            last = c;
+        }
+        void OnCollisionStay2D(const Collision2D &) override { ++collisionStay; }
+        void OnCollisionExit2D(const Collision2D &c) override
+        {
+            ++collisionExit;
+            last = c;
+        }
+        void OnTriggerEnter2D(const Trigger2D &t) override
+        {
+            ++triggerEnter;
+            lastTrigger = t;
+        }
+        void OnTriggerExit2D(const Trigger2D &) override { ++triggerExit; }
+
+        int collisionEnter = 0, collisionStay = 0, collisionExit = 0;
+        int triggerEnter = 0, triggerExit = 0;
+        Collision2D last;
+        Trigger2D lastTrigger;
+    };
+#endif
+
     float TwiceArea(const std::vector<Vector2> &points)
     {
         float twice = 0.0f;
@@ -94,9 +129,11 @@ namespace
         }
 
         /// A static box whose top is at y = 0
-        void Floor()
+        GameObject::Ptr Floor()
         {
-            Object("Floor", 0.0f, -1.0f)->AddComponent<BoxCollider2D>()->SetHalfExtents(Vector2(50.0f, 1.0f));
+            auto floor = Object("Floor", 0.0f, -1.0f);
+            floor->AddComponent<BoxCollider2D>()->SetHalfExtents(Vector2(50.0f, 1.0f));
+            return floor;
         }
 
         static Vector2 At(const Component &component)
@@ -373,20 +410,131 @@ TEST_F(SoftBody2DTest, AChangedShapeRebuildsItWhereItIs)
     EXPECT_NEAR(body->GetCentre().y, at.y, 0.1f);
 }
 
-TEST_F(SoftBody2DTest, QueriesDoNotSeeIt)
+TEST_F(SoftBody2DTest, QueriesSeeItsNodesAsOneBody)
 {
-    SoftBody2D *body = Soft("Unseen", 0.0f, 0.0f);
+    SoftBody2D *body = Soft("Seen", 0.0f, 0.0f); // a circle of radius 1, 16 nodes of radius 0.1, one at (-1, 0)
     body->SetGravityScale(0.0f);
+    const GameObject *object = &body->GetGameObject();
     Object("Wall", 5.0f, 0.0f)->AddComponent<BoxCollider2D>()->SetHalfExtents(Vector2(0.5f, 3.0f));
     Step(2);
     ASSERT_TRUE(body->HasBody());
+
     RaycastHit2D hit;
     ASSERT_TRUE(Physics2D::Raycast(Vector2(-5.0f, 0.0f), Vector2(1.0f, 0.0f), hit, 20.0f));
-    EXPECT_NEAR(hit.point.x, 4.5f, 0.01f) << "the wall behind it";
+    EXPECT_EQ(hit.gameObject, object);
+    EXPECT_EQ(hit.collider, nullptr) << "a soft body has no collider";
+    EXPECT_EQ(hit.rigidbody, nullptr);
+    EXPECT_EQ(hit.bodyHandle, body->GetHandle()) << "the centre's handle names the soft body";
+    EXPECT_NEAR(hit.point.x, -1.1f, 0.02f) << "the near side of the node at (-1, 0)";
+    EXPECT_NEAR(hit.normal.x, -1.0f, 0.01f);
+    EXPECT_TRUE(Physics2D::Raycast(Vector2(-5.0f, 0.0f), Vector2(1.0f, 0.0f), hit, 20.0f, Layers::DefaultRaycastMask,
+                                   Physics::QueryTriggers::Ignore)) << "the nodes are not triggers";
+    EXPECT_FALSE(Physics2D::Raycast(Vector2(-5.0f, 0.0f), Vector2(1.0f, 0.0f), hit, 20.0f, ~Layers::MaskOf(0)))
+        << "by the object's layer";
+
     std::vector<RaycastHit2D> all;
-    EXPECT_EQ(Physics2D::RaycastAll(Vector2(-5.0f, 0.0f), Vector2(1.0f, 0.0f), all, 20.0f), 1);
+    ASSERT_EQ(Physics2D::RaycastAll(Vector2(-5.0f, 0.0f), Vector2(1.0f, 0.0f), all, 20.0f), 2)
+        << "the soft body once (not once per node it crosses), then the wall";
+    EXPECT_EQ(all[0].gameObject, object);
+    EXPECT_NEAR(all[0].point.x, -1.1f, 0.02f) << "its nearest node";
+    EXPECT_NEAR(all[1].point.x, 4.5f, 0.01f);
+
+    // The nodes are what collides, not the area between them: a ray from the middle finds the far side
+    ASSERT_TRUE(Physics2D::Raycast(Vector2(0.0f, 0.0f), Vector2(1.0f, 0.0f), hit, 20.0f));
+    EXPECT_EQ(hit.gameObject, object);
+    EXPECT_NEAR(hit.point.x, 0.9f, 0.02f);
+
+    ASSERT_TRUE(Physics2D::CircleCast(Vector2(-5.0f, 0.0f), 0.2f, Vector2(1.0f, 0.0f), hit, 20.0f));
+    EXPECT_EQ(hit.gameObject, object);
+
     std::vector<OverlapHit2D> overlaps;
+    ASSERT_EQ(Physics2D::OverlapCircle(Vector2(0.0f, 0.0f), 2.0f, overlaps), 1) << "one entry for all its nodes";
+    EXPECT_EQ(overlaps[0].gameObject, object);
+    EXPECT_EQ(overlaps[0].collider, nullptr);
+    EXPECT_EQ(overlaps[0].bodyHandle, body->GetHandle());
+    EXPECT_EQ(Physics2D::OverlapCircle(Vector2(0.0f, 0.0f), 0.5f, overlaps), 0) << "inside, clear of the nodes";
+    EXPECT_EQ(Physics2D::OverlapBox(Vector2(-1.0f, 0.0f), Vector2(0.2f, 0.2f), 0.0f, overlaps), 1);
+
+    // Picking: a node in the plane of the object's z
+    ASSERT_TRUE(Physics2D::PickRay(Vector3(-1.0f, 0.0f, 10.0f), Vector3(0.0f, 0.0f, -1.0f), hit, 100.0f));
+    EXPECT_EQ(hit.gameObject, object);
+    EXPECT_NEAR(hit.distance, 10.0f, 1e-3f);
+    EXPECT_FALSE(Physics2D::PickRay(Vector3(0.0f, 0.0f, 10.0f), Vector3(0.0f, 0.0f, -1.0f), hit, 100.0f));
+
+    // Out of the simulation, out of the queries
+    body->SetActive(false);
+    Step(1);
     EXPECT_EQ(Physics2D::OverlapCircle(Vector2(0.0f, 0.0f), 2.0f, overlaps), 0);
+}
+
+TEST_F(SoftBody2DTest, ItRaisesCollisionMessagesAsOneBody)
+{
+    const GameObject::Ptr floorObject = Floor();
+    GameObject *floor = floorObject.get();
+    auto *floorRecorder = floor->AddComponent<SoftRecorder>();
+    SoftBody2D *body = Soft("Lander", 0.0f, 2.0f);
+    body->SetCircle(1.0f, 16);
+    auto *recorder = body->GetGameObject().AddComponent<SoftRecorder>();
+    Step(180);
+
+    // Resting on several nodes, it touches the floor as one pair
+    ASSERT_GE(recorder->collisionEnter, 1);
+    EXPECT_EQ(recorder->collisionEnter, recorder->collisionExit + 1) << "touching now";
+    EXPECT_EQ(floorRecorder->collisionEnter, recorder->collisionEnter) << "both sides hear it";
+    const int stays = recorder->collisionStay;
+    Step(10);
+    EXPECT_EQ(recorder->collisionStay, stays + 10) << "one Stay a step, not one per touching node";
+
+    const Collision2D &enter = recorder->last;
+    EXPECT_EQ(enter.gameObject, &body->GetGameObject());
+    EXPECT_EQ(enter.otherGameObject, floor);
+    EXPECT_EQ(enter.collider, nullptr) << "the soft body's side has no collider";
+    EXPECT_EQ(enter.rigidbody, nullptr);
+    EXPECT_NE(enter.otherCollider, nullptr);
+    ASSERT_FALSE(enter.contacts.empty()) << "a node's contact points";
+    EXPECT_GT(enter.contacts[0].normal.y, 0.9f) << "from the floor to the soft body";
+    EXPECT_NEAR(enter.contacts[0].point.y, 0.0f, 0.05f);
+    EXPECT_EQ(floorRecorder->last.otherGameObject, &body->GetGameObject());
+    EXPECT_EQ(floorRecorder->last.otherCollider, nullptr);
+
+    // A rollback restore keeps the pair: no second Enter
+    Physics2DWorld *world = _scene->GetPhysics2DWorld();
+    std::vector<std::byte> saved;
+    ASSERT_TRUE(world->SaveState(saved));
+    const int enters = recorder->collisionEnter;
+    Step(5);
+    ASSERT_TRUE(world->RestoreState(saved));
+    Step(5);
+    EXPECT_EQ(recorder->collisionEnter, enters);
+    EXPECT_EQ(recorder->collisionExit, enters - 1);
+
+    // Lifted off: one Exit
+    body->GetGameObject().GetPositionable()->SetPosition(Vector3(0.0f, 20.0f, 0.0f));
+    Step(2);
+    EXPECT_EQ(recorder->collisionExit, recorder->collisionEnter) << "no longer touching";
+    EXPECT_EQ(floorRecorder->collisionExit, floorRecorder->collisionEnter);
+}
+
+TEST_F(SoftBody2DTest, ItRaisesTriggerMessagesAsOneBody)
+{
+    auto zone = Object("Zone", 0.0f, -4.0f);
+    auto *box = zone->AddComponent<BoxCollider2D>();
+    box->SetHalfExtents(Vector2(3.0f, 0.5f));
+    box->SetIsTrigger(true);
+    auto *zoneRecorder = zone->AddComponent<SoftRecorder>();
+    SoftBody2D *body = Soft("Faller", 0.0f, 0.0f);
+    auto *recorder = body->GetGameObject().AddComponent<SoftRecorder>();
+    Step(150); // falls through the zone and well past it
+
+    EXPECT_LT(body->GetCentre().y, -10.0f);
+    EXPECT_EQ(zoneRecorder->triggerEnter, 1) << "once for all its nodes";
+    EXPECT_EQ(zoneRecorder->triggerExit, 1);
+    EXPECT_EQ(recorder->triggerEnter, 1);
+    EXPECT_EQ(recorder->triggerExit, 1);
+    EXPECT_EQ(zoneRecorder->lastTrigger.otherGameObject, &body->GetGameObject());
+    EXPECT_EQ(zoneRecorder->lastTrigger.otherCollider, nullptr);
+    EXPECT_EQ(recorder->lastTrigger.otherCollider, box);
+    EXPECT_EQ(recorder->collisionEnter, 0) << "a trigger does not collide";
 }
 
 TEST_F(SoftBody2DTest, ARestoredStateRunsTheSameAgain)
