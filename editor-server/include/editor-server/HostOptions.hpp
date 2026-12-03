@@ -103,6 +103,12 @@ namespace N2Engine::Editor
         /// none of their Lua functions. A --read-only host loads none with or without it. Allowed with every other option
         /// and any --bind.
         bool allowPlugins = false;
+        /// --allow-builds: let an admin build the project on this host's machine (BuildList, BuildDoctor, BuildStart,
+        /// BuildCancel and GetBuildState, since 1.38.0): the host runs n2build, which runs CMake, a compiler and the build
+        /// scripts of the project's native plugins. OFF by default on every host, and a decision of whoever starts the host,
+        /// never of a project or a client. A --read-only host never builds, with or without it; a host with no --project has
+        /// nothing to build, and a play host (--play) builds nothing. Allowed with every other option and any --bind.
+        bool allowBuilds = false;
         /// --no-rate-limit: turns off the failed-Hello rate limiting (EditorServer::SetRateLimiting) that a host with
         /// an access token has by default; for test rigs that fail Hellos on purpose. It changes nothing on a host
         /// without a token, which has no failed Hellos to count.

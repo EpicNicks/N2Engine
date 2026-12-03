@@ -111,6 +111,11 @@ namespace
             {"GetAssetInfo", CommandType::GetAssetInfo},
             {"GetShaderInfo", CommandType::GetShaderInfo},
             {"GetPlugins", CommandType::GetPlugins},
+            {"BuildList", CommandType::BuildList},
+            {"BuildDoctor", CommandType::BuildDoctor},
+            {"BuildStart", CommandType::BuildStart},
+            {"BuildCancel", CommandType::BuildCancel},
+            {"GetBuildState", CommandType::GetBuildState},
             {"SetImportSettings", CommandType::SetImportSettings},
             {"ReadTextAsset", CommandType::ReadTextAsset},
             {"WriteTextAsset", CommandType::WriteTextAsset},
@@ -194,6 +199,7 @@ namespace
             {"AssetDetail", ResponseType::AssetDetail},
             {"ShaderInfo", ResponseType::ShaderInfo},
             {"Plugins", ResponseType::Plugins},
+            {"Build", ResponseType::Build},
             {"PrefabOverrides", ResponseType::PrefabOverrides},
             {"TextData", ResponseType::TextData},
             {"AssetCreated", ResponseType::AssetCreated},
@@ -468,6 +474,38 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_37_0AndHasGetPlugins)
     EXPECT_EQ(spec.at("responses").at("Plugins").get<std::string>(), "0x2A");
     EXPECT_EQ(spec.at("jsonTypes").at("PluginsInfo").at("plugins").get<std::string>(), "PluginStatus[]");
     EXPECT_EQ(spec.at("jsonTypes").at("PluginsInfo").at("gate").get<std::string>(), "string");
+}
+
+TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_38_0AndHasTheBuildCommands)
+{
+    const auto version = ParseProtocolVersion(ProtocolVersion);
+    ASSERT_TRUE(version.has_value());
+    EXPECT_TRUE(version->majorVersion > 1 || (version->majorVersion == 1 && version->minorVersion >= 38)) << ProtocolVersion;
+
+    const spec_json spec = LoadSpec();
+    const std::map<std::string, std::string> ids = {{"BuildList", "0x56"}, {"BuildDoctor", "0x57"}, {"BuildStart", "0x58"},
+                                                    {"BuildCancel", "0x59"}, {"GetBuildState", "0x5A"}};
+    for (const auto &[name, id] : ids)
+    {
+        const spec_json &command = spec.at("commands").at(name);
+        EXPECT_EQ(command.at("id").get<std::string>(), id) << name;
+        EXPECT_EQ(command.at("response").at("type").get<std::string>(), "Build") << name;
+    }
+    EXPECT_EQ(spec.at("responses").at("Build").get<std::string>(), "0x2B");
+    // A client names a target and a configuration and nothing else: no path, no program, no folder
+    const spec_json &start = spec.at("commands").at("BuildStart").at("request");
+    EXPECT_EQ(start.size(), 2u);
+    EXPECT_TRUE(start.contains("target"));
+    EXPECT_TRUE(start.contains("config"));
+    EXPECT_TRUE(spec.at("commands").at("BuildList").at("request").empty());
+    EXPECT_TRUE(spec.at("commands").at("BuildCancel").at("request").empty());
+    EXPECT_EQ(spec.at("jsonTypes").at("BuildInfo").at("state?").get<std::string>(), "BuildState");
+    EXPECT_EQ(spec.at("jsonTypes").at("BuildState").at("lines").get<std::string>(), "BuildLine[]");
+
+    const auto &hello = spec.at("commands").at("Hello").at("description").get<std::string>();
+    EXPECT_NE(hello.find("remoteBuild"), std::string::npos);
+    const auto capabilities = EditorServer::Capabilities();
+    EXPECT_NE(std::ranges::find(capabilities, "remoteBuild"), capabilities.end());
 }
 
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
@@ -776,6 +814,8 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         {"GetShaderInfo", false},
         // 1.37.0: what the host did about the project's native plugins, a read that both kinds of host answer
         {"GetPlugins", false},
+        // 1.38.0: building on the host's machine; a play host plays a snapshot and builds nothing
+        {"BuildList", true}, {"BuildDoctor", true}, {"BuildStart", true}, {"BuildCancel", true}, {"GetBuildState", true},
         // A play host runs no editor extension: the lists answer (nothing is loaded there), the reload and the invocation
         // are refused
         {"ListEditorExtensions", false}, {"GetEditorUi", false}, {"ReloadEditorExtensions", true},
