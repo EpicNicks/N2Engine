@@ -851,6 +851,16 @@ jobs:
             fs.writeFileSync(file, JSON.stringify(p, null, 2));
           ' lua_project/project.n2proj
 
+      # Issue #507 (docs/private-targets.html#plugins): the engine builds with N2ENGINE_NO_PLUGIN_LIBRARIES, and its plugin
+      # loader then holds no library call
+      - name: Engine without plugin library calls
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/no-dl" -G Ninja -DCMAKE_BUILD_TYPE=Release -DN2ENGINE_BUILD_TESTS=OFF -DN2ENGINE_NO_PLUGIN_LIBRARIES=ON
+          cmake --build "$RUNNER_TEMP/no-dl" --target engine --parallel
+          obj=$(find "$RUNNER_TEMP/no-dl" -name 'PluginRegistry.cpp.o' | head -n 1)
+          test -n "$obj"
+          if nm "$obj" | grep -Eq ' U (dlopen|dlsym|dlclose)'; then echo "PluginRegistry still calls the dl library"; exit 1; fi
+
       - name: n2build doctor
         run: node tools/n2build/n2build.mjs doctor --target linux --project lua_project
 

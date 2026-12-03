@@ -303,6 +303,11 @@ target_include_directories(engine PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 # dlopen, for the native plugin loader (src/plugins/PluginRegistry.cpp); empty on Windows and where libc holds it
 target_link_libraries(engine PRIVATE ${CMAKE_DL_LIBS})
+# ON leaves the library calls (dlopen, LoadLibrary) out of the loader, as the web and iOS builds do: for a private target
+# whose system loads none (docs/private-targets.html#plugins). Plugins then come only from the player's linked list.
+if (N2ENGINE_NO_PLUGIN_LIBRARIES)
+    target_compile_definitions(engine PRIVATE N2ENGINE_NO_PLUGIN_LIBRARIES=1)
+endif ()
 
 # The runtime shader compiler: glslang, linked only into a build that asks for it (cmake/Glslang.cmake)
 if (N2ENGINE_RUNTIME_SHADER_COMPILER)
