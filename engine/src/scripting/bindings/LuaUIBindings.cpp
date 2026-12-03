@@ -1,6 +1,7 @@
 #include "engine/scripting/bindings/LuaBindings.hpp"
 
 #include <cstddef>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -66,7 +67,7 @@ namespace N2Engine::Scripting::Bindings
                                      "\" (expected \"ScreenSpaceOverlay\" or \"WorldSpace\")");
         }
 
-        /// "ConstantPixelSize" or "ScaleWithScreenSize"; anything else is an error
+        /// "ConstantPixelSize", "ConstantPhysicalSize" or "ScaleWithScreenSize"; anything else is an error
         UI::CanvasScaleMode ParseScaleMode(const std::string &name)
         {
             if (name == "ConstantPixelSize")
@@ -77,8 +78,30 @@ namespace N2Engine::Scripting::Bindings
             {
                 return UI::CanvasScaleMode::ScaleWithScreenSize;
             }
+            if (name == "ConstantPhysicalSize")
+            {
+                return UI::CanvasScaleMode::ConstantPhysicalSize;
+            }
             throw std::runtime_error("CanvasScaler:SetUIScaleMode: unknown scale mode \"" + name +
-                                     "\" (expected \"ConstantPixelSize\" or \"ScaleWithScreenSize\")");
+                                     "\" (expected \"ConstantPixelSize\", \"ConstantPhysicalSize\" or "
+                                     "\"ScaleWithScreenSize\")");
+        }
+
+        const char *const PhysicalUnitNames[] = {"Centimeters", "Millimeters", "Inches", "Points", "Picas"};
+
+        /// A physical unit's name; anything else is an error
+        UI::PhysicalUnit ParsePhysicalUnit(const std::string &name)
+        {
+            for (std::size_t i = 0; i < std::size(PhysicalUnitNames); ++i)
+            {
+                if (name == PhysicalUnitNames[i])
+                {
+                    return static_cast<UI::PhysicalUnit>(i);
+                }
+            }
+            throw std::runtime_error("CanvasScaler:SetPhysicalUnit: unknown unit \"" + name +
+                                     "\" (expected \"Centimeters\", \"Millimeters\", \"Inches\", \"Points\" or "
+                                     "\"Picas\")");
         }
 
         /// "MatchWidthOrHeight", "Expand" or "Shrink"; anything else is an error
@@ -461,6 +484,10 @@ namespace N2Engine::Scripting::Bindings
             lua, "CanvasScaler",
             "GetUIScaleMode", [](const ScalerRef &c) -> std::string
             {
+                if (c.Pin()->GetUIScaleMode() == UI::CanvasScaleMode::ConstantPhysicalSize)
+                {
+                    return "ConstantPhysicalSize";
+                }
                 return c.Pin()->GetUIScaleMode() == UI::CanvasScaleMode::ConstantPixelSize ? "ConstantPixelSize"
                                                                                            : "ScaleWithScreenSize";
             },
@@ -493,6 +520,17 @@ namespace N2Engine::Scripting::Bindings
             },
             "GetMatchWidthOrHeight", Forward<ScalerRef, &UI::CanvasScaler::GetMatchWidthOrHeight>(),
             "SetMatchWidthOrHeight", Forward<ScalerRef, &UI::CanvasScaler::SetMatchWidthOrHeight>(),
+            "GetPhysicalUnit", [](const ScalerRef &c) -> std::string
+            {
+                return PhysicalUnitNames[static_cast<std::size_t>(c.Pin()->GetPhysicalUnit())];
+            },
+            "SetPhysicalUnit", [](const ScalerRef &c, const std::string &unit)
+            {
+                const UI::PhysicalUnit parsed = ParsePhysicalUnit(unit);
+                c.Pin()->SetPhysicalUnit(parsed);
+            },
+            "GetFallbackScreenDpi", Forward<ScalerRef, &UI::CanvasScaler::GetFallbackScreenDpi>(),
+            "SetFallbackScreenDpi", Forward<ScalerRef, &UI::CanvasScaler::SetFallbackScreenDpi>(),
             "GetAppliedScale", Forward<ScalerRef, &UI::CanvasScaler::GetAppliedScale>()
         );
 
@@ -1035,6 +1073,10 @@ namespace N2Engine::Scripting::Bindings
 
         // ===== UI (global) =====
         lua["UI"] = lua.create_table_with(
+            // The screen's pixels per inch for CanvasScaler's ConstantPhysicalSize; 0 (or anything not a positive number)
+            // is unknown, and each scaler uses its fallback DPI
+            "SetScreenDpi", [](const float dpi) { UI::UISystem::SetScreenDpi(dpi); },
+            "GetScreenDpi", []() { return UI::UISystem::GetScreenDpi(); },
             // A new root object on the UI layer with a Canvas; mode "WorldSpace" also gives it a Positionable
             // scaled to 0.01 and a 100 x 100 RectTransform. An unknown mode raises an error.
             "CreateCanvas", sol::overload(
