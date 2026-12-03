@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "engine/input/GamepadSource.hpp"
+#include "engine/input/InputConsumer.hpp"
 #include "engine/input/InputValue.hpp"
 #include "engine/input/KeySource.hpp"
 #include <engine/input/InputDevice.hpp>
@@ -32,6 +33,11 @@ namespace
 
 InputValue KeyboardButtonBinding::getValue()
 {
+    // Taken by the UI navigator (InputConsumer)
+    if (InputConsumer::KeyConsumed(boundKey))
+    {
+        return false;
+    }
     // An installed KeySource (the editor's play child) replaces the window, which may not even exist
     if (const KeySource *source = KeySource::Get())
     {
@@ -80,7 +86,7 @@ InputValue AxisBinding::getValue()
     // No device and no GamepadSource (no window, or windowless): no gamepads
     GamepadState state;
     const InputDevice *device = GamepadDevice(window);
-    if (ReadGamepadState(device, gamepadId, state))
+    if (!InputConsumer::GamepadAxisConsumed(boundAxis) && ReadGamepadState(device, gamepadId, state))
     {
         return Shape(NormalizeAxis(boundAxis, state.Axis(boundAxis)), direction, pressPoint);
     }
@@ -94,8 +100,9 @@ InputValue GamepadStickBinding::getValue()
     const InputDevice *device = GamepadDevice(window);
     if (ReadGamepadState(device, gamepadId, state))
     {
-        const float x = (invertXAxis ? -1 : 1) * state.Axis(xAxis);
-        const float y = (invertYAxis ? -1 : 1) * state.Axis(yAxis);
+        // An axis the UI navigator takes reads 0 (InputConsumer)
+        const float x = InputConsumer::GamepadAxisConsumed(xAxis) ? 0.0f : (invertXAxis ? -1 : 1) * state.Axis(xAxis);
+        const float y = InputConsumer::GamepadAxisConsumed(yAxis) ? 0.0f : (invertYAxis ? -1 : 1) * state.Axis(yAxis);
 
         // Apply radial deadzone (better than per-axis deadzone)
         const Vector2 stick(x, y);
@@ -133,6 +140,10 @@ InputValue Vector2CompositeBinding::getValue()
 
     const auto isDown = [&](const Key key)
     {
+        if (InputConsumer::KeyConsumed(key))
+        {
+            return false;
+        }
         return source != nullptr ? source->IsKeyDown(key) : window->IsKeyDown(key);
     };
     if (isDown(right))
@@ -163,7 +174,8 @@ InputValue GamepadButtonBinding::getValue()
     // No device and no GamepadSource (no window, or windowless): no gamepads
     GamepadState state;
     const InputDevice *device = GamepadDevice(window);
-    return ReadGamepadState(device, gamepadId, state) && state.Button(boundButton);
+    return !InputConsumer::GamepadButtonConsumed(boundButton) && ReadGamepadState(device, gamepadId, state) &&
+           state.Button(boundButton);
 }
 
 Vector2 GamepadButtonCompositeBinding::Combine(const bool upDown, const bool downDown, const bool leftDown,
@@ -190,7 +202,8 @@ InputValue GamepadButtonCompositeBinding::getValue()
     {
         return Vector2(0.0f, 0.0f);
     }
-    const auto isDown = [&state](const GamepadButton button) { return state.Button(button); };
+    const auto isDown = [&state](const GamepadButton button)
+    { return !InputConsumer::GamepadButtonConsumed(button) && state.Button(button); };
     return Combine(isDown(up), isDown(down), isDown(left), isDown(right));
 }
 

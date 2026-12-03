@@ -2556,6 +2556,11 @@ function UI.WasCancelPressed() end
 function UI.SetNavigationEnabled(enabled) end
 ---@return boolean
 function UI.IsNavigationEnabled() end
+---While something is selected, makes action maps read the keys and gamepad inputs navigation uses (arrows, Tab, Enter, Space, Escape, d-pad, left stick, South, East) as not pressed. Off by default. Input.GetKey and the mouse still see them.
+---@param consume boolean
+function UI.SetConsumeNavigationInput(consume) end
+---@return boolean
+function UI.IsConsumingNavigationInput() end
 
 ---@class Scene
 ---@field sceneName string The name of this scene

@@ -609,6 +609,11 @@ TEST_F(LuaUITest, SelectsAndNavigates)
         UI.SetNavigationEnabled(false)
         assert(not UI.IsNavigationEnabled())
         UI.SetNavigationEnabled(true)
+        assert(not UI.IsConsumingNavigationInput())
+        UI.SetConsumeNavigationInput(true)
+        assert(UI.IsConsumingNavigationInput())
+        UI.SetConsumeNavigationInput(false)
+        assert(not UI.IsConsumingNavigationInput())
         assert(UI.WasSubmitPressed() == false and UI.WasCancelPressed() == false)
     )");
     Run("lua_ui_nav = nil; lua_ui_nav_other = nil; lua_ui_nav_events = nil");
