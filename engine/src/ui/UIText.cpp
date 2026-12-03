@@ -79,19 +79,7 @@ namespace N2Engine::UI
         /// The per-byte metrics of `text` whose characters have these styles
         std::vector<Text::CharacterMetrics> MetricsFor(const std::string &text, const std::vector<Text::RichStyle> &styles)
         {
-            std::vector<Text::CharacterMetrics> metrics(text.size());
-            std::size_t character = 0;
-            for (std::size_t position = 0; position < text.size() && character < styles.size(); ++character)
-            {
-                const std::size_t begin = position;
-                static_cast<void>(Text::DecodeUtf8Next(text, position));
-                const Text::RichStyle &style = styles[character];
-                for (std::size_t byte = begin; byte < position; ++byte)
-                {
-                    metrics[byte] = Text::CharacterMetrics{style.scale, style.bold ? UIText::BoldOffsetEms : 0.0f};
-                }
-            }
-            return metrics;
+            return Rendering::TextDrawing::RichMetrics(text, styles);
         }
     }
 
@@ -460,24 +448,8 @@ namespace N2Engine::UI
         /// quad whose cluster is outside the text
         std::vector<std::uint32_t> CharacterOfQuads(const Text::TextLayout &layout, const std::string &text)
         {
-            // The character index of each byte: lead bytes start a character, continuation bytes (10xxxxxx) don't
-            std::vector<std::uint32_t> characterOf(text.size() + 1, 0);
-            std::uint32_t character = 0;
-            for (std::size_t i = 0; i < text.size(); ++i)
-            {
-                if (i > 0 && (static_cast<unsigned char>(text[i]) & 0xC0) != 0x80)
-                {
-                    ++character;
-                }
-                characterOf[i] = character;
-            }
-            std::vector<std::uint32_t> result;
-            result.reserve(layout.quads.size());
-            for (const Text::GlyphQuad &quad : layout.quads)
-            {
-                result.push_back(quad.cluster < text.size() ? characterOf[quad.cluster] : UIText::NoCharacter);
-            }
-            return result;
+            static_assert(UIText::NoCharacter == Rendering::TextDrawing::kNoCharacter);
+            return Rendering::TextDrawing::CharacterOfQuads(layout, text);
         }
 
         bool SameColor(const Common::Color &a, const Common::Color &b)
@@ -537,49 +509,6 @@ namespace N2Engine::UI
             }
             values.clear();
             return true;
-        }
-
-        /// What rich text does to one glyph quad of the mesh
-        struct QuadStyle
-        {
-            float slant = 0.0f; // x moves by this per unit above the baseline (italic)
-            float baseline = 0.0f;
-            float doubled = 0.0f; // drawn again this far to the right (bold)
-        };
-
-        /// `quads` (TextDrawing::BuildMesh: four vertices per quad) slanted and doubled as `styles` say, still four
-        /// vertices per quad
-        Renderer::Common::MeshData StyleMesh(const Renderer::Common::MeshData &quads, const std::vector<QuadStyle> &styles)
-        {
-            Renderer::Common::MeshData mesh;
-            const auto add = [&mesh](const Renderer::Common::Vertex (&corners)[4])
-            {
-                const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
-                mesh.vertices.insert(mesh.vertices.end(), std::begin(corners), std::end(corners));
-                for (const std::uint32_t index : {0u, 1u, 2u, 0u, 2u, 3u})
-                {
-                    mesh.indices.push_back(base + index);
-                }
-            };
-            for (std::size_t q = 0; q < styles.size() && (q + 1) * 4 <= quads.vertices.size(); ++q)
-            {
-                Renderer::Common::Vertex corners[4];
-                for (std::size_t i = 0; i < 4; ++i)
-                {
-                    corners[i] = quads.vertices[q * 4 + i];
-                    corners[i].position[0] += styles[q].slant * (corners[i].position[1] - styles[q].baseline);
-                }
-                add(corners);
-                if (styles[q].doubled > 0.0f)
-                {
-                    for (Renderer::Common::Vertex &corner : corners)
-                    {
-                        corner.position[0] += styles[q].doubled;
-                    }
-                    add(corners);
-                }
-            }
-            return mesh;
         }
 
         void MoveQuad(Text::Rect &p, const Math::Vector2 &o)
@@ -858,11 +787,8 @@ namespace N2Engine::UI
                         index < _characterColors.size() ? _characterColors[index] : Common::Color::White;
                     if (coloured)
                     {
-                        const Text::RichStyle style = styleOf(q);
                         const Common::Color base =
-                            style.hasColor ? Common::Color{style.colorR * tint.r, style.colorG * tint.g,
-                                                           style.colorB * tint.b, style.colorA}
-                                           : Common::Color{drawColor.r, drawColor.g, drawColor.b, 1.0f};
+                            Rendering::TextDrawing::RichVertexColor(styleOf(q), drawColor, tint);
                         color = Common::Color{color.r * base.r, color.g * base.g, color.b * base.b, color.a * base.a};
                     }
                     _quadColors.push_back(color);
@@ -873,21 +799,17 @@ namespace N2Engine::UI
             if (styled)
             {
                 const Text::TextLayout &source = moved ? _offsetLayout : layout;
-                std::vector<QuadStyle> quadStyles(source.quads.size());
-                for (const Text::LineInfo &line : layout.lines)
+                std::vector<Text::RichStyle> quadStyles(source.quads.size());
+                std::vector<float> baselineShift(source.quads.size(), 0.0f);
+                for (std::size_t q = 0; q < quadStyles.size(); ++q)
                 {
-                    for (std::size_t q = line.firstQuad; q < line.firstQuad + line.quadCount && q < quadStyles.size(); ++q)
-                    {
-                        const Text::RichStyle style = styleOf(q);
-                        const std::uint32_t index = characterOf[q];
-                        // A moved character leans about its own moved baseline
-                        const float baseline =
-                            line.baseline + (index < _characterOffsets.size() ? _characterOffsets[index].y : 0.0f);
-                        quadStyles[q] = QuadStyle{style.italic ? ItalicSlant : 0.0f, baseline,
-                                                  style.bold ? BoldOffsetEms * _fontSize * style.scale : 0.0f};
-                    }
+                    quadStyles[q] = styleOf(q);
+                    // A moved character leans about its own moved baseline
+                    const std::uint32_t index = characterOf[q];
+                    baselineShift[q] = index < _characterOffsets.size() ? _characterOffsets[index].y : 0.0f;
                 }
-                _styledMesh = StyleMesh(Rendering::TextDrawing::BuildMesh(source, _quadColors), quadStyles);
+                _styledMesh = Rendering::TextDrawing::BuildStyledMesh(layout, source, quadStyles, baselineShift, _fontSize,
+                                                                      _quadColors);
             }
             _charactersChanged = false;
             _colorsChanged = false;
