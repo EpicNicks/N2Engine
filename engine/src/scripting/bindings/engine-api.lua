@@ -3080,7 +3080,8 @@ JointType2D = {
 ---A deformable 2D body (Box2D): a ring of nodes joined by springs to each other and to a centre, drawn filled. The body is
 ---made in the first FixedUpdate from the object's position, rotation and scale; the object then follows the centre,
 ---moving it moves the whole body, and changing the shape or a physics setting rebuilds it at rest. The nodes collide by
----the object's layer; queries and collision messages do not see them
+---the object's layer. Queries find the nodes (not the area between them) with no collider in the hit, and collision and
+---trigger messages come to the object as one body, with no collider and no rigidbody on its side
 ---@class SoftBody2D : Component
 SoftBody2D = {}
 
