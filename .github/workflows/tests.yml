@@ -855,7 +855,7 @@ jobs:
       # loader then holds no library call
       - name: Engine without plugin library calls
         run: |
-          cmake -S . -B "$RUNNER_TEMP/no-dl" -G Ninja -DCMAKE_BUILD_TYPE=Release -DN2ENGINE_BUILD_TESTS=OFF -DN2ENGINE_NO_PLUGIN_LIBRARIES=ON
+          cmake -S . -B "$RUNNER_TEMP/no-dl" -G Ninja -DCMAKE_BUILD_TYPE=Release -DN2ENGINE_BUILD_TESTS=OFF -DN2ENGINE_RENDERER_VULKAN=OFF -DN2ENGINE_NO_PLUGIN_LIBRARIES=ON
           cmake --build "$RUNNER_TEMP/no-dl" --target engine --parallel
           obj=$(find "$RUNNER_TEMP/no-dl" -name 'PluginRegistry.cpp.o' | head -n 1)
           test -n "$obj"
