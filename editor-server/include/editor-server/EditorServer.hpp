@@ -1252,7 +1252,7 @@ namespace N2Engine::Editor
         void HandleGetProjectInfo(int clientSocket);
         void HandleGetPlugins(int clientSocket);
         /// BuildList, BuildDoctor, BuildStart, BuildCancel and GetBuildState (1.38.0): all answer one BuildInfo
-        void HandleBuild(int clientSocket, Protocol::CommandType command, const std::vector<uint8_t> &payload);
+        void HandleBuild(int clientSocket, uint8_t commandType, const std::vector<uint8_t> &payload);
 
         void HandleUndo(int clientSocket);
         void HandleRedo(int clientSocket);
