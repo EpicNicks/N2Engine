@@ -126,7 +126,8 @@ namespace N2Engine::Network
         }
         ++stats_.pluginMismatches;
         RefusePeer(peer, RefuseReason::PluginMismatch,
-                   std::format("its plugins with state callbacks are not the session's: {}", Describe(*mismatch)),
+                   std::format("its plugins with state callbacks are not the session's: {}. {}", Describe(*mismatch),
+                               FixSteps(*mismatch)),
                    mismatch);
         return true;
     }

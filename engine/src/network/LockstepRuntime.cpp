@@ -421,7 +421,7 @@ namespace N2Engine::Network
                 error_ = std::format("the relay refused the join ({})", ToString(refuse->reason));
                 if (refuse->plugin)
                 {
-                    error_ += ": " + Describe(*refuse->plugin);
+                    error_ += ": " + Describe(*refuse->plugin) + ". " + FixSteps(*refuse->plugin);
                 }
                 state_ = LockstepState::Refused;
                 Notify(LockstepEvent::Type::Refused, 0, 0, error_);

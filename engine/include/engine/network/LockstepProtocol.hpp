@@ -218,6 +218,9 @@ namespace N2Engine::Network
     /// the session and version "1" on the joining peer
     [[nodiscard]] std::string Describe(const PluginMismatch &mismatch);
 
+    /// What the joining peer's player does about it: install, update or remove the plugin, then restart and join again
+    [[nodiscard]] std::string FixSteps(const PluginMismatch &mismatch);
+
     struct WelcomeMessage
     {
         std::uint16_t version = kLockstepWireVersion;
