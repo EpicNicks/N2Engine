@@ -14,6 +14,7 @@
 #include <renderer/common/RenderTypes.hpp>
 #include <renderer/common/Renderer.hpp>
 #include <renderer/common/RenderState.hpp>
+#include <text/RichText.hpp>
 #include <text/TextLayout.hpp>
 
 #include "engine/common/Color.hpp"
@@ -36,6 +37,39 @@ namespace N2Engine::Rendering::TextDrawing
      */
     [[nodiscard]] Renderer::Common::MeshData BuildMesh(const Text::TextLayout &layout,
                                                        std::span<const Common::Color> quadColors = {});
+
+    // Rich text (Text::ParseRichText) drawn from one font face, shared by TextRenderer and UI::UIText
+
+    /// How far bold text's second drawing is moved, and by how much a bold character's advance grows, in its ems
+    inline constexpr float kBoldOffsetEms = 0.04f;
+    /// How far italic text leans: x moves by this much per unit above the baseline
+    inline constexpr float kItalicSlant = 0.2f;
+    /// The character index of a quad whose cluster is outside the text (CharacterOfQuads)
+    inline constexpr std::uint32_t kNoCharacter = ~std::uint32_t{0};
+
+    /// The per-byte layout metrics of `text` whose characters (code points) have these styles: size and bold advance
+    [[nodiscard]] std::vector<Text::CharacterMetrics> RichMetrics(const std::string &text,
+                                                                  std::span<const Text::RichStyle> styles);
+
+    /// The character index (code points of `text`, from 0) of each quad of `layout`; kNoCharacter for a quad whose
+    /// cluster is outside the text
+    [[nodiscard]] std::vector<std::uint32_t> CharacterOfQuads(const Text::TextLayout &layout, const std::string &text);
+
+    /// The vertex colour of a character with `style`: its <color> (multiplied by `tint`, its own alpha kept), or the
+    /// text's `drawColor` with alpha 1 (the material carries the alpha then)
+    [[nodiscard]] Common::Color RichVertexColor(const Text::RichStyle &style, const Common::Color &drawColor,
+                                                const Common::Color &tint);
+
+    /**
+     * The mesh of `quads` (as BuildMesh makes it) with bold and italic applied: each quad slanted about the baseline
+     * of its line (a line of `lines`, whose quads are numbered as in `quads`) and, if bold, drawn again
+     * kBoldOffsetEms * fontSize * scale to the right. `quadStyles` is one style per quad; `baselineShift`, when it has
+     * one entry per quad, moves each quad's baseline (a character moved up or down). Four vertices per drawing.
+     */
+    [[nodiscard]] Renderer::Common::MeshData BuildStyledMesh(const Text::TextLayout &lines, const Text::TextLayout &quads,
+                                                             std::span<const Text::RichStyle> quadStyles,
+                                                             std::span<const float> baselineShift, float fontSize,
+                                                             std::span<const Common::Color> quadColors);
 
     /**
      * The text shader's effect uniforms for one draw, in the units the shaders use. With every effect off

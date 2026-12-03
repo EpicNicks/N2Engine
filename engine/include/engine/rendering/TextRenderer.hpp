@@ -2,11 +2,14 @@
 
 #include <memory>
 #include <optional>
+#include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <renderer/common/Renderer.hpp>
 #include <renderer/common/RenderState.hpp>
+#include <text/RichText.hpp>
 #include <text/TextLayout.hpp>
 
 #include "engine/IRenderable.hpp"
@@ -74,6 +77,18 @@ namespace N2Engine::Rendering
         [[nodiscard]] std::shared_ptr<Text::Font> GetFont() const { return _font; }
         /// The font the text is drawn with: the one set, or the default font
         [[nodiscard]] std::shared_ptr<Text::Font> GetEffectiveFont() const;
+
+        /**
+         * Rich text (issue #478; default off, so a "<" in existing text stays text): the tags of Text::ParseRichText, as
+         * UI::UIText reads them (<b>, <i>, <color=...>, <size=...>, <noparse>); anything else is shown as written.
+         * Sizes are world units (<size=0.5>) or percentages of the font size. A <color> replaces the text's colour (its
+         * alpha multiplies the text's). A font asset is one face, so bold is drawn twice, a little apart, and italic is
+         * slanted. There are no sprite or link tags.
+         */
+        void SetRichText(const bool richText) { _richText = richText; }
+        [[nodiscard]] bool GetRichText() const { return _richText; }
+        /// The characters that show: GetText() without its tags when rich text is on
+        [[nodiscard]] std::string GetPlainText() const;
 
         // Appearance
         /// World units per em
@@ -149,6 +164,32 @@ namespace N2Engine::Rendering
         float _lineSpacing = 1.0f;
         float _letterSpacing = 0.0f;
         Text::TextEffects _effects;
+        bool _richText = false;
+
+        /// The text parsed as rich text, kept for the inputs it was made from
+        struct Parsed
+        {
+            std::string source;
+            float fontSize = 0.0f;
+            Text::RichText rich;
+            std::vector<Text::CharacterMetrics> metrics;
+            bool coloured = false; // some character has a <color>
+            bool styled = false;   // some character is bold or italic
+            std::uint64_t version = 0; // up on each parse
+        };
+        [[nodiscard]] const Parsed &GetParsed() const;
+        mutable std::optional<Parsed> _parsed;
+        mutable std::uint64_t _parseCount = 0;
+
+        // What the mesh was last built from (RenderInQueue)
+        std::uint64_t _meshVersion = 0; // what DrawResources sees: up on any change
+        std::uint64_t _drawnLayoutVersion = ~std::uint64_t{0};
+        bool _drawnRich = false;
+        std::uint64_t _drawnParse = 0;
+        Common::Color _drawnColor{Common::Color::White};
+        Renderer::Common::MeshData _styledMesh;
+        bool _styled = false;
+        std::vector<Common::Color> _quadColors;
 
         // Layout cache and GPU resources, shared code with UI::UIText (see TextDrawing.hpp)
         mutable TextDrawing::LayoutCache _layoutCache;

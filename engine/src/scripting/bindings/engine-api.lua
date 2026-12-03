@@ -1608,6 +1608,19 @@ function TextRenderer:SetLetterSpacing(spacing) end
 ---@return number
 function TextRenderer:GetLetterSpacing() end
 
+---Reads tags in the text (default off): <b>, <i>, <color=#RRGGBB|#RRGGBBAA|#RGB|name>, <size=0.5> (world units) or
+---<size=150%>, each closed by </name>, and <noparse>. Anything else, a bad value or an unmatched closing tag is shown
+---as written; an unclosed tag lasts to the end
+---@param richText boolean
+function TextRenderer:SetRichText(richText) end
+
+---@return boolean
+function TextRenderer:GetRichText() end
+
+---The characters that show: the text without its tags when rich text is on
+---@return string
+function TextRenderer:GetPlainText() end
+
 ---An outline around the glyphs, drawn under them. Lengths are in ems; effects are limited to 90% of the
 ---font's SDF spread (1/6 em for the default font: about 0.15 em), with one warning when reduced.
 ---@param width number outline width in ems; 0 (the default) turns it off
