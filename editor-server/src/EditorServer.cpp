@@ -3131,7 +3131,7 @@ namespace N2Engine::Editor
     {
         return {"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
-                "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild"};
+                "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts"};
     }
 
     bool EditorServer::EnableEditorExtensions(std::filesystem::path projectRoot)
@@ -4597,6 +4597,8 @@ namespace N2Engine::Editor
         {CommandType::BuildStart, "BuildStart", EditorServer::CommandClass::Admin},
         {CommandType::BuildCancel, "BuildCancel", EditorServer::CommandClass::Admin},
         {CommandType::GetBuildState, "GetBuildState", EditorServer::CommandClass::Admin},
+        // 1.40.0: the last build's archive in chunks; Admin like the rest (a build's output is the host machine's)
+        {CommandType::BuildArtifact, "BuildArtifact", EditorServer::CommandClass::Admin},
         // The extension lists answer from what was captured at load: they run no Lua. InvokeMenuItem (0x82) and
         // InvokeInspectorAction (0x83) run extension code, so they are Writes below.
         {CommandType::ListEditorExtensions, "ListEditorExtensions", EditorServer::CommandClass::Read},
@@ -4754,6 +4756,7 @@ namespace N2Engine::Editor
         case CommandType::GetEngineHealth:    // the status panel
         case CommandType::GetEngineStats:     // the Profiler panel, every ~250 ms while it is open
         case CommandType::GetBuildState:      // the Build Settings panel, every ~500 ms while a build runs
+        case CommandType::BuildArtifact:      // a download, one request for each 4 MiB
         case CommandType::GetHierarchy:       // the hierarchy panel, whenever the scene revision moves
         case CommandType::GetEntity:          // the inspector, whenever the selected object changes
         case CommandType::GetComponent:       // the inspector, for the components it shows
@@ -5121,6 +5124,9 @@ namespace N2Engine::Editor
         case CommandType::BuildCancel:
         case CommandType::GetBuildState:
             HandleBuild(clientSocket, commandType, payload);
+            break;
+        case CommandType::BuildArtifact:
+            HandleBuildArtifact(clientSocket, payload);
             break;
         case CommandType::SetImportSettings:
             HandleSetImportSettings(clientSocket, payload);
@@ -6505,6 +6511,7 @@ namespace N2Engine::Editor
         case CommandType::BuildStart:
         case CommandType::BuildCancel:
         case CommandType::GetBuildState:
+        case CommandType::BuildArtifact:
             return true;
         default:
             return false;
@@ -13236,6 +13243,74 @@ namespace N2Engine::Editor
         SendResponse(clientSocket, response.Release());
     }
 
+    nlohmann::json EditorServer::BuildGateInfo(HostBuildGate &gate) const
+    {
+        gate = DecideHostBuildGate({.allowBuilds = _buildAllowed,
+                                    .readOnly = _readOnly,
+                                    .hasProject = _project.has_value(),
+                                    .toolingFound = _buildTooling.Available()});
+        nlohmann::json info{{"allowed", _buildAllowed},
+                            {"gate", std::string(HostBuildGateName(gate))},
+                            {"reason", std::string(HostBuildGateReason(gate))},
+                            {"ok", false}};
+        if (gate == HostBuildGate::NoTooling)
+        {
+            info["detail"] = _buildTooling.unavailable;
+        }
+        if (!_buildOwner.empty())
+        {
+            info["owner"] = _buildOwner;
+        }
+        return info;
+    }
+
+    void EditorServer::EnsureBuildRunner()
+    {
+        if (!_build)
+        {
+            _build = std::make_unique<HostBuildRunner>(HostBuildRunner::Config{.program = _buildTooling.node,
+                                                                              .prefix = {_buildTooling.script.string()},
+                                                                              .projectRoot = _project->root,
+                                                                              .allowPlugins = _buildAllowPlugins});
+        }
+    }
+
+    void EditorServer::HandleBuildArtifact(const int clientSocket, const std::vector<uint8_t> &payload)
+    {
+        BufferReader reader(payload);
+        const BuildArtifactCmd cmd = BuildArtifactCmd::Deserialize(reader);
+        if (!_project)
+        {
+            SendNoProject(clientSocket);
+            return;
+        }
+        HostBuildGate gate = HostBuildGate::Open;
+        nlohmann::json info = BuildGateInfo(gate);
+        std::vector<uint8_t> data;
+        if (gate == HostBuildGate::Open)
+        {
+            EnsureBuildRunner();
+            BuildArtifactChunk chunk;
+            const std::string error = _build->ReadArtifact(cmd.buildId, cmd.offset, cmd.maxBytes, chunk);
+            info["ok"] = error.empty();
+            if (!error.empty())
+            {
+                info["error"] = error;
+            }
+            else
+            {
+                info["name"] = chunk.name;
+                info["size"] = chunk.size;
+                info["buildId"] = chunk.buildId;
+                info["offset"] = cmd.offset;
+                data = std::move(chunk.data);
+            }
+        }
+        BufferWriter response;
+        WriteBuildArtifact(response, info, data);
+        SendResponse(clientSocket, response.Release());
+    }
+
     bool EditorServer::IsBuildCommand(const uint8_t commandType)
     {
         switch (static_cast<CommandType>(commandType))
@@ -13245,6 +13320,7 @@ namespace N2Engine::Editor
         case CommandType::BuildStart:
         case CommandType::BuildCancel:
         case CommandType::GetBuildState:
+        case CommandType::BuildArtifact:
             return true;
         default:
             return false;
@@ -13278,33 +13354,12 @@ namespace N2Engine::Editor
             return;
         }
 
-        const HostBuildGate gate = DecideHostBuildGate({.allowBuilds = _buildAllowed,
-                                                        .readOnly = _readOnly,
-                                                        .hasProject = true,
-                                                        .toolingFound = _buildTooling.Available()});
-        nlohmann::json info{{"allowed", _buildAllowed},
-                            {"gate", std::string(HostBuildGateName(gate))},
-                            {"reason", std::string(HostBuildGateReason(gate))},
-                            {"ok", false}};
-        if (gate == HostBuildGate::NoTooling)
-        {
-            info["detail"] = _buildTooling.unavailable;
-        }
-        if (!_buildOwner.empty())
-        {
-            info["owner"] = _buildOwner;
-        }
+        HostBuildGate gate = HostBuildGate::Open;
+        nlohmann::json info = BuildGateInfo(gate);
 
         if (gate == HostBuildGate::Open)
         {
-            if (!_build)
-            {
-                _build = std::make_unique<HostBuildRunner>(HostBuildRunner::Config{
-                    .program = _buildTooling.node,
-                    .prefix = {_buildTooling.script.string()},
-                    .projectRoot = _project->root,
-                    .allowPlugins = _buildAllowPlugins});
-            }
+            EnsureBuildRunner();
             // The answer to a start or a cancel is the state, without the log: the client reads that with GetBuildState
             constexpr uint32_t NoLines = std::numeric_limits<uint32_t>::max();
             switch (command)
@@ -13323,7 +13378,7 @@ namespace N2Engine::Editor
             }
             case CommandType::BuildStart:
             {
-                const std::string error = _build->Start({start.target, start.config});
+                const std::string error = _build->Start({start.target, start.config, start.archive});
                 info["ok"] = error.empty();
                 if (!error.empty())
                 {
@@ -13331,8 +13386,9 @@ namespace N2Engine::Editor
                 }
                 else
                 {
-                    ServerLog::Info(std::format("build started: target={} config={}", SanitizeForLog(start.target),
-                                                start.config.empty() ? "default" : SanitizeForLog(start.config)));
+                    ServerLog::Info(std::format("build started: target={} config={} archive={}", SanitizeForLog(start.target),
+                                                start.config.empty() ? "default" : SanitizeForLog(start.config),
+                                                start.archive.empty() ? "none" : start.archive));
                 }
                 info["state"] = _build->State(NoLines);
                 break;
