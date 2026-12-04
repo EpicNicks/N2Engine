@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.38.0";
+        public const string ProtocolVersion = "1.39.0";
     }
 
     public enum CommandType : byte
@@ -1274,6 +1274,8 @@ namespace N2Engine.Editor.Protocol
         public string Reason { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("detail")]
         public string? Detail { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("owner")]
+        public string? Owner { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("ok")]
         public bool Ok { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("error")]
