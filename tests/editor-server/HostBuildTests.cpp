@@ -812,12 +812,12 @@ protected:
     done
     mkdir -p "$proj/.n2/out"
     if [ "$target" = outside ]; then
-      echo "{"type":"result","ok":true,"archive":"$proj/../outside.zip"}"
+      echo '{"type":"result","ok":true,"archive":"'"$proj"'/../outside.zip"}'
     elif [ -n "$archive" ]; then
       printf 'ABCDEFGHIJ' > "$proj/.n2/out/game.$archive"
-      echo "{"type":"result","ok":true,"archive":"$proj/.n2/out/game.$archive"}"
+      echo '{"type":"result","ok":true,"archive":"'"$proj"'/.n2/out/game.'"$archive"'"}'
     else
-      echo "{"type":"result","ok":true}"
+      echo '{"type":"result","ok":true}'
     fi ;;
 esac
 )SH";
