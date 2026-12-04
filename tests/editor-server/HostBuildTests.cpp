@@ -694,9 +694,10 @@ TEST_F(BuildCommandsOnAHostTest, StartRunsABuildThatGetBuildStateFollows)
     EXPECT_NE(line.find("--config release"), std::string::npos) << line;
     EXPECT_EQ(line.find("--allow-plugins"), std::string::npos) << "the host was not started with --allow-plugins";
 
-    // Reading from the last seq gives nothing new
-    EXPECT_TRUE(Info(server, CommandType::GetBuildState, StatePayload(state.at("nextSeq").get<uint32_t>() - 1))
-                    .at("state").at("lines").size() == 1u);
+    // afterSeq is the newest line the client has: from 0 the one line, from its seq nothing new
+    EXPECT_EQ(Info(server, CommandType::GetBuildState, StatePayload(0)).at("state").at("lines").size(), 1u);
+    EXPECT_TRUE(Info(server, CommandType::GetBuildState, StatePayload(state.at("lines")[0].at("seq").get<uint32_t>()))
+                    .at("state").at("lines").empty());
     EXPECT_TRUE(Info(server, CommandType::GetBuildState, StatePayload(state.at("nextSeq").get<uint32_t>()))
                     .at("state").at("lines").empty());
 }
