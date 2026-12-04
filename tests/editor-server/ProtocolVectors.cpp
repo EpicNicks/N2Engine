@@ -310,6 +310,13 @@ namespace ProtocolVectors
                 return json{{"settings", SetProjectSettingsCmd::Deserialize(r).settings}};
             }},
             {"SetStartupScene", [](BufferReader &r) { return json{{"path", SetStartupSceneCmd::Deserialize(r).path}}; }},
+            {"BuildDoctor", [](BufferReader &r) { return json{{"target", BuildDoctorCmd::Deserialize(r).target}}; }},
+            {"BuildStart", [](BufferReader &r)
+            {
+                const auto cmd = BuildStartCmd::Deserialize(r);
+                return json{{"target", cmd.target}, {"config", cmd.config}};
+            }},
+            {"GetBuildState", [](BufferReader &r) { return json{{"afterSeq", GetBuildStateCmd::Deserialize(r).afterSeq}}; }},
             {"SetBuildTargets", [](BufferReader &r)
             {
                 return json{{"targets", SetBuildTargetsCmd::Deserialize(r).targets}};
