@@ -708,6 +708,27 @@ TEST(HostOptionsTest, AllowBuildsIsAFlagAndOffByDefault)
     EXPECT_FALSE(builds->allowPlugins) << "building does not allow native plugins";
 }
 
+TEST(HostOptionsTest, BuildOwnerNeedsAllowBuildsAndATokensFileAndAValidUser)
+{
+    const auto ok = ParseHostArguments({"--allow-builds", "--tokens-file", "tokens.json", "--build-owner", "alice"});
+    ASSERT_TRUE(ok) << ok.error();
+    EXPECT_EQ(ok->buildOwner, "alice");
+    const auto none = ParseHostArguments({"--allow-builds"});
+    ASSERT_TRUE(none) << none.error();
+    EXPECT_TRUE(none->buildOwner.empty()) << "every admin may build by default";
+
+    const auto noBuilds = ParseHostArguments({"--tokens-file", "tokens.json", "--build-owner", "alice"});
+    ASSERT_FALSE(noBuilds);
+    EXPECT_NE(noBuilds.error().find("--allow-builds"), std::string::npos) << noBuilds.error();
+    const auto noTokens = ParseHostArguments({"--allow-builds", "--build-owner", "alice"});
+    ASSERT_FALSE(noTokens);
+    EXPECT_NE(noTokens.error().find("--tokens-file"), std::string::npos) << noTokens.error();
+    EXPECT_FALSE(ParseHostArguments({"--allow-builds", "--tokens-file", "t.json", "--build-owner"}));
+    EXPECT_FALSE(ParseHostArguments({"--allow-builds", "--tokens-file", "t.json", "--build-owner", "--port"}));
+    EXPECT_FALSE(ParseHostArguments({"--allow-builds", "--tokens-file", "t.json", "--build-owner", "a b"}));
+    EXPECT_NE(HostUsage().find("--build-owner"), std::string_view::npos);
+}
+
 TEST(HostOptionsTest, TheUsageNamesAllowBuilds)
 {
     const std::string_view usage = HostUsage();

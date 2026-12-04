@@ -434,6 +434,12 @@ namespace N2Engine::Editor
                                                          : "--allow-builds on a play host: a play host builds nothing");
                     }
                     server.SetBuild(builds, std::move(tooling), options.allowPlugins);
+                    if (builds && !options.buildOwner.empty())
+                    {
+                        server.SetBuildOwner(options.buildOwner);
+                        ServerLog::Info("Builds are the owner's only (--build-owner): only user " +
+                                        options.buildOwner + " may build");
+                    }
                 }
 
                 // The startup scene, or an empty one with no file yet (so entity commands have a scene). An exception

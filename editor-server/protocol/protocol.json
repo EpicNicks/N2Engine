@@ -1,5 +1,5 @@
 {
-  "version": "1.38.0",
+  "version": "1.39.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -1262,7 +1262,7 @@
     },
     "BuildList": {
       "id": "0x56",
-      "description": "Since 1.38.0 (Hello lists the capability \"remoteBuild\"). Admin command (an editor and a viewer are refused; not offered to editor extensions; a play host refuses it). The targets this host's machine can build: the host runs `n2build list --json` and waits for it (up to a minute, on the session thread). info is a BuildInfo: allowed is whether the host was started with --allow-builds; gate says whether this host builds at all: \"open\", \"readOnly\" (--read-only: never, with or without the flag), \"notAllowed\" (started without --allow-builds), \"noProject\" or \"noTooling\" (Node or n2build was not found on the host: detail, absent otherwise, says which and what to set, naming no path; a client treats a gate it does not know as closed); reason is that gate in one sentence, empty when open. Every build command answers with these. With an open gate events are n2build's JSON lines as objects (the first, type targets, lists each target with its name, displayName, whether buildableHere on the host and the host systems that can build it). A host started without --allow-builds, a --read-only host and a host with no project or no Node or n2build answer ok false with a closed gate and its reason. Never logs the output.",
+      "description": "Since 1.38.0 (Hello lists the capability \"remoteBuild\"). Admin command (an editor and a viewer are refused; not offered to editor extensions; a play host refuses it). The targets this host's machine can build: the host runs `n2build list --json` and waits for it (up to a minute, on the session thread). info is a BuildInfo: allowed is whether the host was started with --allow-builds; gate says whether this host builds at all: \"open\", \"readOnly\" (--read-only: never, with or without the flag), \"notAllowed\" (started without --allow-builds), \"noProject\" or \"noTooling\" (Node or n2build was not found on the host: detail, absent otherwise, says which and what to set, naming no path; a client treats a gate it does not know as closed); reason is that gate in one sentence, empty when open. Every build command answers with these. With an open gate events are n2build's JSON lines as objects (the first, type targets, lists each target with its name, displayName, whether buildableHere on the host and the host systems that can build it). A host started without --allow-builds, a --read-only host and a host with no project or no Node or n2build answer ok false with a closed gate and its reason. Never logs the output. Since 1.39.0: a host started with --build-owner USER answers every build command only to that user (any other user, an admin included, is refused with the forbidden code: the host serves one session at a time, so it cannot ask the owner before another user's build, and the owner decides when the host starts), and info.owner names that user; absent when every admin may build.",
       "request": {},
       "response": {
         "type": "Build",
@@ -1881,6 +1881,7 @@
       "gate": "string",
       "reason": "string",
       "detail?": "string",
+      "owner?": "string",
       "ok": "bool",
       "error?": "string",
       "events?": "json[]",

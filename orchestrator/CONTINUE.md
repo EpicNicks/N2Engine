@@ -2,7 +2,11 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
-## Current state (2026-12-03; read first)
+## Current state (2026-12-04; read first)
+
+Issue #103 (frontend; the owner on the host) is **in a pull request**: branch `remote-build-owner-103`, protocol **1.39.0**: host flag `--build-owner USER` (needs `--allow-builds` and `--tokens-file`; only that token user may run the five build commands, any other user gets `forbidden`) and `BuildInfo.owner`. The approve step the user first chose cannot work: the host serves one session at a time and a higher role preempts the active one, so there is no second session to ask. The owner is decided when the host starts. **Next free protocol minor: 1.40.0** (planned for #102, downloading a build's output).
+
+## Earlier state (2026-12-03)
 
 Issue #520 (build on the remote host, the engine side of frontend #98) is **in a pull request, not merged**: branch `remote-build-520`, protocol **1.38.0** (`BuildList` 0x56, `BuildDoctor` 0x57, `BuildStart` 0x58, `BuildCancel` 0x59, `GetBuildState` 0x5A, response `Build` 0x2B, Hello capability `remoteBuild`), host flag `--allow-builds`, runner `editor-server/src/HostBuild.cpp`, docs `logging-and-editor.html#host-build`. Nothing was built or run locally beyond a syntax check of `HostBuild.cpp`: CI is the compiler, and the POSIX branch of `ProcessTree` and the POSIX-only tests (`HostBuildRunnerTest`, `BuildCommandsOnAHostTest`) have only been read. The user decided: owner or admin may build, agent requests need the owner's approval in the editor, the owner configures who may build (default: ask), first slice is build only. **Deviation from that, to bring to the user:** the host has no owner and keeps one session, so the host side is the flag plus the Admin role; the approval modal and the per-role policy are the editor's (frontend #98).
 

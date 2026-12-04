@@ -4811,6 +4811,19 @@ namespace N2Engine::Editor
             return;
         }
 
+        // 1.39.0: on a host started with --build-owner only that user builds. The role says an admin may; the owner is
+        // narrower, and the host cannot ask the owner (it serves one session at a time), so it was decided at start.
+        if (hasRoles && IsBuildCommand(commandType) && !BuildOwnerAllows(_buildOwner, identity.user))
+        {
+            ServerLog::Warn(std::format("audit: denied user={} role={} command={} (not the build owner){}", identity.user,
+                                     TokenRoleName(identity.role), CommandName(commandType), PeerSuffix()));
+            SendResponse(clientSocket,
+                         BuildDenial(Protocol::ErrorCodeForbidden,
+                                     std::format("forbidden: builds on this host are the owner's only ({} is not the owner)",
+                                                 identity.user)));
+            return;
+        }
+
         // A play host plays a snapshot: it never opens another scene or writes the project's files
         if (_playMode && IsEditOnlyCommand(commandType))
         {
@@ -13223,6 +13236,21 @@ namespace N2Engine::Editor
         SendResponse(clientSocket, response.Release());
     }
 
+    bool EditorServer::IsBuildCommand(const uint8_t commandType)
+    {
+        switch (static_cast<CommandType>(commandType))
+        {
+        case CommandType::BuildList:
+        case CommandType::BuildDoctor:
+        case CommandType::BuildStart:
+        case CommandType::BuildCancel:
+        case CommandType::GetBuildState:
+            return true;
+        default:
+            return false;
+        }
+    }
+
     void EditorServer::HandleBuild(const int clientSocket, const uint8_t commandType, const std::vector<uint8_t> &payload)
     {
         const auto command = static_cast<CommandType>(commandType);
@@ -13261,6 +13289,10 @@ namespace N2Engine::Editor
         if (gate == HostBuildGate::NoTooling)
         {
             info["detail"] = _buildTooling.unavailable;
+        }
+        if (!_buildOwner.empty())
+        {
+            info["owner"] = _buildOwner;
         }
 
         if (gate == HostBuildGate::Open)

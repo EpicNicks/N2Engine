@@ -109,6 +109,12 @@ namespace N2Engine::Editor
         /// never of a project or a client. A --read-only host never builds, with or without it; a host with no --project has
         /// nothing to build, and a play host (--play) builds nothing. Allowed with every other option and any --bind.
         bool allowBuilds = false;
+        /// --build-owner USER (since 1.39.0): the one token user who may run the build commands. Any other user, an admin
+        /// included, is refused them with the forbidden code. Empty (the default): every admin may build. The owner is
+        /// whoever starts the host (over SSH, say): the host serves one session at a time, so a build request cannot wait
+        /// for the owner to approve it, and the decision is made here, at start. Needs --allow-builds and --tokens-file
+        /// (a host with no tokens file has no user names).
+        std::string buildOwner;
         /// --no-rate-limit: turns off the failed-Hello rate limiting (EditorServer::SetRateLimiting) that a host with
         /// an access token has by default; for test rigs that fail Hellos on purpose. It changes nothing on a host
         /// without a token, which has no failed Hellos to count.

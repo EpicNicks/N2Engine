@@ -836,6 +836,55 @@ TEST_F(TokensServerTest, AViewerIsRefusedEveryCommandThatIsNotAReadWithTheForbid
     }
 }
 
+// ==================== The build owner (1.39.0) ====================
+
+TEST(BuildOwnerTest, OnlyTheOwnerPassesAndNoOwnerMeansEveryone)
+{
+    EXPECT_TRUE(EditorServer::BuildOwnerAllows("", "anyone"));
+    EXPECT_TRUE(EditorServer::BuildOwnerAllows("alice", "alice"));
+    EXPECT_FALSE(EditorServer::BuildOwnerAllows("alice", "bob"));
+    EXPECT_FALSE(EditorServer::BuildOwnerAllows("alice", "Alice")) << "user names are exact";
+    EXPECT_FALSE(EditorServer::BuildOwnerAllows("alice", ""));
+    for (const CommandType type : {CommandType::BuildList, CommandType::BuildDoctor, CommandType::BuildStart,
+                                   CommandType::BuildCancel, CommandType::GetBuildState})
+    {
+        EXPECT_TRUE(EditorServer::IsBuildCommand(static_cast<uint8_t>(type)));
+    }
+    EXPECT_FALSE(EditorServer::IsBuildCommand(static_cast<uint8_t>(CommandType::GetPlugins)));
+    EXPECT_FALSE(EditorServer::IsBuildCommand(static_cast<uint8_t>(CommandType::Hello)));
+}
+
+TEST_F(TokensServerTest, OnlyTheBuildOwnerMayBuild)
+{
+    EditorServer server;
+    ASSERT_TRUE(server.SetTokensFile(File()));
+    // Alice is an admin, Bob an editor: with Bob as the owner, even the admin is refused, and the answer says why
+    server.SetBuildOwner("bob");
+    ASSERT_EQ(DecodeServerInfo(Execute(server, CommandType::Hello, HelloPayload(Alice.token, true, "alice"))).role, "admin");
+    for (const CommandType type : {CommandType::BuildList, CommandType::BuildStart, CommandType::BuildCancel,
+                                   CommandType::GetBuildState})
+    {
+        const Coded coded = DecodeCoded(Execute(server, type, StringPayload("windows")));
+        EXPECT_EQ(coded.code, "forbidden") << static_cast<int>(type);
+        EXPECT_NE(coded.message.find("owner"), std::string::npos) << coded.message;
+    }
+
+    // With Alice as the owner she passes the owner gate: what she gets is the host's own answer, never forbidden
+    EditorServer owned;
+    ASSERT_TRUE(owned.SetTokensFile(File()));
+    owned.SetBuildOwner("alice");
+    ASSERT_EQ(DecodeServerInfo(Execute(owned, CommandType::Hello, HelloPayload(Alice.token, true, "alice"))).role, "admin");
+    EXPECT_FALSE(IsForbidden(Execute(owned, CommandType::BuildList)));
+}
+
+TEST_F(TokensServerTest, WithoutABuildOwnerTheAdminRoleIsEnough)
+{
+    EditorServer server;
+    ASSERT_TRUE(server.SetTokensFile(File()));
+    ASSERT_EQ(DecodeServerInfo(Execute(server, CommandType::Hello, HelloPayload(Alice.token, true, "alice"))).role, "admin");
+    EXPECT_FALSE(IsForbidden(Execute(server, CommandType::BuildList)));
+}
+
 TEST_F(TokensServerTest, AViewerMayNotPlay)
 {
     EditorServer server;
