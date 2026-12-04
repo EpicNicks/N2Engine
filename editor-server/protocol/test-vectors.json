@@ -1,6 +1,6 @@
 {
   "description": "Golden vectors, generated from protocol.json by generators/generate_test_vectors.py - do not edit. payload is the hex of the payload (no frame header) that fields encode to. bytes fields are hex strings, mat4 16 numbers (column-major), json fields their parsed value (encoded as compact JSON with sorted keys only so this file is deterministic: compare json fields as parsed values, never as bytes); Error's payload is its message's raw UTF-8 bytes. shortPayloads are what a peer from before a message's optional trailing fields sends: the payload ends before the omitted fields (the last one to all of the message's optional ones) and fields holds what a reader decodes (the omitted ones at their zero defaults: false, 0, the empty string or a vec3 of zeros).",
-  "protocolVersion": "1.37.0",
+  "protocolVersion": "1.38.0",
   "requests": [
     {
       "command": "SetViewportSize",
@@ -816,6 +816,31 @@
         "uuidOrPath": "uuidOrPath 0 ✓ é"
       },
       "payload": "13000000757569644f7250617468203020e29c9320c3a9"
+    },
+    {
+      "command": "BuildDoctor",
+      "id": "0x57",
+      "fields": {
+        "target": "target 0 ✓ é"
+      },
+      "payload": "0f000000746172676574203020e29c9320c3a9"
+    },
+    {
+      "command": "BuildStart",
+      "id": "0x58",
+      "fields": {
+        "target": "target 0 ✓ é",
+        "config": "config 1 ✓ é"
+      },
+      "payload": "0f000000746172676574203020e29c9320c3a90f000000636f6e666967203120e29c9320c3a9"
+    },
+    {
+      "command": "GetBuildState",
+      "id": "0x5A",
+      "fields": {
+        "afterSeq": 305419896
+      },
+      "payload": "78563412"
     }
   ],
   "responses": [
@@ -4397,6 +4422,67 @@
         }
       },
       "payload": "130100007b22616c6c6f776564223a747275652c2267617465223a2267617465203120e29c93222c226c6973744572726f72223a226c6973744572726f72203320e29c93222c22706c7567696e73223a5b7b226c6f61646564223a66616c73652c226e616d65223a226e616d65203420e29c93222c22726561736f6e223a22726561736f6e203720e29c93222c2276657273696f6e223a2276657273696f6e203620e29c93227d2c7b226c6f61646564223a747275652c226e616d65223a226e616d65203520e29c93222c22726561736f6e223a22726561736f6e203820e29c93222c2276657273696f6e223a2276657273696f6e203720e29c93227d5d2c22726561736f6e223a22726561736f6e203220e29c93227d"
+    },
+    {
+      "response": "Build",
+      "id": "0x2B",
+      "fields": {
+        "info": {
+          "allowed": true,
+          "detail": "detail 3 ✓",
+          "error": "error 5 ✓",
+          "events": [
+            {
+              "list": [
+                6,
+                "two ✓",
+                true,
+                null
+              ],
+              "nested": {
+                "value": 1.5
+              }
+            },
+            {
+              "list": [
+                7,
+                "two ✓",
+                true,
+                null
+              ],
+              "nested": {
+                "value": 1.5
+              }
+            }
+          ],
+          "gate": "gate 1 ✓",
+          "ok": true,
+          "reason": "reason 2 ✓",
+          "state": {
+            "config": "config 10 ✓",
+            "endedAtMs": 14.5,
+            "error": "error 14 ✓",
+            "exitCode": 15.5,
+            "firstSeq": 17.5,
+            "id": 9.5,
+            "lines": [
+              {
+                "seq": 19.5,
+                "text": "text 18 ✓"
+              },
+              {
+                "seq": 20.5,
+                "text": "text 19 ✓"
+              }
+            ],
+            "nextSeq": 18.5,
+            "startedAtMs": 13.5,
+            "status": "status 8 ✓",
+            "target": "target 9 ✓"
+          }
+        }
+      },
+      "payload": "030200007b22616c6c6f776564223a747275652c2264657461696c223a2264657461696c203320e29c93222c226572726f72223a226572726f72203520e29c93222c226576656e7473223a5b7b226c697374223a5b362c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c7b226c697374223a5b372c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d5d2c2267617465223a2267617465203120e29c93222c226f6b223a747275652c22726561736f6e223a22726561736f6e203220e29c93222c227374617465223a7b22636f6e666967223a22636f6e66696720313020e29c93222c22656e64656441744d73223a31342e352c226572726f72223a226572726f7220313420e29c93222c2265786974436f6465223a31352e352c226669727374536571223a31372e352c226964223a392e352c226c696e6573223a5b7b22736571223a31392e352c2274657874223a227465787420313820e29c93227d2c7b22736571223a32302e352c2274657874223a227465787420313920e29c93227d5d2c226e657874536571223a31382e352c227374617274656441744d73223a31332e352c22737461747573223a22737461747573203820e29c93222c22746172676574223a22746172676574203920e29c93227d7d"
     },
     {
       "response": "ErrorCoded",

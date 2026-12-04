@@ -31,6 +31,7 @@
 
 #include "editor-server/EditorServer.hpp"
 #include "editor-server/EditorTls.hpp"
+#include "editor-server/HostBuild.hpp"
 #include "editor-server/HostPlugins.hpp"
 #include "editor-server/LogSink.hpp"
 #include "editor-server/ServerLog.hpp"
@@ -409,6 +410,32 @@ namespace N2Engine::Editor
                 LogHostPlugins(plugins);
                 server.SetPlugins(std::move(plugins));
 
+                // Building on this machine (1.38.0): only with --allow-builds, and not on a play host (it plays a snapshot).
+                // The tools are looked for here, once, so a host without them says so at startup and the build commands
+                // answer with the reason. Nothing a client sends turns this on.
+                {
+                    const bool builds = options.allowBuilds && options.playScene.empty();
+                    BuildTooling tooling;
+                    if (builds && !options.readOnly)
+                    {
+                        tooling = FindBuildTooling({projectDir});
+                        if (tooling.Available())
+                        {
+                            ServerLog::Info("Builds are allowed (--allow-builds): an admin can build the project on this machine");
+                        }
+                        else
+                        {
+                            ServerLog::Warn("--allow-builds: " + tooling.unavailable + ": the build commands will say so");
+                        }
+                    }
+                    else if (options.allowBuilds)
+                    {
+                        ServerLog::Warn(options.readOnly ? "--allow-builds with --read-only: a read-only host builds nothing"
+                                                         : "--allow-builds on a play host: a play host builds nothing");
+                    }
+                    server.SetBuild(builds, std::move(tooling), options.allowPlugins);
+                }
+
                 // The startup scene, or an empty one with no file yet (so entity commands have a scene). An exception
                 // (a scene whose loading throws) is a warning like any other failure, never the end of the host.
                 // A play host (--play) opens its snapshot below instead.
@@ -449,6 +476,10 @@ namespace N2Engine::Editor
                 if (options.allowPlugins)
                 {
                     ServerLog::Warn("--allow-plugins without --project: there is no project whose plugins to load");
+                }
+                if (options.allowBuilds)
+                {
+                    ServerLog::Warn("--allow-builds without --project: there is no project to build");
                 }
             }
 

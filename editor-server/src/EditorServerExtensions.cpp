@@ -179,6 +179,12 @@ namespace N2Engine::Editor
             {CommandType::GetShaderInfo, false},
             // Native plugins (1.37.0): about the host itself, the user's to see
             {CommandType::GetPlugins, false},
+            // Building on the host (1.38.0): the host operator's and an admin's, never an extension's
+            {CommandType::BuildList, false},
+            {CommandType::BuildDoctor, false},
+            {CommandType::BuildStart, false},
+            {CommandType::BuildCancel, false},
+            {CommandType::GetBuildState, false},
         };
     }
 

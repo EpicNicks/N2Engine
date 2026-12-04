@@ -10,6 +10,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <set>
@@ -3130,7 +3131,7 @@ namespace N2Engine::Editor
     {
         return {"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
-                "prefabOverridesApply","shaderState","buildIcon","plugins"};
+                "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild"};
     }
 
     bool EditorServer::EnableEditorExtensions(std::filesystem::path projectRoot)
@@ -4588,6 +4589,14 @@ namespace N2Engine::Editor
         {CommandType::GetShaderInfo, "GetShaderInfo", EditorServer::CommandClass::Read},
         // Native plugins (1.37.0): what the host decided when it started. No command loads one or changes the decision.
         {CommandType::GetPlugins, "GetPlugins", EditorServer::CommandClass::Read},
+        // Building on the host's machine (1.38.0): compiles and runs the project's build scripts there, so it is the host
+        // operator's to allow (--allow-builds) and an admin's to use. Admin, also for the reads: a build's output names
+        // folders of the host's machine.
+        {CommandType::BuildList, "BuildList", EditorServer::CommandClass::Admin},
+        {CommandType::BuildDoctor, "BuildDoctor", EditorServer::CommandClass::Admin},
+        {CommandType::BuildStart, "BuildStart", EditorServer::CommandClass::Admin},
+        {CommandType::BuildCancel, "BuildCancel", EditorServer::CommandClass::Admin},
+        {CommandType::GetBuildState, "GetBuildState", EditorServer::CommandClass::Admin},
         // The extension lists answer from what was captured at load: they run no Lua. InvokeMenuItem (0x82) and
         // InvokeInspectorAction (0x83) run extension code, so they are Writes below.
         {CommandType::ListEditorExtensions, "ListEditorExtensions", EditorServer::CommandClass::Read},
@@ -4744,6 +4753,7 @@ namespace N2Engine::Editor
         case CommandType::GetCameraPosition:  // the scene view
         case CommandType::GetEngineHealth:    // the status panel
         case CommandType::GetEngineStats:     // the Profiler panel, every ~250 ms while it is open
+        case CommandType::GetBuildState:      // the Build Settings panel, every ~500 ms while a build runs
         case CommandType::GetHierarchy:       // the hierarchy panel, whenever the scene revision moves
         case CommandType::GetEntity:          // the inspector, whenever the selected object changes
         case CommandType::GetComponent:       // the inspector, for the components it shows
@@ -5091,6 +5101,13 @@ namespace N2Engine::Editor
             break;
         case CommandType::GetPlugins:
             HandleGetPlugins(clientSocket);
+            break;
+        case CommandType::BuildList:
+        case CommandType::BuildDoctor:
+        case CommandType::BuildStart:
+        case CommandType::BuildCancel:
+        case CommandType::GetBuildState:
+            HandleBuild(clientSocket, commandType, payload);
             break;
         case CommandType::SetImportSettings:
             HandleSetImportSettings(clientSocket, payload);
@@ -6469,6 +6486,12 @@ namespace N2Engine::Editor
         case CommandType::ReloadEditorExtensions:
         case CommandType::InvokeMenuItem:
         case CommandType::InvokeInspectorAction:
+        // 1.38.0's: a play host plays a snapshot of the project and never builds it
+        case CommandType::BuildList:
+        case CommandType::BuildDoctor:
+        case CommandType::BuildStart:
+        case CommandType::BuildCancel:
+        case CommandType::GetBuildState:
             return true;
         default:
             return false;
@@ -13197,6 +13220,105 @@ namespace N2Engine::Editor
             _plugins ? HostPlugins{} : LoadHostPlugins(_project->file, _project->root, {.readOnly = _readOnly});
         BufferWriter response;
         WritePlugins(response, HostPluginsInfo(_plugins ? *_plugins : closed, IsLocalClient()));
+        SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::HandleBuild(const int clientSocket, const uint8_t commandType, const std::vector<uint8_t> &payload)
+    {
+        const auto command = static_cast<CommandType>(commandType);
+        BufferReader reader(payload);
+        BuildDoctorCmd doctor;
+        BuildStartCmd start;
+        GetBuildStateCmd state{0};
+        switch (command)
+        {
+        case CommandType::BuildDoctor:
+            doctor = BuildDoctorCmd::Deserialize(reader);
+            break;
+        case CommandType::BuildStart:
+            start = BuildStartCmd::Deserialize(reader);
+            break;
+        case CommandType::GetBuildState:
+            state = GetBuildStateCmd::Deserialize(reader);
+            break;
+        default:
+            break;
+        }
+        if (!_project)
+        {
+            SendNoProject(clientSocket);
+            return;
+        }
+
+        const HostBuildGate gate = DecideHostBuildGate({.allowBuilds = _buildAllowed,
+                                                        .readOnly = _readOnly,
+                                                        .hasProject = true,
+                                                        .toolingFound = _buildTooling.Available()});
+        nlohmann::json info{{"allowed", _buildAllowed},
+                            {"gate", std::string(HostBuildGateName(gate))},
+                            {"reason", std::string(HostBuildGateReason(gate))},
+                            {"ok", false}};
+        if (gate == HostBuildGate::NoTooling)
+        {
+            info["detail"] = _buildTooling.unavailable;
+        }
+
+        if (gate == HostBuildGate::Open)
+        {
+            if (!_build)
+            {
+                _build = std::make_unique<HostBuildRunner>(HostBuildRunner::Config{
+                    .program = _buildTooling.node,
+                    .prefix = {_buildTooling.script.string()},
+                    .projectRoot = _project->root,
+                    .allowPlugins = _buildAllowPlugins});
+            }
+            // The answer to a start or a cancel is the state, without the log: the client reads that with GetBuildState
+            constexpr uint32_t NoLines = std::numeric_limits<uint32_t>::max();
+            switch (command)
+            {
+            case CommandType::BuildList:
+            case CommandType::BuildDoctor:
+            {
+                const BuildQueryResult result = command == CommandType::BuildList ? _build->List() : _build->Doctor(doctor.target);
+                info["ok"] = result.ok;
+                if (!result.ok)
+                {
+                    info["error"] = result.error;
+                }
+                info["events"] = result.events;
+                break;
+            }
+            case CommandType::BuildStart:
+            {
+                const std::string error = _build->Start({start.target, start.config});
+                info["ok"] = error.empty();
+                if (!error.empty())
+                {
+                    info["error"] = error;
+                }
+                else
+                {
+                    ServerLog::Info(std::format("build started: target={} config={}", SanitizeForLog(start.target),
+                                                start.config.empty() ? "default" : SanitizeForLog(start.config)));
+                }
+                info["state"] = _build->State(NoLines);
+                break;
+            }
+            case CommandType::BuildCancel:
+                _build->Cancel();
+                info["ok"] = true;
+                info["state"] = _build->State(NoLines);
+                break;
+            default:
+                info["ok"] = true;
+                info["state"] = _build->State(state.afterSeq);
+                break;
+            }
+        }
+
+        BufferWriter response;
+        WriteBuild(response, info);
         SendResponse(clientSocket, response.Release());
     }
 
