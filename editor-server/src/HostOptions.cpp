@@ -182,6 +182,22 @@ namespace N2Engine::Editor
                 options.allowBuilds = true;
                 continue;
             }
+            if (arg == "--build-owner")
+            {
+                if (i + 1 >= args.size() || args[i + 1].starts_with("--"))
+                {
+                    return std::unexpected("--build-owner needs a user name");
+                }
+                const std::string &user = args[++i];
+                if (!IsValidTokenUserName(user))
+                {
+                    return std::unexpected(std::format("--build-owner: the user must be 1 to {} characters of "
+                                                       "A-Z a-z 0-9 . _ @ -",
+                                                       MaxTokenUserLength));
+                }
+                options.buildOwner = user;
+                continue;
+            }
             if (arg == "--no-rate-limit")
             {
                 options.noRateLimit = true;
@@ -374,6 +390,14 @@ namespace N2Engine::Editor
         if (!options.createPath.empty() && !options.playScene.empty())
         {
             return std::unexpected("--create and --play can't be combined");
+        }
+        if (!options.buildOwner.empty() && !options.allowBuilds)
+        {
+            return std::unexpected("--build-owner needs --allow-builds: it says which user may build, on a host that builds");
+        }
+        if (!options.buildOwner.empty() && options.tokensFile.empty())
+        {
+            return std::unexpected("--build-owner needs --tokens-file: a host with no tokens file has no user names");
         }
         if (!options.tokensFile.empty() && !options.tokenEnv.empty())
         {
@@ -594,6 +618,10 @@ Options:
                             never builds, and one with no --project has nothing to build. Native plugins are built
                             only when --allow-plugins is given too. Builds go to the project's own .n2/build and
                             .n2/out
+  --build-owner USER        With --allow-builds and --tokens-file: only this user may run the build commands;
+                            another user, an admin included, is refused them (forbidden). Without it every
+                            admin may build. The host serves one session at a time, so it cannot ask the owner
+                            before another user's build: this is the owner's decision, made when the host starts
   --no-rate-limit           Turn off the failed-Hello rate limiting. By default, with --token-env or
                             --tokens-file, an address that fails 3 Hellos is backed off (1 s, doubling to
                             5 min; its connections are closed at once, before any TLS handshake), and with

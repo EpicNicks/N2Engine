@@ -504,6 +504,21 @@ namespace N2Engine::Editor
          * allowPlugins whether the host itself was started with --allow-plugins (n2build is given --allow-plugins only
          * then). A server never given this answers the build commands with a closed gate. Main thread, after SetProject.
          */
+        /**
+         * --build-owner (since 1.39.0): only this token user may run the build commands; any other user is refused with the
+         * forbidden code, whatever the role. Empty: every admin may. Only the host's command line calls it.
+         */
+        void SetBuildOwner(std::string owner) { _buildOwner = std::move(owner); }
+
+        /// The five build commands (BuildList, BuildDoctor, BuildStart, BuildCancel, GetBuildState)
+        [[nodiscard]] static bool IsBuildCommand(uint8_t commandType);
+
+        /// Whether `user` may run the build commands of a host whose owner is `owner` (empty: everyone the role allows)
+        [[nodiscard]] static bool BuildOwnerAllows(std::string_view owner, std::string_view user)
+        {
+            return owner.empty() || owner == user;
+        }
+
         void SetBuild(bool allowed, BuildTooling tooling, bool allowPlugins)
         {
             _buildAllowed = allowed;
@@ -1592,6 +1607,8 @@ namespace N2Engine::Editor
         bool _buildAllowed{false};
         BuildTooling _buildTooling;
         bool _buildAllowPlugins{false};
+        /// SetBuildOwner: empty when every admin may build
+        std::string _buildOwner;
         /// The runner, made by the first build command with an open gate; its build ends with the server
         std::unique_ptr<HostBuildRunner> _build;
 
