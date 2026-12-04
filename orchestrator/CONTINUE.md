@@ -2,7 +2,13 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
-## Current state (2026-12-01; read first)
+## Current state (2026-12-03; read first)
+
+Issue #520 (build on the remote host, the engine side of frontend #98) is **in a pull request, not merged**: branch `remote-build-520`, protocol **1.38.0** (`BuildList` 0x56, `BuildDoctor` 0x57, `BuildStart` 0x58, `BuildCancel` 0x59, `GetBuildState` 0x5A, response `Build` 0x2B, Hello capability `remoteBuild`), host flag `--allow-builds`, runner `editor-server/src/HostBuild.cpp`, docs `logging-and-editor.html#host-build`. Nothing was built or run locally beyond a syntax check of `HostBuild.cpp`: CI is the compiler, and the POSIX branch of `ProcessTree` and the POSIX-only tests (`HostBuildRunnerTest`, `BuildCommandsOnAHostTest`) have only been read. The user decided: owner or admin may build, agent requests need the owner's approval in the editor, the owner configures who may build (default: ask), first slice is build only. **Deviation from that, to bring to the user:** the host has no owner and keeps one session, so the host side is the flag plus the Admin role; the approval modal and the per-role policy are the editor's (frontend #98).
+
+- **Next free protocol minor: 1.39.0 once this merges.**
+
+## Current state (2026-12-01)
 
 Native plugins (#480) stage **P7 is merged**: #510 P7a (d4a1f4bf), #511 P7b (e6826cfd), #512 P7c (e9dbd9e3), with merge commits, after the owner accepted every deviation below (2026-12-01). Each PR was CI-green and reviewed on its stacked head; the owner said not to wait for CI against master, so #511 and #512 merged with their master-based runs unfinished: **check the push runs of e6826cfd and e9dbd9e3 first**. No stage after P7 is designed; #480 is still open (closing it is the owner's call).
 

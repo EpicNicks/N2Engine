@@ -681,6 +681,39 @@ TEST(HostOptionsTest, AllowPluginsGoesToEveryKindOfHost)
     EXPECT_TRUE(readOnly->readOnly);
 }
 
+// ==================== --allow-builds ====================
+
+TEST(HostOptionsTest, AllowBuildsIsAFlagAndOffByDefault)
+{
+    const auto defaults = ParseHostArguments({"--project", "proj"});
+    ASSERT_TRUE(defaults) << defaults.error();
+    EXPECT_FALSE(defaults->allowBuilds);
+
+    // A flag: the argument after it is not its value
+    const auto parsed = ParseHostArguments({"--allow-builds", "--project", "proj", "--port", "0"});
+    ASSERT_TRUE(parsed) << parsed.error();
+    EXPECT_TRUE(parsed->allowBuilds);
+    EXPECT_EQ(parsed->projectPath, "proj");
+    EXPECT_EQ(parsed->port, 0);
+
+    // Only the exact spelling turns it on, and it is not --allow-plugins
+    const auto spelled = ParseHostArguments({"--allow-builds=true", "--allow-build"});
+    ASSERT_TRUE(spelled) << spelled.error();
+    EXPECT_FALSE(spelled->allowBuilds);
+    const auto plugins = ParseHostArguments({"--allow-plugins"});
+    ASSERT_TRUE(plugins) << plugins.error();
+    EXPECT_FALSE(plugins->allowBuilds);
+    const auto builds = ParseHostArguments({"--allow-builds"});
+    ASSERT_TRUE(builds) << builds.error();
+    EXPECT_FALSE(builds->allowPlugins) << "building does not allow native plugins";
+}
+
+TEST(HostOptionsTest, TheUsageNamesAllowBuilds)
+{
+    const std::string_view usage = HostUsage();
+    EXPECT_NE(usage.find("--allow-builds"), std::string_view::npos);
+}
+
 TEST(HostOptionsTest, TheUsageNamesAllowPlugins)
 {
     const std::string_view usage = HostUsage();
