@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.40.0";
+export const PROTOCOL_VERSION = "1.41.0";
 
 // ==================== Types ====================
 
@@ -655,6 +655,25 @@ export interface BuildInfo {
   error?: string;
   events?: unknown[];
   state?: BuildState;
+  files?: BuildFile[];
+  totalBytes?: number;
+  deleted?: string[];
+  failed?: BuildDeleteFailure[];
+}
+
+export interface BuildFile {
+  id: string;
+  name: string;
+  group: string;
+  kind: string;
+  size: number;
+  modifiedMs: number;
+  current: boolean;
+}
+
+export interface BuildDeleteFailure {
+  id: string;
+  error: string;
 }
 
 // ==================== Ids ====================
@@ -764,6 +783,8 @@ export const CommandType = {
   BuildStart: 0x58,
   BuildCancel: 0x59,
   BuildArtifact: 0x5B,
+  BuildFiles: 0x5C,
+  BuildDelete: 0x5D,
   GetBuildState: 0x5A,
 } as const;
 
@@ -933,6 +954,8 @@ export const CommandResponse = {
   BuildStart: "Build",
   BuildCancel: "Build",
   BuildArtifact: "BuildArtifact",
+  BuildFiles: "Build",
+  BuildDelete: "Build",
   GetBuildState: "Build",
 } as const;
 
@@ -1294,6 +1317,10 @@ export interface BuildArtifactRequest {
   buildId: number;
   offset: number;
   maxBytes: number;
+}
+
+export interface BuildDeleteRequest {
+  ids: string[];
 }
 
 export interface GetBuildStateRequest {
@@ -3010,6 +3037,20 @@ export function decodeBuildArtifactRequest(payload: Uint8Array): BuildArtifactRe
   return { buildId, offset, maxBytes };
 }
 
+/** BuildDelete's request payload (without the frame header) */
+export function encodeBuildDeleteRequest(value: BuildDeleteRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.ids);
+  return writer.finish();
+}
+
+/** Reads BuildDelete's request payload; bytes after the last field are ignored */
+export function decodeBuildDeleteRequest(payload: Uint8Array): BuildDeleteRequest {
+  const reader = new ProtocolReader(payload);
+  const ids = reader.json() as string[];
+  return { ids };
+}
+
 /** GetBuildState's request payload (without the frame header) */
 export function encodeGetBuildStateRequest(value: GetBuildStateRequest): Uint8Array {
   const writer = new ProtocolWriter();
@@ -3961,6 +4002,7 @@ export const RequestCodecs = {
   BuildDoctor: { encode: encodeBuildDoctorRequest, decode: decodeBuildDoctorRequest },
   BuildStart: { encode: encodeBuildStartRequest, decode: decodeBuildStartRequest },
   BuildArtifact: { encode: encodeBuildArtifactRequest, decode: decodeBuildArtifactRequest },
+  BuildDelete: { encode: encodeBuildDeleteRequest, decode: decodeBuildDeleteRequest },
   GetBuildState: { encode: encodeGetBuildStateRequest, decode: decodeGetBuildStateRequest },
 } as const;
 

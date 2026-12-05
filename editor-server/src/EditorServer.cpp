@@ -3131,7 +3131,7 @@ namespace N2Engine::Editor
     {
         return {"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
-                "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts"};
+                "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts","buildFiles"};
     }
 
     bool EditorServer::EnableEditorExtensions(std::filesystem::path projectRoot)
@@ -4599,6 +4599,9 @@ namespace N2Engine::Editor
         {CommandType::GetBuildState, "GetBuildState", EditorServer::CommandClass::Admin},
         // 1.40.0: the last build's archive in chunks; Admin like the rest (a build's output is the host machine's)
         {CommandType::BuildArtifact, "BuildArtifact", EditorServer::CommandClass::Admin},
+        // 1.41.0: what the builds left on the host and deleting it; Admin like the rest (the owner's alone with --build-owner)
+        {CommandType::BuildFiles, "BuildFiles", EditorServer::CommandClass::Admin},
+        {CommandType::BuildDelete, "BuildDelete", EditorServer::CommandClass::Admin},
         // The extension lists answer from what was captured at load: they run no Lua. InvokeMenuItem (0x82) and
         // InvokeInspectorAction (0x83) run extension code, so they are Writes below.
         {CommandType::ListEditorExtensions, "ListEditorExtensions", EditorServer::CommandClass::Read},
@@ -4757,6 +4760,7 @@ namespace N2Engine::Editor
         case CommandType::GetEngineStats:     // the Profiler panel, every ~250 ms while it is open
         case CommandType::GetBuildState:      // the Build Settings panel, every ~500 ms while a build runs
         case CommandType::BuildArtifact:      // a download, one request for each 4 MiB
+        case CommandType::BuildFiles:         // the Build Settings panel's list of the host's build files
         case CommandType::GetHierarchy:       // the hierarchy panel, whenever the scene revision moves
         case CommandType::GetEntity:          // the inspector, whenever the selected object changes
         case CommandType::GetComponent:       // the inspector, for the components it shows
@@ -5123,6 +5127,8 @@ namespace N2Engine::Editor
         case CommandType::BuildStart:
         case CommandType::BuildCancel:
         case CommandType::GetBuildState:
+        case CommandType::BuildFiles:
+        case CommandType::BuildDelete:
             HandleBuild(clientSocket, commandType, payload);
             break;
         case CommandType::BuildArtifact:
@@ -6512,6 +6518,8 @@ namespace N2Engine::Editor
         case CommandType::BuildCancel:
         case CommandType::GetBuildState:
         case CommandType::BuildArtifact:
+        case CommandType::BuildFiles:
+        case CommandType::BuildDelete:
             return true;
         default:
             return false;
@@ -13321,6 +13329,8 @@ namespace N2Engine::Editor
         case CommandType::BuildCancel:
         case CommandType::GetBuildState:
         case CommandType::BuildArtifact:
+        case CommandType::BuildFiles:
+        case CommandType::BuildDelete:
             return true;
         default:
             return false;
@@ -13334,8 +13344,12 @@ namespace N2Engine::Editor
         BuildDoctorCmd doctor;
         BuildStartCmd start;
         GetBuildStateCmd state{0};
+        BuildDeleteCmd removal;
         switch (command)
         {
+        case CommandType::BuildDelete:
+            removal = BuildDeleteCmd::Deserialize(reader);
+            break;
         case CommandType::BuildDoctor:
             doctor = BuildDoctorCmd::Deserialize(reader);
             break;
@@ -13398,6 +13412,82 @@ namespace N2Engine::Editor
                 info["ok"] = true;
                 info["state"] = _build->State(NoLines);
                 break;
+            case CommandType::BuildFiles:
+            case CommandType::BuildDelete:
+            {
+                bool carriedOut = true;
+                std::string error;
+                if (command == CommandType::BuildDelete)
+                {
+                    std::vector<std::string> ids;
+                    constexpr std::size_t MaxIdBytes = 512;
+                    if (!removal.ids.is_array() || removal.ids.size() > HostBuildRunner::MaxDeleteIds)
+                    {
+                        error = "ids must be an array of at most 200 strings";
+                    }
+                    for (const auto &id : removal.ids)
+                    {
+                        if (!error.empty())
+                        {
+                            break;
+                        }
+                        if (!id.is_string() || id.get_ref<const std::string &>().size() > MaxIdBytes)
+                        {
+                            error = "ids must be an array of at most 200 strings";
+                            break;
+                        }
+                        ids.push_back(id.get<std::string>());
+                    }
+                    if (error.empty())
+                    {
+                        std::vector<std::string> deleted;
+                        std::vector<std::pair<std::string, std::string>> failed;
+                        error = _build->DeleteFiles(ids, deleted, failed);
+                        info["deleted"] = deleted;
+                        nlohmann::json failures = nlohmann::json::array();
+                        for (const auto &[id, why] : failed)
+                        {
+                            failures.push_back({{"id", id}, {"error", why}});
+                        }
+                        info["failed"] = failures;
+                        ServerLog::Info(std::format("build files deleted: {} of {} requested", deleted.size(), ids.size()));
+                    }
+                    carriedOut = error.empty();
+                }
+                std::vector<BuildFileEntry> listed;
+                if (carriedOut || command == CommandType::BuildFiles)
+                {
+                    if (std::string listError = _build->ListFiles(listed); !listError.empty())
+                    {
+                        error = listError;
+                        carriedOut = false;
+                    }
+                }
+                nlohmann::json files = nlohmann::json::array();
+                uint64_t totalBytes = 0;
+                for (const BuildFileEntry &file : listed)
+                {
+                    totalBytes += file.size;
+                    files.push_back({{"id", file.id},
+                                     {"name", file.name},
+                                     {"group", file.group},
+                                     {"kind", file.kind},
+                                     {"size", file.size},
+                                     {"modifiedMs", file.modifiedMs},
+                                     {"current", file.current}});
+                }
+                info["ok"] = carriedOut;
+                if (!error.empty())
+                {
+                    info["error"] = error;
+                }
+                if (carriedOut)
+                {
+                    info["files"] = files;
+                    info["totalBytes"] = totalBytes;
+                }
+                break;
+            }
             default:
                 info["ok"] = true;
                 info["state"] = _build->State(state.afterSeq);
