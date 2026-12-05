@@ -116,6 +116,7 @@ namespace
             {"BuildStart", CommandType::BuildStart},
             {"BuildCancel", CommandType::BuildCancel},
             {"GetBuildState", CommandType::GetBuildState},
+            {"BuildArtifact", CommandType::BuildArtifact},
             {"SetImportSettings", CommandType::SetImportSettings},
             {"ReadTextAsset", CommandType::ReadTextAsset},
             {"WriteTextAsset", CommandType::WriteTextAsset},
@@ -199,6 +200,7 @@ namespace
             {"AssetDetail", ResponseType::AssetDetail},
             {"ShaderInfo", ResponseType::ShaderInfo},
             {"Plugins", ResponseType::Plugins},
+            {"BuildArtifact", ResponseType::BuildArtifact},
             {"Build", ResponseType::Build},
             {"PrefabOverrides", ResponseType::PrefabOverrides},
             {"TextData", ResponseType::TextData},
@@ -284,6 +286,7 @@ namespace
             {"BuildDoctor", [](BufferReader &r) { (void)BuildDoctorCmd::Deserialize(r); }},
             {"BuildStart", [](BufferReader &r) { (void)BuildStartCmd::Deserialize(r); }},
             {"GetBuildState", [](BufferReader &r) { (void)GetBuildStateCmd::Deserialize(r); }},
+            {"BuildArtifact", [](BufferReader &r) { (void)BuildArtifactCmd::Deserialize(r); }},
             {"SetBuildTargets", [](BufferReader &r) { (void)SetBuildTargetsCmd::Deserialize(r); }},
             {"SetBuildSettings", [](BufferReader &r) { (void)SetBuildSettingsCmd::Deserialize(r); }},
             {"BeginEditGroup", [](BufferReader &r) { (void)BeginEditGroupCmd::Deserialize(r); }},
@@ -497,9 +500,10 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_38_0AndHasTheBuildCommands)
     EXPECT_EQ(spec.at("responses").at("Build").get<std::string>(), "0x2B");
     // A client names a target and a configuration and nothing else: no path, no program, no folder
     const spec_json &start = spec.at("commands").at("BuildStart").at("request");
-    EXPECT_EQ(start.size(), 2u);
+    EXPECT_EQ(start.size(), 3u) << "target, config and (since 1.40.0) the archive format";
     EXPECT_TRUE(start.contains("target"));
     EXPECT_TRUE(start.contains("config"));
+    EXPECT_TRUE(start.contains("archive"));
     EXPECT_TRUE(spec.at("commands").at("BuildList").at("request").empty());
     EXPECT_TRUE(spec.at("commands").at("BuildCancel").at("request").empty());
     EXPECT_EQ(spec.at("jsonTypes").at("BuildInfo").at("state?").get<std::string>(), "BuildState");
@@ -509,6 +513,30 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_38_0AndHasTheBuildCommands)
     EXPECT_NE(hello.find("remoteBuild"), std::string::npos);
     const auto capabilities = EditorServer::Capabilities();
     EXPECT_NE(std::ranges::find(capabilities, "remoteBuild"), capabilities.end());
+}
+
+TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_40_0AndHasBuildArtifact)
+{
+    const auto version = ParseProtocolVersion(ProtocolVersion);
+    ASSERT_TRUE(version.has_value());
+    EXPECT_TRUE(version->majorVersion > 1 || (version->majorVersion == 1 && version->minorVersion >= 40)) << ProtocolVersion;
+
+    const spec_json spec = LoadSpec();
+    const spec_json &command = spec.at("commands").at("BuildArtifact");
+    EXPECT_EQ(command.at("id").get<std::string>(), "0x5B");
+    EXPECT_EQ(command.at("response").at("type").get<std::string>(), "BuildArtifact");
+    EXPECT_EQ(spec.at("responses").at("BuildArtifact").get<std::string>(), "0x2C");
+    // A client names a build, an offset and a length: never a path
+    const spec_json &request = command.at("request");
+    EXPECT_EQ(request.size(), 3u);
+    EXPECT_TRUE(request.contains("buildId"));
+    EXPECT_TRUE(request.contains("offset"));
+    EXPECT_TRUE(request.contains("maxBytes"));
+    const spec_json &fields = command.at("response").at("fields");
+    EXPECT_EQ(fields.at("info").get<std::string>(), "json:BuildArtifactInfo");
+    EXPECT_EQ(fields.at("data").get<std::string>(), "bytes");
+    const auto capabilities = EditorServer::Capabilities();
+    EXPECT_NE(std::ranges::find(capabilities, "buildArtifacts"), capabilities.end());
 }
 
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
@@ -819,6 +847,8 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         {"GetPlugins", false},
         // 1.38.0: building on the host's machine; a play host plays a snapshot and builds nothing
         {"BuildList", true}, {"BuildDoctor", true}, {"BuildStart", true}, {"BuildCancel", true}, {"GetBuildState", true},
+        // 1.40.0: the archive of a build; a play host builds nothing
+        {"BuildArtifact", true},
         // A play host runs no editor extension: the lists answer (nothing is loaded there), the reload and the invocation
         // are refused
         {"ListEditorExtensions", false}, {"GetEditorUi", false}, {"ReloadEditorExtensions", true},

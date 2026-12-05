@@ -73,13 +73,27 @@ namespace N2Engine::Editor
     [[nodiscard]] BuildTooling FindBuildTooling(const std::vector<std::filesystem::path> &searchFrom);
 
     /// What a client asks for: build one target of the open project. Nothing else: no path, no program, no output folder,
-    /// no archive, and no run (the first slice builds only)
+    /// no archive name, and no run (the host builds, and may pack the package into an archive; it never runs the game)
     struct BuildRequest
     {
         /// A target name of n2build list: lower case letters, digits and '-', at most 64
         std::string target;
         /// "" (the project's own, else n2build's default), "debug" or "release"
         std::string config;
+        /// "" (no archive), "zip" or "7z" (n2build --archive): since 1.40.0 BuildArtifact can read the archive
+        std::string archive;
+    };
+
+    /// One chunk of the last build's archive, as BuildArtifact answers it
+    struct BuildArtifactChunk
+    {
+        /// The archive's file name (no folder)
+        std::string name;
+        /// The archive's whole size in bytes
+        uint64_t size = 0;
+        /// BuildState.id of the build it belongs to
+        uint32_t buildId = 0;
+        std::vector<uint8_t> data;
     };
 
     /// Why the request would not be run, empty when it is fine
@@ -194,6 +208,15 @@ namespace N2Engine::Editor
 
         /// Starts a build; empty when it started, else why not (a bad request, or one is already running)
         [[nodiscard]] std::string Start(const BuildRequest &request);
+        /// One chunk of the archive the last build made, which must have succeeded and been asked for one (BuildRequest.archive).
+        /// buildId 0 means the last build, any other must be it. maxBytes is cut to MaxArtifactChunk. The path is the one
+        /// n2build reported in its result, and only a regular file inside the project's own .n2/out is ever read. Empty when it
+        /// worked, else why not.
+        [[nodiscard]] std::string ReadArtifact(uint32_t buildId, uint32_t offset, uint32_t maxBytes,
+                                               BuildArtifactChunk &chunk) const;
+
+        static constexpr uint32_t MaxArtifactChunk = 4u * 1024u * 1024u;
+
         /// Ends the running build (nothing when none runs). The state turns to "cancelled" when the process tree is gone.
         void Cancel();
         /// "idle" before the first build, "running", then "succeeded", "failed" or "cancelled"
@@ -208,6 +231,8 @@ namespace N2Engine::Editor
 
     private:
         void RunBuild(uint32_t id);
+        /// Keeps the archive path of n2build's successful result line
+        void NoteResultLine(const std::string &line);
         [[nodiscard]] BuildQueryResult Query(std::vector<std::string> arguments, std::chrono::milliseconds timeout);
 
         Config _config;
@@ -223,6 +248,8 @@ namespace N2Engine::Editor
         bool _hasExitCode = false;
         int _exitCode = 0;
         std::string _error;
+        /// The archive n2build reported in its result line (a path on this machine), empty when there is none
+        std::string _archive;
         bool _cancelRequested = false;
         std::shared_ptr<ProcessTree> _process;
         std::thread _worker;

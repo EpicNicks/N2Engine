@@ -425,12 +425,39 @@ namespace N2Engine::Editor::Protocol
         std::string target;
         /// "" (the project's own), "debug" or "release"
         std::string config;
+        /// Since 1.40.0: "" (no archive), "zip" or "7z": n2build packs the package into an archive BuildArtifact can read
+        std::string archive;
 
         static BuildStartCmd Deserialize(BufferReader &r)
         {
             BuildStartCmd cmd;
             cmd.target = r.ReadString();
             cmd.config = r.ReadString();
+            // Since 1.40.0: absent from an older client's request
+            if (r.HasData())
+            {
+                cmd.archive = r.ReadString();
+            }
+            return cmd;
+        }
+    };
+
+    /// BuildArtifact (since 1.40.0): one chunk of the last build's archive
+    struct BuildArtifactCmd
+    {
+        /// The BuildState.id the client is downloading, or 0 for the last build; another build's id is refused
+        uint32_t buildId;
+        /// Where in the archive this chunk starts
+        uint32_t offset;
+        /// At most this many bytes (the host answers at most 4 MiB)
+        uint32_t maxBytes;
+
+        static BuildArtifactCmd Deserialize(BufferReader &r)
+        {
+            BuildArtifactCmd cmd;
+            cmd.buildId = r.ReadU32();
+            cmd.offset = r.ReadU32();
+            cmd.maxBytes = r.ReadU32();
             return cmd;
         }
     };
@@ -1388,6 +1415,19 @@ namespace N2Engine::Editor::Protocol
         w.WriteU8(static_cast<uint8_t>(ResponseType::Build));
         w.WriteU32(static_cast<uint32_t>(payload.Size()));
         w.WriteBytes(payload.Data());
+    }
+
+    /// The response of BuildArtifact (since 1.40.0): a BuildArtifactInfo object (a length-prefixed string), then the
+    /// chunk's bytes to the end of the payload
+    inline void WriteBuildArtifact(BufferWriter &w, const nlohmann::json &info, std::span<const uint8_t> data)
+    {
+        BufferWriter head;
+        WriteJson(head, info);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::BuildArtifact));
+        w.WriteU32(static_cast<uint32_t>(head.Size() + data.size()));
+        w.WriteBytes(head.Data());
+        w.WriteBytes(data);
     }
 
     /// ReadTextAsset's response: the file's text

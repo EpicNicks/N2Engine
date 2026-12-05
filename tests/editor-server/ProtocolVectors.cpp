@@ -314,7 +314,12 @@ namespace ProtocolVectors
             {"BuildStart", [](BufferReader &r)
             {
                 const auto cmd = BuildStartCmd::Deserialize(r);
-                return json{{"target", cmd.target}, {"config", cmd.config}};
+                return json{{"target", cmd.target}, {"config", cmd.config}, {"archive", cmd.archive}};
+            }},
+            {"BuildArtifact", [](BufferReader &r)
+            {
+                const auto cmd = BuildArtifactCmd::Deserialize(r);
+                return json{{"buildId", cmd.buildId}, {"offset", cmd.offset}, {"maxBytes", cmd.maxBytes}};
             }},
             {"GetBuildState", [](BufferReader &r) { return json{{"afterSeq", GetBuildStateCmd::Deserialize(r).afterSeq}}; }},
             {"SetBuildTargets", [](BufferReader &r)
@@ -432,6 +437,11 @@ namespace ProtocolVectors
             {"ShaderInfo", [](BufferWriter &w, const json &f) { WriteShaderInfo(w, f.at("info")); }},
             {"Plugins", [](BufferWriter &w, const json &f) { WritePlugins(w, f.at("info")); }},
             {"Build", [](BufferWriter &w, const json &f) { WriteBuild(w, f.at("info")); }},
+            {"BuildArtifact", [](BufferWriter &w, const json &f)
+            {
+                const std::vector<uint8_t> data = FromHex(StringField(f, "data"));
+                WriteBuildArtifact(w, f.at("info"), data);
+            }},
             {"PrefabOverrides", [](BufferWriter &w, const json &f) { WritePrefabOverrides(w, f.at("info")); }},
             {"TextData", [](BufferWriter &w, const json &f) { WriteTextData(w, StringField(f, "text")); }},
             {"AssetCreated", [](BufferWriter &w, const json &f)

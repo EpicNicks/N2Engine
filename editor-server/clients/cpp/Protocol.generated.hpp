@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.39.0";
+inline constexpr const char *ProtocolVersion = "1.40.0";
 
 enum class CommandType : uint8_t
 {
@@ -118,6 +118,7 @@ enum class CommandType : uint8_t
     BuildDoctor = 0x57,
     BuildStart = 0x58,
     BuildCancel = 0x59,
+    BuildArtifact = 0x5B,
     GetBuildState = 0x5A,
 };
 
@@ -175,6 +176,7 @@ enum class ResponseType : uint8_t
     PrefabOverrides = 0x29,
     Plugins = 0x2A,
     Build = 0x2B,
+    BuildArtifact = 0x2C,
 };
 
 // Custom types
@@ -627,6 +629,14 @@ struct BuildStartCmd
 {
     std::string target;
     std::string config;
+    std::string archive;
+};
+
+struct BuildArtifactCmd
+{
+    uint32_t buildId;
+    uint32_t offset;
+    uint32_t maxBytes;
 };
 
 struct GetBuildStateCmd
@@ -940,6 +950,12 @@ struct PluginsData
 struct BuildData
 {
     std::string info; // JSON: BuildInfo
+};
+
+struct BuildArtifactData
+{
+    std::string info; // JSON: BuildArtifactInfo
+    std::vector<uint8_t> data;
 };
 
 struct ErrorCodedData
