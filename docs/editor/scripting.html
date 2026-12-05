@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scripting (Lua) in the editor · N2Engine docs</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="../index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<div>
+<h2>Start</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../design-decisions.html">Design decisions</a></li>
+</ul>
+</div>
+<div>
+<h2>Core</h2>
+<ul>
+<li><a href="../application.html">Application &amp; frame loop</a></li>
+<li><a href="../gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="../transforms.html">Transforms</a></li>
+<li><a href="../scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+</ul>
+</div>
+<div>
+<h2>Systems</h2>
+<ul>
+<li><a href="../physics.html">Physics</a></li>
+<li><a href="../physics2d.html">2D physics</a></li>
+<li><a href="../input.html">Input</a></li>
+<li><a href="../audio.html">Audio</a></li>
+<li><a href="../text.html">Text &amp; fonts</a></li>
+<li><a href="../ui.html">UI</a></li>
+<li><a href="../meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="../sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="../post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="../user-shaders.html">User shaders</a></li>
+<li><a href="../particles.html">Particles</a></li>
+<li><a href="../soft-bodies.html">Soft bodies</a></li>
+<li><a href="../resources.html">Resources &amp; paths</a></li>
+<li><a href="../serialization.html">Serialization</a></li>
+<li><a href="../math.html">Math &amp; SIMD</a></li>
+<li><a href="../netcode.html">Netcode (n2net)</a></li>
+</ul>
+</div>
+<div>
+<h2>Scripting</h2>
+<ul>
+<li><a href="../scripting-lua.html">Lua scripting</a></li>
+<li><a href="../editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</div>
+<div>
+<h2>Editor</h2>
+<ul>
+<li><a href="manual.html">Editor manual</a></li>
+<li><a href="get-started.html">Get started</a></li>
+<li><a href="window.html">The editor window</a></li>
+<li><a href="projects-scenes.html">Projects and scenes</a></li>
+<li><a href="inspector.html">Inspector and components</a></li>
+<li><a href="scripting.html" aria-current="page">Scripting in the editor</a></li>
+<li><a href="play-debug.html">Play mode and debugging</a></li>
+<li><a href="remote-hosts.html">Remote hosts</a></li>
+<li><a href="building.html">Building and packaging</a></li>
+<li><a href="remote-builds.html">Remote builds</a></li>
+<li><a href="agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="glossary.html">Glossary</a></li>
+</ul>
+</div>
+<div>
+<h2>Tooling</h2>
+<ul>
+<li><a href="../logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="../editor.html">Editor projects</a></li>
+<li><a href="../mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="../testing.html">Testing &amp; CI</a></li>
+<li><a href="../web-build.html">Web build</a></li>
+<li><a href="../project-modules.html">Project modules</a></li>
+<li><a href="../build-targets.html">Build targets</a></li>
+<li><a href="../platform.html">The platform layer</a></li>
+<li><a href="../packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="../android.html">Android</a></li>
+<li><a href="../apple.html">iOS &amp; macOS</a></li>
+<li><a href="../private-targets.html">Private targets</a></li>
+</ul>
+</div>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="../index.html">Docs</a></li><li>Editor</li><li aria-current="page">Scripting in the editor</li></ol></nav>
+<!--/gen:trail-->
+<h1>Scripting (Lua) in the editor</h1>
+<!--gen:meta-->
+<p class="page-meta">5 min read</p>
+<!--/gen:meta-->
+<p class="lead">Writing Lua in the editor's script editor, how a script's saved fields appear in the Inspector, and the two things a project can ask the editor to trust: Lua editor extensions and native plugins. The Lua language and the engine's API are on <a href="../scripting-lua.html">Lua scripting</a>.</p>
+
+<h2 id="script-editor">The script editor</h2>
+<p>Double-click a <code>.lua</code>, <code>.json</code> or <code>.txt</code> file in the Assets panel to open it in a tab of the bottom panel. It has highlighting, completion, hover and a syntax check. Ctrl+S writes the file.</p>
+<ul>
+<li><strong>Completion and hover</strong> come from the engine's annotation file: globals, class members, a behaviour's <code>self.</code> methods and its <code>SerializableFields</code>. The editor does not infer the type of an arbitrary local variable and does not run your code.</li>
+<li><strong>Syntax check</strong>: after you stop typing for a moment, the host checks the text (<span class="badge">1.17.0</span>) and the error is shown at its line. A host before 1.17.0 gives no check.</li>
+<li>It is read-only while a game plays, for a viewer and on a read-only host.</li>
+</ul>
+
+<h2 id="script-fields">Script fields in the Inspector</h2>
+<p>A script declares its editable, saved values in a <code>SerializableFields</code> table on its class. The host reads them without running the script (<a href="../scripting-lua.html">Lua scripting</a>), and the Inspector shows each as a field:</p>
+<pre class="lang-lua"><code>Fields.SerializableFields = {
+    count   = 3,                                   -- an integer field
+    ratio   = 0.5,                                 -- a float field
+    enabled = true,                                -- a checkbox
+    label   = { type = "string", default = "hi" }, -- the full form
+    offset  = { default = Vector3(0, 1, 0) },      -- three number boxes
+    target  = { type = "GameObject" },             -- a reference slot
+    enemy   = { type = "Prefab" },                 -- a prefab slot
+}
+</code></pre>
+<p>The exact declaration syntax is in the Lua scripting page; the snippet above shows the idea and is not a copy of it.</p>
+<div class="callout note">
+<p class="callout-title">What script fields cannot say yet</p>
+<p>The declaration accepts <code>type</code>, <code>default</code> and <code>replicated</code>. A script field cannot ask for a slider (<code>min</code> and <code>max</code>), a tooltip, read-only, hidden or a Color. C++ components and native plugins can set these, and the Inspector shows them when the schema has them. Adding them to scripts is a proposal, not built.</p>
+</div>
+
+<h2 id="extensions">Editor extensions</h2>
+<p>A project can have Lua <strong>editor extensions</strong>: <code>.lua</code> files in its <code>editor/</code> folder (beside <code>project.n2proj</code>, not in <code>assets/</code>) that add items to a <strong>Tools</strong> menu. They run on the host in a sandbox of their own, never in the editor window: the editor only receives data (names, menu paths, form fields, messages) and shows it as text. The format and the API are on <a href="../editor-extensions.html">Lua editor extensions</a>.</p>
+<ul>
+<li><strong>The Tools menu</strong> appears only when the host has extensions on. A path like <code>Tools/Align/Snap...</code> becomes nested submenus with a <strong>Back</strong> item.</li>
+<li>An item is <strong>disabled, with the reason</strong>, when it needs a selection you have not made, needs a higher role, the host is read-only, a game is playing, no scene is open, another item is running, or its extension has faulted.</li>
+<li>An item with a form opens a dialog with a row for each field and the same checks as the Inspector. Enter is OK, Escape cancels.</li>
+<li>An item runs on the host as <strong>one undo step</strong>, named by its title. Output the extension logs appears in the console with the source <strong>Extension</strong>.</li>
+<li><strong>Project Settings &gt; Extensions</strong> lists each extension with its state (loaded, failed, faulted), API version, a short hash, capabilities and error text. <strong>Reload</strong> is the admin's.</li>
+</ul>
+<h3 id="extension-trust">Trusting a project's extensions</h3>
+<p>An extension is code. The host loads them only when it is started with <code>--editor-extensions</code>, and the editor passes that flag only for a local project folder you trusted. Opening a local project whose <code>editor/</code> folder has a <code>.lua</code> file shows a dialog before the host starts, with the file names and <strong>Trust</strong> or <strong>Not now</strong> (the default, and what Escape does). Trust is remembered for that folder. <strong>Not now</strong> starts the host without extensions and shows a banner with <strong>Enable extensions...</strong>, which asks again and then restarts the host.</p>
+<div class="callout warning">
+<p class="callout-title">Trust is per folder</p>
+<p>It is keyed by the folder's real path, as in VS Code. A later <code>git pull</code> that adds an extension to a trusted folder runs it on the next start without a new question. A moved or copied project asks again. A remote host never gets the flag from the editor: it is the operator's decision on the host's command line. <strong>Forget trust for this project</strong> in the Extensions section withdraws it.</p>
+</div>
+
+<h2 id="native-plugins">Native plugins</h2>
+<p>A project can list <strong>native plugins</strong> in <code>project.n2proj</code>: libraries that its Lua scripts call. A plugin is native code and runs inside the host with your full rights, outside the Lua sandbox. Load only libraries you trust.</p>
+<ul>
+<li><strong>The question.</strong> Before the editor starts a host for a local project that lists plugins and has no recorded answer for that list, a dialog names the folder and the plugins. If you allow them, the edit host and every play host are started with <code>--allow-plugins</code>. A native <strong>Build</strong> asks the same question first.</li>
+<li><strong>The answer is remembered</strong> only while the project lists exactly the same plugin names: a plugin added, removed or renamed asks again.</li>
+<li><strong>What the answer does not cover.</strong> The library files. Anyone who can write to the folder can replace a listed plugin's library and the next host loads it without a new question. The editor does not read, hash or sign any library.</li>
+<li>A strip under the toolbar says when a project's plugins are off, when the host is older than <span class="badge">1.37.0</span>, and which plugins a game left out and why.</li>
+<li>A <strong>remote host</strong> is not asked: the flag is on the host operator's command line.</li>
+</ul>
+<div class="callout open-question">
+<p class="callout-title">Not verified</p>
+<p>The extension and plugin dialogs have been tested with stand-in dialogs, not in a real Electron window, and the Tools menu against a stand-in host.</p>
+</div>
+
+<div class="page-footer">
+<span>Describes the editor in the frontend repository as of its 1.41.0 release (engine master through PR #526).</span>
+<a href="manual.html">Back to the editor manual</a>
+</div>
+
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="inspector.html"><span>Previous</span>Inspector and components</a>
+<a class="pager-next" rel="next" href="play-debug.html"><span>Next</span>Play mode and debugging</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Scripting%20in%20the%20editor&amp;body=Page%3A%20editor%2Fscripting.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
+</div>
+</main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<details class="outline-details" open>
+<summary class="outline-title">On this page</summary>
+<ol>
+<li><a href="#script-editor">The script editor</a></li>
+<li><a href="#script-fields">Script fields in the Inspector</a></li>
+<li><a href="#extensions">Editor extensions</a>
+<ol>
+<li class="outline-sub"><a href="#extension-trust">Trusting a project's extensions</a></li>
+</ol>
+</li>
+<li><a href="#native-plugins">Native plugins</a></li>
+</ol>
+</details>
+</aside>
+<!--/gen:outline-->
+</div>
+<script src="../assets/highlight.js" defer></script>
+<script src="../assets/search.js" defer></script>
+</body>
+</html>

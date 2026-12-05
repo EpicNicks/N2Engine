@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building and packaging · N2Engine docs</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="../index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<div>
+<h2>Start</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../design-decisions.html">Design decisions</a></li>
+</ul>
+</div>
+<div>
+<h2>Core</h2>
+<ul>
+<li><a href="../application.html">Application &amp; frame loop</a></li>
+<li><a href="../gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="../transforms.html">Transforms</a></li>
+<li><a href="../scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+</ul>
+</div>
+<div>
+<h2>Systems</h2>
+<ul>
+<li><a href="../physics.html">Physics</a></li>
+<li><a href="../physics2d.html">2D physics</a></li>
+<li><a href="../input.html">Input</a></li>
+<li><a href="../audio.html">Audio</a></li>
+<li><a href="../text.html">Text &amp; fonts</a></li>
+<li><a href="../ui.html">UI</a></li>
+<li><a href="../meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="../sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="../post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="../user-shaders.html">User shaders</a></li>
+<li><a href="../particles.html">Particles</a></li>
+<li><a href="../soft-bodies.html">Soft bodies</a></li>
+<li><a href="../resources.html">Resources &amp; paths</a></li>
+<li><a href="../serialization.html">Serialization</a></li>
+<li><a href="../math.html">Math &amp; SIMD</a></li>
+<li><a href="../netcode.html">Netcode (n2net)</a></li>
+</ul>
+</div>
+<div>
+<h2>Scripting</h2>
+<ul>
+<li><a href="../scripting-lua.html">Lua scripting</a></li>
+<li><a href="../editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</div>
+<div>
+<h2>Editor</h2>
+<ul>
+<li><a href="manual.html">Editor manual</a></li>
+<li><a href="get-started.html">Get started</a></li>
+<li><a href="window.html">The editor window</a></li>
+<li><a href="projects-scenes.html">Projects and scenes</a></li>
+<li><a href="inspector.html">Inspector and components</a></li>
+<li><a href="scripting.html">Scripting in the editor</a></li>
+<li><a href="play-debug.html">Play mode and debugging</a></li>
+<li><a href="remote-hosts.html">Remote hosts</a></li>
+<li><a href="building.html" aria-current="page">Building and packaging</a></li>
+<li><a href="remote-builds.html">Remote builds</a></li>
+<li><a href="agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="glossary.html">Glossary</a></li>
+</ul>
+</div>
+<div>
+<h2>Tooling</h2>
+<ul>
+<li><a href="../logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="../editor.html">Editor projects</a></li>
+<li><a href="../mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="../testing.html">Testing &amp; CI</a></li>
+<li><a href="../web-build.html">Web build</a></li>
+<li><a href="../project-modules.html">Project modules</a></li>
+<li><a href="../build-targets.html">Build targets</a></li>
+<li><a href="../platform.html">The platform layer</a></li>
+<li><a href="../packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="../android.html">Android</a></li>
+<li><a href="../apple.html">iOS &amp; macOS</a></li>
+<li><a href="../private-targets.html">Private targets</a></li>
+</ul>
+</div>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="../index.html">Docs</a></li><li>Editor</li><li aria-current="page">Building and packaging</li></ol></nav>
+<!--/gen:trail-->
+<h1>Building and packaging</h1>
+<!--gen:meta-->
+<p class="page-meta">4 min read</p>
+<!--/gen:meta-->
+<p class="lead">The Build Settings panel builds the open project for a target with the engine's <code>n2build</code> and edits the project's per-target settings. This page is about building on your own machine; building on a remote host is on <a href="remote-builds.html">Remote builds</a>. The targets and their packages are described on <a href="../build-targets.html">Build targets</a>.</p>
+
+<h2 id="panel">The Build Settings panel</h2>
+<p><strong>Build Settings</strong> is a tab beside Project Settings; the Window menu opens it too. A viewer, a read-only host or a host before <span class="badge">1.29.0</span> sees the settings read-only, with the reason.</p>
+<h3 id="targets">Targets</h3>
+<ul>
+<li>The list holds every target <code>n2build list</code> knows on this machine, then any target the project has settings for that this machine lacks, marked with <code>?</code>.</li>
+<li>A target turned off (<code>enabled: false</code>) is hidden until <strong>Show turned-off targets</strong> is ticked. <strong>Offered in the build list</strong> turns one on or off at once.</li>
+<li>Selecting a target runs <code>n2build doctor</code> for it: what it needs, whether this machine has each thing, and the fix for each missing one. <strong>Check again</strong> asks again.</li>
+</ul>
+<h3 id="target-settings">Per-target settings</h3>
+<p>Name on that platform, app id, version, build number, default configuration, pack format (zip, stored, 7z or the folder as it is), the allowed orientations, renderer, the target's own icon, the engine modules for the target and a signing profile's <em>name</em>. <strong>Apply</strong> sends only the changed keys; an emptied field is removed. The form checks the host's rules first (<code>1.2.3</code> versions, the build-number range, reverse-domain app ids, <code>res://....png</code> icons), and the host refuses anything that looks like a secret.</p>
+<ul>
+<li><strong>Application icon</strong> (above the targets): one of the project's <code>.png</code> assets, used on every target without its own icon. It saves as soon as it is picked and needs a host at <span class="badge">1.36.0</span> or later.</li>
+<li><strong>Orientations</strong> (Android and iOS): Landscape (Left, Right) and Portrait (Upright, Upside down), all ticked by default; at least one direction must stay ticked.</li>
+</ul>
+<div class="callout note">
+<p class="callout-title">No secrets</p>
+<p>Signing is a profile's <em>name</em>. <code>n2build</code> resolves it from your own <code>n2build.json</code> at build time, so nothing secret passes through the editor, the protocol or the project.</p>
+</div>
+
+<h2 id="build">Build and Build and Run</h2>
+<ul>
+<li><strong>Build</strong> runs <code>n2build build</code>; <strong>Build and Run</strong> runs <code>n2build run</code>. For a desktop target, Run starts the game; for the web target it serves the package on <code>http://127.0.0.1:8080</code> and shows the address, until <strong>Cancel</strong> stops the server.</li>
+<li>The configuration is the target's default, debug or release.</li>
+<li><strong>Archive</strong>: Build can also write a <code>.zip</code> or <code>.7z</code> beside the package.</li>
+<li><strong>Open containing folder after build</strong> (in the dropdown beside Build; on by default, remembered per user): after a successful Build the editor shows the archive in its folder, or opens the package folder. It does not apply to Build and Run, and a failed or cancelled build opens nothing.</li>
+<li>Progress shows the current step. The log shows <code>n2build</code>'s steps, warnings and the tools' output, keeps the last 5,000 lines and scrolls to the end. A failed build's log stays until the next build.</li>
+<li><strong>Cancel</strong> ends <code>n2build</code> and everything it started. Quitting the editor ends a running build. Only one build runs at a time.</li>
+<li>A target with unapplied edits is not built until you apply or revert them, because <code>n2build</code> reads the saved project.</li>
+<li>A project that lists <a href="scripting.html#native-plugins">native plugins</a> is built only when you allowed them for its current list; the editor asks first when there is no answer. Don't allow, or a closed question, builds nothing.</li>
+</ul>
+
+<h2 id="where-n2build">Where n2build is</h2>
+<p>In order, the editor looks at <code>n2buildPath</code> in <code>settings.json</code>; the <code>N2BUILD_PATH</code> environment variable; and the engine checkout that the configured <code>N2EditorHost</code> sits in (<code>tools/n2build/n2build.mjs</code>, looking up its folders). If none is found, the panel says how to set it. The editor runs it with its own executable as Node, so Node need not be on <code>PATH</code>.</p>
+
+<div class="callout open-question">
+<p class="callout-title">Not verified</p>
+<p>The look of the panel, the folder opening (tested with a fake in place of Electron's <code>shell</code>) and a real build launched from the editor. The runner was tested against a fake <code>n2build</code> run as a real child process; the real <code>n2build</code> was tested on its own.</p>
+</div>
+
+<div class="page-footer">
+<span>Describes the editor in the frontend repository as of its 1.41.0 release (engine master through PR #526).</span>
+<a href="manual.html">Back to the editor manual</a>
+</div>
+
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="remote-hosts.html"><span>Previous</span>Remote hosts</a>
+<a class="pager-next" rel="next" href="remote-builds.html"><span>Next</span>Remote builds</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Building%20and%20packaging&amp;body=Page%3A%20editor%2Fbuilding.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
+</div>
+</main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<details class="outline-details" open>
+<summary class="outline-title">On this page</summary>
+<ol>
+<li><a href="#panel">The Build Settings panel</a>
+<ol>
+<li class="outline-sub"><a href="#targets">Targets</a></li>
+<li class="outline-sub"><a href="#target-settings">Per-target settings</a></li>
+</ol>
+</li>
+<li><a href="#build">Build and Build and Run</a></li>
+<li><a href="#where-n2build">Where n2build is</a></li>
+</ol>
+</details>
+</aside>
+<!--/gen:outline-->
+</div>
+<script src="../assets/highlight.js" defer></script>
+<script src="../assets/search.js" defer></script>
+</body>
+</html>

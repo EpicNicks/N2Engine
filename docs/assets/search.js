@@ -9,6 +9,10 @@
   var SNIPPET_BEFORE = 50;
   var SNIPPET_LENGTH = 170;
 
+  // Narrow screens: the "On this page" list (a details element, open in the markup) starts collapsed above the content.
+  var outline = document.querySelector(".outline-details");
+  if (outline && window.matchMedia && !window.matchMedia("(min-width: 78rem)").matches) outline.open = false;
+
   var main = document.getElementById("main");
   if (!main || document.querySelector(".docsearch")) return;
 
@@ -186,7 +190,7 @@
   }
 
   function hrefOf(s) {
-    return s.page.u + (s.a ? "#" + s.a : "");
+    return base + "../" + s.page.u + (s.a ? "#" + s.a : "");
   }
 
   function setStatus(text) {

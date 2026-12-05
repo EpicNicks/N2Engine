@@ -199,6 +199,7 @@ main {
   font-size: 0.86rem;
 }
 .outline .outline-title {
+  cursor: pointer;
   margin: 0 0 0.5rem;
   font-size: 0.72rem;
   font-weight: 700;
@@ -219,9 +220,26 @@ main {
 }
 .outline a:hover { color: var(--fg); background: var(--bg-code); }
 
-/* Room for it beside the sidebar and the content; narrower screens go without it (the content has the same headings) */
+/* Room for it beside the sidebar and the content: a sticky column. Narrow screens get it as a collapsible list between the
+   sidebar and the content (search.js closes it there; without script it stays open). Between the two widths the row layout has no room: no outline. */
 @media (min-width: 78rem) {
   .outline { display: block; }
+  .outline-details > summary { cursor: default; pointer-events: none; list-style: none; }
+  .outline-details > summary::-webkit-details-marker { display: none; }
+}
+@media (max-width: 52rem) {
+  .outline { display: block; }
+  .outline {
+    order: 1;
+    flex: none;
+    width: auto;
+    height: auto;
+    position: static;
+    border-left: none;
+    border-bottom: 1px solid var(--border);
+    padding: 0.75rem 1rem;
+  }
+  main { order: 2; }
 }
 
 /* ---------- The trail and the read time above the title, the pager and the feedback links below the page ---------- */
