@@ -119,6 +119,9 @@ namespace
             {"BuildArtifact", CommandType::BuildArtifact},
             {"BuildFiles", CommandType::BuildFiles},
             {"BuildDelete", CommandType::BuildDelete},
+            {"PortOpen", CommandType::PortOpen},
+            {"PortData", CommandType::PortData},
+            {"PortClose", CommandType::PortClose},
             {"SetImportSettings", CommandType::SetImportSettings},
             {"ReadTextAsset", CommandType::ReadTextAsset},
             {"WriteTextAsset", CommandType::WriteTextAsset},
@@ -203,6 +206,7 @@ namespace
             {"ShaderInfo", ResponseType::ShaderInfo},
             {"Plugins", ResponseType::Plugins},
             {"BuildArtifact", ResponseType::BuildArtifact},
+            {"Port", ResponseType::Port},
             {"Build", ResponseType::Build},
             {"PrefabOverrides", ResponseType::PrefabOverrides},
             {"TextData", ResponseType::TextData},
@@ -290,6 +294,8 @@ namespace
             {"GetBuildState", [](BufferReader &r) { (void)GetBuildStateCmd::Deserialize(r); }},
             {"BuildArtifact", [](BufferReader &r) { (void)BuildArtifactCmd::Deserialize(r); }},
             {"BuildDelete", [](BufferReader &r) { (void)BuildDeleteCmd::Deserialize(r); }},
+            {"PortData", [](BufferReader &r) { (void)PortDataCmd::Deserialize(r); }},
+            {"PortClose", [](BufferReader &r) { (void)PortCloseCmd::Deserialize(r); }},
             {"SetBuildTargets", [](BufferReader &r) { (void)SetBuildTargetsCmd::Deserialize(r); }},
             {"SetBuildSettings", [](BufferReader &r) { (void)SetBuildSettingsCmd::Deserialize(r); }},
             {"BeginEditGroup", [](BufferReader &r) { (void)BeginEditGroupCmd::Deserialize(r); }},
@@ -576,6 +582,40 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_42_0AndBuildStartCanServe)
     EXPECT_EQ(state.at("servePort?").get<std::string>(), "number");
     const auto capabilities = EditorServer::Capabilities();
     EXPECT_NE(std::ranges::find(capabilities, "buildServe"), capabilities.end());
+}
+
+TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_43_0AndHasThePortCommands)
+{
+    const auto version = ParseProtocolVersion(ProtocolVersion);
+    ASSERT_TRUE(version.has_value());
+    EXPECT_TRUE(version->majorVersion > 1 || (version->majorVersion == 1 && version->minorVersion >= 43)) << ProtocolVersion;
+
+    const spec_json spec = LoadSpec();
+    const spec_json &commands = spec.at("commands");
+    EXPECT_EQ(commands.at("PortOpen").at("id").get<std::string>(), "0x44");
+    EXPECT_EQ(commands.at("PortData").at("id").get<std::string>(), "0x45");
+    EXPECT_EQ(commands.at("PortClose").at("id").get<std::string>(), "0x46");
+    EXPECT_EQ(spec.at("responses").at("Port").get<std::string>(), "0x2D");
+    // A client never names a port: PortOpen reaches the one the served build reported, and nothing else
+    EXPECT_TRUE(commands.at("PortOpen").at("request").empty());
+    const spec_json &data = commands.at("PortData").at("request");
+    EXPECT_EQ(data.size(), 3u);
+    EXPECT_EQ(data.at("stream").get<std::string>(), "uint32");
+    EXPECT_EQ(data.at("maxBytes").get<std::string>(), "uint32");
+    EXPECT_EQ(data.at("data").get<std::string>(), "bytes");
+    EXPECT_EQ(commands.at("PortClose").at("request").size(), 1u);
+    for (const char *name : {"PortOpen", "PortData", "PortClose"})
+    {
+        const spec_json &fields = commands.at(name).at("response").at("fields");
+        EXPECT_EQ(commands.at(name).at("response").at("type").get<std::string>(), "Port") << name;
+        EXPECT_EQ(fields.at("info").get<std::string>(), "json:PortInfo") << name;
+        EXPECT_EQ(fields.at("data").get<std::string>(), "bytes") << name;
+    }
+    const spec_json &info = spec.at("jsonTypes").at("PortInfo");
+    EXPECT_EQ(info.at("gate").get<std::string>(), "string");
+    EXPECT_EQ(info.at("ready?").get<std::string>(), "number[]");
+    const auto capabilities = EditorServer::Capabilities();
+    EXPECT_NE(std::ranges::find(capabilities, "portForward"), capabilities.end());
 }
 
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
@@ -890,6 +930,8 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         {"BuildArtifact", true},
         // 1.41.0: the files builds left, and deleting them; a play host builds nothing
         {"BuildFiles", true}, {"BuildDelete", true},
+        // 1.43.0: streams to a served game; a play host serves none
+        {"PortOpen", true}, {"PortData", true}, {"PortClose", true},
         // A play host runs no editor extension: the lists answer (nothing is loaded there), the reload and the invocation
         // are refused
         {"ListEditorExtensions", false}, {"GetEditorUi", false}, {"ReloadEditorExtensions", true},

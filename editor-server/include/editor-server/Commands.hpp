@@ -483,6 +483,40 @@ namespace N2Engine::Editor::Protocol
         }
     };
 
+    /// PortData (since 1.43.0): bytes for the game on one stream, and how many of the game's the client takes back
+    struct PortDataCmd
+    {
+        /// The stream (PortOpen's id); 0 only asks which streams are ready
+        uint32_t stream;
+        /// At most this many of the game's bytes in the answer (the host cuts it further)
+        uint32_t maxBytes;
+        /// Towards the game: the rest of the payload
+        std::vector<uint8_t> data;
+
+        static PortDataCmd Deserialize(BufferReader &r)
+        {
+            PortDataCmd cmd;
+            cmd.stream = r.ReadU32();
+            cmd.maxBytes = r.ReadU32();
+            const std::span<const uint8_t> rest = r.ReadBytes(r.Remaining());
+            cmd.data.assign(rest.begin(), rest.end());
+            return cmd;
+        }
+    };
+
+    /// PortClose (since 1.43.0)
+    struct PortCloseCmd
+    {
+        uint32_t stream;
+
+        static PortCloseCmd Deserialize(BufferReader &r)
+        {
+            PortCloseCmd cmd;
+            cmd.stream = r.ReadU32();
+            return cmd;
+        }
+    };
+
     /// GetBuildState (since 1.38.0)
     struct GetBuildStateCmd
     {
@@ -1446,6 +1480,19 @@ namespace N2Engine::Editor::Protocol
         WriteJson(head, info);
 
         w.WriteU8(static_cast<uint8_t>(ResponseType::BuildArtifact));
+        w.WriteU32(static_cast<uint32_t>(head.Size() + data.size()));
+        w.WriteBytes(head.Data());
+        w.WriteBytes(data);
+    }
+
+    /// The response of PortOpen, PortData and PortClose (since 1.43.0): a PortInfo object (a length-prefixed string), then
+    /// the game's bytes to the end of the payload
+    inline void WritePort(BufferWriter &w, const nlohmann::json &info, std::span<const uint8_t> data)
+    {
+        BufferWriter head;
+        WriteJson(head, info);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::Port));
         w.WriteU32(static_cast<uint32_t>(head.Size() + data.size()));
         w.WriteBytes(head.Data());
         w.WriteBytes(data);

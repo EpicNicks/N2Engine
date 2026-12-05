@@ -81,6 +81,8 @@ namespace
             {"BuildArtifact", Class::Admin},
             // 1.41.0: the files builds left, and deleting them
             {"BuildFiles", Class::Admin}, {"BuildDelete", Class::Admin},
+            // 1.43.0: streams to a served game
+            {"PortOpen", Class::Admin}, {"PortData", Class::Admin}, {"PortClose", Class::Admin},
             // The Network panel (since 1.21.0): the two reads, and the change that saves the project file
             {"GetNetworkSettings", Class::Read}, {"GetNetworkValidation", Class::Read},
             {"SetNetworkSettings", Class::Write},

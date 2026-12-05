@@ -2622,6 +2622,11 @@ namespace N2Engine::Editor
         {
             _build->CancelServing();
         }
+        // The streams to it end with it, and with the session in any case (1.43.0)
+        if (_ports)
+        {
+            _ports->CloseAll();
+        }
         const std::lock_guard lock(_identityMutex);
         _identity = ConnectionIdentity{};
         _closeConnection.store(false);
@@ -3136,7 +3141,8 @@ namespace N2Engine::Editor
     {
         return {"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
-                "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts","buildFiles","buildServe"};
+                "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts","buildFiles","buildServe",
+                "portForward"};
     }
 
     bool EditorServer::EnableEditorExtensions(std::filesystem::path projectRoot)
@@ -4607,6 +4613,10 @@ namespace N2Engine::Editor
         // 1.41.0: what the builds left on the host and deleting it; Admin like the rest (the owner's alone with --build-owner)
         {CommandType::BuildFiles, "BuildFiles", EditorServer::CommandClass::Admin},
         {CommandType::BuildDelete, "BuildDelete", EditorServer::CommandClass::Admin},
+        // 1.43.0: streams to the game a served build listens to; Admin like the builds (the owner's alone with --build-owner)
+        {CommandType::PortOpen, "PortOpen", EditorServer::CommandClass::Admin},
+        {CommandType::PortData, "PortData", EditorServer::CommandClass::Admin},
+        {CommandType::PortClose, "PortClose", EditorServer::CommandClass::Admin},
         // The extension lists answer from what was captured at load: they run no Lua. InvokeMenuItem (0x82) and
         // InvokeInspectorAction (0x83) run extension code, so they are Writes below.
         {CommandType::ListEditorExtensions, "ListEditorExtensions", EditorServer::CommandClass::Read},
@@ -4766,6 +4776,9 @@ namespace N2Engine::Editor
         case CommandType::GetBuildState:      // the Build Settings panel, every ~500 ms while a build runs
         case CommandType::BuildArtifact:      // a download, one request for each 4 MiB
         case CommandType::BuildFiles:         // the Build Settings panel's list of the host's build files
+        case CommandType::PortOpen:           // a browser's connection to the served game, each
+        case CommandType::PortData:           // every few ms while the served game is reached through the editor
+        case CommandType::PortClose:
         case CommandType::GetHierarchy:       // the hierarchy panel, whenever the scene revision moves
         case CommandType::GetEntity:          // the inspector, whenever the selected object changes
         case CommandType::GetComponent:       // the inspector, for the components it shows
@@ -5138,6 +5151,11 @@ namespace N2Engine::Editor
             break;
         case CommandType::BuildArtifact:
             HandleBuildArtifact(clientSocket, payload);
+            break;
+        case CommandType::PortOpen:
+        case CommandType::PortData:
+        case CommandType::PortClose:
+            HandlePort(clientSocket, commandType, payload);
             break;
         case CommandType::SetImportSettings:
             HandleSetImportSettings(clientSocket, payload);
@@ -6525,6 +6543,10 @@ namespace N2Engine::Editor
         case CommandType::BuildArtifact:
         case CommandType::BuildFiles:
         case CommandType::BuildDelete:
+        // 1.43.0's: a play host serves no build, so there is no game to reach
+        case CommandType::PortOpen:
+        case CommandType::PortData:
+        case CommandType::PortClose:
             return true;
         default:
             return false;
@@ -13336,10 +13358,113 @@ namespace N2Engine::Editor
         case CommandType::BuildArtifact:
         case CommandType::BuildFiles:
         case CommandType::BuildDelete:
+        case CommandType::PortOpen:
+        case CommandType::PortData:
+        case CommandType::PortClose:
             return true;
         default:
             return false;
         }
+    }
+
+    void EditorServer::HandlePort(const int clientSocket, const uint8_t commandType, const std::vector<uint8_t> &payload)
+    {
+        const auto command = static_cast<CommandType>(commandType);
+        BufferReader reader(payload);
+        PortDataCmd data{};
+        PortCloseCmd close{};
+        if (command == CommandType::PortData)
+        {
+            data = PortDataCmd::Deserialize(reader);
+        }
+        else if (command == CommandType::PortClose)
+        {
+            close = PortCloseCmd::Deserialize(reader);
+        }
+        if (!_project)
+        {
+            SendNoProject(clientSocket);
+            return;
+        }
+
+        HostBuildGate gate = HostBuildGate::Open;
+        nlohmann::json info = BuildGateInfo(gate);
+        std::vector<uint8_t> bytes;
+        if (gate == HostBuildGate::Open)
+        {
+            EnsureBuildRunner();
+            if (!_ports)
+            {
+                _ports = std::make_unique<HostPortForwarder>();
+            }
+            // A stream reaches only the port the running build serves on: when it stops serving, or serves elsewhere, the
+            // streams go with it
+            const uint16_t served = _build->ServedPort();
+            _ports->Follow(served);
+            switch (command)
+            {
+            case CommandType::PortOpen:
+            {
+                uint32_t stream = 0;
+                const std::string error =
+                    served == 0 ? std::string("No game is being served: Build and Run the web target first") : _ports->Open(served, stream);
+                info["ok"] = error.empty();
+                if (!error.empty())
+                {
+                    info["error"] = error;
+                }
+                else
+                {
+                    info["stream"] = stream;
+                }
+                break;
+            }
+            case CommandType::PortData:
+            {
+                // Stream 0 moves nothing: it asks which streams are ready
+                if (data.stream == 0)
+                {
+                    info["ok"] = true;
+                    break;
+                }
+                PortExchange exchange;
+                const std::string error = _ports->Exchange(data.stream, data.data, data.maxBytes, exchange);
+                info["ok"] = error.empty();
+                info["stream"] = data.stream;
+                if (!error.empty())
+                {
+                    info["error"] = error;
+                    break;
+                }
+                info["accepted"] = exchange.accepted;
+                info["window"] = exchange.window;
+                info["closed"] = exchange.closed;
+                if (!exchange.error.empty())
+                {
+                    info["error"] = exchange.error;
+                }
+                bytes = std::move(exchange.data);
+                break;
+            }
+            default:
+                _ports->Close(close.stream);
+                info["ok"] = true;
+                info["stream"] = close.stream;
+                break;
+            }
+            info["ready"] = _ports->Ready();
+            info["streams"] = _ports->Count();
+        }
+        else
+        {
+            // Closed like the builds: ok is always there, and says no
+            info["ok"] = false;
+            info["error"] = info.at("reason");
+        }
+
+        BufferWriter response;
+        WritePort(response, info, bytes);
+        SendResponse(clientSocket, response.Release());
     }
 
     void EditorServer::HandleBuild(const int clientSocket, const uint8_t commandType, const std::vector<uint8_t> &payload)
