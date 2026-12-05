@@ -1,0 +1,177 @@
+{
+  "sections": [
+    {
+      "title": "Start",
+      "pages": [
+        {
+          "file": "index.html",
+          "title": "Overview"
+        },
+        {
+          "file": "design-decisions.html",
+          "title": "Design decisions"
+        }
+      ]
+    },
+    {
+      "title": "Core",
+      "pages": [
+        {
+          "file": "application.html",
+          "title": "Application & frame loop"
+        },
+        {
+          "file": "gameobjects-components.html",
+          "title": "GameObjects & components"
+        },
+        {
+          "file": "transforms.html",
+          "title": "Transforms"
+        },
+        {
+          "file": "scenes.html",
+          "title": "Scenes & SceneManager"
+        },
+        {
+          "file": "coroutines.html",
+          "title": "Coroutines"
+        }
+      ]
+    },
+    {
+      "title": "Systems",
+      "pages": [
+        {
+          "file": "physics.html",
+          "title": "Physics"
+        },
+        {
+          "file": "physics2d.html",
+          "title": "2D physics"
+        },
+        {
+          "file": "input.html",
+          "title": "Input"
+        },
+        {
+          "file": "audio.html",
+          "title": "Audio"
+        },
+        {
+          "file": "text.html",
+          "title": "Text & fonts"
+        },
+        {
+          "file": "ui.html",
+          "title": "UI"
+        },
+        {
+          "file": "meshes.html",
+          "title": "Meshes, models & textures"
+        },
+        {
+          "file": "sprite2d.html",
+          "title": "Sprites & 2D shapes"
+        },
+        {
+          "file": "post-processing.html",
+          "title": "Post-processing & render textures"
+        },
+        {
+          "file": "user-shaders.html",
+          "title": "User shaders"
+        },
+        {
+          "file": "particles.html",
+          "title": "Particles"
+        },
+        {
+          "file": "soft-bodies.html",
+          "title": "Soft bodies"
+        },
+        {
+          "file": "resources.html",
+          "title": "Resources & paths"
+        },
+        {
+          "file": "serialization.html",
+          "title": "Serialization"
+        },
+        {
+          "file": "math.html",
+          "title": "Math & SIMD"
+        },
+        {
+          "file": "netcode.html",
+          "title": "Netcode (n2net)"
+        }
+      ]
+    },
+    {
+      "title": "Scripting",
+      "pages": [
+        {
+          "file": "scripting-lua.html",
+          "title": "Lua scripting"
+        },
+        {
+          "file": "editor-extensions.html",
+          "title": "Lua editor extensions"
+        }
+      ]
+    },
+    {
+      "title": "Tooling",
+      "pages": [
+        {
+          "file": "logging-and-editor.html",
+          "title": "Logging, health & editor"
+        },
+        {
+          "file": "editor.html",
+          "title": "Editor projects"
+        },
+        {
+          "file": "mcp.html",
+          "title": "MCP bridge (n2-mcp)"
+        },
+        {
+          "file": "testing.html",
+          "title": "Testing & CI"
+        },
+        {
+          "file": "web-build.html",
+          "title": "Web build"
+        },
+        {
+          "file": "project-modules.html",
+          "title": "Project modules"
+        },
+        {
+          "file": "build-targets.html",
+          "title": "Build targets"
+        },
+        {
+          "file": "platform.html",
+          "title": "The platform layer"
+        },
+        {
+          "file": "packs.html",
+          "title": "Packs & the virtual filesystem"
+        },
+        {
+          "file": "android.html",
+          "title": "Android"
+        },
+        {
+          "file": "apple.html",
+          "title": "iOS & macOS"
+        },
+        {
+          "file": "private-targets.html",
+          "title": "Private targets"
+        }
+      ]
+    }
+  ]
+}
