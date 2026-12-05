@@ -80,23 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">iOS &amp; macOS</li></ol></nav>
+<!--/gen:trail-->
 <h1>iOS and macOS</h1>
+<!--gen:meta-->
+<p class="page-meta">14 min read</p>
+<!--/gen:meta-->
 <p class="lead">The <code>ios</code> target builds a game into an app for the iOS simulator; the <code>macos</code> target builds the desktop player for Apple-silicon Macs. On a Mac, n2build builds both with Xcode and CMake. Anywhere else, it builds them in GitHub Actions, on a macOS runner, and downloads the result (decision D7: no Mac is needed). This is stage 10 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #345</span>.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#build">Building on a Mac</a></li>
-<li><a href="#remote">Building in GitHub Actions</a></li>
-<li><a href="#settings">Project settings</a></li>
-<li><a href="#player">The iOS player</a></li>
-<li><a href="#plugins">Native plugins on iOS</a></li>
-<li><a href="#macos">macOS</a> (<a href="#measured">MoltenVK measured</a>)</li>
-<li><a href="#signing">Devices and signing</a></li>
-<li><a href="#ci">CI and what was verified</a></li>
-<li><a href="#checklist">Checklist</a></li>
-</ol>
-</div>
 
 <h2 id="build">Building on a Mac</h2>
 <pre class="lang-shell"><code>node tools/n2build/n2build.mjs doctor --target ios --project path/to/game
@@ -266,8 +257,37 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="android.html"><span>Previous</span>Android</a>
+<a class="pager-next" rel="next" href="private-targets.html"><span>Next</span>Private targets</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20iOS%20%26%20macOS&amp;body=Page%3A%20apple.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#build">Building on a Mac</a></li>
+<li><a href="#remote">Building in GitHub Actions</a></li>
+<li><a href="#settings">Project settings</a></li>
+<li><a href="#player">The iOS player</a></li>
+<li><a href="#plugins">Native plugins on iOS</a></li>
+<li><a href="#macos">macOS</a>
+<ol>
+<li class="outline-sub"><a href="#moltenvk">The Vulkan renderer on MoltenVK</a></li>
+<li class="outline-sub"><a href="#moltenvk-ios">iOS on MoltenVK</a></li>
+<li class="outline-sub"><a href="#measured">MoltenVK's size and speed, measured</a></li>
+</ol>
+</li>
+<li><a href="#signing">Devices and signing</a></li>
+<li><a href="#ci">CI and what was verified</a></li>
+<li><a href="#checklist">Checklist</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/search.js" defer></script>
 </body>

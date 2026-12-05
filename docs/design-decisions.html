@@ -81,206 +81,15 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Start</li><li aria-current="page">Design decisions</li></ol></nav>
+<!--/gen:trail-->
 <h1>Design decisions</h1>
+<!--gen:meta-->
+<p class="page-meta">114 min read</p>
+<!--/gen:meta-->
 <p class="lead">Why the engine is built the way it is: the product and architecture choices, and the low-level mechanisms and trade-offs, each with the reasoning the repository records and the alternatives it rejected.</p>
 <p><a href="index.html">&larr; Back to the documentation</a></p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#how-to-read">How to read this page</a></li>
-<li><a href="#architecture">Product and architecture</a><ul>
-<li><a href="#unity-semantics">Unity-compatible behaviour where there is a choice</a></li>
-<li><a href="#cpu-leaf-libs">Math, text and asset import are CPU-only libraries that depend on almost nothing</a></li>
-<li><a href="#headless-engine">The engine can start with no window, no renderer, no audio and no physics GPU</a></li>
-<li><a href="#singletons-processes">Process singletons stay, so multi-peer tests use several processes</a></li>
-<li><a href="#editor-host-library">The editor host is a library function, not a plugin loader</a></li>
-<li><a href="#native-plugins-c-abi">Native plugins cross a C boundary only</a></li>
-<li><a href="#native-plugins-host-gate">The editor host loads plugins only when its command line says so</a></li>
-<li><a href="#plugin-components">The engine keeps a plugin component&rsquo;s values, behind one proxy class</a></li>
-<li><a href="#render-queues">Two render queues, with state carried per draw</a></li>
-<li><a href="#lua-handles">Scripts get checked handles, never raw pointers</a></li>
-<li><a href="#coroutine-order">Coroutines run in start order, never in pointer-hash order</a></li>
-<li><a href="#quit-request"><code>Quit</code> is a request; the edit host ignores a script's Quit</a></li>
-</ul></li>
-<li><a href="#build">Modules, build targets and packaging</a><ul>
-<li><a href="#explicit-module-list">A game lists its engine modules explicitly; the scan only suggests and checks</a></li>
-<li><a href="#compile-time-stripping">Stripping happens at compile time, not with the linker</a></li>
-<li><a href="#stripped-stubs">Stripped components stay registered as thin data holders</a></li>
-<li><a href="#editor-builds-all">The editor and host always build every module; physics was stripped first</a></li>
-<li><a href="#local-builds">Builds run on the user's machine through n2build</a></li>
-<li><a href="#full-build">The final game is always a full build from source</a></li>
-<li><a href="#separate-desktop-player">A separate desktop player; lua_project stays a demo</a></li>
-<li><a href="#platform-layer">A platform layer confines GLFW to one backend; input uses engine codes first</a></li>
-<li><a href="#stage-order">Build-target stages ordered to ship the Build button before the riskiest refactor</a></li>
-<li><a href="#software-first-mobile">New platforms start on the software renderer; GPU renderers follow</a></li>
-<li><a href="#mobile-physics">Mobile targets get Jolt and Box2D, not PhysX</a></li>
-<li><a href="#apple-via-actions">Apple builds go through GitHub Actions macOS runners</a></li>
-<li><a href="#private-targets">Console targets live outside the repository</a></li>
-<li><a href="#no-secrets">No signing secret is ever stored in the project</a></li>
-<li><a href="#pack-format">Packs are zip (7z optional, non-solid); no custom format</a></li>
-<li><a href="#pack-safety">A pack cannot reach outside itself and a damaged pack is refused</a></li>
-</ul></li>
-<li><a href="#web">Web build and WebGPU strategy</a><ul>
-<li><a href="#web-software-first">The web player started as the software renderer drawing to a canvas</a></li>
-<li><a href="#web-single-thread">The baseline web build is single-threaded</a></li>
-<li><a href="#web-run-split"><code>Run()</code> is split into BeginRun, RunFrame and EndRun</a></li>
-<li><a href="#web-stand-ins">Stand-ins for GLFW and OpenAL first, the real thing in its own stage</a></li>
-<li><a href="#web-render-cap">The software player renders at most 1280 wide and the browser scales</a></li>
-<li><a href="#web-loader">The web player has its own wasm loader and fetches the pack asynchronously, not lazily</a></li>
-<li><a href="#web-audio">Web audio links Emscripten's OpenAL port and drops, not queues, sounds asked for before the unlock</a></li>
-<li><a href="#web-physx-source">PhysX for the web is built from the pinned source in the web job, scalar, no WebAssembly SIMD</a></li>
-<li><a href="#web-budgets">Size budgets are the measured size plus about 15 percent, raised on purpose</a></li>
-<li><a href="#web-webgpu-default">One wasm carries software and WebGPU renderers; WebGPU is automatic, software is the permanent fallback</a></li>
-<li><a href="#web-webgpu-dawn">The web build uses the same Dawn release as the native test harness</a></li>
-<li><a href="#webgpu-compute-particles">GPU particles and soft bodies in the browser use WebGPU compute, resolved at runtime</a></li>
-</ul></li>
-<li><a href="#rendering">Rendering</a><ul>
-<li><a href="#several-renderers">Why there are four renderers</a></li>
-<li><a href="#vulkan-rewrite">Vulkan was rewritten on the existing renderer interface; it always renders offscreen</a></li>
-<li><a href="#spirv-build-time">Shaders are compiled to SPIR-V at build time</a></li>
-<li><a href="#lavapipe-ci">Vulkan is tested on a software driver, with the validation layer failing tests</a></li>
-<li><a href="#webgpu-wgsl-handwritten">WebGPU shaders are hand-written WGSL tied to the Vulkan interface by a parity test</a></li>
-<li><a href="#dawn-prebuilt">Dawn is a pinned prebuilt release, and the native WebGPU renderer exists only as a CI harness</a></li>
-<li><a href="#webgpu-error-count">Every WebGPU device error fails the tests</a></li>
-<li><a href="#matrix-layouts">Matrices are row-major in the engine; each backend adapts at the edge (copied as is on Vulkan, transposed on upload on WebGPU)</a></li>
-<li><a href="#block-material">Materials are a shared, fixed std140 block written by name (<code>BlockMaterial</code>)</a></li>
-<li><a href="#uniform-ring">Per-draw data goes through a ring of uniform chunks, with the lighting block copied once per chunk per version</a></li>
-<li><a href="#backend-handles">A buffer a frame may still read is never written or freed at once; handles carry a generation</a></li>
-<li><a href="#blend-order">Blending copies OpenGL exactly, and the renderer never sorts</a></li>
-<li><a href="#srgb-lit-only">Linear lighting is off by default and applies to the lit shader only</a></li>
-<li><a href="#camera-forward">The camera looks down -Z while objects face +Z</a></li>
-<li><a href="#uv-flipy">Textures are stored bottom row first (flipY on import)</a></li>
-<li><a href="#fixed-shaders">Built-in shaders only: no user shaders in v1; effects are fixed uniforms</a></li>
-<li><a href="#user-shaders">User shaders (.n2shader): proposed, not merged</a></li>
-<li><a href="#moltenvk">Apple GPU rendering uses MoltenVK; native Metal is not planned</a></li>
-<li><a href="#software-renderer-rules">The software renderer cannot blend, so it cuts out and alpha-tests; it copies uniforms per draw</a></li>
-<li><a href="#sprite2d-one-component">One <code>Sprite2D</code> component, always in the Transparent queue</a></li>
-<li><a href="#text-sdf">Text is an SDF atlas with one cached mesh per text, shared by world and UI</a></li>
-</ul></li>
-<li><a href="#physics">Physics backends</a><ul>
-<li><a href="#backend-seam">Gameplay code reaches physics only through a small backend interface</a></li>
-<li><a href="#jolt-for-determinism">Jolt is the deterministic 3D backend; PhysX cannot be</a></li>
-<li><a href="#physx-stays">PhysX stays the default and the server-authoritative backend</a></li>
-<li><a href="#no-custom-physics">A custom physics engine was rejected; Jolt and Box2D were integrated instead</a></li>
-<li><a href="#jolt-vendored">Jolt is vendored, pinned and always built deterministic</a></li>
-<li><a href="#backend-per-project">The backend is chosen per project, and an unavailable one never degrades a Deterministic project</a></li>
-<li><a href="#gpu-physics-off">GPU physics is off by default</a></li>
-<li><a href="#physics-deterministic-flag"><code>physics.deterministic</code> is the same-build repeatability option, separate from the Deterministic preset</a></li>
-<li><a href="#jolt-single-thread">The Deterministic preset stays single-threaded Jolt</a></li>
-<li><a href="#jolt-adapter-rules">The Jolt adapter avoids every nondeterministic Jolt API</a></li>
-<li><a href="#jolt-triggers">A trigger on Jolt is a sensor sub-shape of its body, not a second body</a></li>
-<li><a href="#jolt-snapshot">What a Jolt snapshot holds, and what it refuses</a></li>
-<li><a href="#one-query-rules">One rule set for scene queries on both 3D backends (and 2D)</a></li>
-<li><a href="#jolt-impulse-estimate">Contact impulses on Jolt are an estimate</a></li>
-<li><a href="#character-controller">The character controller is engine-owned, built from backend capsule queries</a></li>
-<li><a href="#joints-optional">Joints are an optional feature bit, reported by Jolt only</a></li>
-<li><a href="#box2d-module">Box2D is a separate 2D module with a concrete world and no backend interface</a></li>
-<li><a href="#box2d-events">2D event names carry a 2D suffix; changes inside a handler run immediately</a></li>
-<li><a href="#box2d-deterministic">2D is in rollback snapshots and the state hash; a 2D world created after a rollback session began cannot be rewound past its creation</a></li>
-<li><a href="#ordered-state">Physics iteration is ordered by handle and gameplay data is ordered by net id</a></li>
-<li><a href="#mass-authoritative">3D rigidbody mass is authoritative; 2D mass comes from shapes unless set</a></li>
-<li><a href="#inactive-and-recreated">Inactive objects leave physics; Enter and Exit stay balanced</a></li>
-<li><a href="#feature-failure">A feature failure is the feature's, not the scene's</a></li>
-<li><a href="#soft-cpu-fallback">Particles and soft bodies each have a real CPU backend</a></li>
-<li><a href="#physx-binaries">PhysX on Linux and the Windows slim package are pinned by hash</a></li>
-</ul></li>
-<li><a href="#determinism">Determinism and math</a><ul>
-<li><a href="#strict-float">Strict floating point, not fixed point</a></li>
-<li><a href="#strict-fp-profile"><code>N2ENGINE_STRICT_FP</code> is a build profile on every target, on by default</a></li>
-<li><a href="#engine-trig">Engine-owned sin, cos, atan, exp and log, written as short series</a></li>
-<li><a href="#fp-guard">Flush-to-zero off everywhere, with a guard on every network tick</a></li>
-<li><a href="#simd-tiers">SIMD tiers are an algorithm choice; the default is scalar; determinism requires scalar</a></li>
-<li><a href="#neon-no-fma">No fused multiply-add on aarch64; NEON is a separate enum value</a></li>
-<li><a href="#ordered-pairs-seed">Lua gets <code>Ordered.pairs</code>, a seed switch and a small Lua patch; the seed stays off by default</a></li>
-<li><a href="#random-opt-in">Seeding <code>Random</code> is opt-in</a></li>
-<li><a href="#tick-clock">In network modes the netcode owns the tick; <code>timeScale</code> becomes presentation-only</a></li>
-<li><a href="#cross-leg-proof">Determinism is proved by CI, not argued</a></li>
-</ul></li>
-<li><a href="#netcode">Netcode</a><ul>
-<li><a href="#two-presets">Two presets, and a Deterministic project is refused when its requirements are unmet</a></li>
-<li><a href="#lockstep-first">Lockstep first, rollback second</a></li>
-<li><a href="#rollback-world">The rollback contract: only declared state rolls back; spawns are parked</a></li>
-<li><a href="#own-n2net">The packet layer is our own library, not ENet or GameNetworkingSockets</a></li>
-<li><a href="#integer-sim">The network simulator is integer-only with its own random generator</a></li>
-<li><a href="#secure-layer">Encryption is our own AEAD layer on Mbed TLS primitives, not DTLS</a></li>
-<li><a href="#udp-drain">The UDP transport drains the socket, then sweeps idle peers</a></li>
-<li><a href="#websocket-first">Browsers connect over WebSocket first</a></li>
-<li><a href="#star-relay">Deterministic sessions use a star through the server in relay mode; no matchmaking or NAT traversal</a></li>
-<li><a href="#n2server-exe">N2Server is its own executable with strict arguments</a></li>
-<li><a href="#optin-replication">Replication is opt-in per field, with deltas against the newest acknowledged value</a></li>
-<li><a href="#join-fingerprint">The join fingerprint, and what is in it</a></li>
-<li><a href="#uuid-matching">Scene objects are matched by UUID and numbered in UUID order, with nothing on the wire</a></li>
-<li><a href="#input-pipeline">Inputs: a fixed layout sampled per tick, redundant sends, a server-side delay, and a pull model</a></li>
-<li><a href="#clock-sync">Clock sync: best-half median of 16, slewed, never backwards; a stream tick instead of a heartbeat</a></li>
-<li><a href="#prediction-scope">Prediction covers only the owner's kinematic character; riding platforms is predicted in the platform's frame</a></li>
-<li><a href="#lag-comp">Lag compensation uses the engine's own hitbox history, capped at 200 ms</a></li>
-<li><a href="#desync-ends">On a desync the session ends with a report and a replay</a></li>
-<li><a href="#cosmetic-rpcs">Deterministic sessions allow only cosmetic RPCs; RPCs are addressed by position</a></li>
-<li><a href="#spectator-promotion">No late join in lockstep v1; spectators can later be promoted to a player</a></li>
-<li><a href="#wire-versions">Wire versions rise on any change; refusals name the reason</a></li>
-</ul></li>
-<li><a href="#scripting">Lua scripting and its sandbox</a><ul>
-<li><a href="#lua-libs-budget">Five libraries, an instruction budget and a memory cap per entry</a></li>
-<li><a href="#edit-host-no-lua">The editor host that edits never runs project Lua</a></li>
-<li><a href="#sandbox-builder">One sandbox builder with profiles serves declarations and editor extensions</a></li>
-<li><a href="#registry-reserve">Free registry slots are reserved before unprotected references</a></li>
-<li><a href="#sol2-patch">A marked patch in vendored sol2 instead of rewriting binding lambdas</a></li>
-<li><a href="#lua-declaration-fields">Script data is declared in a table the editor can read</a></li>
-</ul></li>
-<li><a href="#editor">Editor host, frontend and MCP bridge</a><ul>
-<li><a href="#host-frontend-split">A headless host plus a separate Electron frontend, joined by a binary protocol</a></li>
-<li><a href="#protocol-spec">One <code>protocol.json</code> is the spec; clients and vectors are generated from it</a></li>
-<li><a href="#protocol-additive">Protocol versions are additive: new fields are trailing, a minor bump never breaks an older client</a></li>
-<li><a href="#play-child">Play mode runs in a separate child process started by the launcher</a></li>
-<li><a href="#edit-server-owned">The editor camera, hierarchy order and dirty state belong to the server</a></li>
-<li><a href="#project-file">One JSON project file; the project id is the asset UUID namespace; saves are atomic</a></li>
-<li><a href="#cpu-picking">Picking is a CPU ray against bounds and shapes, not a physics query</a></li>
-<li><a href="#watcher-polling">The asset watcher polls the directory listing, gated on a client</a></li>
-<li><a href="#asset-move-uuids">Moving an asset keeps its UUID (the <code>.meta</code> is the identity)</a></li>
-<li><a href="#prefabs">Prefabs: self-contained instances with a stored override list; the stage swaps the loaded scene</a></li>
-<li><a href="#extensions-design">Editor extensions are host-side Lua with declarative UI, in <code>editor/</code>, opt-in twice</a></li>
-<li><a href="#mcp-bridge">The MCP bridge is a separate stdio process, an ordinary protocol client</a></li>
-<li><a href="#audio-streaming">The host mixes audio on a loopback device paced by elapsed time, and serves it by a separate request</a></li>
-<li><a href="#engine-stats">Engine stats are polled at a low rate with timers off until someone asks</a></li>
-<li><a href="#ui-roadmap">The frontend uses its own panel registry and CodeMirror, not a docking library or Monaco</a></li>
-</ul></li>
-<li><a href="#security">Security posture</a><ul>
-<li><a href="#loopback-failclosed">The host listens on loopback only, and a non-loopback bind fails closed</a></li>
-<li><a href="#tokens-roles">Per-user tokens (hashed) and three roles; a viewer may not play</a></li>
-<li><a href="#default-deny">A read-only host runs an allow list of reads, default deny, with a test that every command is classified</a></li>
-<li><a href="#preauth-bounds">Per-connection cost is bounded before and after authentication</a></li>
-<li><a href="#log-sensitivity">Log lines carry a sensitivity, and viewers read a public, scrubbed view</a></li>
-<li><a href="#untrusted-data-caps">Scene, prefab and snapshot data is treated as untrusted and size-capped</a></li>
-<li><a href="#tls-trust">TLS in the host is optional, vendored Mbed TLS, with pinned fingerprints on the client</a></li>
-<li><a href="#third-party">Third-party code is vendored and pinned, with notices; OpenAL Soft stays dynamically linked</a></li>
-</ul></li>
-<li><a href="#data">Assets, serialization and import</a><ul>
-<li><a href="#reflection-builder">Field registration returns a builder holding an index, not a reference</a></li>
-<li><a href="#resource-type-name">An asset's type name is declared once, as a static</a></li>
-<li><a href="#mesh-importer">Mesh import: one MeshRenderer, submeshes as index ranges, sub-assets with stable UUIDs</a></li>
-<li><a href="#ui-as-gameobjects">UI is GameObjects in a canvas pass with Unity's anchor model</a></li>
-</ul></li>
-<li><a href="#testing">Testing and CI strategy</a><ul>
-<li><a href="#ci-legs">Eight checks, one required; docs-only changes skip with a job-level condition</a></li>
-<li><a href="#ccache-windows">Compiler caches: ccache saved only on master; Windows uses Ninja Multi-Config</a></li>
-<li><a href="#structural-goldens">Golden images compare structure, not pixels or hashes</a></li>
-<li><a href="#typed-backend-tests">Backend tests are typed tests run on every backend; fake drivers for GPU-only code</a></li>
-<li><a href="#python-smoke">Host smoke tests are one Python script for both operating systems</a></li>
-<li><a href="#demo-stations">The demo stations are a second list, not stations 8 to 10</a></li>
-</ul></li>
-<li><a href="#process">Documentation, versioning and process</a><ul>
-<li><a href="#behaviour-docs">The docs describe behaviour, the code wins, and a PR updates its page</a></li>
-<li><a href="#static-docs-search">The site is plain HTML with a prebuilt search index and a stale-index check</a></li>
-<li><a href="#decision-callouts">Each page explains its own design decisions in "Design decision" callouts</a></li>
-<li><a href="#design-first">Large changes start as a design proposal with numbered decisions for the owner</a></li>
-<li><a href="#merge-gates">Required check and branch discipline</a></li>
-</ul></li>
-<li><a href="#refused-deferred">Refused, deferred and out of scope</a></li>
-<li><a href="#gaps">Known gaps in this page</a></li>
-
-</ol>
-</div>
 
 <h2 id="how-to-read">How to read this page</h2>
 <p>This page collects 158 decisions in 13 areas. It is an index of reasoning, not a behaviour reference: for what the engine does, follow the links to the other pages. Every entry has the same parts:</p>
@@ -1351,8 +1160,238 @@
 <a href="index.html">Back to the documentation</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="index.html"><span>Previous</span>Overview</a>
+<a class="pager-next" rel="next" href="application.html"><span>Next</span>Application &amp; frame loop</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Design%20decisions&amp;body=Page%3A%20design-decisions.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#how-to-read">How to read this page</a></li>
+<li><a href="#architecture">Product and architecture</a>
+<ol>
+<li class="outline-sub"><a href="#unity-semantics">Unity-compatible behaviour where there is a choice mixed</a></li>
+<li class="outline-sub"><a href="#cpu-leaf-libs">Math, text and asset import are CPU-only libraries that depend on almost nothing stated</a></li>
+<li class="outline-sub"><a href="#headless-engine">The engine can start with no window, no renderer, no audio and no physics GPU stated</a></li>
+<li class="outline-sub"><a href="#singletons-processes">Process singletons stay, so multi-peer tests use several processes stated</a></li>
+<li class="outline-sub"><a href="#editor-host-library">The editor host is a library function, not a plugin loader stated</a></li>
+<li class="outline-sub"><a href="#native-plugins-c-abi">Native plugins cross a C boundary only stated</a></li>
+<li class="outline-sub"><a href="#native-plugins-host-gate">The editor host loads plugins only when its command line says so stated</a></li>
+<li class="outline-sub"><a href="#plugin-components">The engine keeps a plugin component&rsquo;s values, behind one proxy class stated</a></li>
+<li class="outline-sub"><a href="#render-queues">Two render queues, with state carried per draw stated</a></li>
+<li class="outline-sub"><a href="#lua-handles">Scripts get checked handles, never raw pointers stated</a></li>
+<li class="outline-sub"><a href="#coroutine-order">Coroutines run in start order, never in pointer-hash order stated</a></li>
+<li class="outline-sub"><a href="#quit-request">Quit is a request; the edit host ignores a script's Quit stated</a></li>
+</ol>
+</li>
+<li><a href="#build">Modules, build targets and packaging</a>
+<ol>
+<li class="outline-sub"><a href="#explicit-module-list">A game lists its engine modules explicitly; the scan only suggests and checks stated</a></li>
+<li class="outline-sub"><a href="#compile-time-stripping">Stripping happens at compile time, not with the linker stated</a></li>
+<li class="outline-sub"><a href="#stripped-stubs">Stripped components stay registered as thin data holders stated</a></li>
+<li class="outline-sub"><a href="#editor-builds-all">The editor and host always build every module; physics was stripped first stated</a></li>
+<li class="outline-sub"><a href="#local-builds">Builds run on the user's machine through n2build stated</a></li>
+<li class="outline-sub"><a href="#full-build">The final game is always a full build from source stated</a></li>
+<li class="outline-sub"><a href="#separate-desktop-player">A separate desktop player; lua_project stays a demo stated</a></li>
+<li class="outline-sub"><a href="#platform-layer">A platform layer confines GLFW to one backend; input uses engine codes first stated</a></li>
+<li class="outline-sub"><a href="#stage-order">Build-target stages ordered to ship the Build button before the riskiest refactor stated</a></li>
+<li class="outline-sub"><a href="#software-first-mobile">New platforms start on the software renderer; GPU renderers follow stated</a></li>
+<li class="outline-sub"><a href="#mobile-physics">Mobile targets get Jolt and Box2D, not PhysX stated</a></li>
+<li class="outline-sub"><a href="#apple-via-actions">Apple builds go through GitHub Actions macOS runners stated</a></li>
+<li class="outline-sub"><a href="#private-targets">Console targets live outside the repository stated</a></li>
+<li class="outline-sub"><a href="#no-secrets">No signing secret is ever stored in the project stated</a></li>
+<li class="outline-sub"><a href="#pack-format">Packs are zip (7z optional, non-solid); no custom format stated</a></li>
+<li class="outline-sub"><a href="#pack-safety">A pack cannot reach outside itself and a damaged pack is refused stated</a></li>
+</ol>
+</li>
+<li><a href="#web">Web build and WebGPU strategy</a>
+<ol>
+<li class="outline-sub"><a href="#web-software-first">The web player started as the software renderer drawing to a canvas mixed</a></li>
+<li class="outline-sub"><a href="#web-single-thread">The baseline web build is single-threaded stated</a></li>
+<li class="outline-sub"><a href="#web-run-split">Run() is split into BeginRun, RunFrame and EndRun stated</a></li>
+<li class="outline-sub"><a href="#web-stand-ins">Stand-ins for GLFW and OpenAL first, the real thing in its own stage stated</a></li>
+<li class="outline-sub"><a href="#web-render-cap">The software player renders at most 1280 wide and the browser scales stated</a></li>
+<li class="outline-sub"><a href="#web-loader">The web player has its own wasm loader and fetches the pack asynchronously, not lazily stated</a></li>
+<li class="outline-sub"><a href="#web-audio">Web audio links Emscripten's OpenAL port and drops, not queues, sounds asked for before the unlock stated</a></li>
+<li class="outline-sub"><a href="#web-physx-source">PhysX for the web is built from the pinned source in the web job, scalar, no WebAssembly SIMD stated</a></li>
+<li class="outline-sub"><a href="#web-budgets">Size budgets are the measured size plus about 15 percent, raised on purpose stated</a></li>
+<li class="outline-sub"><a href="#web-webgpu-default">One wasm carries software and WebGPU renderers; WebGPU is automatic, software is the permanent fallback stated</a></li>
+<li class="outline-sub"><a href="#web-webgpu-dawn">The web build uses the same Dawn release as the native test harness stated</a></li>
+<li class="outline-sub"><a href="#webgpu-compute-particles">GPU particles and soft bodies in the browser use WebGPU compute, resolved at runtime stated</a></li>
+</ol>
+</li>
+<li><a href="#rendering">Rendering</a>
+<ol>
+<li class="outline-sub"><a href="#several-renderers">Why there are four renderers mixed</a></li>
+<li class="outline-sub"><a href="#vulkan-rewrite">Vulkan was rewritten on the existing renderer interface; it always renders offscreen stated</a></li>
+<li class="outline-sub"><a href="#spirv-build-time">Shaders are compiled to SPIR-V at build time stated</a></li>
+<li class="outline-sub"><a href="#lavapipe-ci">Vulkan is tested on a software driver, with the validation layer failing tests stated</a></li>
+<li class="outline-sub"><a href="#webgpu-wgsl-handwritten">WebGPU shaders are hand-written WGSL tied to the Vulkan interface by a parity test stated</a></li>
+<li class="outline-sub"><a href="#dawn-prebuilt">Dawn is a pinned prebuilt release, and the native WebGPU renderer exists only as a CI harness stated</a></li>
+<li class="outline-sub"><a href="#webgpu-error-count">Every WebGPU device error fails the tests stated</a></li>
+<li class="outline-sub"><a href="#matrix-layouts">Matrices are row-major in the engine; each backend adapts at the edge (copied as is on Vulkan, transposed on upload on WebGPU) stated</a></li>
+<li class="outline-sub"><a href="#block-material">Materials are a shared, fixed std140 block written by name (BlockMaterial) mixed</a></li>
+<li class="outline-sub"><a href="#uniform-ring">Per-draw data goes through a ring of uniform chunks, with the lighting block copied once per chunk per version stated</a></li>
+<li class="outline-sub"><a href="#backend-handles">A buffer a frame may still read is never written or freed at once; handles carry a generation stated</a></li>
+<li class="outline-sub"><a href="#blend-order">Blending copies OpenGL exactly, and the renderer never sorts stated</a></li>
+<li class="outline-sub"><a href="#srgb-lit-only">Linear lighting is off by default and applies to the lit shader only stated</a></li>
+<li class="outline-sub"><a href="#camera-forward">The camera looks down -Z while objects face +Z stated</a></li>
+<li class="outline-sub"><a href="#uv-flipy">Textures are stored bottom row first (flipY on import) stated</a></li>
+<li class="outline-sub"><a href="#fixed-shaders">Built-in shaders only: no user shaders in v1; effects are fixed uniforms stated</a></li>
+<li class="outline-sub"><a href="#user-shaders">User shaders (.n2shader): proposed, not merged stated</a></li>
+<li class="outline-sub"><a href="#moltenvk">Apple GPU rendering uses MoltenVK; native Metal is not planned stated</a></li>
+<li class="outline-sub"><a href="#software-renderer-rules">The software renderer cannot blend, so it cuts out and alpha-tests; it copies uniforms per draw stated</a></li>
+<li class="outline-sub"><a href="#sprite2d-one-component">One Sprite2D component, always in the Transparent queue stated</a></li>
+<li class="outline-sub"><a href="#text-sdf">Text is an SDF atlas with one cached mesh per text, shared by world and UI stated</a></li>
+</ol>
+</li>
+<li><a href="#physics">Physics backends</a>
+<ol>
+<li class="outline-sub"><a href="#backend-seam">Gameplay code reaches physics only through a small backend interface stated</a></li>
+<li class="outline-sub"><a href="#jolt-for-determinism">Jolt is the deterministic 3D backend; PhysX cannot be stated</a></li>
+<li class="outline-sub"><a href="#physx-stays">PhysX stays the default and the server-authoritative backend stated</a></li>
+<li class="outline-sub"><a href="#no-custom-physics">A custom physics engine was rejected; Jolt and Box2D were integrated instead stated</a></li>
+<li class="outline-sub"><a href="#jolt-vendored">Jolt is vendored, pinned and always built deterministic stated</a></li>
+<li class="outline-sub"><a href="#backend-per-project">The backend is chosen per project, and an unavailable one never degrades a Deterministic project stated</a></li>
+<li class="outline-sub"><a href="#gpu-physics-off">GPU physics is off by default stated</a></li>
+<li class="outline-sub"><a href="#physics-deterministic-flag">physics.deterministic is the same-build repeatability option, separate from the Deterministic preset stated</a></li>
+<li class="outline-sub"><a href="#jolt-single-thread">The Deterministic preset stays single-threaded Jolt stated</a></li>
+<li class="outline-sub"><a href="#jolt-adapter-rules">The Jolt adapter avoids every nondeterministic Jolt API stated</a></li>
+<li class="outline-sub"><a href="#jolt-triggers">A trigger on Jolt is a sensor sub-shape of its body, not a second body stated</a></li>
+<li class="outline-sub"><a href="#jolt-snapshot">What a Jolt snapshot holds, and what it refuses stated</a></li>
+<li class="outline-sub"><a href="#one-query-rules">One rule set for scene queries on both 3D backends (and 2D) stated</a></li>
+<li class="outline-sub"><a href="#jolt-impulse-estimate">Contact impulses on Jolt are an estimate stated</a></li>
+<li class="outline-sub"><a href="#character-controller">The character controller is engine-owned, built from backend capsule queries stated</a></li>
+<li class="outline-sub"><a href="#joints-optional">Joints are an optional feature bit, reported by Jolt only mixed</a></li>
+<li class="outline-sub"><a href="#box2d-module">Box2D is a separate 2D module with a concrete world and no backend interface stated</a></li>
+<li class="outline-sub"><a href="#box2d-events">2D event names carry a 2D suffix; changes inside a handler run immediately stated</a></li>
+<li class="outline-sub"><a href="#box2d-deterministic">2D is in rollback snapshots and the state hash; a 2D world created after a rollback session began cannot be rewound past its creation stated</a></li>
+<li class="outline-sub"><a href="#ordered-state">Physics iteration is ordered by handle and gameplay data is ordered by net id mixed</a></li>
+<li class="outline-sub"><a href="#mass-authoritative">3D rigidbody mass is authoritative; 2D mass comes from shapes unless set mixed</a></li>
+<li class="outline-sub"><a href="#inactive-and-recreated">Inactive objects leave physics; Enter and Exit stay balanced not-recorded</a></li>
+<li class="outline-sub"><a href="#feature-failure">A feature failure is the feature's, not the scene's stated</a></li>
+<li class="outline-sub"><a href="#soft-cpu-fallback">Particles and soft bodies each have a real CPU backend stated</a></li>
+<li class="outline-sub"><a href="#physx-binaries">PhysX on Linux and the Windows slim package are pinned by hash stated</a></li>
+</ol>
+</li>
+<li><a href="#determinism">Determinism and math</a>
+<ol>
+<li class="outline-sub"><a href="#strict-float">Strict floating point, not fixed point stated</a></li>
+<li class="outline-sub"><a href="#strict-fp-profile">N2ENGINE_STRICT_FP is a build profile on every target, on by default stated</a></li>
+<li class="outline-sub"><a href="#engine-trig">Engine-owned sin, cos, atan, exp and log, written as short series stated</a></li>
+<li class="outline-sub"><a href="#fp-guard">Flush-to-zero off everywhere, with a guard on every network tick stated</a></li>
+<li class="outline-sub"><a href="#simd-tiers">SIMD tiers are an algorithm choice; the default is scalar; determinism requires scalar stated</a></li>
+<li class="outline-sub"><a href="#neon-no-fma">No fused multiply-add on aarch64; NEON is a separate enum value stated</a></li>
+<li class="outline-sub"><a href="#ordered-pairs-seed">Lua gets Ordered.pairs, a seed switch and a small Lua patch; the seed stays off by default stated</a></li>
+<li class="outline-sub"><a href="#random-opt-in">Seeding Random is opt-in stated</a></li>
+<li class="outline-sub"><a href="#tick-clock">In network modes the netcode owns the tick; timeScale becomes presentation-only stated</a></li>
+<li class="outline-sub"><a href="#cross-leg-proof">Determinism is proved by CI, not argued stated</a></li>
+</ol>
+</li>
+<li><a href="#netcode">Netcode</a>
+<ol>
+<li class="outline-sub"><a href="#two-presets">Two presets, and a Deterministic project is refused when its requirements are unmet stated</a></li>
+<li class="outline-sub"><a href="#lockstep-first">Lockstep first, rollback second stated</a></li>
+<li class="outline-sub"><a href="#rollback-world">The rollback contract: only declared state rolls back; spawns are parked stated</a></li>
+<li class="outline-sub"><a href="#own-n2net">The packet layer is our own library, not ENet or GameNetworkingSockets stated</a></li>
+<li class="outline-sub"><a href="#integer-sim">The network simulator is integer-only with its own random generator stated</a></li>
+<li class="outline-sub"><a href="#secure-layer">Encryption is our own AEAD layer on Mbed TLS primitives, not DTLS stated</a></li>
+<li class="outline-sub"><a href="#udp-drain">The UDP transport drains the socket, then sweeps idle peers stated</a></li>
+<li class="outline-sub"><a href="#websocket-first">Browsers connect over WebSocket first stated</a></li>
+<li class="outline-sub"><a href="#star-relay">Deterministic sessions use a star through the server in relay mode; no matchmaking or NAT traversal stated</a></li>
+<li class="outline-sub"><a href="#n2server-exe">N2Server is its own executable with strict arguments mixed</a></li>
+<li class="outline-sub"><a href="#optin-replication">Replication is opt-in per field, with deltas against the newest acknowledged value stated</a></li>
+<li class="outline-sub"><a href="#join-fingerprint">The join fingerprint, and what is in it stated</a></li>
+<li class="outline-sub"><a href="#uuid-matching">Scene objects are matched by UUID and numbered in UUID order, with nothing on the wire stated</a></li>
+<li class="outline-sub"><a href="#input-pipeline">Inputs: a fixed layout sampled per tick, redundant sends, a server-side delay, and a pull model stated</a></li>
+<li class="outline-sub"><a href="#clock-sync">Clock sync: best-half median of 16, slewed, never backwards; a stream tick instead of a heartbeat stated</a></li>
+<li class="outline-sub"><a href="#prediction-scope">Prediction covers only the owner's kinematic character; riding platforms is predicted in the platform's frame stated</a></li>
+<li class="outline-sub"><a href="#lag-comp">Lag compensation uses the engine's own hitbox history, capped at 200 ms stated</a></li>
+<li class="outline-sub"><a href="#desync-ends">On a desync the session ends with a report and a replay stated</a></li>
+<li class="outline-sub"><a href="#cosmetic-rpcs">Deterministic sessions allow only cosmetic RPCs; RPCs are addressed by position stated</a></li>
+<li class="outline-sub"><a href="#spectator-promotion">No late join in lockstep v1; spectators can later be promoted to a player stated</a></li>
+<li class="outline-sub"><a href="#wire-versions">Wire versions rise on any change; refusals name the reason stated</a></li>
+</ol>
+</li>
+<li><a href="#scripting">Lua scripting and its sandbox</a>
+<ol>
+<li class="outline-sub"><a href="#lua-libs-budget">Five libraries, an instruction budget and a memory cap per entry stated</a></li>
+<li class="outline-sub"><a href="#edit-host-no-lua">The editor host that edits never runs project Lua stated</a></li>
+<li class="outline-sub"><a href="#sandbox-builder">One sandbox builder with profiles serves declarations and editor extensions stated</a></li>
+<li class="outline-sub"><a href="#registry-reserve">Free registry slots are reserved before unprotected references stated</a></li>
+<li class="outline-sub"><a href="#sol2-patch">A marked patch in vendored sol2 instead of rewriting binding lambdas stated</a></li>
+<li class="outline-sub"><a href="#lua-declaration-fields">Script data is declared in a table the editor can read not-recorded</a></li>
+</ol>
+</li>
+<li><a href="#editor">Editor host, frontend and MCP bridge</a>
+<ol>
+<li class="outline-sub"><a href="#host-frontend-split">A headless host plus a separate Electron frontend, joined by a binary protocol mixed</a></li>
+<li class="outline-sub"><a href="#protocol-spec">One protocol.json is the spec; clients and vectors are generated from it stated</a></li>
+<li class="outline-sub"><a href="#protocol-additive">Protocol versions are additive: new fields are trailing, a minor bump never breaks an older client stated</a></li>
+<li class="outline-sub"><a href="#play-child">Play mode runs in a separate child process started by the launcher stated</a></li>
+<li class="outline-sub"><a href="#edit-server-owned">The editor camera, hierarchy order and dirty state belong to the server stated</a></li>
+<li class="outline-sub"><a href="#project-file">One JSON project file; the project id is the asset UUID namespace; saves are atomic stated</a></li>
+<li class="outline-sub"><a href="#cpu-picking">Picking is a CPU ray against bounds and shapes, not a physics query stated</a></li>
+<li class="outline-sub"><a href="#watcher-polling">The asset watcher polls the directory listing, gated on a client stated</a></li>
+<li class="outline-sub"><a href="#asset-move-uuids">Moving an asset keeps its UUID (the .meta is the identity) stated</a></li>
+<li class="outline-sub"><a href="#prefabs">Prefabs: self-contained instances with a stored override list; the stage swaps the loaded scene mixed</a></li>
+<li class="outline-sub"><a href="#extensions-design">Editor extensions are host-side Lua with declarative UI, in editor/, opt-in twice stated</a></li>
+<li class="outline-sub"><a href="#mcp-bridge">The MCP bridge is a separate stdio process, an ordinary protocol client stated</a></li>
+<li class="outline-sub"><a href="#audio-streaming">The host mixes audio on a loopback device paced by elapsed time, and serves it by a separate request stated</a></li>
+<li class="outline-sub"><a href="#engine-stats">Engine stats are polled at a low rate with timers off until someone asks stated</a></li>
+<li class="outline-sub"><a href="#ui-roadmap">The frontend uses its own panel registry and CodeMirror, not a docking library or Monaco mixed</a></li>
+</ol>
+</li>
+<li><a href="#security">Security posture</a>
+<ol>
+<li class="outline-sub"><a href="#loopback-failclosed">The host listens on loopback only, and a non-loopback bind fails closed stated</a></li>
+<li class="outline-sub"><a href="#tokens-roles">Per-user tokens (hashed) and three roles; a viewer may not play stated</a></li>
+<li class="outline-sub"><a href="#default-deny">A read-only host runs an allow list of reads, default deny, with a test that every command is classified stated</a></li>
+<li class="outline-sub"><a href="#preauth-bounds">Per-connection cost is bounded before and after authentication stated</a></li>
+<li class="outline-sub"><a href="#log-sensitivity">Log lines carry a sensitivity, and viewers read a public, scrubbed view stated</a></li>
+<li class="outline-sub"><a href="#untrusted-data-caps">Scene, prefab and snapshot data is treated as untrusted and size-capped stated</a></li>
+<li class="outline-sub"><a href="#tls-trust">TLS in the host is optional, vendored Mbed TLS, with pinned fingerprints on the client mixed</a></li>
+<li class="outline-sub"><a href="#third-party">Third-party code is vendored and pinned, with notices; OpenAL Soft stays dynamically linked stated</a></li>
+</ol>
+</li>
+<li><a href="#data">Assets, serialization and import</a>
+<ol>
+<li class="outline-sub"><a href="#reflection-builder">Field registration returns a builder holding an index, not a reference stated</a></li>
+<li class="outline-sub"><a href="#resource-type-name">An asset's type name is declared once, as a static stated</a></li>
+<li class="outline-sub"><a href="#mesh-importer">Mesh import: one MeshRenderer, submeshes as index ranges, sub-assets with stable UUIDs stated</a></li>
+<li class="outline-sub"><a href="#ui-as-gameobjects">UI is GameObjects in a canvas pass with Unity's anchor model stated</a></li>
+</ol>
+</li>
+<li><a href="#testing">Testing and CI strategy</a>
+<ol>
+<li class="outline-sub"><a href="#ci-legs">Eight checks, one required; docs-only changes skip with a job-level condition stated</a></li>
+<li class="outline-sub"><a href="#ccache-windows">Compiler caches: ccache saved only on master; Windows uses Ninja Multi-Config stated</a></li>
+<li class="outline-sub"><a href="#structural-goldens">Golden images compare structure, not pixels or hashes stated</a></li>
+<li class="outline-sub"><a href="#typed-backend-tests">Backend tests are typed tests run on every backend; fake drivers for GPU-only code stated</a></li>
+<li class="outline-sub"><a href="#python-smoke">Host smoke tests are one Python script for both operating systems stated</a></li>
+<li class="outline-sub"><a href="#demo-stations">The demo stations are a second list, not stations 8 to 10 stated</a></li>
+</ol>
+</li>
+<li><a href="#process">Documentation, versioning and process</a>
+<ol>
+<li class="outline-sub"><a href="#behaviour-docs">The docs describe behaviour, the code wins, and a PR updates its page stated</a></li>
+<li class="outline-sub"><a href="#static-docs-search">The site is plain HTML with a prebuilt search index and a stale-index check stated</a></li>
+<li class="outline-sub"><a href="#decision-callouts">Each page explains its own design decisions in "Design decision" callouts stated</a></li>
+<li class="outline-sub"><a href="#design-first">Large changes start as a design proposal with numbered decisions for the owner mixed</a></li>
+<li class="outline-sub"><a href="#merge-gates">Required check and branch discipline not-recorded</a></li>
+</ol>
+</li>
+<li><a href="#refused-deferred">Refused, deferred and out of scope</a></li>
+<li><a href="#gaps">Known gaps in this page</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

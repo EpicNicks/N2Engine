@@ -80,39 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">Testing &amp; CI</li></ol></nav>
+<!--/gen:trail-->
 <h1>Testing &amp; CI</h1>
+<!--gen:meta-->
+<p class="page-meta">307 min read</p>
+<!--/gen:meta-->
 <p class="lead">N2Engine's tests are GoogleTest executables, one per module, run headless through CTest. CI builds and runs them on Windows in Debug with and without PhysX and in Release with PhysX, then starts the editor host and talks to it over TCP. This page covers the layout, how to run the tests, the CI workflow, the conventions headless tests follow, and how to add one.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#layout">How tests are organised</a></li>
-<li><a href="#areas">Test suites by area</a></li>
-<li><a href="#running">Building and running</a></li>
-<li><a href="#ci">CI</a></li>
-<li><a href="#conventions">Conventions for headless tests</a>
-<ol>
-<li><a href="#renderer-tests">Pixels: the headless software renderer</a></li>
-<li><a href="#n2net-tests">The netcode packet layer and its simulator</a></li>
-<li><a href="#n2server-tests">N2Server's tests and smoke test</a></li>
-<li><a href="#replication-tests">Field replication's tests</a></li>
-<li><a href="#n2server-net-tests">The world-protocol loopback test</a></li>
-</ol>
-</li>
-<li><a href="#sample-445">The issue #445 sample project</a></li>
-<li><a href="#not-headless">What cannot be tested headless</a></li>
-<li><a href="#gpu-smoke">GPU smoke test</a>
-<ol>
-<li><a href="#gpu-smoke-run">Building and running it</a></li>
-<li><a href="#gpu-smoke-stations">What to look at</a></li>
-<li><a href="#gpu-smoke-vulkan">The same scene on Vulkan</a></li>
-<li><a href="#gpu-smoke-editor">The editor viewport</a></li>
-</ol>
-</li>
-<li><a href="#line-endings">Line endings</a></li>
-<li><a href="#adding">Adding a test</a></li>
-</ol>
-</div>
 
 <h2 id="layout">How tests are organised</h2>
 <p>Tests are only configured when <code>N2ENGINE_BUILD_TESTS</code> is <code>ON</code> (the default). The root <code>CMakeLists.txt</code> then fetches GoogleTest 1.17.0 with <code>FetchContent</code> (with <code>gtest_force_shared_crt</code> on), calls <code>enable_testing()</code> and adds <code>tests/</code>, which has one subdirectory per module:</p>
@@ -1111,8 +1086,81 @@ node scripts/websocket-browser-smoke.mjs build/bin/websocket_echo build-web/bin 
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="mcp.html"><span>Previous</span>MCP bridge (n2-mcp)</a>
+<a class="pager-next" rel="next" href="web-build.html"><span>Next</span>Web build</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Testing%20%26%20CI&amp;body=Page%3A%20testing.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#layout">How tests are organised</a></li>
+<li><a href="#areas">Test suites by area</a></li>
+<li><a href="#running">Building and running</a></li>
+<li><a href="#ci">CI</a>
+<ol>
+<li class="outline-sub"><a href="#ci-cancel-docs-skip">Superseded runs and docs-only pull requests</a></li>
+<li class="outline-sub"><a href="#ci-ccache">ccache on the Linux legs</a></li>
+<li class="outline-sub"><a href="#ci-ccache-windows">ccache and Ninja on the Windows legs</a></li>
+<li class="outline-sub"><a href="#tls-smoke-test">Editor host TLS smoke test</a></li>
+<li class="outline-sub"><a href="#smoke-test">Editor host smoke test</a></li>
+<li class="outline-sub"><a href="#plugins-smoke-test">Editor host plugins smoke test (--scenario plugins)</a></li>
+<li class="outline-sub"><a href="#mcp-smoke-test">n2-mcp bridge smoke test (--scenario mcp)</a></li>
+</ol>
+</li>
+<li><a href="#conventions">Conventions for headless tests</a>
+<ol>
+<li class="outline-sub"><a href="#network-init-tests">Network presets: why only the refused Init runs in engine_tests</a></li>
+<li class="outline-sub"><a href="#determinism-tests">PhysX determinism and the 1-ulp experiment</a></li>
+<li class="outline-sub"><a href="#jolt-smoke-test">Jolt smoke test and the cross-leg state hash</a></li>
+<li class="outline-sub"><a href="#jolt-backend-numbers">Jolt backend determinism numbers</a></li>
+<li class="outline-sub"><a href="#determinism-job">The physics determinism corpus and the determinism job</a></li>
+<li class="outline-sub"><a href="#golden-replay-job">The golden replay job: physics-free replays across legs</a></li>
+<li class="outline-sub"><a href="#lockstep-core">Lockstep core: scheduler, hash tree, desync report, session replay</a></li>
+<li class="outline-sub"><a href="#lockstep-input">Input mapping: InputFrame to lockstep to n2replay</a></li>
+<li class="outline-sub"><a href="#lockstep-relay-tests">Relay, runtime and desync flow: simulator tests and the multi-process soak</a></li>
+<li class="outline-sub"><a href="#rollback-tests">Rollback: world snapshots, events, sessions and the equality-with-lockstep test</a></li>
+<li class="outline-sub"><a href="#rollback-client-smoke">Rollback over a real network: the snapshot of the replay scenes and the two-process smoke</a></li>
+<li class="outline-sub"><a href="#renderer-tests">Pixels: the headless software renderer</a></li>
+<li class="outline-sub"><a href="#vulkan-tests">The Vulkan renderer: lavapipe and validation layers</a></li>
+<li class="outline-sub"><a href="#vulkan-draw-tests">The Vulkan draw tests and the shader build step</a></li>
+<li class="outline-sub"><a href="#vulkan-lit-tests">The lit cross-backend criterion</a></li>
+<li class="outline-sub"><a href="#vulkan-blend-tests">The blended Vulkan goldens and their reference</a></li>
+<li class="outline-sub"><a href="#vulkan-text-tests">The Vulkan text tests and the antialiased cross-check</a></li>
+<li class="outline-sub"><a href="#vulkan-swapchain-tests">The Vulkan swapchain tests</a></li>
+<li class="outline-sub"><a href="#webgpu-tests">The WebGPU shaders: parity and validation</a></li>
+<li class="outline-sub"><a href="#n2net-tests">The netcode packet layer and its simulator</a></li>
+<li class="outline-sub"><a href="#n2server-tests">N2Server's tests and smoke test</a></li>
+<li class="outline-sub"><a href="#replication-tests">Field replication's tests</a></li>
+<li class="outline-sub"><a href="#n2server-net-tests">The world-protocol loopback test</a></li>
+<li class="outline-sub"><a href="#webgpu-renderer-tests">The WebGPU renderer tests: Dawn over lavapipe</a></li>
+<li class="outline-sub"><a href="#webgpu-resource-tests">The WebGPU resource, unlit draw and golden tests</a></li>
+<li class="outline-sub"><a href="#webgpu-lit-tests">The WebGPU lit, blend, text and UI golden tests</a></li>
+<li class="outline-sub"><a href="#exact-math-tests">Exact-value tests for the deterministic math</a></li>
+</ol>
+</li>
+<li><a href="#sample-445">The issue #445 sample project</a></li>
+<li><a href="#not-headless">What cannot be tested headless</a></li>
+<li><a href="#gpu-smoke">GPU smoke test</a>
+<ol>
+<li class="outline-sub"><a href="#gpu-smoke-run">Building and running it</a></li>
+<li class="outline-sub"><a href="#gpu-smoke-stations">What to look at</a></li>
+<li class="outline-sub"><a href="#gpu-smoke-demo">Demo stations</a></li>
+<li class="outline-sub"><a href="#gpu-smoke-vulkan">The same scene on Vulkan</a></li>
+<li class="outline-sub"><a href="#gpu-smoke-editor">The editor viewport</a></li>
+</ol>
+</li>
+<li><a href="#line-endings">Line endings</a></li>
+<li><a href="#adding">Adding a test</a></li>
+<li><a href="#network-b8-b10">Lag compensation, interest and browser transport</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

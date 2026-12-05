@@ -80,40 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Physics</li></ol></nav>
+<!--/gen:trail-->
 <h1>Physics</h1>
+<!--gen:meta-->
+<p class="page-meta">171 min read</p>
+<!--/gen:meta-->
 <p class="lead">3D rigid-body physics: the backend abstraction and its PhysX and Jolt implementations, how <code>Rigidbody</code> and collider components map onto physics bodies and shapes, the fixed-step order, collision and trigger events, scene queries and mass properties.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#backends">Backends and build configuration</a></li>
-<li><a href="#backend-setting">Choosing the backend (physics.backend) and the backend interface</a></li>
-<li><a href="#gpu">GPU physics (physics.gpu)</a></li>
-<li><a href="#jolt">Jolt Physics (vendored)</a></li>
-<li><a href="#jolt-backend">The Jolt backend</a></li>
-<li><a href="#gpu-particles">GPU particles (PhysX PBD)</a></li>
-<li><a href="#gpu-features">GPU features: per-feature status and the soft-body seam</a></li>
-<li><a href="#network-presets">Network presets and the backend's determinism declarations</a></li>
-<li><a href="#fixed-step">The fixed physics step</a></li>
-<li><a href="#body-creation">When bodies are created</a></li>
-<li><a href="#bodies-colliders">Bodies, colliders and shapes</a></li>
-<li><a href="#active-state">Inactive objects and disabled components</a></li>
-<li><a href="#body-types">Body types</a></li>
-<li><a href="#transform-sync">Transform synchronisation</a></li>
-<li><a href="#shapes">Collider shapes, offsets and scale</a></li>
-<li><a href="#layers">Layers and the collision matrix</a></li>
-<li><a href="#triggers">Triggers</a></li>
-<li><a href="#events">Collision and trigger events</a></li>
-<li><a href="#event-scenarios">Enter/Stay/Exit scenarios</a></li>
-<li><a href="#dispatch">Dispatch order and handler safety</a></li>
-<li><a href="#event-data">Collision, Trigger and ContactPoint contents</a></li>
-<li><a href="#raycasts">Raycasts and sweeps</a></li>
-<li><a href="#character-controller">Character controller</a></li>
-<li><a href="#mass">Mass, inertia and centre of mass</a></li>
-<li><a href="#materials">PhysicsMaterial</a></li>
-<li><a href="#forces">Forces, velocity and gravity</a></li>
-</ol>
-</div>
 
 <h2 id="backends">Backends and build configuration</h2>
 <p>Components never talk to PhysX directly. They call <code>Application::GetInstance().Get3DPhysicsBackend()</code>, which returns an <code>IPhysicsBackend*</code>, and every call site checks it for null. <code>PhysXBackend</code> and <code>JoltBackend</code> <span class="badge">PR #205</span> are the implementations; this page describes PhysX unless a section says Jolt (<a href="#jolt-backend">the Jolt backend</a> has its own section and says what differs). Bodies are identified by a <code>PhysicsBodyHandle</code>: an <code>index</code> into the backend's body table plus a <code>generation</code>.</p>
@@ -1270,8 +1244,133 @@ box-&gt;SetOffset(Vector3(0.0f, 1.0f, 0.0f)); // centre of mass moves to (0, 1, 
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="coroutines.html"><span>Previous</span>Coroutines</a>
+<a class="pager-next" rel="next" href="physics2d.html"><span>Next</span>2D physics</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Physics&amp;body=Page%3A%20physics.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#backends">Backends and build configuration</a>
+<ol>
+<li class="outline-sub"><a href="#physx-optional">PhysX is optional</a></li>
+</ol>
+</li>
+<li><a href="#backend-setting">Choosing the backend (physics.backend) and the backend interface</a>
+<ol>
+<li class="outline-sub"><a href="#backend-interface">What IPhysicsBackend gained</a></li>
+</ol>
+</li>
+<li><a href="#gpu">GPU physics (physics.gpu)</a>
+<ol>
+<li class="outline-sub"><a href="#gpu-probe">The probe</a></li>
+</ol>
+</li>
+<li><a href="#deterministic">Reproducible physics (physics.deterministic)</a></li>
+<li><a href="#network-presets">Network presets and the backend's determinism declarations</a>
+<ol>
+<li class="outline-sub"><a href="#network-block">The network block</a></li>
+<li class="outline-sub"><a href="#network-table">The preset table</a></li>
+<li class="outline-sub"><a href="#network-backend">What a physics backend declares</a></li>
+<li class="outline-sub"><a href="#network-refusal">Startup checks and the refusal</a></li>
+<li class="outline-sub"><a href="#network-health">The Network health row</a></li>
+</ol>
+</li>
+<li><a href="#box2d">Box2D (vendored)</a></li>
+<li><a href="#jolt">Jolt Physics (vendored)</a>
+<ol>
+<li class="outline-sub"><a href="#jolt-vendored">The vendored tree</a></li>
+<li class="outline-sub"><a href="#jolt-option">The option and the target</a></li>
+</ol>
+</li>
+<li><a href="#jolt-backend">The Jolt backend (stages J3 to J7)</a>
+<ol>
+<li class="outline-sub"><a href="#jolt-select">Selecting it</a></li>
+<li class="outline-sub"><a href="#jolt-members">What is implemented</a></li>
+<li class="outline-sub"><a href="#jolt-mapping">How the engine maps onto Jolt</a></li>
+<li class="outline-sub"><a href="#jolt-layers">Layers on Jolt</a></li>
+<li class="outline-sub"><a href="#jolt-triggers">Triggers on Jolt: the sensor strategy</a></li>
+<li class="outline-sub"><a href="#jolt-events">Events on Jolt</a></li>
+<li class="outline-sub"><a href="#jolt-determinism">Determinism and the declarations</a></li>
+<li class="outline-sub"><a href="#jolt-queries">Scene queries on Jolt</a></li>
+<li class="outline-sub"><a href="#jolt-snapshot">Snapshots on Jolt</a></li>
+<li class="outline-sub"><a href="#jolt-determinism-ci">Determinism proof in CI (stage J7)</a></li>
+<li class="outline-sub"><a href="#jolt-differences">How it behaves differently from PhysX</a></li>
+<li class="outline-sub"><a href="#jolt-tests">The tests</a></li>
+</ol>
+</li>
+<li><a href="#joints">Joints (the Joint component)</a></li>
+<li><a href="#gpu-particles">GPU particles (PhysX PBD)</a>
+<ol>
+<li class="outline-sub"><a href="#gpu-particles-test">The GPU test</a></li>
+</ol>
+</li>
+<li><a href="#gpu-features">GPU features: per-feature status and the soft-body seam</a>
+<ol>
+<li class="outline-sub"><a href="#gpu-softbodies-row">The SoftBodies row</a></li>
+<li class="outline-sub"><a href="#gpu-softbody-seam">The soft-body seam</a></li>
+<li class="outline-sub"><a href="#gpu-softbodies">GPU soft bodies (PhysX deformable volumes)</a></li>
+</ol>
+</li>
+<li><a href="#fixed-step">The fixed physics step</a></li>
+<li><a href="#body-creation">When bodies are created</a></li>
+<li><a href="#bodies-colliders">Bodies, colliders and shapes</a>
+<ol>
+<li class="outline-sub"><a href="#removing-rigidbody">Removing a Rigidbody</a></li>
+<li class="outline-sub"><a href="#scene-switch">Scene switches</a></li>
+</ol>
+</li>
+<li><a href="#active-state">Inactive objects and disabled components</a></li>
+<li><a href="#body-types">Body types</a>
+<ol>
+<li class="outline-sub"><a href="#set-body-type">Changing the body type</a></li>
+</ol>
+</li>
+<li><a href="#transform-sync">Transform synchronisation</a></li>
+<li><a href="#shapes">Collider shapes, offsets and scale</a></li>
+<li><a href="#layers">Layers and the collision matrix</a>
+<ol>
+<li class="outline-sub"><a href="#layer-filtering">How layers reach PhysX</a></li>
+<li class="outline-sub"><a href="#layer-changes">Changing a layer or the matrix at runtime</a></li>
+</ol>
+</li>
+<li><a href="#triggers">Triggers</a></li>
+<li><a href="#events">Collision and trigger events</a>
+<ol>
+<li class="outline-sub"><a href="#per-shape-tracking">Per-shape tracking, per-body-pair events</a></li>
+</ol>
+</li>
+<li><a href="#event-scenarios">Enter/Stay/Exit scenarios</a></li>
+<li><a href="#dispatch">Dispatch order and handler safety</a></li>
+<li><a href="#event-data">Collision, Trigger and ContactPoint contents</a></li>
+<li><a href="#raycasts">Raycasts, sweeps and overlaps</a>
+<ol>
+<li class="outline-sub"><a href="#lua-raycasts">Raycasts from Lua</a></li>
+</ol>
+</li>
+<li><a href="#character-controller">Character controller</a>
+<ol>
+<li class="outline-sub"><a href="#cc-settings">Settings</a></li>
+<li class="outline-sub"><a href="#cc-state">Input and state</a></li>
+<li class="outline-sub"><a href="#cc-step">What one step does</a></li>
+<li class="outline-sub"><a href="#cc-component">The component</a></li>
+<li class="outline-sub"><a href="#cc-determinism">Determinism</a></li>
+<li class="outline-sub"><a href="#cc-tests">Tests</a></li>
+</ol>
+</li>
+<li><a href="#mass">Mass, inertia and centre of mass</a></li>
+<li><a href="#materials">PhysicsMaterial</a></li>
+<li><a href="#forces">Forces, velocity and gravity</a></li>
+<li><a href="#historical-queries">Historical network hit queries</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

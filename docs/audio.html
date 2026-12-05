@@ -80,29 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Audio</li></ol></nav>
+<!--/gen:trail-->
 <h1>Audio</h1>
+<!--gen:meta-->
+<p class="page-meta">40 min read</p>
+<!--/gen:meta-->
 <p class="lead">Audio is built on OpenAL (OpenAL Soft). A process-wide <code>AudioSystem</code> owns the device, context, a pool of OpenAL sources and the mixer groups; <code>AudioSource</code> and <code>AudioListener</code> components play and position sound in a scene, and fire-and-forget one-shots play without a component. This page covers lifetimes, the frame timing, mixing rules, the source pool, clip loading and the Lua surface.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#lifetime">AudioSystem lifetime</a></li>
-<li><a href="#no-device">Headless and no-device behaviour</a></li>
-<li><a href="#loopback">Loopback output and streaming to the editor</a></li>
-<li><a href="#frame-timing">Where audio runs in the frame</a></li>
-<li><a href="#audio-source">AudioSource component</a></li>
-<li><a href="#audio-listener">AudioListener component</a></li>
-<li><a href="#one-shots">One-shots</a></li>
-<li><a href="#dsp-clock">DSP clock and scheduled playback</a></li>
-<li><a href="#synthesis">Synthesised clips</a></li>
-<li><a href="#mixer-groups">Mixer groups and master volume</a></li>
-<li><a href="#source-pool">Source pool</a></li>
-<li><a href="#shutdown">Shutdown semantics</a></li>
-<li><a href="#clips">AudioClip and loaders</a></li>
-<li><a href="#web">Web build (WebAudio)</a></li>
-<li><a href="#lua">Lua API</a></li>
-</ol>
-</div>
 
 <h2 id="lifetime">AudioSystem lifetime</h2>
 <p><code>AudioSystem::Instance()</code> returns a singleton that is deliberately <strong>leaked</strong>: a heap object created on first use and never destroyed. <code>AudioSource</code> unregisters itself from the system in its destructor, and that destructor can run during static destruction (a scene still held by <code>SceneManager</code>'s static). With a function-local static, the system could be destroyed first whenever it was first used after <code>SceneManager</code> (the headless path, where <code>Init</code> used to skip audio), and the unregister would touch a dead object.</p>
@@ -563,8 +548,67 @@ end
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="input.html"><span>Previous</span>Input</a>
+<a class="pager-next" rel="next" href="text.html"><span>Next</span>Text &amp; fonts</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Audio&amp;body=Page%3A%20audio.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#lifetime">AudioSystem lifetime</a></li>
+<li><a href="#no-device">Headless and no-device behaviour</a></li>
+<li><a href="#loopback">Loopback output and streaming to the editor</a>
+<ol>
+<li class="outline-sub"><a href="#loopback-device">The device and its format</a></li>
+<li class="outline-sub"><a href="#render-samples">Rendering samples</a></li>
+<li class="outline-sub"><a href="#pacing">Pacing by elapsed time</a></li>
+<li class="outline-sub"><a href="#stream-buffer">The bounded stream buffer</a></li>
+<li class="outline-sub"><a href="#get-audio">Sending it to the editor: GetAudio</a></li>
+</ol>
+</li>
+<li><a href="#frame-timing">Where audio runs in the frame</a></li>
+<li><a href="#audio-source">AudioSource component</a>
+<ol>
+<li class="outline-sub"><a href="#source-registration">Registration and source acquisition</a></li>
+<li class="outline-sub"><a href="#source-playback">Playback</a></li>
+<li class="outline-sub"><a href="#source-mixing">Volume, pitch and group</a></li>
+<li class="outline-sub"><a href="#spatial">Spatial settings</a></li>
+</ol>
+</li>
+<li><a href="#audio-listener">AudioListener component</a></li>
+<li><a href="#one-shots">One-shots</a></li>
+<li><a href="#dsp-clock">DSP clock and scheduled playback</a>
+<ol>
+<li class="outline-sub"><a href="#stems">Music stems in sync</a></li>
+<li class="outline-sub"><a href="#pitch-range">Pitch range</a></li>
+</ol>
+</li>
+<li><a href="#synthesis">Synthesised clips</a></li>
+<li><a href="#mixer-groups">Mixer groups and master volume</a>
+<ol>
+<li class="outline-sub"><a href="#mixing-rules">Mixing rules</a></li>
+<li class="outline-sub"><a href="#group-setters">Changing a group</a></li>
+</ol>
+</li>
+<li><a href="#source-pool">Source pool</a></li>
+<li><a href="#shutdown">Shutdown semantics</a></li>
+<li><a href="#clips">AudioClip and loaders</a>
+<ol>
+<li class="outline-sub"><a href="#loaders">File formats</a></li>
+</ol>
+</li>
+<li><a href="#web">Web build (WebAudio)</a></li>
+<li><a href="#leaving-it-out">Leaving it out of a game</a></li>
+<li><a href="#lua">Lua API</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

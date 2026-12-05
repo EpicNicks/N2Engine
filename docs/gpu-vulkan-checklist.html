@@ -80,7 +80,13 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li aria-current="page">GPU Vulkan checklist PR #308</li></ol></nav>
+<!--/gen:trail-->
 <h1>GPU Vulkan checklist <span class="badge">PR #308</span></h1>
+<!--gen:meta-->
+<p class="page-meta">8 min read</p>
+<!--/gen:meta-->
 <p class="lead">What to run by hand on a Windows PC with a GPU to check the Vulkan renderer's window path (stage F of <a href="https://github.com/EpicNicks/N2Engine/issues/43">#43</a>: the surface, the swapchain, <code>Present</code>, resize and minimise, vsync and the GPU choice), which CI cannot run: the CI runners have no GPU and no display, so CI runs the Vulkan renderer on Mesa lavapipe, a CPU driver, and the swapchain only on lavapipe's headless surface. Nothing here needs more than the repository, the Vulkan SDK and a build. Report which steps pass, and the text of any warning, validation message or crash.</p>
 
 <div class="callout open-question">
@@ -196,8 +202,28 @@ The frame rate should now be above the refresh rate (MAILBOX where the driver of
 <a href="application.html#vulkan-renderer">Back to the Vulkan renderer</a>
 </div>
 
+<!--gen:footer-->
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20GPU%20Vulkan%20checklist%20PR%20%23308&amp;body=Page%3A%20gpu-vulkan-checklist.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#requirements">Requirements</a></li>
+<li><a href="#build">1. Build with Vulkan</a></li>
+<li><a href="#tests">2. Run the Vulkan tests on the GPU</a></li>
+<li><a href="#demo">3. Select the Vulkan backend and run the demo</a></li>
+<li><a href="#window">4. Window behaviour</a></li>
+<li><a href="#two-gpus">5. Two GPUs (only on a PC with an integrated and a discrete GPU)</a></li>
+<li><a href="#performance">6. Performance sanity</a></li>
+<li><a href="#exit">7. Exit</a></li>
+<li><a href="#revert">Revert</a></li>
+<li><a href="#report">What to report</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

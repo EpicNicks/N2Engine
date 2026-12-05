@@ -80,23 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Start</li><li aria-current="page">Overview</li></ol></nav>
+<!--/gen:trail-->
 <h1>N2Engine behaviour reference</h1>
+<!--gen:meta-->
+<p class="page-meta">52 min read</p>
+<!--/gen:meta-->
 <p class="lead">N2Engine is a C++23 game engine with a GameObject/Component model, PhysX physics, OpenAL audio, an action-based input system, Lua scripting and a headless editor host. These pages describe how the engine <em>behaves</em>: what is guaranteed, in which order things happen, how long objects live, and what counts as an error.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#scope">What these docs cover</a></li>
-<li><a href="#reading">How to read a page</a></li>
-<li><a href="#modules">Modules</a></li>
-<li><a href="#map">Architecture map</a></li>
-<li><a href="#ownership">Who owns what</a></li>
-<li><a href="#frame">How a frame runs</a></li>
-<li><a href="#cross-cutting">Cross-cutting rules</a></li>
-<li><a href="#design-decisions">Design decisions</a></li>
-<li><a href="#extending">Extending these docs</a></li>
-</ol>
-</div>
 
 <h2 id="scope">What these docs cover</h2>
 <p>These pages describe the engine as it is on <code>master</code>. Behaviour that a specific pull request introduced or changed carries a badge such as <span class="badge">PR #34</span>, so you can find the PR description and review thread that explain it. Much of the baseline was settled by the fixes for the <a href="https://github.com/EpicNicks/N2Engine/issues/16">engine code review (#16)</a> in PRs #17–#24; later work added PhysX mass properties (#26), SIMD correctness and dispatch (#27, #30), scene storage and asset registries (#28), Lua checked handles (#29, #31), editor-server hardening (#33) and core lifetime fixes (#34).</p>
@@ -452,8 +443,31 @@
 <a href="https://github.com/EpicNicks/N2Engine">Repository</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<span></span>
+<a class="pager-next" rel="next" href="design-decisions.html"><span>Next</span>Design decisions</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Overview&amp;body=Page%3A%20index.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#scope">What these docs cover</a></li>
+<li><a href="#reading">How to read a page</a></li>
+<li><a href="#modules">Modules</a></li>
+<li><a href="#map">Architecture map</a></li>
+<li><a href="#ownership">Who owns what</a></li>
+<li><a href="#frame">How a frame runs</a></li>
+<li><a href="#cross-cutting">Cross-cutting rules</a></li>
+<li><a href="#design-decisions">Design decisions</a></li>
+<li><a href="#extending">Extending these docs</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

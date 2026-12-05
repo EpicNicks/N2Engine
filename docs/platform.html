@@ -80,7 +80,13 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">The platform layer</li></ol></nav>
+<!--/gen:trail-->
 <h1>The platform layer</h1>
+<!--gen:meta-->
+<p class="page-meta">5 min read</p>
+<!--/gen:meta-->
 <p class="lead">Everything the engine asks of the platform it runs on (a window or surface, its events, the lifecycle, who owns the frame loop, the input devices and the folders) goes through one interface, <code>Platform::IPlatformHost</code>, with one backend per platform. GLFW is used only inside the desktop backend. This is stage 6 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #341</span>; it changes no behaviour on the platforms that exist.</p>
 
 <h2 id="interface">The interface</h2>
@@ -144,8 +150,27 @@
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="build-targets.html"><span>Previous</span>Build targets</a>
+<a class="pager-next" rel="next" href="packs.html"><span>Next</span>Packs &amp; the virtual filesystem</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20The%20platform%20layer&amp;body=Page%3A%20platform.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#interface">The interface</a></li>
+<li><a href="#backends">Backends</a></li>
+<li><a href="#surfaces">Renderer surfaces</a></li>
+<li><a href="#web">The web build has no GLFW</a></li>
+<li><a href="#tests">Tests</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/search.js" defer></script>
 </body>

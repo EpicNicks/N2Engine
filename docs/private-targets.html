@@ -80,19 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">Private targets</li></ol></nav>
+<!--/gen:trail-->
 <h1>Private targets</h1>
+<!--gen:meta-->
+<p class="page-meta">5 min read</p>
+<!--/gen:meta-->
 <p class="lead">A private target is a target folder kept outside this repository, such as a console whose SDK cannot be public. It adds a target to n2build, with its own player, platform backend, renderer and toolchain, without changing a file of the engine. This repository holds only the mechanism and a neutral sample. This is stage 11 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #348</span>.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#folder">The target folder</a></li>
-<li><a href="#code">Its code: player, backend, renderer</a></li>
-<li><a href="#plugins">Native plugins</a></li>
-<li><a href="#sample">The sample</a></li>
-<li><a href="#rules">What stays out of this repository</a></li>
-</ol>
-</div>
 
 <h2 id="folder">The target folder</h2>
 <p>A folder of targets holds one subfolder per target, each with its <code>target.json</code> (<a href="build-targets.html#descriptors">descriptors</a>). n2build reads extra folders from three places:</p>
@@ -167,8 +162,27 @@ node tools/n2build/n2build.mjs run   --targets-dir samples/private-targets --tar
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="apple.html"><span>Previous</span>iOS &amp; macOS</a>
+<span></span>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Private%20targets&amp;body=Page%3A%20private-targets.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#folder">The target folder</a></li>
+<li><a href="#code">Its code: player, backend, renderer</a></li>
+<li><a href="#plugins">Native plugins</a></li>
+<li><a href="#sample">The sample</a></li>
+<li><a href="#rules">What stays out of this repository</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/search.js" defer></script>
 </body>

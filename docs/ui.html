@@ -80,34 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">UI</li></ol></nav>
+<!--/gen:trail-->
 <h1>UI</h1>
+<!--gen:meta-->
+<p class="page-meta">76 min read</p>
+<!--/gen:meta-->
 <p class="lead">UI built from ordinary GameObjects and components as in Unity's uGUI: a <code>Canvas</code> at the root, <code>RectTransform</code> layout instead of a <code>Positionable</code>, and <code>Image</code> and <code>UIText</code> graphics. A screen-space overlay canvas is drawn in its own pass after the scene and gets the pointer before world picking; a world-space canvas <span class="badge">PR #67</span> is a rectangle in the scene, drawn as one transparent item and picked by the camera's ray. This page covers the coordinate space, layout, draw order, the UI pass, images, text, pointer input, buttons, world-space canvases and the Lua API (<a href="https://github.com/EpicNicks/N2Engine/issues/42">issue #42</a>).</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#model">UI objects</a></li>
-<li><a href="#space">Canvas space</a></li>
-<li><a href="#layout">RectTransform layout</a></li>
-<li><a href="#rotation">Rotation and scale</a></li>
-<li><a href="#scaler">Reference resolution (CanvasScaler)</a></li>
-<li><a href="#order">Canvases and draw order</a></li>
-<li><a href="#pass">The UI pass</a></li>
-<li><a href="#image">Image</a></li>
-<li><a href="#text">Text (UIText)</a></li>
-<li><a href="#pointer">Pointer input</a></li>
-<li><a href="#button">Button</a></li>
-<li><a href="#world">World-space canvases</a></li>
-<li><a href="#mask">Masks (RectMask)</a></li>
-<li><a href="#scroll">Scroll views (ScrollView)</a></li>
-<li><a href="#layout-groups">Layout groups and ContentSizeFitter</a></li>
-<li><a href="#slider">Sliders (Slider)</a></li>
-<li><a href="#navigation">Keyboard and gamepad navigation</a></li>
-<li><a href="#lua">Lua API</a></li>
-<li><a href="#serialization">Serialization</a></li>
-<li><a href="#not-yet">Not yet</a></li>
-</ol>
-</div>
 
 <h2 id="model">UI objects <span class="badge">PR #50</span></h2>
 <p>A UI is a tree of GameObjects under an object with a <code>Canvas</code>. Each element has a <code>RectTransform</code> and usually a graphic such as <code>Image</code>. UI objects need no <code>Positionable</code>, so layout stays separate from 3D transforms and physics. Because they are ordinary scene objects, they are saved with the scene, appear in the editor's entity list, can be added from Lua by name, and receive the usual lifecycle callbacks.</p>
@@ -902,8 +882,74 @@ open:GetComponent("Button"):AddOnClick(function() print("opening") end)
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="text.html"><span>Previous</span>Text &amp; fonts</a>
+<a class="pager-next" rel="next" href="meshes.html"><span>Next</span>Meshes, models &amp; textures</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20UI&amp;body=Page%3A%20ui.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#model">UI objects</a></li>
+<li><a href="#space">Canvas space</a></li>
+<li><a href="#layout">RectTransform layout</a></li>
+<li><a href="#rotation">Rotation and scale</a></li>
+<li><a href="#scaler">Reference resolution (CanvasScaler)</a>
+<ol>
+<li class="outline-sub"><a href="#scaler-physical">Constant physical size</a></li>
+</ol>
+</li>
+<li><a href="#order">Canvases and draw order</a></li>
+<li><a href="#pass">The UI pass</a></li>
+<li><a href="#image">Image</a>
+<ol>
+<li class="outline-sub"><a href="#image-sprite">Sprites</a></li>
+<li class="outline-sub"><a href="#image-shader">A user shader</a></li>
+<li class="outline-sub"><a href="#image-effects">Colour effects</a></li>
+<li class="outline-sub"><a href="#image-slice">9-slicing</a></li>
+</ol>
+</li>
+<li><a href="#text">Text (UIText)</a>
+<ol>
+<li class="outline-sub"><a href="#text-overflow">Overflow</a></li>
+<li class="outline-sub"><a href="#text-rich">Rich text</a></li>
+<li class="outline-sub"><a href="#text-character-offsets">Moving single characters</a></li>
+<li class="outline-sub"><a href="#text-character-style">Colouring and scaling single characters</a></li>
+</ol>
+</li>
+<li><a href="#pointer">Pointer input</a></li>
+<li><a href="#button">Button</a>
+<ol>
+<li class="outline-sub"><a href="#button-states">States and tint</a></li>
+<li class="outline-sub"><a href="#button-click">OnClick</a></li>
+<li class="outline-sub"><a href="#button-disabled">Disabled components and deactivated objects</a></li>
+<li class="outline-sub"><a href="#button-lua">From Lua</a></li>
+</ol>
+</li>
+<li><a href="#world">World-space canvases</a>
+<ol>
+<li class="outline-sub"><a href="#world-size">Size, placement and scale</a></li>
+<li class="outline-sub"><a href="#world-draw">Drawing and sorting</a></li>
+<li class="outline-sub"><a href="#world-hit">World canvas hit testing</a></li>
+</ol>
+</li>
+<li><a href="#mask">Masks (RectMask)</a></li>
+<li><a href="#scroll">Scroll views (ScrollView)</a></li>
+<li><a href="#layout-groups">Layout groups and ContentSizeFitter</a></li>
+<li><a href="#slider">Sliders (Slider)</a></li>
+<li><a href="#navigation">Keyboard and gamepad navigation</a></li>
+<li><a href="#lua">Lua API</a></li>
+<li><a href="#serialization">Serialization</a></li>
+<li><a href="#leaving-it-out">Leaving it out of a game</a></li>
+<li><a href="#not-yet">Not yet</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

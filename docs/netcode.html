@@ -80,143 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Netcode (n2net)</li></ol></nav>
+<!--/gen:trail-->
 <h1>Netcode: the n2net library</h1>
+<!--gen:meta-->
+<p class="page-meta">219 min read</p>
+<!--/gen:meta-->
 <p class="lead">n2net is the netcode's lowest layer: a transport interface, an in-memory network simulator, and a packet layer on top of datagrams (acknowledgements, a reliable-ordered channel, an unreliable-sequenced channel, fragmentation of large reliable messages). This page describes what exists in <code>master</code> now. Its one real network transport is <code>UdpTransport</code> (native UDP sockets, Windows and Linux), and <code>SecureTransport</code> puts a connection handshake, join tokens and authenticated encryption of every packet over it (<a href="#secure">The secure layer</a>), and <code>N2Server</code> runs that stack in a headless process of its own <span class="badge">PR #216</span> (<a href="#n2server">The dedicated server</a>); above them is the network world <span class="badge">PR #224</span> (<a href="#world">The network world</a>): <code>NetworkObject</code>, net ids, prefab spawns and despawns replicated to clients, and the join check of the scene and build. Above that is field replication <span class="badge">PR #226</span> (<a href="#replication">Field replication</a>): the server sends the fields a component marks replicated to every client, as the difference to what that client acknowledged, and <code>NetworkTransform</code> replicates an object's transform. RPCs <span class="badge">PR #241</span> (<a href="#rpc">RPCs</a>) let a component call across the connection with per-client budgets. Prediction of the character controller <span class="badge">B6</span> (<a href="#prediction">Client prediction</a>) is there; the rest of prediction is not (see <a href="#not-yet">What is not there yet</a>).</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#overview">What exists and where it lives</a></li>
-<li><a href="#transport">The transport interface</a></li>
-<li><a href="#packet">The packet format</a></li>
-<li><a href="#connection">The connection: acknowledgements and channels</a>
-<ol>
-<li><a href="#acks">Packet numbers and acknowledgements</a></li>
-<li><a href="#reliable">The reliable-ordered channel</a></li>
-<li><a href="#fragmentation">Fragmentation and its limits</a></li>
-<li><a href="#unreliable">The unreliable-sequenced channel</a></li>
-<li><a href="#stream">Stream transports</a></li>
-<li><a href="#failure">Failure, timeouts and statistics</a></li>
-</ol>
-</li>
-<li><a href="#untrusted">Untrusted input and bounded memory</a></li>
-<li><a href="#simulator">The network simulator</a>
-<ol>
-<li><a href="#sim-config">What a link can do</a></li>
-<li><a href="#sim-determinism">Determinism</a></li>
-<li><a href="#sim-usage">Using it in a test</a></li>
-</ol>
-</li>
-<li><a href="#udp">The native UDP transport</a>
-<ol>
-<li><a href="#udp-bind">Binding, and the fail-closed rule</a></li>
-<li><a href="#udp-peers">Peers, caps and unknown sources</a></li>
-<li><a href="#udp-errors">Datagrams, errors and platform notes</a></li>
-<li><a href="#udp-limits">Limits</a></li>
-</ol>
-</li>
-<li><a href="#secure">The secure layer: handshake, sealed packets, join tokens</a>
-<ol>
-<li><a href="#secure-handshake">The handshake</a></li>
-<li><a href="#secure-packets">Sealed packets</a></li>
-<li><a href="#secure-admission">Admission: rates, slots and backoff</a></li>
-<li><a href="#secure-tokens">Join tokens</a></li>
-<li><a href="#secure-crypto">The cryptographic choices</a></li>
-<li><a href="#secure-trust">What each side can and cannot trust</a></li>
-<li><a href="#secure-threats">The threat model, covered and not</a></li>
-<li><a href="#secure-udp">Over UDP, and the fail-closed rule</a></li>
-<li><a href="#n2security">n2security: the shared policy library and the crypto build</a></li>
-<li><a href="#secure-limits">Limits</a></li>
-</ol>
-</li>
-<li><a href="#n2server">The dedicated server: N2Server</a>
-<ol>
-<li><a href="#n2server-flags">Command line</a></li>
-<li><a href="#n2server-start">What starts, in order</a></li>
-<li><a href="#n2server-ready">The ready line</a></li>
-<li><a href="#n2server-tokens">Join tokens: --new-token</a></li>
-<li><a href="#n2server-security">Security</a></li>
-<li><a href="#n2server-running">While it runs, and stopping it</a></li>
-<li><a href="#n2server-deploy">Running it as a service</a></li>
-</ol>
-</li>
-<li><a href="#world">The network world: objects, ids, spawns and the join check</a>
-<ol>
-<li><a href="#world-object">NetworkObject and net ids</a></li>
-<li><a href="#world-scene">Scene objects: matching by UUID</a></li>
-<li><a href="#world-prefabs">Prefabs and the prefab table</a></li>
-<li><a href="#world-fingerprint">The join fingerprint</a></li>
-<li><a href="#world-wire">The messages</a></li>
-<li><a href="#world-session">The join, step by step</a></li>
-<li><a href="#world-authority">Authority and limits</a></li>
-<li><a href="#world-hosting">Hosting it: NetworkServer, NetworkClient and N2Server</a></li>
-<li><a href="#world-limits">What is not replicated, and the limits</a></li>
-</ol>
-</li>
-<li><a href="#replication">Field replication: replicated fields, deltas and NetworkTransform</a>
-<ol>
-<li><a href="#replication-declare">Declaring a replicated field</a></li>
-<li><a href="#replication-layout">What an object replicates: the layout</a></li>
-<li><a href="#replication-codecs">The codecs</a></li>
-<li><a href="#replication-wire">State updates on the wire</a></li>
-<li><a href="#replication-delta">Delta against the acknowledged baseline</a></li>
-<li><a href="#replication-authority">Authority</a></li>
-<li><a href="#replication-transform">NetworkTransform</a></li>
-<li><a href="#replication-hosting">Hosting it</a></li>
-<li><a href="#replication-limits">What is not there, and the limits</a></li>
-<li><a href="#replication-tests">Its tests</a></li>
-</ol>
-</li>
-<li><a href="#input">Player input: layout, frames, redundancy and the server's buffer</a>
-<ol>
-<li><a href="#input-layout">The input layout</a></li>
-<li><a href="#input-wire">Frames and acknowledgements on the wire</a></li>
-<li><a href="#input-client">The client: sampling, redundancy and the ring</a></li>
-<li><a href="#input-server">The server: the jitter buffer and the missing-input policy</a></li>
-<li><a href="#input-authority">Authority: input drives only the objects its client owns</a></li>
-<li><a href="#input-tests">Its tests</a></li>
-</ol>
-</li>
-<li><a href="#clock">Clock sync and interpolation of remote objects</a>
-<ol>
-<li><a href="#clock-wire">Messages and the wire version</a></li>
-<li><a href="#clock-sync">The clock estimate</a></li>
-<li><a href="#clock-interp">Snapshot interpolation</a></li>
-<li><a href="#clock-client">On the client, and the hook for locally controlled objects</a></li>
-<li><a href="#clock-api">C++ and Lua accessors</a></li>
-<li><a href="#clock-limits">Bounds, limits and what is not verified</a></li>
-<li><a href="#clock-tests">Its tests</a></li>
-</ol>
-</li>
-<li><a href="#prediction">Client prediction, reconciliation and smoothing</a>
-<ol>
-<li><a href="#prediction-wire">What changed on the wire</a></li>
-<li><a href="#prediction-state">The replicated state of a controller</a></li>
-<li><a href="#prediction-riding">Riding a moving platform</a></li>
-<li><a href="#prediction-server">The server's step</a></li>
-<li><a href="#prediction-client">The client: predict, compare, replay</a></li>
-<li><a href="#prediction-smoothing">Smoothing</a></li>
-<li><a href="#prediction-tuning">Tuning it live</a></li>
-<li><a href="#prediction-dilation">Running ahead: suggested input tick and time dilation</a></li>
-<li><a href="#prediction-limits">Limits and what is not verified</a></li>
-<li><a href="#prediction-tests">Its tests</a></li>
-</ol>
-</li>
-<li><a href="#rpc">RPCs: declared in C++ and Lua, with budgets and rate limits</a>
-<ol>
-<li><a href="#rpc-declare">Declaring an RPC</a></li>
-<li><a href="#rpc-wire">On the wire</a></li>
-<li><a href="#rpc-checks">What the receiver checks</a></li>
-<li><a href="#rpc-limits">Budgets and rate limits</a></li>
-<li><a href="#rpc-sending">Calling</a></li>
-<li><a href="#rpc-limits-list">What is not there, and what is not verified</a></li>
-<li><a href="#rpc-tests">Its tests</a></li>
-</ol>
-</li>
-<li><a href="#tests">Tests</a></li>
-<li><a href="#not-yet">What is not there yet</a></li>
-</ol>
-</div>
 
 <h2 id="overview">What exists and where it lives <span class="badge">PR #197</span></h2>
 <p>The library is the CMake target <code>n2net</code> (alias <code>N2Engine::n2net</code>), a static library defined in <code>engine/CMakeLists.txt</code>. Its headers are under <code>engine/include/engine/network/n2net/</code> and its sources under <code>engine/src/network/n2net/</code>. The <code>engine</code> target excludes that source directory from its glob and links <code>n2net</code> publicly <span class="badge">PR #224</span> (the network world layer runs its <code>Connection</code>s; <a href="#world">below</a>). Apart from <code>UdpTransport</code>, <code>SecureTransport</code> and the join tokens (which use n2security, <a href="#n2security">below</a>) it uses the standard library only: no sockets, no threads, no platform headers, no engine types, no global state, no exceptions across its API (errors are return codes), and it reads no clock (every time is passed in as microseconds). <code>UdpTransport</code> is the one exception: it includes the BSD socket or Winsock headers (<code>ws2_32</code> is linked on Windows), still starts no thread, and reads the steady clock only to age out idle peers. Its whole class is compiled out under Emscripten (<code>N2NET_HAS_UDP</code> is 0), so the library, apart from that class, still builds the same on Windows, Linux x86_64 and arm64, and in the single-threaded web build.</p>
@@ -1685,8 +1556,180 @@ function Gun:OnRpc_Shout(sender, text) ... end        -- runs on the clients
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="math.html"><span>Previous</span>Math &amp; SIMD</a>
+<a class="pager-next" rel="next" href="scripting-lua.html"><span>Next</span>Lua scripting</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Netcode%20(n2net)&amp;body=Page%3A%20netcode.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#overview">What exists and where it lives</a></li>
+<li><a href="#transport">The transport interface</a></li>
+<li><a href="#packet">The packet format</a>
+<ol>
+<li class="outline-sub"><a href="#packet-header">Header (17 bytes)</a></li>
+<li class="outline-sub"><a href="#packet-blocks">Blocks</a></li>
+</ol>
+</li>
+<li><a href="#connection">The connection: acknowledgements and channels</a>
+<ol>
+<li class="outline-sub"><a href="#acks">Packet numbers and acknowledgements</a></li>
+<li class="outline-sub"><a href="#reliable">The reliable-ordered channel</a></li>
+<li class="outline-sub"><a href="#fragmentation">Fragmentation and its limits</a></li>
+<li class="outline-sub"><a href="#unreliable">The unreliable-sequenced channel</a></li>
+<li class="outline-sub"><a href="#stream">Stream transports</a></li>
+<li class="outline-sub"><a href="#failure">Failure, timeouts and statistics</a></li>
+</ol>
+</li>
+<li><a href="#untrusted">Untrusted input and bounded memory</a></li>
+<li><a href="#simulator">The network simulator</a>
+<ol>
+<li class="outline-sub"><a href="#sim-config">What a link can do</a></li>
+<li class="outline-sub"><a href="#sim-determinism">Determinism</a></li>
+<li class="outline-sub"><a href="#sim-usage">Using it in a test</a></li>
+</ol>
+</li>
+<li><a href="#udp">The native UDP transport</a>
+<ol>
+<li class="outline-sub"><a href="#udp-bind">Binding, and the fail-closed rule</a></li>
+<li class="outline-sub"><a href="#udp-peers">Peers, caps and unknown sources</a></li>
+<li class="outline-sub"><a href="#udp-errors">Datagrams, errors and platform notes</a></li>
+<li class="outline-sub"><a href="#udp-limits">Limits</a></li>
+</ol>
+</li>
+<li><a href="#secure">The secure layer: handshake, sealed packets, join tokens</a>
+<ol>
+<li class="outline-sub"><a href="#secure-handshake">The handshake</a></li>
+<li class="outline-sub"><a href="#secure-packets">Sealed packets</a></li>
+<li class="outline-sub"><a href="#secure-admission">Admission: rates, slots and backoff</a></li>
+<li class="outline-sub"><a href="#secure-tokens">Join tokens</a></li>
+<li class="outline-sub"><a href="#secure-crypto">The cryptographic choices</a></li>
+<li class="outline-sub"><a href="#secure-trust">What each side can and cannot trust</a></li>
+<li class="outline-sub"><a href="#secure-threats">The threat model, covered and not</a></li>
+<li class="outline-sub"><a href="#secure-udp">Over UDP, and the fail-closed rule</a></li>
+<li class="outline-sub"><a href="#n2security">n2security: the shared policy library and the crypto build</a></li>
+<li class="outline-sub"><a href="#secure-limits">Limits</a></li>
+</ol>
+</li>
+<li><a href="#n2server">The dedicated server: N2Server</a>
+<ol>
+<li class="outline-sub"><a href="#n2server-flags">Command line</a></li>
+<li class="outline-sub"><a href="#n2server-start">What starts, in order</a></li>
+<li class="outline-sub"><a href="#n2server-ready">The ready line</a></li>
+<li class="outline-sub"><a href="#n2server-tokens">Join tokens: --new-token</a></li>
+<li class="outline-sub"><a href="#n2server-security">Security</a></li>
+<li class="outline-sub"><a href="#n2server-running">While it runs, and stopping it</a></li>
+<li class="outline-sub"><a href="#n2server-deploy">Running it as a service</a></li>
+</ol>
+</li>
+<li><a href="#world">The network world: objects, ids, spawns and the join check</a>
+<ol>
+<li class="outline-sub"><a href="#world-object">NetworkObject and net ids</a></li>
+<li class="outline-sub"><a href="#world-scene">Scene objects: matching by UUID</a></li>
+<li class="outline-sub"><a href="#world-prefabs">Prefabs and the prefab table</a></li>
+<li class="outline-sub"><a href="#world-fingerprint">The join fingerprint</a></li>
+<li class="outline-sub"><a href="#world-wire">The messages</a></li>
+<li class="outline-sub"><a href="#world-session">The join, step by step</a></li>
+<li class="outline-sub"><a href="#world-authority">Authority and limits</a></li>
+<li class="outline-sub"><a href="#world-hosting">Hosting it: NetworkServer, NetworkClient and N2Server</a></li>
+<li class="outline-sub"><a href="#world-limits">What is not replicated, and the limits</a></li>
+</ol>
+</li>
+<li><a href="#replication">Field replication: replicated fields, deltas and NetworkTransform</a>
+<ol>
+<li class="outline-sub"><a href="#replication-declare">Declaring a replicated field</a></li>
+<li class="outline-sub"><a href="#replication-layout">What an object replicates: the layout</a></li>
+<li class="outline-sub"><a href="#replication-codecs">The codecs</a></li>
+<li class="outline-sub"><a href="#replication-wire">State updates on the wire</a></li>
+<li class="outline-sub"><a href="#replication-delta">Delta against the acknowledged baseline</a></li>
+<li class="outline-sub"><a href="#replication-authority">Authority</a></li>
+<li class="outline-sub"><a href="#replication-transform">NetworkTransform</a></li>
+<li class="outline-sub"><a href="#replication-hosting">Hosting it</a></li>
+<li class="outline-sub"><a href="#replication-limits">What is not there, and the limits</a></li>
+<li class="outline-sub"><a href="#replication-tests">Its tests</a></li>
+</ol>
+</li>
+<li><a href="#input">Player input: layout, frames, redundancy and the server's buffer</a>
+<ol>
+<li class="outline-sub"><a href="#input-layout">The input layout</a></li>
+<li class="outline-sub"><a href="#input-wire">Frames and acknowledgements on the wire</a></li>
+<li class="outline-sub"><a href="#input-client">The client: sampling, redundancy and the ring</a></li>
+<li class="outline-sub"><a href="#input-server">The server: the jitter buffer and the missing-input policy</a></li>
+<li class="outline-sub"><a href="#input-authority">Authority: input drives only the objects its client owns</a></li>
+<li class="outline-sub"><a href="#input-tests">Its tests</a></li>
+</ol>
+</li>
+<li><a href="#clock">Clock sync and interpolation of remote objects</a>
+<ol>
+<li class="outline-sub"><a href="#clock-wire">Messages and the wire version</a></li>
+<li class="outline-sub"><a href="#clock-sync">The clock estimate</a></li>
+<li class="outline-sub"><a href="#clock-interp">Snapshot interpolation</a></li>
+<li class="outline-sub"><a href="#clock-client">On the client, and the hook for locally controlled objects</a></li>
+<li class="outline-sub"><a href="#clock-api">C++ and Lua accessors</a></li>
+<li class="outline-sub"><a href="#clock-limits">Bounds, limits and what is not verified</a></li>
+<li class="outline-sub"><a href="#clock-tests">Its tests</a></li>
+</ol>
+</li>
+<li><a href="#prediction">Client prediction, reconciliation and smoothing</a>
+<ol>
+<li class="outline-sub"><a href="#prediction-wire">What changed on the wire</a></li>
+<li class="outline-sub"><a href="#prediction-state">The replicated state of a controller</a></li>
+<li class="outline-sub"><a href="#prediction-riding">Riding a moving platform</a></li>
+<li class="outline-sub"><a href="#prediction-server">The server's step</a></li>
+<li class="outline-sub"><a href="#prediction-client">The client: predict, compare, replay</a></li>
+<li class="outline-sub"><a href="#prediction-smoothing">Smoothing</a></li>
+<li class="outline-sub"><a href="#prediction-tuning">Tuning it live</a></li>
+<li class="outline-sub"><a href="#prediction-dilation">Running ahead: suggested input tick and time dilation</a></li>
+<li class="outline-sub"><a href="#prediction-limits">Limits and what is not verified</a></li>
+<li class="outline-sub"><a href="#prediction-tests">Its tests</a></li>
+</ol>
+</li>
+<li><a href="#rpc">RPCs: declared in C++ and Lua, with budgets and rate limits</a>
+<ol>
+<li class="outline-sub"><a href="#rpc-declare">Declaring an RPC</a></li>
+<li class="outline-sub"><a href="#rpc-wire">On the wire</a></li>
+<li class="outline-sub"><a href="#rpc-checks">What the receiver checks</a></li>
+<li class="outline-sub"><a href="#rpc-limits">Budgets and rate limits</a></li>
+<li class="outline-sub"><a href="#rpc-sending">Calling</a></li>
+<li class="outline-sub"><a href="#rpc-limits-list">What is not there, and what is not verified</a></li>
+<li class="outline-sub"><a href="#rpc-tests">Its tests</a></li>
+</ol>
+</li>
+<li><a href="#lockstep-relay">Lockstep relay, client runtime and the desync flow</a>
+<ol>
+<li class="outline-sub"><a href="#lockstep-relay-server">The relay (LockstepRelay)</a></li>
+<li class="outline-sub"><a href="#lockstep-runtime">The client runtime (LockstepRuntime)</a></li>
+<li class="outline-sub"><a href="#lockstep-desync">The desync flow (design N14: stop, never continue)</a></li>
+</ol>
+</li>
+<li><a href="#rollback">Rollback: world snapshots, parked spawns, events and input prediction</a>
+<ol>
+<li class="outline-sub"><a href="#rollback-snapshot">What a snapshot holds (RollbackWorld::Save / Restore)</a></li>
+<li class="outline-sub"><a href="#plugin-state">Native plugin state</a></li>
+<li class="outline-sub"><a href="#rollback-park">Parked spawns and despawns</a></li>
+<li class="outline-sub"><a href="#rollback-events">Rollback-aware events</a></li>
+<li class="outline-sub"><a href="#rollback-session">The session: input, prediction, misprediction, resimulation</a></li>
+<li class="outline-sub"><a href="#rollback-contract">What the host and the game must do</a></li>
+<li class="outline-sub"><a href="#rollback-runtime">The relay-connected runtime, the mode switch, desync detection, spectators and the fixed loop</a></li>
+<li class="outline-sub"><a href="#rollback-measurement">Measuring real-network latency and snapshot cost: what a measurement needs</a></li>
+</ol>
+</li>
+<li><a href="#editor-network-panel">The editor's Network panel (B11, host side)</a></li>
+<li><a href="#tests">Tests</a></li>
+<li><a href="#lag-compensation">Historical hit queries (B8)</a></li>
+<li><a href="#interest-management">Relevance, priority and snapshot budgets (B9)</a></li>
+<li><a href="#websocket">Browser WebSocket transport (B10)</a></li>
+<li><a href="#leaving-it-out">Leaving it out of a game</a></li>
+<li><a href="#not-yet">What is not there yet</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

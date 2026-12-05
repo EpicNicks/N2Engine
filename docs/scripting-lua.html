@@ -80,33 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Scripting</li><li aria-current="page">Lua scripting</li></ol></nav>
+<!--/gen:trail-->
 <h1>Lua scripting</h1>
+<!--gen:meta-->
+<p class="page-meta">173 min read</p>
+<!--/gen:meta-->
 <p class="lead">N2Engine embeds Lua 5.4 through sol2. One process-wide <code>LuaRuntime</code> owns a single Lua state with the engine bindings; <code>LuaComponent</code> runs a behaviour script on a GameObject. This page covers the runtime, the script shape and lifecycle, serializable fields, the checked handles scripts receive instead of raw engine pointers, subscriptions, and the <code>engine-api.lua</code> annotation file.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#runtime">LuaRuntime</a></li>
-<li><a href="#native-plugins">Native plugins and <code>Buffer</code></a></li>
-<li><a href="#modules">Modules and <code>require</code></a></li>
-<li><a href="#luacomponent">LuaComponent and the script table</a></li>
-<li><a href="#lifecycle">Lifecycle callbacks and their order</a></li>
-<li><a href="#errors">Errors and how they are reported</a></li>
-<li><a href="#fields">Serializable fields</a></li>
-<li><a href="#handles">Checked handles</a></li>
-<li><a href="#ownership">Ownership and garbage collection</a></li>
-<li><a href="#handle-api">Handle-returning APIs and argument rules</a></li>
-<li><a href="#collisions">Collision and Trigger arguments</a></li>
-<li><a href="#subscriptions">Subscriptions and script lifetime</a></li>
-<li><a href="#values">Value types, constants and JSON</a></li>
-<li><a href="#still-raw">What is still raw</a></li>
-<li><a href="#reload">Reloading scripts</a></li>
-<li><a href="#engine-api">The <code>engine-api.lua</code> annotation file</a></li>
-<li><a href="#camera-2d">The camera in 2D games</a></li>
-<li><a href="#examples">Example scripts</a></li>
-<li><a href="#tests">Tests</a></li>
-</ol>
-</div>
 
 <h2 id="runtime">LuaRuntime</h2>
 <p><code>LuaRuntime</code> is a lazily created singleton (<code>LuaRuntime::Instance()</code>). Its constructor opens the standard libraries <code>base</code>, <code>math</code>, <code>string</code>, <code>table</code> and <code>coroutine</code> only, and then restricts <code>base</code> (see <a href="#sandbox">What scripts cannot reach</a>). <code>package</code>, <code>io</code>, <code>os</code>, <code>debug</code> and <code>utf8</code> are not opened. <code>coroutine</code> is open, with <code>resume</code>, <code>wrap</code> and <code>close</code> run under the instruction budget, and <code>self.component:StartCoroutine</code> runs a function on the object's scheduler (see <a href="coroutines.html#lua">Coroutines: Lua</a>).</p>
@@ -1762,8 +1743,135 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="netcode.html"><span>Previous</span>Netcode (n2net)</a>
+<a class="pager-next" rel="next" href="editor-extensions.html"><span>Next</span>Lua editor extensions</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Lua%20scripting&amp;body=Page%3A%20scripting-lua.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#runtime">LuaRuntime</a>
+<ol>
+<li class="outline-sub"><a href="#runtime-initialize">Initialize</a></li>
+<li class="outline-sub"><a href="#sandbox">What scripts cannot reach</a></li>
+<li class="outline-sub"><a href="#lua-execution-policy">Execution policy: the editor host that edits never runs project Lua</a></li>
+<li class="outline-sub"><a href="#lua-limits">Instruction budget and memory cap</a></li>
+<li class="outline-sub"><a href="#lua-determinism">Reproducible Lua: Random.Seed and determinism.luaSeed</a></li>
+<li class="outline-sub"><a href="#random-streams">Independent random streams: Random.NewStream and RandomStream</a></li>
+<li class="outline-sub"><a href="#deterministic-lua">Deterministic Lua math and Ordered.pairs</a></li>
+<li class="outline-sub"><a href="#ordered-pairs">Ordered.pairs</a></li>
+<li class="outline-sub"><a href="#declaration-evaluator">Reading declarations without running the script: DeclarationEvaluator</a></li>
+<li class="outline-sub"><a href="#lua-sandbox-builder">The shared sandbox builder: LuaSandbox and its two profiles</a></li>
+<li class="outline-sub"><a href="#editor-extension-states">Editor extension states: what the editor host makes of the EditorExtension profile</a></li>
+<li class="outline-sub"><a href="#editor-api">The Editor API of an extension: Editor.Scene and Editor.Log</a></li>
+<li class="outline-sub"><a href="#editor-api-inspector">Inspector sections: Editor.Inspector.Register</a></li>
+<li class="outline-sub"><a href="#editor-api-assets">Assets: Editor.Assets</a></li>
+<li class="outline-sub"><a href="#editor-api-hooks">Hooks: OnSceneOpened, OnSceneSaved, OnBeforePlay, OnAssetsChanged</a></li>
+<li class="outline-sub"><a href="#runtime-runfile">RunFile</a></li>
+<li class="outline-sub"><a href="#runtime-lifetime">Lifetime and Destroy</a></li>
+<li class="outline-sub"><a href="#sol-safeties">sol2 safety checks</a></li>
+</ol>
+</li>
+<li><a href="#save-data">Save data and JSON</a></li>
+<li><a href="#native-plugins">Native plugins and Buffer</a>
+<ol>
+<li class="outline-sub"><a href="#native-plugins-lua">From Lua</a></li>
+<li class="outline-sub"><a href="#native-plugins-writing">Writing one</a></li>
+<li class="outline-sub"><a href="#native-components">Components</a></li>
+<li class="outline-sub"><a href="#native-plugins-project">In a project</a></li>
+<li class="outline-sub"><a href="#native-plugins-folders">Where the player looks</a></li>
+<li class="outline-sub"><a href="#native-plugins-packaging">Building and packaging</a></li>
+<li class="outline-sub"><a href="#native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS</a></li>
+<li class="outline-sub"><a href="#native-plugins-static">Linked into a program: names and symbols</a></li>
+<li class="outline-sub"><a href="#native-plugins-loading">Loading</a></li>
+</ol>
+</li>
+<li><a href="#modules">Modules and require</a></li>
+<li><a href="#luacomponent">LuaComponent and the script table</a>
+<ol>
+<li class="outline-sub"><a href="#script-data">Reading field values: GetScriptData</a></li>
+<li class="outline-sub"><a href="#script-access">Calling another script: GetScript</a></li>
+<li class="outline-sub"><a href="#releasescript">ReleaseScript</a></li>
+</ol>
+</li>
+<li><a href="#lifecycle">Lifecycle callbacks and their order</a></li>
+<li><a href="#errors">Errors and how they are reported</a></li>
+<li><a href="#fields">Serializable fields</a>
+<ol>
+<li class="outline-sub"><a href="#fields-defaults">Defaults and the scriptData store</a></li>
+<li class="outline-sub"><a href="#fields-serialization">How a LuaComponent serializes</a></li>
+<li class="outline-sub"><a href="#fields-references">Reference fields</a></li>
+<li class="outline-sub"><a href="#prefabs">Prefab fields and Prefab.Instantiate (protocol 1.25.0)</a></li>
+<li class="outline-sub"><a href="#lua-replicated-fields">Replicated fields</a></li>
+</ol>
+</li>
+<li><a href="#handles">Checked handles</a>
+<ol>
+<li class="outline-sub"><a href="#handle-validity">When a handle is valid</a></li>
+<li class="outline-sub"><a href="#handle-methods">Validity checks and errors</a></li>
+<li class="outline-sub"><a href="#handle-equality">Equality</a></li>
+<li class="outline-sub"><a href="#lifetime-handles">Scene and input handles</a></li>
+<li class="outline-sub"><a href="#forward">How bindings use handles: Forward and BindComponentType</a></li>
+</ol>
+</li>
+<li><a href="#ownership">Ownership and garbage collection</a></li>
+<li><a href="#handle-api">Handle-returning APIs and argument rules</a>
+<ol>
+<li class="outline-sub"><a href="#lua-character-controller">CharacterController</a></li>
+</ol>
+</li>
+<li><a href="#collisions">Collision and Trigger arguments</a></li>
+<li><a href="#subscriptions">Subscriptions and script lifetime</a>
+<ol>
+<li class="outline-sub"><a href="#lifetime-scope">ScriptLifetimeScope</a></li>
+<li class="outline-sub"><a href="#subscription-rules">Rules</a></li>
+</ol>
+</li>
+<li><a href="#values">Value types, constants and JSON</a>
+<ol>
+<li class="outline-sub"><a href="#constants">Immutable constants</a></li>
+<li class="outline-sub"><a href="#layers">Layers</a></li>
+<li class="outline-sub"><a href="#luajson">LuaToJson and ActionMapJsonFromLua</a></li>
+</ol>
+</li>
+<li><a href="#still-raw">What is still raw</a></li>
+<li><a href="#reload">Reloading scripts</a>
+<ol>
+<li class="outline-sub"><a href="#replacing">Replacing a script instance</a></li>
+</ol>
+</li>
+<li><a href="#engine-api">The engine-api.lua annotation file</a>
+<ol>
+<li class="outline-sub"><a href="#engine-api-globals">Globals it documents</a></li>
+<li class="outline-sub"><a href="#screen">The screen tint: Screen (effects stage E2)</a></li>
+<li class="outline-sub"><a href="#graphics">What the renderer can do: Graphics (effects stage E1)</a></li>
+<li class="outline-sub"><a href="#engine-api-gaps">Where the file and the bindings differ</a></li>
+</ol>
+</li>
+<li><a href="#camera-2d">The camera in 2D games</a></li>
+<li><a href="#examples">Example scripts</a>
+<ol>
+<li class="outline-sub"><a href="#example-scene">Scene setup script</a></li>
+<li class="outline-sub"><a href="#example-behaviour">Behaviour script</a></li>
+<li class="outline-sub"><a href="#example-handles">Fields, cached handles and collisions</a></li>
+</ol>
+</li>
+<li><a href="#tests">Tests</a></li>
+<li><a href="#network-queries">Server networking queries</a>
+<ol>
+<li class="outline-sub"><a href="#network-rpcs">Network RPCs</a></li>
+<li class="outline-sub"><a href="#network-clock">Network clock</a></li>
+</ol>
+</li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>
