@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Generates the parts of every docs page that come from one source instead of being copied by hand (issue #524).
 //
-//   node docs/tools/build-docs.mjs          rewrites the generated parts of every docs/*.html
+//   node docs/tools/build-docs.mjs          rewrites the generated parts of every docs/**/*.html
 //   node docs/tools/build-docs.mjs --check  exits 1 when a page is not what the generator makes (and says which)
 //
 // docs/nav.json is the table of contents: sections, each with pages (file and title). Add a page there and run this; no page
@@ -31,6 +31,16 @@ const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace
 /** The link from page `from` to page `to` (both file names relative to docs/): "b.html", or "../b.html" from a folder */
 export function hrefTo(from, to) {
   return posix.relative(posix.dirname(from), to) || posix.basename(to)
+}
+
+/** Every page under docs/, as a "/"-separated name relative to it ("index.html", "editor/manual.html") */
+export function pageFiles(dir = docs, prefix = "") {
+  const found = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) found.push(...pageFiles(join(dir, entry.name), `${prefix}${entry.name}/`))
+    else if (entry.name.endsWith(".html")) found.push(prefix + entry.name)
+  }
+  return found.sort()
 }
 
 export function readNav() {
@@ -103,7 +113,7 @@ export function readMinutes(html) {
 
 function outlineHtml(headings) {
   if (headings.length === 0) return ""
-  const lines = ['<aside class="outline" aria-label="On this page">', '<p class="outline-title">On this page</p>', "<ol>"]
+  const lines = ['<aside class="outline" aria-label="On this page">', '<details class="outline-details" open>', '<summary class="outline-title">On this page</summary>', "<ol>"]
   let open = false // inside an h2's nested list
   headings.forEach((h, i) => {
     const link = `<a href="#${h.id}">${h.text}</a>`
@@ -123,7 +133,7 @@ function outlineHtml(headings) {
     lines.push(`<li>${link}</li>`)
   })
   if (open) lines.push("</ol>", "</li>")
-  lines.push("</ol>", "</aside>")
+  lines.push("</ol>", "</details>", "</aside>")
   return lines.join("\n")
 }
 
@@ -183,7 +193,7 @@ export function generatePage(html, nav, file) {
 function main() {
   const check = process.argv.includes("--check")
   const nav = readNav()
-  const files = readdirSync(docs).filter((f) => f.endsWith(".html"))
+  const files = pageFiles()
   const listed = new Set(nav.sections.flatMap((s) => s.pages.map((p) => p.file)))
   const problems = []
   for (const file of listed) if (!files.includes(file) && !readableFile(file)) problems.push(`nav.json lists ${file}, which does not exist`)
