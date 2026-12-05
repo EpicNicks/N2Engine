@@ -2,7 +2,11 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
-## Current state (2026-12-04; read first)
+## Current state (2026-12-05; read first)
+
+Issue #107 (frontend; the host's build files) is in a pull request: branch `remote-build-files-107`, protocol **1.41.0**: `BuildFiles` 0x5C lists what is under the project's `.n2/out` (id = path under it, kind package/archive/file/link, size, modifiedMs, current) and `BuildDelete` 0x5D deletes by those ids (the host re-lists and deletes by the paths it found; refused while a build runs; owner's alone with `--build-owner`, else admin). Both answer the `Build` response; capability `buildFiles`. Frontend #107 follows once this merges, then #106 (reaching the game) and #105 (Build and Run).
+
+## State of 2026-12-04
 
 Issue #102 (frontend; the output of a remote build) is in a pull request stacked on #103's: branch `remote-build-download-102`, protocol **1.40.0**: `BuildStart` takes `archive` (`zip` or `7z`), `BuildArtifact` 0x5B reads the last build's archive in chunks (response `BuildArtifact` 0x2C: a `BuildArtifactInfo` then the bytes), Hello capability `buildArtifacts`. Only the path n2build reported, a regular file inside the project's `.n2/out`. Left out with reasons: Build and Run on the host (no display for the person) and web port forwarding. **Next free protocol minor: 1.41.0.**
 

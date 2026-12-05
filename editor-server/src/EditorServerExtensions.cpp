@@ -186,6 +186,8 @@ namespace N2Engine::Editor
             {CommandType::BuildCancel, false},
             {CommandType::GetBuildState, false},
             {CommandType::BuildArtifact, false},
+            {CommandType::BuildFiles, false},
+            {CommandType::BuildDelete, false},
         };
     }
 

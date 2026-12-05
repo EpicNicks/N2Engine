@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstdlib>
 #include <format>
 #include <fstream>
@@ -1080,6 +1081,193 @@ namespace N2Engine::Editor
         chunk.data.resize(static_cast<std::size_t>(wanted));
         in.read(reinterpret_cast<char *>(chunk.data.data()), static_cast<std::streamsize>(wanted));
         chunk.data.resize(static_cast<std::size_t>(std::max<std::streamsize>(in.gcount(), 0)));
+        return {};
+    }
+
+    namespace
+    {
+        /// The sum of the sizes of the files in a folder, symbolic links not followed, giving up (a partial sum) after a
+        /// bound of entries so a huge tree cannot hold the host's session thread
+        uint64_t FolderSize(const std::filesystem::path &folder)
+        {
+            namespace fs = std::filesystem;
+            constexpr std::size_t MaxVisited = 200000;
+            std::error_code error;
+            uint64_t total = 0;
+            std::size_t visited = 0;
+            fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, error);
+            const fs::recursive_directory_iterator end;
+            for (; !error && it != end && visited < MaxVisited; it.increment(error), ++visited)
+            {
+                std::error_code entryError;
+                const fs::file_status status = it->symlink_status(entryError);
+                if (!entryError && fs::is_regular_file(status))
+                {
+                    const uintmax_t size = it->file_size(entryError);
+                    if (!entryError)
+                    {
+                        total += size;
+                    }
+                }
+            }
+            return total;
+        }
+
+        BuildFileEntry DescribeBuildFile(const std::filesystem::directory_entry &entry, const std::string &group)
+        {
+            namespace fs = std::filesystem;
+            BuildFileEntry file;
+            file.path = entry.path();
+            file.name = entry.path().filename().string();
+            file.group = group;
+            file.id = group.empty() ? file.name : group + "/" + file.name;
+            std::error_code error;
+            const fs::file_status status = entry.symlink_status(error);
+            if (fs::is_symlink(status))
+            {
+                file.kind = "link";
+            }
+            else if (fs::is_directory(status))
+            {
+                file.kind = "package";
+                file.size = FolderSize(entry.path());
+            }
+            else
+            {
+                std::string extension = entry.path().extension().string();
+                std::ranges::transform(extension, extension.begin(),
+                                       [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                file.kind = (extension == ".zip" || extension == ".7z") ? "archive" : "file";
+                const uintmax_t size = entry.file_size(error);
+                file.size = error ? 0 : size;
+            }
+            std::error_code timeError;
+            const fs::file_time_type written = fs::last_write_time(entry.path(), timeError);
+            if (!timeError)
+            {
+                // file_time_type's clock has no portable conversion to the system clock before C++20's clock_cast everywhere
+                const auto asSystem = std::chrono::time_point_cast<std::chrono::milliseconds>(
+                    written - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+                file.modifiedMs = asSystem.time_since_epoch().count();
+            }
+            return file;
+        }
+    } // namespace
+
+    std::string HostBuildRunner::ListFiles(std::vector<BuildFileEntry> &files) const
+    {
+        namespace fs = std::filesystem;
+        files.clear();
+        std::string current;
+        {
+            const std::lock_guard lock(_mutex);
+            current = _archive;
+        }
+        std::error_code error;
+        const fs::path outRoot = fs::weakly_canonical(_config.projectRoot / ".n2" / "out", error);
+        if (error || !fs::is_directory(outRoot, error))
+        {
+            return {}; // nothing built yet
+        }
+        error.clear();
+        const fs::path currentCanonical = current.empty() ? fs::path{} : fs::weakly_canonical(fs::path(current), error);
+        error.clear();
+        const auto add = [&](const fs::directory_entry &entry, const std::string &group)
+        {
+            if (files.size() >= MaxListedFiles)
+            {
+                return;
+            }
+            BuildFileEntry file = DescribeBuildFile(entry, group);
+            if (!currentCanonical.empty() && file.kind == "archive")
+            {
+                std::error_code same;
+                file.current = fs::weakly_canonical(file.path, same) == currentCanonical && !same;
+            }
+            files.push_back(std::move(file));
+        };
+        for (const fs::directory_entry &top :
+             fs::directory_iterator(outRoot, fs::directory_options::skip_permission_denied, error))
+        {
+            std::error_code topError;
+            if (fs::is_directory(top.symlink_status(topError)))
+            {
+                const std::string group = top.path().filename().string();
+                std::error_code innerError;
+                for (const fs::directory_entry &inner :
+                     fs::directory_iterator(top.path(), fs::directory_options::skip_permission_denied, innerError))
+                {
+                    add(inner, group);
+                }
+            }
+            else
+            {
+                add(top, "");
+            }
+        }
+        if (error)
+        {
+            return "The project's output folder could not be read";
+        }
+        std::ranges::sort(files, [](const BuildFileEntry &a, const BuildFileEntry &b)
+                          { return a.modifiedMs != b.modifiedMs ? a.modifiedMs > b.modifiedMs : a.id < b.id; });
+        return {};
+    }
+
+    std::string HostBuildRunner::DeleteFiles(const std::vector<std::string> &ids, std::vector<std::string> &deleted,
+                                             std::vector<std::pair<std::string, std::string>> &failed)
+    {
+        namespace fs = std::filesystem;
+        deleted.clear();
+        failed.clear();
+        {
+            const std::lock_guard lock(_mutex);
+            if (_status == "running")
+            {
+                return "A build is running: nothing is deleted while one runs";
+            }
+        }
+        if (ids.size() > MaxDeleteIds)
+        {
+            return std::format("At most {} files are deleted in one request", MaxDeleteIds);
+        }
+        std::vector<BuildFileEntry> listed;
+        if (std::string error = ListFiles(listed); !error.empty())
+        {
+            return error;
+        }
+        for (const std::string &id : ids)
+        {
+            if (std::ranges::find(deleted, id) != deleted.end())
+            {
+                continue; // named twice
+            }
+            const auto found = std::ranges::find_if(listed, [&](const BuildFileEntry &f) { return f.id == id; });
+            if (found == listed.end())
+            {
+                failed.emplace_back(id, "Not a build file (it may be gone already)");
+                continue;
+            }
+            std::error_code error;
+            // The path is the one the listing found: a folder goes with its contents (links inside are removed, not
+            // followed), a link or a file goes alone
+            if (found->kind == "package")
+            {
+                fs::remove_all(found->path, error);
+            }
+            else
+            {
+                fs::remove(found->path, error);
+            }
+            if (error)
+            {
+                failed.emplace_back(id, "The system would not remove it: " + error.message());
+            }
+            else
+            {
+                deleted.push_back(id);
+            }
+        }
         return {};
     }
 

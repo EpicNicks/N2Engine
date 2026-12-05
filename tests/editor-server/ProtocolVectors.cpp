@@ -321,6 +321,7 @@ namespace ProtocolVectors
                 const auto cmd = BuildArtifactCmd::Deserialize(r);
                 return json{{"buildId", cmd.buildId}, {"offset", cmd.offset}, {"maxBytes", cmd.maxBytes}};
             }},
+            {"BuildDelete", [](BufferReader &r) { return json{{"ids", BuildDeleteCmd::Deserialize(r).ids}}; }},
             {"GetBuildState", [](BufferReader &r) { return json{{"afterSeq", GetBuildStateCmd::Deserialize(r).afterSeq}}; }},
             {"SetBuildTargets", [](BufferReader &r)
             {
