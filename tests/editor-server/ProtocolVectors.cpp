@@ -314,7 +314,7 @@ namespace ProtocolVectors
             {"BuildStart", [](BufferReader &r)
             {
                 const auto cmd = BuildStartCmd::Deserialize(r);
-                return json{{"target", cmd.target}, {"config", cmd.config}, {"archive", cmd.archive}};
+                return json{{"target", cmd.target}, {"config", cmd.config}, {"archive", cmd.archive}, {"serve", cmd.serve}};
             }},
             {"BuildArtifact", [](BufferReader &r)
             {

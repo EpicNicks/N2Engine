@@ -2617,6 +2617,11 @@ namespace N2Engine::Editor
 
     void EditorServer::EndSessionState()
     {
+        // A served game never outlives the session that started it (since 1.42.0); a build that is only compiling goes on
+        if (_build)
+        {
+            _build->CancelServing();
+        }
         const std::lock_guard lock(_identityMutex);
         _identity = ConnectionIdentity{};
         _closeConnection.store(false);
@@ -3131,7 +3136,7 @@ namespace N2Engine::Editor
     {
         return {"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
-                "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts","buildFiles"};
+                "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts","buildFiles","buildServe"};
     }
 
     bool EditorServer::EnableEditorExtensions(std::filesystem::path projectRoot)
@@ -13392,7 +13397,7 @@ namespace N2Engine::Editor
             }
             case CommandType::BuildStart:
             {
-                const std::string error = _build->Start({start.target, start.config, start.archive});
+                const std::string error = _build->Start({start.target, start.config, start.archive, start.serve});
                 info["ok"] = error.empty();
                 if (!error.empty())
                 {
@@ -13400,9 +13405,9 @@ namespace N2Engine::Editor
                 }
                 else
                 {
-                    ServerLog::Info(std::format("build started: target={} config={} archive={}", SanitizeForLog(start.target),
+                    ServerLog::Info(std::format("build started: target={} config={} archive={} serve={}", SanitizeForLog(start.target),
                                                 start.config.empty() ? "default" : SanitizeForLog(start.config),
-                                                start.archive.empty() ? "none" : start.archive));
+                                                start.archive.empty() ? "none" : start.archive, start.serve));
                 }
                 info["state"] = _build->State(NoLines);
                 break;

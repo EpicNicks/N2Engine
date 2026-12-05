@@ -503,7 +503,8 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_38_0AndHasTheBuildCommands)
     EXPECT_EQ(spec.at("responses").at("Build").get<std::string>(), "0x2B");
     // A client names a target and a configuration and nothing else: no path, no program, no folder
     const spec_json &start = spec.at("commands").at("BuildStart").at("request");
-    EXPECT_EQ(start.size(), 3u) << "target, config and (since 1.40.0) the archive format";
+    EXPECT_EQ(start.size(), 4u) << "target, config, (since 1.40.0) the archive format and (since 1.42.0) serve";
+    EXPECT_TRUE(start.contains("serve"));
     EXPECT_TRUE(start.contains("target"));
     EXPECT_TRUE(start.contains("config"));
     EXPECT_TRUE(start.contains("archive"));
@@ -559,6 +560,22 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_41_0AndHasBuildFilesAndBuildDelete)
     EXPECT_EQ(spec.at("commands").at("BuildFiles").at("response").at("type").get<std::string>(), "Build");
     EXPECT_EQ(spec.at("commands").at("BuildDelete").at("response").at("type").get<std::string>(), "Build");
     EXPECT_EQ(spec.at("jsonTypes").at("BuildInfo").at("files?").get<std::string>(), "BuildFile[]");
+}
+
+TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_42_0AndBuildStartCanServe)
+{
+    const auto version = ParseProtocolVersion(ProtocolVersion);
+    ASSERT_TRUE(version.has_value());
+    EXPECT_TRUE(version->majorVersion > 1 || (version->majorVersion == 1 && version->minorVersion >= 42)) << ProtocolVersion;
+
+    const spec_json spec = LoadSpec();
+    EXPECT_EQ(spec.at("commands").at("BuildStart").at("request").at("serve").get<std::string>(), "bool");
+    // A served build reports a port the host read itself, and only while it serves: both are optional
+    const spec_json &state = spec.at("jsonTypes").at("BuildState");
+    EXPECT_EQ(state.at("serving?").get<std::string>(), "bool");
+    EXPECT_EQ(state.at("servePort?").get<std::string>(), "number");
+    const auto capabilities = EditorServer::Capabilities();
+    EXPECT_NE(std::ranges::find(capabilities, "buildServe"), capabilities.end());
 }
 
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
