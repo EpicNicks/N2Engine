@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<div>
+<h2>Start</h2>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</div>
+<div>
+<h2>Core</h2>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+</ul>
+</div>
+<div>
+<h2>Systems</h2>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</div>
+<div>
+<h2>Scripting</h2>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</div>
+<div>
+<h2>Editor</h2>
+<ul>
+<li><a href="editor-manual.html">Editor manual</a></li>
+<li><a href="editor-get-started.html">Get started</a></li>
+<li><a href="editor-window.html">The editor window</a></li>
+<li><a href="editor-projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor-inspector.html">Inspector and components</a></li>
+<li><a href="editor-scripting.html">Scripting in the editor</a></li>
+<li><a href="editor-play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor-remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor-building.html">Building and packaging</a></li>
+<li><a href="editor-remote-builds.html">Remote builds</a></li>
+<li><a href="editor-agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor-settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor-troubleshooting.html" aria-current="page">Troubleshooting</a></li>
+<li><a href="editor-glossary.html">Glossary</a></li>
+</ul>
+</div>
+<div>
+<h2>Tooling</h2>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</div>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<h1>Troubleshooting</h1>
+<p class="lead">Messages and situations you may meet, with the usual cause and what to do. Most refusals come from the host, which is the authority; the editor shows the host's own words.</p>
+
+<div class="toc">
+<p class="toc-title">On this page</p>
+<ol>
+<li><a href="#start">Starting</a></li>
+<li><a href="#connecting">Connecting to a remote host</a></li>
+<li><a href="#disabled">Something is greyed out</a></li>
+<li><a href="#build">Building</a></li>
+<li><a href="#agents">AI agents</a></li>
+<li><a href="#unverified">What has not been verified</a></li>
+</ol>
+</div>
+<h2 id="start">Starting</h2>
+<table>
+<thead><tr><th>You see</th><th>Cause and what to do</th></tr></thead>
+<tbody>
+<tr><td>The welcome screen asks to locate <code>N2EditorHost</code></td><td>No path is configured. <strong>Locate N2EditorHost...</strong>, or set <code>N2ENGINE_HOST</code> and restart the editor.</td></tr>
+<tr><td>Opening fails with the host's last output lines</td><td>The host did not say it was ready in time (30 seconds by default) or exited. Read the lines; raise the timeout in Preferences if the machine is slow.</td></tr>
+<tr><td>Create New Project is disabled</td><td>The host is older than the engine change that added <code>--create</code>.</td></tr>
+<tr><td>A folder is "not a project"</td><td>It has no <code>project.n2proj</code>. The editor offers to make it one.</td></tr>
+</tbody>
+</table>
+
+<h2 id="connecting">Connecting to a remote host</h2>
+<table>
+<thead><tr><th>You see</th><th>Cause and what to do</th></tr></thead>
+<tbody>
+<tr><td>It hangs, then fails, on an SSH connect</td><td>ssh runs with <code>BatchMode</code> and cannot ask for a passphrase or accept a host key. Load the key into an agent and connect once in a terminal with the same ssh to fill <code>known_hosts</code>.</td></tr>
+<tr><td><code>The SSH tunnel ended</code></td><td>The tunnel died. See the console for ssh's last output; Disconnect and connect again.</td></tr>
+<tr><td>The host is busy (shows the role that holds it)</td><td>One session at a time. The editor retries (1, 2, 4, 8, then 15 seconds), then offers Retry. A higher role can take a session over.</td></tr>
+<tr><td><code>The host closed the connection</code></td><td>Often another client took the session over. <strong>Reconnect</strong>.</td></tr>
+<tr><td>The fingerprint does not match the pin</td><td>The host presents another certificate. If that is expected, <strong>Forget pin</strong>, connect and confirm the new fingerprint by a trusted channel.</td></tr>
+<tr><td>Plaintext is refused</td><td>Turning TLS off is allowed only for loopback addresses.</td></tr>
+</tbody>
+</table>
+
+<h2 id="disabled">Something is greyed out</h2>
+<p>A disabled control has its reason as its tooltip. The common ones:</p>
+<ul>
+<li><strong>Read-only</strong> badge: the host has <code>--read-only</code> or you are a viewer. Nothing changes the project.</li>
+<li>A game is playing: the Inspector, hierarchy, script editor and undo are read-only until it ends.</li>
+<li><strong>forbidden</strong> in the error banner: your role is too low for that command. See <a href="editor-remote-hosts.html#roles">Users and roles</a>.</li>
+<li>A feature that needs a newer host (the badge on its page names the protocol version) is shown off with the reason.</li>
+<li><strong>Play</strong> is off on a remote host.</li>
+</ul>
+
+<h2 id="build">Building</h2>
+<table>
+<thead><tr><th>You see</th><th>Cause and what to do</th></tr></thead>
+<tbody>
+<tr><td>The panel says how to set <code>n2build</code></td><td>It was not found. Set <code>n2buildPath</code> in <code>settings.json</code> or <code>N2BUILD_PATH</code>.</td></tr>
+<tr><td>A target says it needs something</td><td>Read <strong>Doctor</strong>: it lists what is missing and the fix.</td></tr>
+<tr><td>Nothing is built, with an error about plugins</td><td>The project lists native plugins and the question was refused or closed. Change the answer; see <a href="editor-scripting.html#native-plugins">Native plugins</a>.</td></tr>
+<tr><td>No Build button on a remote host</td><td>The host lacks the <code>remoteBuild</code> capability, or its gate is closed. The panel shows the host's reason (usually <code>--allow-builds</code> is missing, or you are not an admin).</td></tr>
+<tr><td><code>forbidden</code> on a remote build</td><td>The host has a <code>--build-owner</code> and you are not that user.</td></tr>
+<tr><td>An agent's build is refused</td><td>You denied it, or chose <strong>Deny and stop agent builds</strong>. Press <strong>Restore</strong> in Build Settings.</td></tr>
+</tbody>
+</table>
+
+<h2 id="agents">AI agents</h2>
+<ul>
+<li>The AI agent switch is disabled: its tooltip says why (for example no project is open, or the connection is not suited).</li>
+<li>The agent is told <code>busy</code>: only one agent is served at a time.</li>
+<li>An agent that is refused <code>admin_refused</code> used an admin token. Make a dedicated editor or viewer token for it.</li>
+</ul>
+
+<h2 id="unverified">What has not been verified</h2>
+<p>This editor is developed against stand-in hosts and in simulated windows. These areas have not been checked by hand in a real window against a real host, and may show problems the tests could not: the layout of every panel; the viewport's gizmos and drags; the Assets panel; play mode, fullscreen and mouse capture; the Profiler; remote connections over a real SSH server or a real cloud host; editor extensions and the trust dialogs; building from the editor with the real <code>n2build</code>; the AI agent's approval dialogs in a real Claude Code or Claude Desktop. If something here does not behave as this manual says, the manual may be what is wrong.</p>
+
+<div class="page-footer">
+<span>Describes the editor in the frontend repository as of its 1.41.0 release (engine master through PR #526).</span>
+<a href="editor-manual.html">Back to the editor manual</a>
+</div>
+
+</div>
+</main>
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projects and scenes · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<div>
+<h2>Start</h2>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</div>
+<div>
+<h2>Core</h2>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+</ul>
+</div>
+<div>
+<h2>Systems</h2>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</div>
+<div>
+<h2>Scripting</h2>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</div>
+<div>
+<h2>Editor</h2>
+<ul>
+<li><a href="editor-manual.html">Editor manual</a></li>
+<li><a href="editor-get-started.html">Get started</a></li>
+<li><a href="editor-window.html">The editor window</a></li>
+<li><a href="editor-projects-scenes.html" aria-current="page">Projects and scenes</a></li>
+<li><a href="editor-inspector.html">Inspector and components</a></li>
+<li><a href="editor-scripting.html">Scripting in the editor</a></li>
+<li><a href="editor-play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor-remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor-building.html">Building and packaging</a></li>
+<li><a href="editor-remote-builds.html">Remote builds</a></li>
+<li><a href="editor-agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor-settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor-troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor-glossary.html">Glossary</a></li>
+</ul>
+</div>
+<div>
+<h2>Tooling</h2>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</div>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<h1>Projects and scenes</h1>
+<p class="lead">Scenes, the hierarchy, prefabs, undo and redo, autosave, and the Assets panel. Everything here is a request to the host, which owns the files: the editor never writes a scene or an asset itself.</p>
+
+<div class="toc">
+<p class="toc-title">On this page</p>
+<ol>
+<li><a href="#scenes">Scenes</a></li>
+<li><a href="#hierarchy">The hierarchy</a></li>
+<li><a href="#prefabs">Prefabs</a></li>
+<li><a href="#undo">Undo, redo and the history</a></li>
+<li><a href="#autosave">Autosave recovery</a></li>
+<li><a href="#assets">The Assets panel</a></li>
+</ol>
+</div>
+<h2 id="scenes">Scenes</h2>
+<p>The toolbar has <strong>New scene</strong>, <strong>Open scene</strong> (a menu of the project's scene files), <strong>Save scene</strong> (Ctrl+S) and <strong>Save as...</strong>. Paths are <code>res://</code> paths; a name typed without <code>res://</code> or <code>.scene</code> gets them. A scene with unsaved changes is marked with an asterisk. Closing the project or disconnecting with unsaved changes asks first.</p>
+
+<h2 id="hierarchy">The hierarchy</h2>
+<ul>
+<li><strong>Select</strong>: click; Ctrl+click toggles; Shift+click selects the rows between the anchor and the click. The last one clicked is the primary selection, the one the inspector shows. The arrow keys move the selection (Shift extends it); Right and Left open and close an object.</li>
+<li><strong>Rename</strong>: F2, double-click the name, or <strong>Rename</strong> in the context menu. Enter sets it; Escape cancels.</li>
+<li><strong>Active</strong>: the checkbox before each name sets the object's own flag. An object that is inactive because an ancestor is, is greyed.</li>
+<li><strong>Create</strong>: <strong>+ Add</strong> and the context menu create a root object; <strong>Create ... Child</strong> on an object makes a child. The presets are Empty, Cube, Sphere, Quad and the Directional, Point and Spot lights.</li>
+<li><strong>Duplicate</strong> (Ctrl+D) copies each selected object with what is under it. <strong>Delete</strong> (Del) destroys them, asking first when that is more than one object. Several objects deleted, duplicated or moved together are one undo step.</li>
+<li><strong>Copy, Cut, Paste</strong> (Ctrl+C, Ctrl+X, Ctrl+V): the objects go on the system clipboard as text and are pasted right after the selected object. The same keys work in the viewport.</li>
+<li><strong>Drag and drop</strong>: drop on the upper or lower quarter of a row to put the object before or after it, in the middle to make it a child, or on empty space to make it the last root. A line or box shows where it will land. Dropping on an object itself or anything under it is refused. A move keeps the object where it is in the world.</li>
+<li><strong>Search</strong> (Ctrl+F in the list): words match names by part, ignoring case. <code>t:Type</code> matches a component type, <code>tag:x</code> a tag, <code>layer:N</code> the layer exactly. Every word has to hold. Escape clears the box.</li>
+</ul>
+
+<h2 id="prefabs">Prefabs</h2>
+<p>A prefab instance is a copy that stays linked to its prefab file: its row has a ⧉ badge. The context menu has <strong>Create Prefab...</strong>, and on an instance <strong>Select Prefab Asset</strong>, <strong>Apply to Prefab...</strong> and <strong>Unpack Prefab</strong>. Drag a prefab from the Assets panel onto a row (middle: child; edges: before or after) or onto empty space to add one. These need a host that lists the prefab capability (<span class="badge">1.19.0</span>); the prefab overrides panel and per-level apply need <span class="badge">1.33.0</span> and <span class="badge">1.34.0</span>. A host without them shows the commands disabled.</p>
+
+<h2 id="undo">Undo, redo and the history</h2>
+<p>The undo history is the host's, not the editor's: it records every change to the scene, so an undo is the same whoever made the change (you, an editor extension or an AI agent).</p>
+<ul>
+<li><strong>Edit</strong> in the toolbar has "Undo &lt;step&gt;" and "Redo &lt;step&gt;" named by the host ("Undo Create Cube"), disabled when there is nothing to do. <strong>Ctrl+Z</strong> undoes; <strong>Ctrl+Shift+Z</strong> or <strong>Ctrl+Y</strong> redoes. In a text field the field keeps its own undo.</li>
+<li>Before the host is asked, the editor first settles what it was holding back: the inspector's pending edit (it waits 250 ms for more), a slider drag, a delete or move in progress.</li>
+<li>A gesture is one step: a slider drag in the inspector, a gizmo drag, a delete of several objects.</li>
+<li>The <strong>History</strong> panel (a tab beside the console) lists the steps oldest first under an "Initial state" row: done steps normal, undone ones dimmed, and the state the scene is in marked. Clicking a row jumps there.</li>
+<li>Steps an AI agent made start with <code>AI:</code>.</li>
+</ul>
+<p>Project settings are not in the undo history. After an Apply, <strong>Restore previous values</strong> puts the old ones back.</p>
+
+<h2 id="autosave">Autosave recovery</h2>
+<p>While the scene has unsaved changes, the host writes it to <code>.n2/autosave/</code>. When a scene is opened and the host has an autosave for it that a crash left behind (the scene itself has no unsaved changes), a dialog says which scene, when it was written and how large, with <strong>Restore</strong> (one undoable step, so declining afterwards is one undo), <strong>Discard</strong> and <strong>Decide later</strong>. Until you decide or save, the host keeps the old file and writes no new autosave of that scene. It is asked once for each scene on each connection.</p>
+
+<h2 id="assets">The Assets panel</h2>
+<ul>
+<li><strong>The list</strong>: the whole assets folder as a tree (folders first), with each asset's type, short UUID and size. A model opens to show its parts. The search box matches a path or a UUID; a type filter narrows it. Only files the host indexes (those with a registered loader) are assets.</li>
+<li><strong>Detail and import settings</strong>: selecting a file shows its size, modification time and import settings. A Texture, Model or Font gets a form; any other asset shows the JSON. <strong>Apply</strong> sends the settings; the host saves them with the asset and reloads it, so its next use is imported with the new settings. A value the engine would ignore is shown at its field and keeps Apply off.</li>
+<li><strong>Drag to a field</strong>: dragging an asset onto an asset slot of the inspector sets it when its type matches; otherwise the slot says "X is a Texture; Font expects Font".</li>
+<li><strong>Making things</strong>: <strong>+ Folder</strong> and <strong>+ Script</strong>, and a folder's context menu (New Folder, New Script, New Scene). Names are checked as the host checks them (no <code>/ \ : * ? " &lt; &gt; |</code>, no trailing dot, no Windows device names).</li>
+<li><strong>Moving</strong>: drag files or folders onto a folder row, onto a file (its folder) or onto the empty list (the root). Ctrl+click and Shift+click select several. The host updates what refers to them.</li>
+<li><strong>The text editor</strong>: double-click a <code>.lua</code>, <code>.json</code> or <code>.txt</code> file to open it in a tab of the bottom panel (<a href="editor-scripting.html#script-editor">Script editor</a>). Ctrl+S writes it.</li>
+</ul>
+<p>Not offered yet: duplicating and deleting assets, and renaming them (a move can do it; there is no button). Previews exist for textures and audio, not for models, materials or fonts.</p>
+<div class="callout open-question">
+<p class="callout-title">Not verified</p>
+<p>The Assets panel's layout and drags have not been checked in a real window against a live host. The logic and the requests are tested.</p>
+</div>
+
+<div class="page-footer">
+<span>Describes the editor in the frontend repository as of its 1.41.0 release (engine master through PR #526).</span>
+<a href="editor-manual.html">Back to the editor manual</a>
+</div>
+
+</div>
+</main>
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

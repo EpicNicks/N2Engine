@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remote builds · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<div>
+<h2>Start</h2>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</div>
+<div>
+<h2>Core</h2>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+</ul>
+</div>
+<div>
+<h2>Systems</h2>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</div>
+<div>
+<h2>Scripting</h2>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</div>
+<div>
+<h2>Editor</h2>
+<ul>
+<li><a href="editor-manual.html">Editor manual</a></li>
+<li><a href="editor-get-started.html">Get started</a></li>
+<li><a href="editor-window.html">The editor window</a></li>
+<li><a href="editor-projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor-inspector.html">Inspector and components</a></li>
+<li><a href="editor-scripting.html">Scripting in the editor</a></li>
+<li><a href="editor-play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor-remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor-building.html">Building and packaging</a></li>
+<li><a href="editor-remote-builds.html" aria-current="page">Remote builds</a></li>
+<li><a href="editor-agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor-settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor-troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor-glossary.html">Glossary</a></li>
+</ul>
+</div>
+<div>
+<h2>Tooling</h2>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</div>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<h1>Remote builds</h1>
+<p class="lead">Building the project on the remote host's own machine, getting the archive back, managing the host's build files, who may start a build, and (planned) reaching the built game. For connecting to a host see <a href="editor-remote-hosts.html">Remote hosts</a>.</p>
+
+<div class="toc">
+<p class="toc-title">On this page</p>
+<ol>
+<li><a href="#requirements">What a host needs</a></li>
+<li><a href="#download">Archives and download</a></li>
+<li><a href="#build-files">Build files on the host</a></li>
+<li><a href="#owner">Who may build</a></li>
+<li><a href="#planned">Reaching the built game planned</a></li>
+</ol>
+</div>
+<h2 id="requirements">What a host needs</h2>
+<p>A remote host builds only when whoever started it gave it <code>--allow-builds</code> and your token is an admin's (<span class="badge">1.38.0</span>, the <code>remoteBuild</code> capability). When it cannot, the panel shows the host's own reason (not allowed, read-only, no project, no Node or <code>n2build</code>) in place of the Build button. A host without the capability shows the targets and settings but no Build button: builds then run only on the machine that has the project.</p>
+<ul>
+<li>The host runs <code>n2build</code> on its own machine, for the project it opened. The target list and Doctor come from the host's machine.</li>
+<li><strong>Build</strong> and <strong>Cancel</strong> work as locally; the configuration is <code>debug</code>, <code>release</code> or the project's own.</li>
+<li><strong>Not offered</strong>: Build and Run (the game would open on the host's machine), opening the output folder (the output is a path on the host, shown in the log), and reaching the web target.</li>
+<li>The build belongs to the host, not to your connection: it goes on when the editor disconnects. Listing the targets again (a reconnect, a restarted editor) takes up a build the host is still running, reading its log from the start.</li>
+<li>The host keeps the last 4000 log lines of the last build and says in the log when it dropped some.</li>
+<li>Native plugins are the host's decision (its own <code>--allow-plugins</code>); the editor's plugin question is only for builds on this machine.</li>
+</ul>
+
+<h2 id="download">Archives and download</h2>
+<p>With a host at <span class="badge">1.40.0</span> (<code>buildArtifacts</code>), the <strong>Archive</strong> list (<code>.zip</code> or <code>.7z</code>) is offered. After a build that made one, <strong>Download archive</strong> asks where to save it in a native dialog, then reads it from the host in chunks. The bytes go to <code>&lt;file&gt;.part</code> and are renamed over the file when whole, so a failure or a closed dialog leaves nothing under the chosen name. The host serves only the file <code>n2build</code> reported, inside the project's <code>.n2/out</code>, and only the newest build's, so an older archive cannot be downloaded.</p>
+
+<h2 id="build-files">Build files on the host</h2>
+<p>With a host at <span class="badge">1.41.0</span> (<code>buildFiles</code>), the panel lists what the host's builds left under the project's <code>.n2/out</code>: kind, size, age and which archive is the latest. You can delete an entry, or all but the newest, after a confirmation.</p>
+<ul>
+<li>The host does the deleting: it matches the ids against a fresh listing and never takes a path.</li>
+<li>It refuses while a build runs.</li>
+<li>It allows only its <strong>build owner</strong> (<code>--build-owner</code>), or an admin when it has none.</li>
+<li>An AI agent can neither list nor delete.</li>
+</ul>
+
+<h2 id="owner">Who may build</h2>
+<p>The <strong>owner</strong> is the person at this editor, the one who started the SSH session. The host has no owner identity and serves one session at a time, so the owner's say lives in the editor:</p>
+<ul>
+<li>Your own <strong>Build</strong> needs no question.</li>
+<li>An AI agent's request is covered on <a href="editor-agents-mcp.html#owner-policy">AI agents and the MCP tools</a>.</li>
+<li>Another client with an admin token that talks to the host directly, not through your editor, is not asked by the editor. What binds it is the host's <code>--build-owner USER</code> (<span class="badge">1.39.0</span>; needs <code>--allow-builds</code> and <code>--tokens-file</code>): only that token user may run the build commands, and every other user, an admin included, is refused with <code>forbidden</code>. Whoever starts the host decides who the owner is. Your session sees the owner in the build information.</li>
+</ul>
+
+<h2 id="planned">Reaching the built game <span class="badge">planned</span></h2>
+<div class="callout warning">
+<p class="callout-title">Planned, not built</p>
+<p>Nothing on this section exists yet. It is the design recorded in frontend issue #106, and it may change. Today a remote build gives you an archive to download and run on your own machine.</p>
+</div>
+<p>The aim is to let you play a web target, or a game streamed from the host, from the editor. Two ways would be offered, with the person choosing in the interface, and with the trade-offs shown there:</p>
+<table>
+<thead><tr><th></th><th>A second SSH forward</th><th>Over the editor's own stream</th></tr></thead>
+<tbody>
+<tr><td>How</td><td>The editor opens another tunnel next to the editor's, to the port the host reports for the game.</td><td>The game's pictures, audio and input travel over the editor's existing connection to the host.</td></tr>
+<tr><td>Needs</td><td>An SSH connection, and the host reporting the port.</td><td>Nothing beyond the editor connection, so it would also suit a direct TLS address.</td></tr>
+<tr><td>Strength</td><td>The game is reached as a normal page or client, at the speed of the tunnel.</td><td>No extra port or tunnel to open or close.</td></tr>
+<tr><td>Cost</td><td>One more thing that can fail (a port, a tunnel).</td><td>Shares the one connection with the editor, so the editor and the game compete on a slow link.</td></tr>
+</tbody>
+</table>
+<p>The strengths and costs in this table come from the design discussion, not from measurements.</p>
+
+<div class="page-footer">
+<span>Describes the editor in the frontend repository as of its 1.41.0 release (engine master through PR #526).</span>
+<a href="editor-manual.html">Back to the editor manual</a>
+</div>
+
+</div>
+</main>
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

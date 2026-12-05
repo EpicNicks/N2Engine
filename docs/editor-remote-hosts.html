@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remote hosts · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<div>
+<h2>Start</h2>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</div>
+<div>
+<h2>Core</h2>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+</ul>
+</div>
+<div>
+<h2>Systems</h2>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</div>
+<div>
+<h2>Scripting</h2>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</div>
+<div>
+<h2>Editor</h2>
+<ul>
+<li><a href="editor-manual.html">Editor manual</a></li>
+<li><a href="editor-get-started.html">Get started</a></li>
+<li><a href="editor-window.html">The editor window</a></li>
+<li><a href="editor-projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor-inspector.html">Inspector and components</a></li>
+<li><a href="editor-scripting.html">Scripting in the editor</a></li>
+<li><a href="editor-play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor-remote-hosts.html" aria-current="page">Remote hosts</a></li>
+<li><a href="editor-building.html">Building and packaging</a></li>
+<li><a href="editor-remote-builds.html">Remote builds</a></li>
+<li><a href="editor-agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor-settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor-troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor-glossary.html">Glossary</a></li>
+</ul>
+</div>
+<div>
+<h2>Tooling</h2>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</div>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<h1>Remote hosts</h1>
+<p class="lead">Editing a project on another machine: over an SSH tunnel the editor opens itself, or at a direct TLS address. Also: tokens, the roles a host can give you, read-only hosts, and what happens when two people want the same host.</p>
+
+<div class="toc">
+<p class="toc-title">On this page</p>
+<ol>
+<li><a href="#what-differs">What is different from a local project</a></li>
+<li><a href="#ssh">Over an SSH tunnel</a></li>
+<li><a href="#tls">At a direct address (TLS)</a></li>
+<li><a href="#roles">Users and roles</a></li>
+<li><a href="#read-only">Read-only hosts</a></li>
+<li><a href="#one-session">One session at a time</a></li>
+</ol>
+</div>
+<div class="callout warning">
+<p class="callout-title">Little tested against a real server</p>
+<p>Remote mode has been run against stand-in servers in unit tests, but not yet against a real SSH server or a real cloud host. Even the <code>Allocated port N for local forward</code> line that ssh prints, which the editor waits for, is taken from OpenSSH's source and not observed. Expect rough edges.</p>
+</div>
+
+<h2 id="what-differs">What is different from a local project</h2>
+<ul>
+<li>You edit whatever project the host has open. There is no project picker, no <strong>Create New Project</strong> and no recent project.</li>
+<li><strong>Start host</strong>, <strong>Stop host</strong> and <strong>Restart host</strong> are not shown: the host is not the editor's. <strong>Disconnect</strong> closes the connection and goes back to the project screen; the host keeps running.</li>
+<li><strong>Play is off</strong> (<a href="editor-play-debug.html#play">why</a>).</li>
+<li>Assets, scenes, the hierarchy, the Inspector, undo and the console work as before. Audio and the viewport's pictures go over the same connection, so a slow link can make the sound underrun.</li>
+<li><strong>Disconnect</strong> with an unsaved scene asks whether to save. "Disconnect without saving" keeps the changes in the host's memory, which autosaves when the editor disconnects.</li>
+<li>Native plugins and editor extensions are the host operator's decision (<a href="editor-scripting.html">Scripting</a>). The editor never gives a remote host those flags.</li>
+<li>A host that lists the <code>remoteBuild</code> capability can <a href="editor-remote-builds.html">build the project on its own machine</a>.</li>
+</ul>
+
+<h2 id="ssh">Over an SSH tunnel</h2>
+<p>Only <code>sshd</code> has to be reachable: the host stays bound to the loopback address and the editor reaches it through a tunnel it opens itself.</p>
+<h3 id="ssh-setup">Setting it up</h3>
+<ol>
+<li><strong>Make up a token.</strong> The host reads the string in the environment variable named by <code>--token-env</code>, and the editor sends the same string. Use a long random one, for example <code>openssl rand -hex 32</code>.</li>
+<li><strong>Start the host on the remote machine</strong> with a fixed port and the token in the environment, not on the command line:
+<pre class="lang-sh"><code>N2_EDITOR_TOKEN=&lt;token&gt; N2EditorHost --project &lt;dir&gt; --port 7777 --token-env N2_EDITOR_TOKEN</code></pre>
+Leave <code>--bind</code> at its default (loopback). Do not pass <code>--exit-on-disconnect</code> or <code>--exit-on-stdin-eof</code>: the host should outlive your session.</li>
+<li><strong>Fill in the editor's Remote form</strong> (the welcome screen's <strong>Remote engine</strong> mode): the SSH address (<code>user@host</code>), the SSH port (optional), the host's editor port (the <code>--port</code> above), an identity file (optional; without one ssh uses the agent, the default keys and <code>~/.ssh/config</code>), the User (optional, for a host with a tokens file; not the ssh user) and the access token.</li>
+</ol>
+<p>Everything but the token is remembered as <strong>Recent Remotes</strong>. The token is asked every time: it is never saved, logged or shown.</p>
+<h3 id="ssh-requirements">What ssh needs</h3>
+<ul>
+<li>The editor runs the system's OpenSSH.</li>
+<li>It runs with <code>BatchMode=yes</code>, so it <strong>cannot ask for anything</strong>: use a key without a passphrase, or one loaded into an agent.</li>
+<li>The host's key must already be in <code>known_hosts</code>: connect once in a terminal with the same ssh and answer yes. Windows' OpenSSH and Git's ssh keep separate <code>known_hosts</code> files, so the one on your <code>PATH</code> may not be the editor's.</li>
+<li>An address that starts with <code>-</code> is refused, so it cannot become an ssh option.</li>
+<li>Connecting waits up to 25 seconds for ssh to report its local port.</li>
+</ul>
+<p>If the tunnel dies the toolbar shows <code>The SSH tunnel ended</code> with ssh's last output as its tooltip and in the console. <strong>Disconnect</strong> and connect again.</p>
+
+<h2 id="tls">At a direct address (TLS)</h2>
+<p>The <strong>Direct address (TLS)</strong> tab is for a host that is reachable at an address of its own and serves TLS itself. No sshd and no tunnel.</p>
+<ul>
+<li><strong>On the host</strong>: start <code>N2EditorHost</code> with <code>--tls</code>, a fixed <code>--port</code>, a <code>--bind</code> the editor can reach and <code>--token-env</code>. It serves TLS with a self-signed certificate and prints its fingerprint: <code>N2EditorHost ready port=7777 tls=1 fingerprint=&lt;64 hex digits&gt;</code>.</li>
+<li><strong>In the editor</strong>: the host address, the port, the token (and the optional User), with <strong>TLS</strong> on. The <strong>Expected fingerprint</strong> is optional. <em>With it</em> the editor connects only if the certificate has exactly that SHA-256 fingerprint. <em>Without it</em> the editor shows the fingerprint the host presents and waits for <strong>Trust this fingerprint and connect</strong>. Compare it with the ready line by a channel you trust.</li>
+<li><strong>Trust on first use</strong>: the confirmed fingerprint is remembered for that host and port. If the host later presents another certificate, the editor refuses and names both fingerprints; if the change is expected, press <strong>Forget pin</strong>, connect and confirm the new one.</li>
+<li>The token is sent only after the pin check passes.</li>
+<li>Turning <strong>TLS</strong> off is allowed only for this computer's loopback addresses. Plaintext to any other address is refused.</li>
+</ul>
+
+<h2 id="roles">Users and roles</h2>
+<p>A host that more than one person reaches can have one token for each user, with a role, in a tokens file (<code>--tokens-file</code>, <span class="badge">1.12.0</span>; <code>N2EditorHost --new-token</code> makes an entry). Put the user's name in the <strong>User</strong> field next to the token. The toolbar shows who the host says you are, as <code>alice (editor)</code>.</p>
+<table>
+<thead><tr><th>Role</th><th>May</th></tr></thead>
+<tbody>
+<tr><td><strong>viewer</strong></td><td>Look only. Every write control is disabled with the reason "you are signed in as a viewer", and Play is off.</td></tr>
+<tr><td><strong>editor</strong></td><td>Change the project. May not shut the host down.</td></tr>
+<tr><td><strong>admin</strong></td><td>Everything, including reloading editor extensions and building on a host (<a href="editor-remote-builds.html">Remote builds</a>).</td></tr>
+</tbody>
+</table>
+<p>A host with one token and no tokens file counts everyone as admin. The host enforces its roles; the editor only decides what to offer, and a role it does not know is treated as a viewer. A command the host refuses with <code>forbidden</code> is shown in the error banner with the host's own message.</p>
+
+<h2 id="read-only">Read-only hosts</h2>
+<p>A host started with <code>--read-only</code> refuses every command that is not a read. The toolbar shows a <strong>Read-only</strong> badge, and every control that would change something is disabled with the reason as its tooltip.</p>
+
+<h2 id="one-session">One session at a time</h2>
+<p>A host serves one editor session. A second client whose token is right replaces the session when it is the same user with the same role (<em>takeover</em>, so a client that lost its connection can reconnect at once) or has a strictly higher role (<em>preemption</em>). Anyone else is turned away with <code>busy</code>.</p>
+<ul>
+<li>When the host is busy the connect screen says which role holds it and when it will try again, with growing waits (1, 2, 4, 8, then 15 seconds) for about two minutes, then offers <strong>Retry</strong>. <strong>Cancel</strong> stops it.</li>
+<li>When another session takes yours over, the editor shows <code>The host closed the connection</code> with a hint that another client may have taken the session over, and a <strong>Reconnect</strong> button.</li>
+<li>An AI agent that works <em>beside</em> you does so through your editor, so it does not compete for the session (<a href="editor-agents-mcp.html#electron">Working beside an agent</a>).</li>
+</ul>
+
+<div class="page-footer">
+<span>Describes the editor in the frontend repository as of its 1.41.0 release (engine master through PR #526).</span>
+<a href="editor-manual.html">Back to the editor manual</a>
+</div>
+
+</div>
+</main>
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

@@ -121,6 +121,67 @@
       ]
     },
     {
+      "title": "Editor",
+      "pages": [
+        {
+          "file": "editor-manual.html",
+          "title": "Editor manual"
+        },
+        {
+          "file": "editor-get-started.html",
+          "title": "Get started"
+        },
+        {
+          "file": "editor-window.html",
+          "title": "The editor window"
+        },
+        {
+          "file": "editor-projects-scenes.html",
+          "title": "Projects and scenes"
+        },
+        {
+          "file": "editor-inspector.html",
+          "title": "Inspector and components"
+        },
+        {
+          "file": "editor-scripting.html",
+          "title": "Scripting in the editor"
+        },
+        {
+          "file": "editor-play-debug.html",
+          "title": "Play mode and debugging"
+        },
+        {
+          "file": "editor-remote-hosts.html",
+          "title": "Remote hosts"
+        },
+        {
+          "file": "editor-building.html",
+          "title": "Building and packaging"
+        },
+        {
+          "file": "editor-remote-builds.html",
+          "title": "Remote builds"
+        },
+        {
+          "file": "editor-agents-mcp.html",
+          "title": "AI agents and the MCP tools"
+        },
+        {
+          "file": "editor-settings-shortcuts.html",
+          "title": "Settings and shortcuts"
+        },
+        {
+          "file": "editor-troubleshooting.html",
+          "title": "Troubleshooting"
+        },
+        {
+          "file": "editor-glossary.html",
+          "title": "Glossary"
+        }
+      ]
+    },
+    {
       "title": "Tooling",
       "pages": [
         {
