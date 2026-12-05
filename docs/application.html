@@ -80,46 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Core</li><li aria-current="page">Application &amp; frame loop</li></ol></nav>
+<!--/gen:trail-->
 <h1>Application &amp; frame loop</h1>
+<!--gen:meta-->
+<p class="page-meta">151 min read</p>
+<!--/gen:meta-->
 <p class="lead"><code>Application</code> is the engine singleton. It starts the subsystems and reports which ones came up, runs the frame loop, turns a quit request into an orderly exit, and shuts the subsystems down in a fixed order. This page also covers <code>Time</code>, which the loop drives.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#init">Init and ApplicationOptions</a></li>
-<li><a href="#health">Subsystem health</a></li>
-<li><a href="#headless">Headless mode and a failed window</a>
-<ol>
-<li><a href="#windowless">The no-window path</a></li>
-</ol>
-</li>
-<li><a href="#frame">The frame loop</a></li>
-<li><a href="#render">Rendering the scene</a>
-<ol>
-<li><a href="#text-resources">Texture options, mesh updates and the text shader</a></li>
-<li><a href="#index-range">IndexRange draws, vertex colour and the alpha test</a></li>
-<li><a href="#webgpu-shaders">The WebGPU shaders (WGSL)</a></li>
-<li><a href="#webgpu-backend">The WebGPU backend: native harness and core</a></li>
-<li><a href="#webgpu-resources">The WebGPU backend: resources and unlit drawing</a></li>
-<li><a href="#webgpu-web">The WebGPU backend in the web build</a></li>
-<li><a href="#sw-headless">The software renderer's headless mode</a></li>
-</ol>
-</li>
-<li><a href="#fixed-step">Fixed steps and physics</a></li>
-<li><a href="#sim-clock">The simulation clock and the tick counter</a></li>
-<li><a href="#time">Time</a></li>
-<li><a href="#quit">Quitting</a></li>
-<li><a href="#shutdown">Shutdown order</a></li>
-<li><a href="#tick">Tick: one frame</a>
-<ol>
-<li><a href="#frame-stats">Frame timers: FrameStats</a></li>
-</ol>
-</li>
-<li><a href="#editor-frame">RenderEditorFrame</a></li>
-<li><a href="#tests">Using Application in tests and tools</a></li>
-<li><a href="#singletons">Singletons and static destruction</a></li>
-</ol>
-</div>
 
 <h2 id="init">Init and ApplicationOptions</h2>
 <p><code>Application::GetInstance()</code> returns a function-local static; the class cannot be copied or constructed elsewhere. Nothing is started until one of the <code>Init</code> overloads runs.</p>
@@ -843,8 +811,63 @@ static void TearDownTestSuite()
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="design-decisions.html"><span>Previous</span>Design decisions</a>
+<a class="pager-next" rel="next" href="gameobjects-components.html"><span>Next</span>GameObjects &amp; components</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Application%20%26%20frame%20loop&amp;body=Page%3A%20application.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#init">Init and ApplicationOptions</a></li>
+<li><a href="#health">Subsystem health</a></li>
+<li><a href="#headless">Headless mode and a failed window</a>
+<ol>
+<li class="outline-sub"><a href="#windowless">The no-window path</a></li>
+<li class="outline-sub"><a href="#no-renderer">No renderer at all: RenderBackend::NONE</a></li>
+</ol>
+</li>
+<li><a href="#frame">The frame loop</a></li>
+<li><a href="#render">Rendering the scene</a>
+<ol>
+<li class="outline-sub"><a href="#text-resources">Texture options, mesh updates and the text shader</a></li>
+<li class="outline-sub"><a href="#index-range">IndexRange draws, vertex colour and the alpha test</a></li>
+<li class="outline-sub"><a href="#vulkan-renderer">The Vulkan renderer, stages 0 and A to F</a></li>
+<li class="outline-sub"><a href="#webgpu-shaders">The WebGPU shaders (WGSL), stage G1</a></li>
+<li class="outline-sub"><a href="#webgpu-backend">The WebGPU backend: native harness and core, stage G2</a></li>
+<li class="outline-sub"><a href="#webgpu-resources">The WebGPU backend: resources and unlit drawing, stage G3a</a></li>
+<li class="outline-sub"><a href="#webgpu-lit-text">The WebGPU backend: lit shading, blending and text, stage G3b</a></li>
+<li class="outline-sub"><a href="#webgpu-web">The WebGPU backend in the web build, G4-G5</a></li>
+<li class="outline-sub"><a href="#sw-wireframe">Software wireframe</a></li>
+<li class="outline-sub"><a href="#sw-headless">The software renderer's headless mode</a></li>
+<li class="outline-sub"><a href="#sw-frame-in-flight">The software renderer's frame in flight</a></li>
+</ol>
+</li>
+<li><a href="#fixed-step">Fixed steps and physics</a></li>
+<li><a href="#sim-clock">The simulation clock and the tick counter</a></li>
+<li><a href="#time">Time</a></li>
+<li><a href="#quit">Quitting</a></li>
+<li><a href="#shutdown">Shutdown order</a></li>
+<li><a href="#tick">Tick: one frame</a>
+<ol>
+<li class="outline-sub"><a href="#frame-stats">Frame timers: FrameStats</a></li>
+</ol>
+</li>
+<li><a href="#editor-frame">RenderEditorFrame</a>
+<ol>
+<li class="outline-sub"><a href="#render-target-size">Rendering at a fixed size</a></li>
+</ol>
+</li>
+<li><a href="#tests">Using Application in tests and tools</a></li>
+<li><a href="#singletons">Singletons and static destruction</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

@@ -80,25 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">Android</li></ol></nav>
+<!--/gen:trail-->
 <h1>Android</h1>
+<!--gen:meta-->
+<p class="page-meta">16 min read</p>
+<!--/gen:meta-->
 <p class="lead">The <code>android</code> target builds a game into an APK: the engine and the game's module list compiled with the NDK into <code>libn2game.so</code>, the game's pack in the APK's assets, and a small <code>GameActivity</code> around them. n2build drives Gradle; the editor's Build Settings panel drives n2build. This is stage 8 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #343</span>.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#build">Building an APK</a></li>
-<li><a href="#toolchains">What the machine needs</a></li>
-<li><a href="#settings">Project settings</a></li>
-<li><a href="#signing">Signing and the AAB</a></li>
-<li><a href="#run">Running on a device</a></li>
-<li><a href="#player">The player</a></li>
-<li><a href="#vulkan">The Vulkan renderer</a></li>
-<li><a href="#plugins">Native plugins</a></li>
-<li><a href="#limits">What is not there yet</a></li>
-<li><a href="#ci">CI</a></li>
-<li><a href="#checklist">Device checklist</a></li>
-</ol>
-</div>
 
 <h2 id="build">Building an APK</h2>
 <pre class="lang-shell"><code>node tools/n2build/n2build.mjs doctor --target android --project path/to/game
@@ -289,8 +278,41 @@ The software renderer needs neither: its present finds the current window each f
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="packs.html"><span>Previous</span>Packs &amp; the virtual filesystem</a>
+<a class="pager-next" rel="next" href="apple.html"><span>Next</span>iOS &amp; macOS</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Android&amp;body=Page%3A%20android.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#build">Building an APK</a></li>
+<li><a href="#toolchains">What the machine needs</a></li>
+<li><a href="#settings">Project settings</a>
+<ol>
+<li class="outline-sub"><a href="#orientations">Orientations</a></li>
+</ol>
+</li>
+<li><a href="#signing">Signing and the AAB</a></li>
+<li><a href="#run">Running on a device</a></li>
+<li><a href="#player">The player</a>
+<ol>
+<li class="outline-sub"><a href="#player-library">The player as a library</a></li>
+</ol>
+</li>
+<li><a href="#vulkan">The Vulkan renderer</a></li>
+<li><a href="#plugins">Native plugins</a></li>
+<li><a href="#limits">What is not there yet</a></li>
+<li><a href="#ci">CI</a></li>
+<li><a href="#checklist">Device checklist</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/search.js" defer></script>
 </body>

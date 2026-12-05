@@ -80,7 +80,13 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li aria-current="page">Web player checklist PR #170 PR #181</li></ol></nav>
+<!--/gen:trail-->
 <h1>Web player checklist <span class="badge">PR #170</span> <span class="badge">PR #181</span></h1>
+<!--gen:meta-->
+<p class="page-meta">21 min read</p>
+<!--/gen:meta-->
 <p class="lead">What to check by hand in a real browser for the web player, which CI cannot do: the CI job builds the package and runs it headless under node with a mocked canvas, so nothing about a browser (the canvas, the events, the page, hosting, speed) has been seen. Report which steps pass, the browser and its version, and the text of anything in the page's error box or the DevTools console.</p>
 
 <div class="callout open-question">
@@ -232,8 +238,31 @@ Build the package with <code>-DN2_WEB_PROJECT_DIR=/path/to/the/copy</code> (the 
 <a href="web-build.html">Back to Web build</a>
 </div>
 
+<!--gen:footer-->
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Web%20player%20checklist%20PR%20%23170%20PR%20%23181&amp;body=Page%3A%20web-checklist.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#requirements">Requirements</a></li>
+<li><a href="#webgpu">WebGPU (G5): selection, drawing and recovery</a></li>
+<li><a href="#load">1. It loads</a></li>
+<li><a href="#canvas">2. The canvas shows the scene</a></li>
+<li><a href="#input">3. Keyboard, mouse and wheel</a></li>
+<li><a href="#resize">4. Resize</a></li>
+<li><a href="#hosting">5. Hosting</a></li>
+<li><a href="#errors">6. Error display (optional)</a></li>
+<li><a href="#performance">7. Performance (a note, not a pass or fail)</a></li>
+<li><a href="#audio">8. Audio (stage 4)</a></li>
+<li><a href="#physics">9. Physics (stage 5)</a></li>
+<li><a href="#issue-445">10. Drawing and input since issue #445</a></li>
+<li><a href="#report">What to report</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

@@ -7,16 +7,26 @@ This folder is a static HTML site that documents how the engine **behaves**: gua
 - Published at https://n2engine-docs.vercel.app by `.github/workflows/docs-deploy.yml` (the `docs (Vercel)` job): a push to `master` that touches `docs/` deploys to production, and a pull request that touches `docs/` gets a preview deployment.
 - Light and dark themes follow the reader's system setting (`prefers-color-scheme`).
 
-## Navigation (generated)
+## Navigation and page furniture (generated)
 
-The sidebar is the same on every page and comes from one file, `docs/nav.json` (sections, each with pages: a file and a title). **Do not edit a sidebar by hand.** To add a page, add its entry to `nav.json` and run (plain Node 16 or later, no npm packages):
+The sidebar, the trail, the read time, the right-hand outline, the previous and next links and the feedback links are the same kind of thing on every page and are **generated, not written by hand**. The sidebar comes from one file, `docs/nav.json` (sections, each with pages: a file and a title). To add a page, add its entry to `nav.json` and run (plain Node 16 or later, no npm packages):
 
 ```sh
-node docs/tools/build-docs.mjs           # rewrites the sidebar of every page (and _template.html)
-node docs/tools/build-docs.mjs --check   # exits 1 and names the pages whose sidebar is stale
+node docs/tools/build-docs.mjs           # rewrites the generated parts of every page (and _template.html)
+node docs/tools/build-docs.mjs --check   # exits 1 and names the pages that are stale
 ```
 
-Only the text from `<aside class="sidebar">` to `</aside>` is replaced, the page itself gets `aria-current="page"` on its entry, and each file keeps its own line endings. A page not listed in `nav.json` (the hardware checklists) still gets the sidebar, with no entry marked. The Vercel build command runs this check before the search-index check, so a stale sidebar fails the preview like a stale index does. This is the first step of the redesign in issue #524: the page shell, the trail, the "On this page" outline and the rest will be generated from the same place.
+What it makes, in every page:
+
+| Part | Where | From |
+|---|---|---|
+| Sidebar | `<aside class="sidebar">` to `</aside>`; the page's own entry gets `aria-current="page"` | `nav.json` |
+| Trail (Docs > section > page) | `<!--gen:trail-->` region before the `h1` | `nav.json`, the page's `h1` for a page that is not listed |
+| Read time ("N min read", 200 words a minute) | `<!--gen:meta-->` region after the `h1` | the page's text |
+| Previous and next page, "Report a problem with this page" (a new GitHub issue for the engine repository, titled with the page), "Back to top" | `<!--gen:footer-->` region at the end of `<div class="content">` | `nav.json` order |
+| "On this page" outline (right of the content on wide screens, absent on narrow ones) | `<!--gen:outline-->` region after `</main>` | the page's `h2` and `h3` headings **that have an `id`** (a PR badge in a heading is left out of the link) |
+
+The old hand-written `<div class="toc">` box is gone: the generator removes one it finds, so give every heading you want in the outline an `id`. The generator replaces what is between the `<!--gen:NAME-->` and `<!--/gen:NAME-->` comments and inserts them in a page that has none; it never changes the page's prose, and each file keeps its own line endings. A page not listed in `nav.json` (the hardware checklists) still gets the sidebar (no entry marked), the trail without a section, the outline and the feedback links, but no previous and next links. The search index ignores every generated region. The Vercel build command runs this check before the search-index check, so a stale page fails the preview like a stale index does. This is the second step of the redesign in issue #524; the layout (`assets/style.css`: left contents, trail, right outline, pager) is structure only, in the manner of a product manual.
 
 ## Search
 
@@ -31,7 +41,7 @@ node docs/tools/build-search-index.mjs           # writes docs/assets/search-ind
 node docs/tools/build-search-index.mjs --check   # exits 1 if the committed index is stale
 ```
 
-The generator reads every `docs/*.html` except `_template.html`, takes the text inside `<main>` (without the "On this page" box and the page footer) and makes one record per `h2`/`h3` that has an `id`; text before the first one belongs to the page itself. A heading without an `id` stays in the section before it, so give headings ids if they should be search targets. Line endings are normalised, so Windows and Linux checkouts produce the same file.
+The generator reads every `docs/*.html` except `_template.html`, takes the text inside `<main>` (without the generated trail, read time, outline and links, and the page footer) and makes one record per `h2`/`h3` that has an `id`; text before the first one belongs to the page itself. A heading without an `id` stays in the section before it, so give headings ids if they should be search targets. Line endings are normalised, so Windows and Linux checkouts produce the same file.
 
 The stale-index check runs on every docs deployment: `vercel.json` sets the Vercel build command to `node tools/build-search-index.mjs --check`, so a pull request whose index is out of date fails its `docs (Vercel)` check and gets no preview, and master cannot deploy a stale index.
 
@@ -85,9 +95,9 @@ The pages describe `master`. `PR #nn` badges stay as history, pointing readers a
 
 ## Adding or changing a page
 
-1. Copy `_template.html` to `<topic>.html`. It contains the full page skeleton: head, sidebar, "On this page" box, callouts, footer. Delete its "Authoring template" callout and comment in the copy. The template itself is not linked from the site (and Jekyll is disabled with `.nojekyll`, so GitHub Pages serves it as-is).
-2. Set `<title>` to `<Page title> · N2Engine docs` and add `aria-current="page"` to the page's own sidebar link.
-3. Add the new page to the sidebar of **every** page. There is no JavaScript to generate it, so the sidebar is repeated verbatim in each file. Keep the order and grouping identical everywhere.
+1. Copy `_template.html` to `<topic>.html`. It contains the full page skeleton: head, sidebar, the generated parts, callouts, footer. Delete its "Authoring template" callout and comment in the copy. The template itself is not linked from the site (and Jekyll is disabled with `.nojekyll`, so GitHub Pages serves it as-is).
+2. Set `<title>` to `<Page title> · N2Engine docs`.
+3. Add the page to `nav.json` and run `node docs/tools/build-docs.mjs`: that writes its sidebar, trail, outline and links, and updates the sidebar of every other page.
 4. Add the page to the table above and, if it is a subsystem, a card on `index.html`.
 5. Keep the `<script src="assets/search.js" defer></script>` line from the template, and regenerate the search index (see [Search](#search)).
 

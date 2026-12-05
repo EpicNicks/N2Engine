@@ -80,37 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">Web build</li></ol></nav>
+<!--/gen:trail-->
 <h1>Web build</h1>
+<!--gen:meta-->
+<p class="page-meta">110 min read</p>
+<!--/gen:meta-->
 <p class="lead">N2Engine can be configured with Emscripten to build for WebAssembly. This covers <strong>stages 0 to 5 and 7 (the WebGPU backend, up to G6)</strong> of <a href="https://github.com/EpicNicks/N2Engine/issues/155">issue #155</a>: the toolchain, the build profiles and a size report <span class="badge">PR #163</span>, the headless engine core (scene, components, Lua, serialization, the software renderer) built for WebAssembly and tested under node with a single-threaded fallback <span class="badge">PR #167</span>, and the first playable web build: a player that draws the software renderer on a canvas, reads keyboard and mouse from the page and is packaged as plain static files <span class="badge">PR #170</span>, and the packaging around it: a loader with download progress and a MIME-type fallback, a <code>manifest.json</code> of sizes and hashes, precompressed <code>.br</code>/<code>.gz</code> copies, and size budgets enforced in CI for all three profiles <span class="badge">PR #174</span>, and audio: Emscripten's OpenAL on WebAudio, unlocked by a user gesture <span class="badge">PR #181</span>, and physics: PhysX built from source for WebAssembly as CPU-only, single-threaded static libraries behind the existing physics backend <span class="badge">PR #184</span>. Since stage G4 of the WebGPU backend the WebGPU renderer is compiled into the player too, with Emscripten's emdawnwebgpu port, and the page now selects it when device acquisition succeeds, with software fallback <span class="badge">PR #208 (G4)</span>. Touch comes from the canvas&rsquo;s touch events <span class="badge">PR #332</span> (<a href="#touch">Touch</a>); this page says what exists, how to build and host it, and what does not. What only a browser can show is in the <a href="web-checklist.html">manual browser checklist</a>.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#goal">Goal and decisions already taken</a></li>
-<li><a href="#toolchain">Toolchain and pinned version</a></li>
-<li><a href="#build">Building locally</a></li>
-<li><a href="#target-set">What is built and what is excluded</a></li>
-<li><a href="#single-thread">The single-threaded fallback</a></li>
-<li><a href="#stand-ins">The window and audio stand-ins, and std::generator</a></li>
-<li><a href="#files">Files and the environment</a></li>
-<li><a href="#tests">The tests on the web and their exclusion list</a></li>
-<li><a href="#profiles">Build profiles</a></li>
-<li><a href="#player">The web player (stage 2)</a></li>
-<li><a href="#plugins">Native plugins</a></li>
-<li><a href="#hosting">Building and hosting the package</a></li>
-<li><a href="#packaging">The loader, the manifest and precompressed outputs (stage 3)</a></li>
-<li><a href="#audio">Audio (stage 4)</a></li>
-<li><a href="#physx">PhysX (stage 5)</a></li>
-<li><a href="#webgpu">WebGPU in the web build (G4-G5)</a></li>
-<li><a href="#hosting-recipes">Hosting recipes for precompressed files</a></li>
-<li><a href="#output-contract">Output contract</a></li>
-<li><a href="#size-report">The size report and budgets</a></li>
-<li><a href="#jolt-size">Jolt Physics on the web (linked into the player)</a></li>
-<li><a href="#ci">CI</a></li>
-<li><a href="#not-done">What is not done yet</a></li>
-<li><a href="#unverified">Verified and unverified</a></li>
-</ol>
-</div>
 
 <h2 id="goal">Goal and decisions already taken</h2>
 <p>The aim is a web <em>player</em> (not the editor) whose output is plain static files that any host can serve. These decisions were taken by the maintainer on 2026-10-15 in issue #155 and this work builds on them:</p>
@@ -732,8 +709,95 @@ RewriteRule ^(.*\.(js|wasm|data|html))$ $1.gz [L]
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="testing.html"><span>Previous</span>Testing &amp; CI</a>
+<a class="pager-next" rel="next" href="project-modules.html"><span>Next</span>Project modules</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Web%20build&amp;body=Page%3A%20web-build.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#goal">Goal and decisions already taken</a></li>
+<li><a href="#toolchain">Toolchain and pinned version</a></li>
+<li><a href="#build">Building locally</a></li>
+<li><a href="#target-set">The reduced target set and what is excluded</a></li>
+<li><a href="#single-thread">The single-threaded fallback</a></li>
+<li><a href="#stand-ins">The window and audio stand-ins, and std::generator</a></li>
+<li><a href="#files">Files and the environment</a></li>
+<li><a href="#tests">The tests on the web and their exclusion list</a></li>
+<li><a href="#player">The web player (stage 2)</a>
+<ol>
+<li class="outline-sub"><a href="#touch">Touch</a></li>
+<li class="outline-sub"><a href="#gamepads">Gamepads</a></li>
+<li class="outline-sub"><a href="#saves">Persistent saves</a></li>
+</ol>
+</li>
+<li><a href="#plugins">Native plugins</a></li>
+<li><a href="#hosting">Building and hosting the package</a>
+<ol>
+<li class="outline-sub"><a href="#build-script">One command: scripts/web-build.sh</a></li>
+</ol>
+</li>
+<li><a href="#profiles">Build profiles</a></li>
+<li><a href="#packaging">The loader, the manifest and precompressed outputs (stage 3)</a></li>
+<li><a href="#late-packs">Late packs: folders fetched after the start</a></li>
+<li><a href="#first-frame">Time to first frame</a></li>
+<li><a href="#exceptions-rtti">Exceptions and RTTI in the size profile</a></li>
+<li><a href="#audio">Audio (stage 4)</a>
+<ol>
+<li class="outline-sub"><a href="#audio-subset">What the engine calls and what the port covers</a></li>
+<li class="outline-sub"><a href="#audio-backend">Which backend a web build gets, and the node path</a></li>
+<li class="outline-sub"><a href="#audio-disabled">No device, blocked or failed context</a></li>
+<li class="outline-sub"><a href="#audio-gesture">The user-gesture rule</a></li>
+<li class="outline-sub"><a href="#audio-volume">Volume and mute</a></li>
+<li class="outline-sub"><a href="#audio-size">Size</a></li>
+<li class="outline-sub"><a href="#audio-unverified">What is not verified</a></li>
+</ol>
+</li>
+<li><a href="#physx">PhysX on the web (stage 5)</a>
+<ol>
+<li class="outline-sub"><a href="#physx-investigation">Investigation: can PhysX 5.6.1 be built for Emscripten?</a></li>
+<li class="outline-sub"><a href="#physx-recipe">Source, pins and the build recipe</a></li>
+<li class="outline-sub"><a href="#physx-subset">What the engine uses, and what is left out</a></li>
+<li class="outline-sub"><a href="#physx-simd">Scalar math</a></li>
+<li class="outline-sub"><a href="#physx-threads-memory">Threads, memory and errors</a></li>
+<li class="outline-sub"><a href="#physx-size">Size and load time</a></li>
+<li class="outline-sub"><a href="#physx-tests">The PhysX tests under node</a></li>
+<li class="outline-sub"><a href="#physx-determinism">Determinism against native</a></li>
+<li class="outline-sub"><a href="#physx-licence">Licence and notices</a></li>
+<li class="outline-sub"><a href="#physx-unverified">What is not verified</a></li>
+</ol>
+</li>
+<li><a href="#webgpu">WebGPU in the web build (stages G4-G5)</a>
+<ol>
+<li class="outline-sub"><a href="#webgpu-port">The emdawnwebgpu port and its pin</a></li>
+<li class="outline-sub"><a href="#webgpu-browser-code">What the browser build compiles, and what it does differently</a></li>
+<li class="outline-sub"><a href="#webgpu-renderer-arg">The player's --renderer argument</a></li>
+<li class="outline-sub"><a href="#webgpu-selection">Canvas, resolution and device loss (G5)</a></li>
+<li class="outline-sub"><a href="#webgpu-compute">GPU particles and soft bodies through WebGPU compute</a></li>
+<li class="outline-sub"><a href="#webgpu-browser-smoke">Reproducible browser smoke</a></li>
+<li class="outline-sub"><a href="#webgpu-size">Size</a></li>
+<li class="outline-sub"><a href="#webgpu-not-wired">Verification still required</a></li>
+</ol>
+</li>
+<li><a href="#hosting-recipes">Hosting recipes for precompressed files</a></li>
+<li><a href="#output-contract">Output contract</a></li>
+<li><a href="#box2d-size">2D physics: measured size</a></li>
+<li><a href="#download-cache">Dawn downloads in CI</a></li>
+<li><a href="#size-report">The size report and budgets</a></li>
+<li><a href="#jolt-size">Jolt Physics on the web (linked into the player)</a></li>
+<li><a href="#ci">CI</a></li>
+<li><a href="#not-done">What is not done yet</a></li>
+<li><a href="#unverified">Verified and unverified</a></li>
+<li><a href="#network-websocket">Gameplay networking over WebSocket</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

@@ -80,22 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">User shaders</li></ol></nav>
+<!--/gen:trail-->
 <h1>User shaders</h1>
+<!--gen:meta-->
+<p class="page-meta">22 min read</p>
+<!--/gen:meta-->
 <p class="lead">A <code>.n2shader</code> file is a fragment shader you write once and use on a <a href="meshes.html#materials">Material</a>, a <a href="sprite2d.html#shader">Sprite2D</a>, a UI Image or a particle system, on Vulkan, WebGPU (the browser) and OpenGL, with the editor cooking it when you save. This page is for the person writing one: the file, the names you can use, what is not available, and how to set its parameters. The engineering behind it is in <code>orchestrator/proposals/user-shaders.md</code>; how a pack and the editor handle it is in <a href="packs.html#shaders">Packs</a> and <a href="editor.html#shaders">Editor projects</a>.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#file">The file</a></li>
-<li><a href="#params">Parameters</a></li>
-<li><a href="#stage">What the fragment stage can use</a></li>
-<li><a href="#engine-params">Engine-filled parameters</a></li>
-<li><a href="#limits">What is not available, and the limits</a></li>
-<li><a href="#use">Using a shader</a></li>
-<li><a href="#fallback">When it cannot be drawn</a></li>
-<li><a href="#state">Shaders are not game state</a></li>
-</ol>
-</div>
 
 <h2 id="file">The file</h2>
 <p>A <code>.n2shader</code> is one text file: a JSON header, then a line that is exactly <code>#stage fragment</code>, then GLSL (version 450 core, no <code>#version</code> line of your own). The engine writes the vertex stage, so a shader is fragment-only and the vertex input and the five varyings are fixed.</p>
@@ -311,8 +303,37 @@ sprite->SetShaderInt("u_Steps", 4);</code></pre>
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="post-processing.html"><span>Previous</span>Post-processing &amp; render textures</a>
+<a class="pager-next" rel="next" href="particles.html"><span>Next</span>Particles</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20User%20shaders&amp;body=Page%3A%20user-shaders.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#file">The file</a></li>
+<li><a href="#params">Parameters</a></li>
+<li><a href="#stage">What the fragment stage can use</a></li>
+<li><a href="#engine-params">Engine-filled parameters</a></li>
+<li><a href="#limits">What is not available, and the limits</a></li>
+<li><a href="#atlases">Cube and 3D textures</a></li>
+<li><a href="#vertex-stage">A custom vertex stage</a></li>
+<li><a href="#authored-wgsl">Authored WGSL for the web</a></li>
+<li><a href="#use">Using a shader</a></li>
+<li><a href="#fallback">When it cannot be drawn</a>
+<ol>
+<li class="outline-sub"><a href="#fallback-equivalents">Built-in equivalents</a></li>
+</ol>
+</li>
+<li><a href="#state">Shaders are not game state</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

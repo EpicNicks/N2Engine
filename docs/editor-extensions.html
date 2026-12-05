@@ -80,30 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Scripting</li><li aria-current="page">Lua editor extensions</li></ol></nav>
+<!--/gen:trail-->
 <h1>Lua editor extensions</h1>
+<!--gen:meta-->
+<p class="page-meta">41 min read</p>
+<!--/gen:meta-->
 <p class="lead">An editor extension is a Lua file in a project's <code>editor/</code> folder that adds menu items, inspector sections and hooks to the editor. The editor host runs it in a sandbox of its own and the editor only draws what it declares. This page is the guide: the model, how to turn extensions on, the whole <code>Editor</code> API, who may do what, the limits, what to look at when a file does not load, and a worked example. The command-level detail (every gate, every error code, the registry, the watcher) is in <a href="editor.html#editor-extensions">Editor projects</a>, and the function-by-function reference with its argument shapes is in <a href="scripting-lua.html#editor-api">Lua scripting</a>. Everything here was checked against the host's code; the files it was checked against are named in the source lines.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#model">The model</a></li>
-<li><a href="#enabling">Turning extensions on, and trusting a project</a></li>
-<li><a href="#layout">Where the files are</a></li>
-<li><a href="#declaration">What a file declares</a></li>
-<li><a href="#forms">Forms and field kinds</a></li>
-<li><a href="#menu">Menu items</a></li>
-<li><a href="#inspector">Inspector sections</a></li>
-<li><a href="#hooks">Hooks</a></li>
-<li><a href="#api">The Editor API, function by function</a></li>
-<li><a href="#capabilities">Capabilities and roles</a></li>
-<li><a href="#budgets">Budgets, workers and the fault flag</a></li>
-<li><a href="#sandbox">The sandbox</a></li>
-<li><a href="#security">Security notes</a></li>
-<li><a href="#troubleshooting">Troubleshooting: states and messages</a></li>
-<li><a href="#example">A worked example: AlignTools</a></li>
-<li><a href="#annotations">Editor completion: editor-api.lua</a></li>
-</ol>
-</div>
 
 <h2 id="model">The model</h2>
 <p>Three facts hold everything else together.</p>
@@ -547,8 +531,43 @@ return Editor.Extension {
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="scripting-lua.html"><span>Previous</span>Lua scripting</a>
+<a class="pager-next" rel="next" href="logging-and-editor.html"><span>Next</span>Logging, health &amp; editor</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Lua%20editor%20extensions&amp;body=Page%3A%20editor-extensions.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#model">The model</a></li>
+<li><a href="#enabling">Turning extensions on, and trusting a project</a></li>
+<li><a href="#layout">Where the files are</a></li>
+<li><a href="#declaration">What a file declares</a></li>
+<li><a href="#forms">Forms and field kinds</a></li>
+<li><a href="#menu">Menu items</a></li>
+<li><a href="#inspector">Inspector sections</a></li>
+<li><a href="#hooks">Hooks</a></li>
+<li><a href="#api">The Editor API, function by function</a></li>
+<li><a href="#capabilities">Capabilities and roles</a>
+<ol>
+<li class="outline-sub"><a href="#capability-table">Capabilities</a></li>
+<li class="outline-sub"><a href="#role-table">Roles</a></li>
+</ol>
+</li>
+<li><a href="#budgets">Budgets, workers and the fault flag</a></li>
+<li><a href="#sandbox">The sandbox</a></li>
+<li><a href="#security">Security notes</a></li>
+<li><a href="#troubleshooting">Troubleshooting: states and messages</a></li>
+<li><a href="#example">A worked example: AlignTools</a></li>
+<li><a href="#annotations">Editor completion: editor-api.lua</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

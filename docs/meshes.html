@@ -80,46 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Meshes, models &amp; textures</li></ol></nav>
+<!--/gen:trail-->
 <h1>Meshes, models &amp; textures</h1>
+<!--gen:meta-->
+<p class="page-meta">99 min read</p>
+<!--/gen:meta-->
 <p class="lead">How the engine imports and draws content made outside it: images, meshes and materials today, and glTF models in the next phases of <a href="https://github.com/EpicNicks/N2Engine/issues/3">issue #3</a>. This page covers the CPU-only <code>assetimport</code> library, the <code>Texture</code> asset and its import settings, the UV convention every textured thing follows, the <code>GpuCache</code> that shares GPU resources between components, texture sampling on the software renderer, the <code>Mesh</code> and <code>Material</code> assets <span class="badge">PR #65</span>, the <code>MeshRenderer</code> component and the built-in shapes <span class="badge">PR #65</span>, and glTF models: the importer, the <code>Model</code> asset, its sub-assets, instantiation and exporting from Blender <span class="badge">PR #68</span>. Textures reach the screen through a <code>Material</code> or the UI <a href="ui.html#image-sprite"><code>Image</code> sprite</a> <span class="badge">PR #64</span>.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#status">What exists so far</a></li>
-<li><a href="#assetimport">The assetimport library</a></li>
-<li><a href="#decoding">Image decoding</a></li>
-<li><a href="#textures">The Texture asset</a></li>
-<li><a href="#texture-settings">Texture import settings</a></li>
-<li><a href="#uv-convention">The UV convention</a></li>
-<li><a href="#gpu-cache">GpuCache: shared GPU resources</a></li>
-<li><a href="#sampling">Sampling on the software renderer</a></li>
-<li><a href="#meshes">The Mesh asset</a></li>
-<li><a href="#builtins">Built-in meshes</a></li>
-<li><a href="#materials">The Material asset</a></li>
-<li><a href="#mat-files">.mat files</a></li>
-<li><a href="#mesh-renderer">MeshRenderer</a></li>
-<li><a href="#shapes">The built-in shapes</a></li>
-<li><a href="#shaders">Vertex colour and the alpha test</a></li>
-<li><a href="#lighting">Lighting and colour</a></li>
-<li><a href="#models">Models and glTF import</a></li>
-<li><a href="#gltf-importer">The glTF importer</a></li>
-<li><a href="#unsupported">Unsupported glTF features</a></li>
-<li><a href="#ufbx">FBX and OBJ import (optional)</a></li>
-<li><a href="#model-asset">The Model asset</a></li>
-<li><a href="#sub-assets">Sub-assets and their keys</a></li>
-<li><a href="#model-settings">Model import settings</a></li>
-<li><a href="#instantiate">Instantiating a model</a></li>
-<li><a href="#blender">Exporting from Blender</a></li>
-<li><a href="#lines">Lines: LineRenderer</a></li>
-<li><a href="#trails">Trails: TrailRenderer</a></li>
-<li><a href="#mesh-renderer-2d">MeshRenderer2D</a></li>
-<li><a href="#script-meshes">Meshes from Lua</a></li>
-<li><a href="#conventions">Axes, winding and units</a></li>
-<li><a href="#lua">Lua</a></li>
-<li><a href="#tests">Tests</a></li>
-</ol>
-</div>
 
 <h2 id="status">What exists so far</h2>
 <p>Issue #3 is split into sub-issues, one per PR. This page grows with them; sections for later phases are placeholders.</p>
@@ -935,8 +903,75 @@ copy:SetMaterial(1, "res://models/robot.glb#material/Red")
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="ui.html"><span>Previous</span>UI</a>
+<a class="pager-next" rel="next" href="sprite2d.html"><span>Next</span>Sprites &amp; 2D shapes</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Meshes%2C%20models%20%26%20textures&amp;body=Page%3A%20meshes.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#status">What exists so far</a></li>
+<li><a href="#assetimport">The assetimport library</a></li>
+<li><a href="#decoding">Image decoding</a></li>
+<li><a href="#textures">The Texture asset</a>
+<ol>
+<li class="outline-sub"><a href="#outline">Outline textures</a></li>
+</ol>
+</li>
+<li><a href="#texture-settings">Texture import settings</a></li>
+<li><a href="#uv-convention">The UV convention</a></li>
+<li><a href="#gpu-cache">GpuCache: shared GPU resources</a></li>
+<li><a href="#sampling">Sampling on the software renderer</a></li>
+<li><a href="#meshes">The Mesh asset</a></li>
+<li><a href="#builtins">Built-in meshes</a></li>
+<li><a href="#materials">The Material asset</a></li>
+<li><a href="#mat-files">.mat files</a></li>
+<li><a href="#mesh-renderer">MeshRenderer</a></li>
+<li><a href="#shapes">The built-in shapes</a></li>
+<li><a href="#shaders">Vertex colour and the alpha test</a></li>
+<li><a href="#lighting">Lighting and colour</a>
+<ol>
+<li class="outline-sub"><a href="#spot-lights">Spot lights</a></li>
+<li class="outline-sub"><a href="#emissive-occlusion">Emissive and occlusion</a></li>
+<li class="outline-sub"><a href="#color-space">The colour space</a></li>
+</ol>
+</li>
+<li><a href="#normal-pbr">Normal maps and PBR</a>
+<ol>
+<li class="outline-sub"><a href="#tangents">Tangents</a></li>
+<li class="outline-sub"><a href="#normal-maps">Normal maps</a></li>
+<li class="outline-sub"><a href="#pbr">The PBR shading</a></li>
+<li class="outline-sub"><a href="#p4b-visible">Visible changes and costs</a></li>
+</ol>
+</li>
+<li><a href="#models">Models and glTF import</a></li>
+<li><a href="#gltf-importer">The glTF importer</a>
+<ol>
+<li class="outline-sub"><a href="#unsupported">Unsupported glTF features</a></li>
+</ol>
+</li>
+<li><a href="#ufbx">FBX and OBJ import (optional)</a></li>
+<li><a href="#model-asset">The Model asset</a></li>
+<li><a href="#sub-assets">Sub-assets and their keys</a></li>
+<li><a href="#model-settings">Model import settings</a></li>
+<li><a href="#instantiate">Instantiating a model</a></li>
+<li><a href="#blender">Exporting from Blender</a></li>
+<li><a href="#lines">Lines: LineRenderer</a></li>
+<li><a href="#trails">Trails: TrailRenderer</a></li>
+<li><a href="#mesh-renderer-2d">MeshRenderer2D</a></li>
+<li><a href="#script-meshes">Meshes from Lua</a></li>
+<li><a href="#conventions">Axes, winding and units</a></li>
+<li><a href="#lua">Lua</a></li>
+<li><a href="#tests">Tests</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>
