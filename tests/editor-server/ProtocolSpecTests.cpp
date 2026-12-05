@@ -342,6 +342,12 @@ namespace
         {
             w.WriteU32(7);
         }
+        else if (type == "bytes")
+        {
+            // Raw bytes to the end of the payload (since 1.43.0, PortData's data): always the last field
+            const std::vector<uint8_t> bytes{1, 2, 3};
+            w.WriteBytes(bytes);
+        }
         else if (type == "float32")
         {
             w.WriteF32(1.5f);
