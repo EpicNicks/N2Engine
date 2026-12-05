@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.41.0";
+export const PROTOCOL_VERSION = "1.42.0";
 
 // ==================== Types ====================
 
@@ -626,6 +626,8 @@ export interface BuildState {
   endedAtMs?: number;
   exitCode?: number;
   error?: string;
+  serving?: boolean;
+  servePort?: number;
   firstSeq: number;
   nextSeq: number;
   lines: BuildLine[];
@@ -1311,6 +1313,7 @@ export interface BuildStartRequest {
   target: string;
   config: string;
   archive: string;
+  serve: boolean;
 }
 
 export interface BuildArtifactRequest {
@@ -3007,6 +3010,7 @@ export function encodeBuildStartRequest(value: BuildStartRequest): Uint8Array {
   writer.string(value.target);
   writer.string(value.config);
   writer.string(value.archive);
+  writer.bool(value.serve);
   return writer.finish();
 }
 
@@ -3016,7 +3020,8 @@ export function decodeBuildStartRequest(payload: Uint8Array): BuildStartRequest 
   const target = reader.string();
   const config = reader.string();
   const archive = reader.string();
-  return { target, config, archive };
+  const serve = reader.bool();
+  return { target, config, archive, serve };
 }
 
 /** BuildArtifact's request payload (without the frame header) */

@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.41.0";
+inline constexpr const char *ProtocolVersion = "1.42.0";
 
 enum class CommandType : uint8_t
 {
@@ -632,6 +632,7 @@ struct BuildStartCmd
     std::string target;
     std::string config;
     std::string archive;
+    bool serve;
 };
 
 struct BuildArtifactCmd

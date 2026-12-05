@@ -83,6 +83,10 @@ namespace N2Engine::Editor
         std::string config;
         /// "" (no archive), "zip" or "7z" (n2build --archive): since 1.40.0 BuildArtifact can read the archive
         std::string archive;
+        /// Since 1.42.0, the web target only: build it and then serve the package on the host's loopback address
+        /// (`n2build run --target web --port 0`). The build stays "running" while it serves; BuildCancel ends it, and so does
+        /// the session that started it going away. A served build makes no archive.
+        bool serve = false;
     };
 
     /// One chunk of the last build's archive, as BuildArtifact answers it
@@ -120,7 +124,8 @@ namespace N2Engine::Editor
     /// Why the request would not be run, empty when it is fine
     [[nodiscard]] std::string ValidateBuildRequest(const BuildRequest &request);
 
-    /// n2build's arguments for a validated request: `build --target T --project DIR --json [--config C] [--allow-plugins]`.
+    /// n2build's arguments for a validated request: `build --target T --project DIR --json [--config C] [--allow-plugins]`
+    /// (`run --target web --project DIR --json --port 0 [--config C] [--allow-plugins]` for a served one).
     /// --allow-plugins only when the host itself was started with it: a client never authorises native code on the host
     [[nodiscard]] std::vector<std::string> BuildArguments(const BuildRequest &request,
                                                           const std::filesystem::path &projectRoot, bool allowPlugins);
@@ -253,10 +258,14 @@ namespace N2Engine::Editor
 
         /// Ends the running build (nothing when none runs). The state turns to "cancelled" when the process tree is gone.
         void Cancel();
+        /// Ends the build only when it is serving a web package (since 1.42.0): a served game never outlives the session that
+        /// started it. A build that is still compiling, or any other, goes on.
+        void CancelServing();
         /// "idle" before the first build, "running", then "succeeded", "failed" or "cancelled"
         [[nodiscard]] std::string Status() const;
 
-        /// BuildState: id (one more for each build), status, target, config, startedAtMs and endedAtMs (Unix ms; the end
+        /// BuildState: id (one more for each build), status, serving and servePort (only while a served package listens; the
+        /// port is the one n2build reported on 127.0.0.1), target, config, startedAtMs and endedAtMs (Unix ms; the end
         /// absent while it runs), exitCode (absent while it runs or when no process started), error (absent when none),
         /// firstSeq and nextSeq of the log, and the log's lines after afterSeq (at most MaxLinesPerReply): [{seq, text}]
         [[nodiscard]] nlohmann::json State(uint32_t afterSeq) const;
@@ -265,7 +274,10 @@ namespace N2Engine::Editor
 
     private:
         void RunBuild(uint32_t id);
-        /// Keeps the archive path of n2build's successful result line
+        /// The port of "http://127.0.0.1:PORT/" (1..65535), 0 for any other address or form: the host never reports a port it
+        /// did not read from the loopback address
+        [[nodiscard]] static uint16_t ParseServedPort(const std::string &url);
+        /// Keeps the archive path, or the served port, of n2build's successful result line
         void NoteResultLine(const std::string &line);
         [[nodiscard]] BuildQueryResult Query(std::vector<std::string> arguments, std::chrono::milliseconds timeout);
 
@@ -284,6 +296,10 @@ namespace N2Engine::Editor
         std::string _error;
         /// The archive n2build reported in its result line (a path on this machine), empty when there is none
         std::string _archive;
+        /// The running build was started to serve (BuildRequest.serve), and the port it listens on, on 127.0.0.1 (since
+        /// 1.42.0); 0 until n2build reports it and after the build ends
+        bool _serve = false;
+        uint16_t _servePort = 0;
         bool _cancelRequested = false;
         std::shared_ptr<ProcessTree> _process;
         std::thread _worker;
