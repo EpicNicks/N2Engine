@@ -4,6 +4,8 @@ Read the memory index first, then orchestrator/README.md and the LAST entries of
 
 ## Current state (2026-12-05; read first)
 
+Issue #105/#106 (frontend; reaching the game) slice 1 is in a pull request: branch `build-serve-105`, protocol **1.42.0**: `BuildStart` takes `serve` (web target only, never with an archive; the host runs `n2build run --target web --port 0`), `BuildState` gets `serving` and `servePort` (read by the host from n2build's result line, only `http://127.0.0.1:PORT/`), Hello capability `buildServe`. A served build ends on BuildCancel and when the session that started it ends (`EndSessionState` calls `CancelServing`). No new command. Next: frontend forward manager and Run UI (separate `ssh -L`), then the optional through-the-editor option (`Port*` commands, protocol 1.43.0), then remote Play with a video codec. **Next free protocol minor: 1.43.0.**
+
 Issue #107 (frontend; the host's build files) is in a pull request: branch `remote-build-files-107`, protocol **1.41.0**: `BuildFiles` 0x5C lists what is under the project's `.n2/out` (id = path under it, kind package/archive/file/link, size, modifiedMs, current) and `BuildDelete` 0x5D deletes by those ids (the host re-lists and deletes by the paths it found; refused while a build runs; owner's alone with `--build-owner`, else admin). Both answer the `Build` response; capability `buildFiles`. Frontend #107 follows once this merges, then #106 (reaching the game) and #105 (Build and Run).
 
 ## State of 2026-12-04

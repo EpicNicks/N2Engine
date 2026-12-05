@@ -291,13 +291,28 @@ namespace N2Engine::Editor
         {
             return "The archive is empty, zip or 7z";
         }
+        if (request.serve && request.target != "web")
+        {
+            return "Only the web target can be served: the host has no display to run another target on";
+        }
+        if (request.serve && !request.archive.empty())
+        {
+            return "A served build makes no archive";
+        }
         return {};
     }
 
     std::vector<std::string> BuildArguments(const BuildRequest &request, const std::filesystem::path &projectRoot,
                                             const bool allowPlugins)
     {
-        std::vector<std::string> arguments{"build", "--target", request.target, "--project", projectRoot.string(), "--json"};
+        std::vector<std::string> arguments{request.serve ? "run" : "build", "--target", request.target, "--project",
+                                           projectRoot.string(), "--json"};
+        if (request.serve)
+        {
+            // An ephemeral port on 127.0.0.1 (n2build binds nothing else); the result line says which
+            arguments.push_back("--port");
+            arguments.push_back("0");
+        }
         if (!request.config.empty())
         {
             arguments.push_back("--config");
@@ -940,6 +955,8 @@ namespace N2Engine::Editor
             _exitCode = 0;
             _error.clear();
             _archive.clear();
+            _serve = request.serve;
+            _servePort = 0;
             _cancelRequested = false;
             _process.reset();
             _log.Clear();
@@ -985,11 +1002,42 @@ namespace N2Engine::Editor
         return {};
     }
 
+    uint16_t HostBuildRunner::ParseServedPort(const std::string &url)
+    {
+        constexpr std::string_view prefix = "http://127.0.0.1:";
+        if (!url.starts_with(prefix))
+        {
+            return 0;
+        }
+        std::string_view rest = std::string_view(url).substr(prefix.size());
+        if (rest.ends_with('/'))
+        {
+            rest.remove_suffix(1);
+        }
+        if (rest.empty() || rest.size() > 5)
+        {
+            return 0;
+        }
+        uint32_t port = 0;
+        for (const char digit : rest)
+        {
+            if (digit < '0' || digit > '9')
+            {
+                return 0;
+            }
+            port = port * 10 + static_cast<uint32_t>(digit - '0');
+        }
+        return port >= 1 && port <= 65535 ? static_cast<uint16_t>(port) : 0;
+    }
+
     void HostBuildRunner::NoteResultLine(const std::string &line)
     {
         // n2build's last line is {"type":"result","ok":true,"output":...,"archive":...}; only a successful one with an
-        // archive is kept, and the path is checked again whenever it is read
-        if (line.empty() || line.front() != '{' || line.find("\"archive\"") == std::string::npos)
+        // archive is kept, and the path is checked again whenever it is read. A served build's result line is
+        // {"type":"result","ok":true,"output":...,"url":"http://127.0.0.1:PORT/","serving":true}: only the port is kept, and
+        // only for the loopback address
+        if (line.empty() || line.front() != '{' ||
+            (line.find("\"archive\"") == std::string::npos && line.find("\"serving\"") == std::string::npos))
         {
             return;
         }
@@ -1002,12 +1050,28 @@ namespace N2Engine::Editor
         const auto ok = parsed.find("ok");
         const auto archive = parsed.find("archive");
         if (type == parsed.end() || !type->is_string() || type->get<std::string>() != "result" || ok == parsed.end() ||
-            !ok->is_boolean() || !ok->get<bool>() || archive == parsed.end() || !archive->is_string())
+            !ok->is_boolean() || !ok->get<bool>())
         {
             return;
         }
-        const std::lock_guard lock(_mutex);
-        _archive = archive->get<std::string>();
+        if (archive != parsed.end() && archive->is_string())
+        {
+            const std::lock_guard lock(_mutex);
+            _archive = archive->get<std::string>();
+            return;
+        }
+        const auto serving = parsed.find("serving");
+        const auto url = parsed.find("url");
+        if (serving != parsed.end() && serving->is_boolean() && serving->get<bool>() && url != parsed.end() && url->is_string())
+        {
+            const uint16_t port = ParseServedPort(url->get<std::string>());
+            const std::lock_guard lock(_mutex);
+            // Only a build that was asked to serve (its process is still there) can have a port
+            if (_status == "running" && _serve)
+            {
+                _servePort = port;
+            }
+        }
     }
 
     std::string HostBuildRunner::ReadArtifact(const uint32_t buildId, const uint32_t offset, const uint32_t maxBytes,
@@ -1308,6 +1372,7 @@ namespace N2Engine::Editor
         _hasExitCode = true;
         _exitCode = exitCode;
         _status = _cancelRequested ? "cancelled" : (exitCode == 0 ? "succeeded" : "failed");
+        _servePort = 0;
         _process.reset();
     }
 
@@ -1315,6 +1380,20 @@ namespace N2Engine::Editor
     {
         const std::lock_guard lock(_mutex);
         if (_status != "running")
+        {
+            return;
+        }
+        _cancelRequested = true;
+        if (_process)
+        {
+            _process->Terminate();
+        }
+    }
+
+    void HostBuildRunner::CancelServing()
+    {
+        const std::lock_guard lock(_mutex);
+        if (_status != "running" || _servePort == 0)
         {
             return;
         }
@@ -1349,6 +1428,11 @@ namespace N2Engine::Editor
             if (!_error.empty())
             {
                 state["error"] = _error;
+            }
+            if (_status == "running" && _servePort != 0)
+            {
+                state["serving"] = true;
+                state["servePort"] = _servePort;
             }
         }
         nlohmann::json lines = nlohmann::json::array();
