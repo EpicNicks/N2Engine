@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossary · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<div>
+<h2>Start</h2>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</div>
+<div>
+<h2>Core</h2>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+</ul>
+</div>
+<div>
+<h2>Systems</h2>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</div>
+<div>
+<h2>Scripting</h2>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</div>
+<div>
+<h2>Editor</h2>
+<ul>
+<li><a href="editor-manual.html">Editor manual</a></li>
+<li><a href="editor-get-started.html">Get started</a></li>
+<li><a href="editor-window.html">The editor window</a></li>
+<li><a href="editor-projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor-inspector.html">Inspector and components</a></li>
+<li><a href="editor-scripting.html">Scripting in the editor</a></li>
+<li><a href="editor-play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor-remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor-building.html">Building and packaging</a></li>
+<li><a href="editor-remote-builds.html">Remote builds</a></li>
+<li><a href="editor-agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor-settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor-troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor-glossary.html" aria-current="page">Glossary</a></li>
+</ul>
+</div>
+<div>
+<h2>Tooling</h2>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</div>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<h1>Glossary</h1>
+<p class="lead">The terms the editor manual uses.</p>
+
+<div class="toc">
+<p class="toc-title">On this page</p>
+<ol>
+<li><a href="#terms">Terms</a></li>
+</ol>
+</div>
+<h2 id="terms">Terms</h2>
+<dl>
+<dt id="admin">Admin</dt><dd>The strongest role. May also reload editor extensions, change determinism settings and build on a host. See <a href="editor-remote-hosts.html#roles">Users and roles</a>.</dd>
+<dt id="archive">Archive</dt><dd>A <code>.zip</code> or <code>.7z</code> of a build's package.</dd>
+<dt id="autosave">Autosave</dt><dd>A copy of the unsaved scene that the host writes to <code>.n2/autosave/</code>, offered back after a crash.</dd>
+<dt id="build-owner">Build owner</dt><dd>The only token user a host with <code>--build-owner</code> lets run build commands. For the person at the editor, the owner is you.</dd>
+<dt id="capability">Capability</dt><dd>A feature a host announces when it connects (for example <code>remoteBuild</code>). The editor offers a feature only when the host has it.</dd>
+<dt id="edit-group">Edit group</dt><dd>Several changes recorded as one undo step.</dd>
+<dt id="edit-host">Edit host</dt><dd>The host that holds the open project. Play uses a second one, the <em>play host</em>.</dd>
+<dt id="extension">Editor extension</dt><dd>A Lua file in a project's <code>editor/</code> folder that adds Tools menu items; it runs on the host in a sandbox. See <a href="editor-scripting.html#extensions">Editor extensions</a>.</dd>
+<dt id="editor-role">Editor (role)</dt><dd>May change the project but not shut the host down.</dd>
+<dt id="fingerprint">Fingerprint</dt><dd>The SHA-256 hash of a host's TLS certificate, used to pin it.</dd>
+<dt id="gizmo">Gizmo</dt><dd>The handles in the viewport that move, rotate or scale the selection.</dd>
+<dt id="host">Host (<code>N2EditorHost</code>)</dt><dd>The engine's editor program: it owns the project, the scene, the undo history and the engine. The editor is a client of it.</dd>
+<dt id="mcp">MCP</dt><dd>Model Context Protocol, the standard AI agents use to call tools. See <a href="editor-agents-mcp.html">AI agents and the MCP tools</a>.</dd>
+<dt id="n2build">n2build</dt><dd>The engine's build tool, which the Build Settings panel runs.</dd>
+<dt id="native-plugin">Native plugin</dt><dd>A native library a project lists and its scripts call. It runs with full rights, outside the Lua sandbox.</dd>
+<dt id="pin">Pin</dt><dd>The fingerprint the editor remembers for a host and port (trust on first use).</dd>
+<dt id="prefab">Prefab</dt><dd>A saved object that scenes use as linked copies (instances).</dd>
+<dt id="preemption">Preemption, takeover</dt><dd>A second client replacing the session: takeover by the same user and role, preemption by a higher role.</dd>
+<dt id="protocol">Protocol version</dt><dd>The version of the editor protocol (like <span class="badge">1.41.0</span>); a feature names the one that added it.</dd>
+<dt id="read-only-host">Read-only host</dt><dd>A host started with <code>--read-only</code>, which refuses everything but reads.</dd>
+<dt id="res">res://</dt><dd>The project's <code>assets</code> folder, as a path prefix.</dd>
+<dt id="role">Role</dt><dd>Viewer, editor or admin: what a token may do on a host.</dd>
+<dt id="session">Session</dt><dd>A host serves one editor session at a time.</dd>
+<dt id="token">Token</dt><dd>The secret that lets a client talk to a host. It is never saved by the editor.</dd>
+<dt id="tunnel">SSH tunnel</dt><dd>The connection the editor opens with ssh to reach a host bound to its loopback address.</dd>
+<dt id="viewer">Viewer</dt><dd>The read-only role.</dd>
+</dl>
+
+<div class="page-footer">
+<span>Describes the editor in the frontend repository as of its 1.41.0 release (engine master through PR #526).</span>
+<a href="editor-manual.html">Back to the editor manual</a>
+</div>
+
+</div>
+</main>
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

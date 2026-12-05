@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inspector and components · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<div>
+<h2>Start</h2>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</div>
+<div>
+<h2>Core</h2>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+</ul>
+</div>
+<div>
+<h2>Systems</h2>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</div>
+<div>
+<h2>Scripting</h2>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</div>
+<div>
+<h2>Editor</h2>
+<ul>
+<li><a href="editor-manual.html">Editor manual</a></li>
+<li><a href="editor-get-started.html">Get started</a></li>
+<li><a href="editor-window.html">The editor window</a></li>
+<li><a href="editor-projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor-inspector.html" aria-current="page">Inspector and components</a></li>
+<li><a href="editor-scripting.html">Scripting in the editor</a></li>
+<li><a href="editor-play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor-remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor-building.html">Building and packaging</a></li>
+<li><a href="editor-remote-builds.html">Remote builds</a></li>
+<li><a href="editor-agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor-settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor-troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor-glossary.html">Glossary</a></li>
+</ul>
+</div>
+<div>
+<h2>Tooling</h2>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</div>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<h1>Inspector and components</h1>
+<p class="lead">The Inspector shows the selected object: its name, active flag, tag, layer and local transform, and its components as collapsible cards. Each field has an editor that matches its kind.</p>
+
+<div class="toc">
+<p class="toc-title">On this page</p>
+<ol>
+<li><a href="#editors">One editor for each kind of field</a></li>
+<li><a href="#edits">How an edit is sent</a></li>
+<li><a href="#transform">Transform</a></li>
+<li><a href="#components">Adding and removing components</a></li>
+<li><a href="#lua-components">Lua components</a></li>
+<li><a href="#several">Several objects at once</a></li>
+<li><a href="#lock">The padlock</a></li>
+<li><a href="#readonly">When it is read-only</a></li>
+</ol>
+</div>
+<h2 id="editors">One editor for each kind of field</h2>
+<table>
+<thead><tr><th>Kind</th><th>Editor</th></tr></thead>
+<tbody>
+<tr><td>Bool</td><td>A checkbox.</td></tr>
+<tr><td>Int, Float</td><td>A number box. A <strong>slider</strong> appears beside it only when the field's schema gives both a minimum and a maximum. A number outside the range is clamped as the host clamps it; an Int must be a whole number.</td></tr>
+<tr><td>String</td><td>A text box. It keeps what you typed until you press Enter or leave it, so a refresh of the scene does not wipe it.</td></tr>
+<tr><td>Enum</td><td>A drop-down of the enum's options.</td></tr>
+<tr><td>Vector2, Vector3, Vector4</td><td>One number box for each axis.</td></tr>
+<tr><td>Quaternion</td><td>The x, y, z and w boxes; the host normalises the result.</td></tr>
+<tr><td>Color</td><td>The browser's colour picker, plus an alpha box for a colour with alpha. It is a picker, not a palette of swatches.</td></tr>
+<tr><td>Asset reference</td><td>A slot: drag an asset from the Assets panel onto it, or pick from its searchable list. The slot refuses an asset of the wrong type and says why.</td></tr>
+<tr><td>GameObject or component reference</td><td>A slot that takes an object from the hierarchy.</td></tr>
+<tr><td>Prefab reference</td><td>A slot that takes only a <code>.prefab</code> (a Lua script field declared with <code>type = "Prefab"</code>, <span class="badge">1.25.0</span>).</td></tr>
+<tr><td>Json</td><td>A JSON text box, checked before it is sent.</td></tr>
+</tbody>
+</table>
+<p>A field can also be read-only, hidden, carry a tooltip, or be shown only while another field has certain values (<span class="badge">1.31.0</span>).</p>
+
+<h2 id="edits">How an edit is sent</h2>
+<ul>
+<li>A change shows at once and is sent after 250 ms without another change, merged with the edits made meanwhile. A slider drag is one undo step.</li>
+<li>What you type is checked first (a whole number for an Int, the type's limits, every axis present, an option of the enum, a UUID or empty for a reference) and refused in place with the reason. The host checks again and is the authority; its answer replaces the field, so a clamped number shows as clamped.</li>
+<li>Setting a field to the value it has sends nothing.</li>
+</ul>
+
+<h2 id="transform">Transform</h2>
+<p>Position, Rotation and Scale are the object's <strong>local</strong> transform, the one the gizmo moves. One edit is one undo step.</p>
+
+<h2 id="components">Adding and removing components</h2>
+<ul>
+<li><strong>Add Component</strong> lists the types in groups with a search box. A type that allows only one on an object is disabled when the object has one.</li>
+<li><strong>Remove</strong> asks first. Undo puts the component back.</li>
+<li>A component whose type is in the scene but is not registered (for example from a <a href="editor-scripting.html#native-plugins">native plugin</a> that is not loaded) keeps its saved data and shows its values as JSON, not editable fields.</li>
+<li>Drop a script from the Assets panel on the Inspector, outside any field, to add a Lua component that runs it.</li>
+</ul>
+
+<h2 id="lua-components">Lua components</h2>
+<p>A script's <code>SerializableFields</code> appear as fields of its component. How to declare them, and what is not available for them, is on <a href="editor-scripting.html#script-fields">Scripting in the editor</a>.</p>
+
+<h2 id="several">Several objects at once</h2>
+<p>With two or more objects selected the Inspector shows "N objects" and their shared fields: active, tag, layer, the local transform per axis, and the first component of each type that every object has. Where the objects differ the box shows a mixed mark, and one edit sets all of them.</p>
+
+<h2 id="lock">The padlock</h2>
+<p>While the padlock in the header is locked, the Inspector keeps showing the object it was locked to whatever the selection does. Unlocking leaves the Inspector where it is until the selection next changes.</p>
+
+<h2 id="readonly">When it is read-only</h2>
+<p>Every editor is disabled, with the reason, while a game is playing, on a read-only host and for a viewer. See <a href="editor-remote-hosts.html#roles">Users and roles</a>.</p>
+<div class="callout open-question">
+<p class="callout-title">Not verified</p>
+<p>The Inspector has been tested against a stand-in host, not by hand in a real window. The details of the Color picker, the reference slots and the multi-object mixed marks are described from the code, not from use.</p>
+</div>
+
+<div class="page-footer">
+<span>Describes the editor in the frontend repository as of its 1.41.0 release (engine master through PR #526).</span>
+<a href="editor-manual.html">Back to the editor manual</a>
+</div>
+
+</div>
+</main>
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

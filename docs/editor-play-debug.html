@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play mode and debugging · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<div>
+<h2>Start</h2>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</div>
+<div>
+<h2>Core</h2>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+</ul>
+</div>
+<div>
+<h2>Systems</h2>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</div>
+<div>
+<h2>Scripting</h2>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</div>
+<div>
+<h2>Editor</h2>
+<ul>
+<li><a href="editor-manual.html">Editor manual</a></li>
+<li><a href="editor-get-started.html">Get started</a></li>
+<li><a href="editor-window.html">The editor window</a></li>
+<li><a href="editor-projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor-inspector.html">Inspector and components</a></li>
+<li><a href="editor-scripting.html">Scripting in the editor</a></li>
+<li><a href="editor-play-debug.html" aria-current="page">Play mode and debugging</a></li>
+<li><a href="editor-remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor-building.html">Building and packaging</a></li>
+<li><a href="editor-remote-builds.html">Remote builds</a></li>
+<li><a href="editor-agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor-settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor-troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor-glossary.html">Glossary</a></li>
+</ul>
+</div>
+<div>
+<h2>Tooling</h2>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</div>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<h1>Play mode and debugging</h1>
+<p class="lead">Running the open scene as a game from the editor, controlling it, and finding out what it is doing: the console, the History and the Profiler.</p>
+
+<div class="toc">
+<p class="toc-title">On this page</p>
+<ol>
+<li><a href="#play">Playing the scene</a></li>
+<li><a href="#debugging">Finding out what is happening</a></li>
+</ol>
+</div>
+<h2 id="play">Playing the scene</h2>
+<p><strong>Play</strong> runs the open scene as a game in a <strong>second</strong> host process. The editor's own host is never touched: its scene, undo history and unsaved changes stay as they were, and a script that crashes or hangs takes down only the game.</p>
+<ul>
+<li><strong>Unsaved changes are played</strong>: the host writes the scene as it is in memory to <code>.n2/play/</code> and the game opens that. Nothing is saved.</li>
+<li><strong>States</strong>: Starting, Playing, Paused, and what ended it: the game quitting, a crash (the exit code and the last output lines, in the console and on the error banner) or a failure to start.</li>
+<li><strong>Pause</strong>, <strong>Step</strong> (one frame of a paused game) and <strong>Stop</strong> (asks the game to shut down, then ends it after 2 seconds).</li>
+<li>The viewport shows the game's frames while it is live. The game's own audio replaces the editor host's, and its log lines join the console.</li>
+</ul>
+<h3 id="input">Input</h3>
+<p>While the viewport has the focus, keys, mouse buttons, the pointer and the wheel go to the game instead of the editor.</p>
+<h3 id="fullscreen">Play Fullscreen</h3>
+<p><strong>Play Fullscreen</strong>, beside Play, shows a running game, or starts one and shows it, over the whole screen. It is the same game view, not the native player. <strong>F11</strong> enters and leaves it while a game runs or starts; <strong>Ctrl+Esc</strong> leaves it. Without a game, F11 toggles the editor window's own fullscreen.</p>
+<h3 id="capture">Capturing the mouse</h3>
+<p>For a game that turns the camera with the mouse, press <strong>Capture mouse</strong> over the view: the cursor is hidden and locked. <strong>Esc</strong> releases the mouse, and that Esc is not sent to the game. Capture also ends when the game stops or crashes, and when the view loses focus.</p>
+<h3 id="read-only-play">What is read-only while playing</h3>
+<p>The Inspector is read-only, the hierarchy shows but does not change, the script editor is read-only, and undo and redo are disabled. They come back when the game ends.</p>
+<div class="callout warning">
+<p class="callout-title">No Play on a remote host</p>
+<p>Play launches a second host <em>on the editor's machine</em> from the project's folder, which a remote host's project is not. On a <a href="editor-remote-hosts.html">remote host</a> the Play button is disabled with that explanation. Reaching a game that was built on a remote host is planned: see <a href="editor-remote-builds.html#planned">Remote builds</a>.</p>
+</div>
+
+<h2 id="debugging">Finding out what is happening</h2>
+<ul>
+<li>The <a href="editor-window.html#console">console</a> shows the host's and the game's log, with level, source and text filters.</li>
+<li>The <a href="editor-projects-scenes.html#undo">History</a> shows every step that changed the scene, including those by editor extensions and AI agents.</li>
+<li>The <strong>Engine</strong> panel shows subsystem health and this client's frame round trips.</li>
+<li>The syntax check in the <a href="editor-scripting.html#script-editor">script editor</a> finds compile errors before you play.</li>
+</ul>
+<h3 id="profiler">The Profiler</h3>
+<p>The <strong>Profiler</strong> (a tab beside the console; it needs a host with the <code>engineStats</code> capability, <span class="badge">1.28.0</span>) asks the host for frame timings, only while the panel is shown. It shows the host line (edit or play host, state, renderer, time scale, frames per second) and a stacked bar for each of the newest 240 frames, split into fixed steps, physics, update, audio, render and the rest, with 60 and 30 fps guide lines. An <em>edit</em> host runs no game frames, so its list is empty: press Play. A host without the capability is never asked, and the panel says so.</p>
+<div class="callout open-question">
+<p class="callout-title">Not verified</p>
+<p>Play mode, fullscreen, mouse capture and the Profiler have been tested with stand-in hosts, not in a real Electron window against a live host.</p>
+</div>
+
+<div class="page-footer">
+<span>Describes the editor in the frontend repository as of its 1.41.0 release (engine master through PR #526).</span>
+<a href="editor-manual.html">Back to the editor manual</a>
+</div>
+
+</div>
+</main>
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>
