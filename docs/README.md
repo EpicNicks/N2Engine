@@ -7,6 +7,17 @@ This folder is a static HTML site that documents how the engine **behaves**: gua
 - Published at https://n2engine-docs.vercel.app by `.github/workflows/docs-deploy.yml` (the `docs (Vercel)` job): a push to `master` that touches `docs/` deploys to production, and a pull request that touches `docs/` gets a preview deployment.
 - Light and dark themes follow the reader's system setting (`prefers-color-scheme`).
 
+## Navigation (generated)
+
+The sidebar is the same on every page and comes from one file, `docs/nav.json` (sections, each with pages: a file and a title). **Do not edit a sidebar by hand.** To add a page, add its entry to `nav.json` and run (plain Node 16 or later, no npm packages):
+
+```sh
+node docs/tools/build-docs.mjs           # rewrites the sidebar of every page (and _template.html)
+node docs/tools/build-docs.mjs --check   # exits 1 and names the pages whose sidebar is stale
+```
+
+Only the text from `<aside class="sidebar">` to `</aside>` is replaced, the page itself gets `aria-current="page"` on its entry, and each file keeps its own line endings. A page not listed in `nav.json` (the hardware checklists) still gets the sidebar, with no entry marked. The Vercel build command runs this check before the search-index check, so a stale sidebar fails the preview like a stale index does. This is the first step of the redesign in issue #524: the page shell, the trail, the "On this page" outline and the rest will be generated from the same place.
+
 ## Search
 
 Every page has a search box in the top right (on narrow screens, a search button in the top right corner that opens a bar across the top). `/` or Ctrl+K (Cmd+K on macOS) focuses it, the arrow keys move through the results, Enter opens one and Escape closes the list. Each result shows the page title, the nearest `h2`/`h3` with an `id`, and a snippet with the match highlighted; it links to `page.html#that-id`. A section matches when it contains every word typed (anywhere in its page title, heading or text); headings weigh more than body text.
