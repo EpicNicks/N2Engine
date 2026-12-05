@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.40.0";
+        public const string ProtocolVersion = "1.41.0";
     }
 
     public enum CommandType : byte
@@ -118,6 +118,8 @@ namespace N2Engine.Editor.Protocol
         BuildStart = 0x58,
         BuildCancel = 0x59,
         BuildArtifact = 0x5B,
+        BuildFiles = 0x5C,
+        BuildDelete = 0x5D,
         GetBuildState = 0x5A,
     }
 
@@ -1312,6 +1314,40 @@ namespace N2Engine.Editor.Protocol
         public System.Text.Json.JsonElement[]? Events { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("state")]
         public BuildState? State { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("files")]
+        public BuildFile[]? Files { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("totalBytes")]
+        public double? TotalBytes { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("deleted")]
+        public string[]? Deleted { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("failed")]
+        public BuildDeleteFailure[]? Failed { get; set; }
+    }
+
+    public class BuildFile
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public string Id { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("group")]
+        public string Group { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("kind")]
+        public string Kind { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("size")]
+        public double Size { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("modifiedMs")]
+        public double ModifiedMs { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("current")]
+        public bool Current { get; set; }
+    }
+
+    public class BuildDeleteFailure
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public string Id { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("error")]
+        public string Error { get; set; }
     }
 
     public struct SetViewportSizeRequest
@@ -1762,6 +1798,12 @@ namespace N2Engine.Editor.Protocol
         public uint BuildId;
         public uint Offset;
         public uint MaxBytes;
+    }
+
+    public struct BuildDeleteRequest
+    {
+        /// <summary>JSON text: string[]</summary>
+        public string Ids;
     }
 
     public struct GetBuildStateRequest

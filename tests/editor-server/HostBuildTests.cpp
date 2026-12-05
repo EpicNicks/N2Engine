@@ -604,7 +604,8 @@ TEST(HostBuildRunnerTest, AQueryThatNeverAnswersIsEndedAtItsTimeout)
 TEST(BuildCommandsTest, AreAdminOnlyAndNotForAPlayHostOrAnExtension)
 {
     for (const CommandType command : {CommandType::BuildList, CommandType::BuildDoctor, CommandType::BuildStart,
-                                      CommandType::BuildCancel, CommandType::GetBuildState})
+                                      CommandType::BuildCancel, CommandType::GetBuildState, CommandType::BuildFiles,
+                                      CommandType::BuildDelete})
     {
         const auto id = static_cast<uint8_t>(command);
         EXPECT_FALSE(EditorServer::IsReadCommand(id)) << EditorServer::CommandName(id);
@@ -617,6 +618,158 @@ TEST(BuildCommandsTest, AreAdminOnlyAndNotForAPlayHostOrAnExtension)
     // Polled by the Build Settings panel while a build runs: no audit line per poll
     EXPECT_TRUE(EditorServer::IsPolledCommand(static_cast<uint8_t>(CommandType::GetBuildState)));
     EXPECT_FALSE(EditorServer::IsPolledCommand(static_cast<uint8_t>(CommandType::BuildStart)));
+    // The list of build files is a read of the panel's, no audit line; a delete is audited
+    EXPECT_TRUE(EditorServer::IsPolledCommand(static_cast<uint8_t>(CommandType::BuildFiles)));
+    EXPECT_FALSE(EditorServer::IsPolledCommand(static_cast<uint8_t>(CommandType::BuildDelete)));
+    const auto capabilities = EditorServer::Capabilities();
+    EXPECT_NE(std::ranges::find(capabilities, "buildFiles"), capabilities.end());
+}
+
+// ==================== The files the builds left (1.41.0) ====================
+
+namespace
+{
+    std::vector<uint8_t> DeletePayload(const json &ids)
+    {
+        BufferWriter writer;
+        writer.WriteString(ids.dump());
+        return writer.Release();
+    }
+
+    void PutFile(const fs::path &file, const std::string &text)
+    {
+        fs::create_directories(file.parent_path());
+        std::ofstream(file, std::ios::binary) << text;
+    }
+
+    /// A project whose .n2/out holds: windows-release/Game (a folder of 12 bytes), windows-release/game.zip (3 bytes),
+    /// top.7z (2 bytes), notes.txt; and beside the project outside.txt, which no id may reach
+    class BuildFilesOnAHostTest : public ::testing::Test
+    {
+    protected:
+        BuildFilesOnAHostTest() : folder("files")
+        {
+            const auto created = IO::CreateProject(folder.root / "game");
+            EXPECT_TRUE(created);
+            server.SetProject(folder.root / "game", *created);
+            out = folder.root / "game" / ".n2" / "out";
+            PutFile(out / "windows-release" / "Game" / "a.bin", "12345");
+            PutFile(out / "windows-release" / "Game" / "sub" / "b.bin", "1234567");
+            PutFile(out / "windows-release" / "game.zip", "abc");
+            PutFile(out / "top.7z", "xy");
+            PutFile(out / "notes.txt", "n");
+            PutFile(folder.root / "outside.txt", "SECRET");
+            BuildTooling tooling;
+            tooling.node = "node";
+            tooling.script = "n2build.mjs";
+            server.SetBuild(true, tooling, false);
+        }
+
+        static const json *Find(const json &info, const std::string &id)
+        {
+            for (const json &file : info.at("files"))
+            {
+                if (file.at("id").get<std::string>() == id)
+                {
+                    return &file;
+                }
+            }
+            return nullptr;
+        }
+
+        TempFolder folder;
+        EditorServer server;
+        fs::path out;
+    };
+}
+
+TEST_F(BuildFilesOnAHostTest, TheListNamesWhatTheBuildsLeftWithItsKindAndSize)
+{
+    const json info = Info(server, CommandType::BuildFiles);
+    ASSERT_TRUE(info.at("ok").get<bool>()) << info.dump();
+    EXPECT_EQ(info.at("files").size(), 4u);
+    const json *package = Find(info, "windows-release/Game");
+    ASSERT_NE(package, nullptr);
+    EXPECT_EQ(package->at("kind").get<std::string>(), "package");
+    EXPECT_EQ(package->at("size").get<uint64_t>(), 12u) << "a folder is the sum of what is inside";
+    EXPECT_EQ(package->at("group").get<std::string>(), "windows-release");
+    EXPECT_EQ(Find(info, "windows-release/game.zip")->at("kind").get<std::string>(), "archive");
+    EXPECT_EQ(Find(info, "top.7z")->at("group").get<std::string>(), "");
+    EXPECT_EQ(Find(info, "notes.txt")->at("kind").get<std::string>(), "file");
+    EXPECT_EQ(info.at("totalBytes").get<uint64_t>(), 12u + 3u + 2u + 1u);
+    EXPECT_GT(package->at("modifiedMs").get<int64_t>(), 0);
+}
+
+TEST_F(BuildFilesOnAHostTest, ADeleteRemovesOnlyWhatTheListHasAndSaysWhatItDid)
+{
+    const json answer = Info(server, CommandType::BuildDelete,
+                             DeletePayload(json::array({"windows-release/Game", "top.7z", "../../outside.txt",
+                                                        "windows-release/nope", "top.7z", "/etc/passwd"})));
+    ASSERT_TRUE(answer.at("ok").get<bool>()) << answer.dump();
+    EXPECT_EQ(answer.at("deleted"), json::array({"windows-release/Game", "top.7z"})) << "named twice, deleted once";
+    ASSERT_EQ(answer.at("failed").size(), 3u);
+    EXPECT_FALSE(fs::exists(out / "windows-release" / "Game"));
+    EXPECT_FALSE(fs::exists(out / "top.7z"));
+    EXPECT_TRUE(fs::exists(out / "windows-release" / "game.zip"));
+    EXPECT_TRUE(fs::exists(folder.root / "outside.txt")) << "nothing outside .n2/out is reachable";
+    EXPECT_EQ(answer.at("files").size(), 2u) << "the answer carries the list after the deletion";
+}
+
+TEST_F(BuildFilesOnAHostTest, ABadRequestDeletesNothing)
+{
+    for (const json &bad : {json::object(), json("top.7z"), json::array({1, 2}), json::array({json::array()})})
+    {
+        const json answer = Info(server, CommandType::BuildDelete, DeletePayload(bad));
+        EXPECT_FALSE(answer.at("ok").get<bool>()) << bad.dump();
+        EXPECT_FALSE(answer.at("error").get<std::string>().empty());
+    }
+    json many = json::array();
+    for (int i = 0; i < 201; ++i)
+    {
+        many.push_back("x" + std::to_string(i));
+    }
+    EXPECT_FALSE(Info(server, CommandType::BuildDelete, DeletePayload(many)).at("ok").get<bool>());
+    EXPECT_TRUE(fs::exists(out / "top.7z"));
+}
+
+TEST_F(BuildFilesOnAHostTest, ALinkIsListedAsOneAndOnlyTheLinkIsRemoved)
+{
+    std::error_code error;
+    fs::create_directory_symlink(folder.root / "game", out / "windows-release" / "linked", error);
+    if (error)
+    {
+        GTEST_SKIP() << "symbolic links are not available here: " << error.message();
+    }
+    const json info = Info(server, CommandType::BuildFiles);
+    const json *link = Find(info, "windows-release/linked");
+    ASSERT_NE(link, nullptr);
+    EXPECT_EQ(link->at("kind").get<std::string>(), "link");
+    const json answer = Info(server, CommandType::BuildDelete, DeletePayload(json::array({"windows-release/linked"})));
+    EXPECT_EQ(answer.at("deleted"), json::array({"windows-release/linked"}));
+    EXPECT_TRUE(fs::exists(folder.root / "game" / ".n2")) << "what the link pointed at is untouched";
+}
+
+TEST(BuildFilesTest, ANeverBuiltProjectHasAnEmptyListAndAClosedHostCarriesNoFiles)
+{
+    const TempFolder folder("filesempty");
+    const auto created = IO::CreateProject(folder.root / "game");
+    ASSERT_TRUE(created) << created.error().message;
+    EditorServer server;
+    server.SetProject(folder.root / "game", *created);
+    const json closed = Info(server, CommandType::BuildFiles);
+    EXPECT_EQ(closed.at("gate").get<std::string>(), "notAllowed");
+    EXPECT_FALSE(closed.at("ok").get<bool>());
+    EXPECT_FALSE(closed.contains("files"));
+    EXPECT_FALSE(Info(server, CommandType::BuildDelete, DeletePayload(json::array({"x"}))).at("ok").get<bool>());
+
+    BuildTooling tooling;
+    tooling.node = "node";
+    tooling.script = "n2build.mjs";
+    server.SetBuild(true, tooling, false);
+    const json open = Info(server, CommandType::BuildFiles);
+    EXPECT_TRUE(open.at("ok").get<bool>()) << open.dump();
+    EXPECT_TRUE(open.at("files").empty());
+    EXPECT_EQ(open.at("totalBytes").get<uint64_t>(), 0u);
 }
 
 TEST(BuildCommandsTest, HelloListsTheCapability)

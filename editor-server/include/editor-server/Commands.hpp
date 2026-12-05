@@ -462,6 +462,20 @@ namespace N2Engine::Editor::Protocol
         }
     };
 
+    /// BuildDelete (since 1.41.0): the ids BuildFiles listed, and nothing else a client could name
+    struct BuildDeleteCmd
+    {
+        /// A JSON array of strings (the handler checks its shape and size)
+        nlohmann::json ids;
+
+        static BuildDeleteCmd Deserialize(BufferReader &r)
+        {
+            BuildDeleteCmd cmd;
+            cmd.ids = ReadBoundedJson(r);
+            return cmd;
+        }
+    };
+
     /// GetBuildState (since 1.38.0)
     struct GetBuildStateCmd
     {
