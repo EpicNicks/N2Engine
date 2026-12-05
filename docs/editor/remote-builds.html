@@ -153,8 +153,8 @@
 
 <h3 id="planned">Through the editor <span class="badge">planned</span></h3>
 <div class="callout warning">
-<p class="callout-title">Planned, not built</p>
-<p>The second way to reach the game, recorded in frontend issue #106, does not exist yet and may change. Native targets are not built and run on a host at all; a remote Play pane that streams them is planned separately (frontend issue #105).</p>
+<p class="callout-title">Planned, not built in the editor</p>
+<p>The second way to reach the game, recorded in frontend issue #106, is not in the editor yet and may change. The host's half is there: from protocol 1.43.0 (<code>portForward</code>) a host carries the game's traffic in <code>PortOpen</code>, <code>PortData</code> and <code>PortClose</code>, with flow control and a bandwidth cap (<a href="../logging-and-editor.html#host-build">Building on the host</a>). Native targets are not built and run on a host at all; a remote Play pane that streams them is planned separately (frontend issue #105).</p>
 </div>
 <p>A choice in Build settings, <em>Reach the game</em>, would offer both ways, remembered per remote:</p>
 <table>

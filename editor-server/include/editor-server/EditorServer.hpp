@@ -35,6 +35,7 @@
 #include "editor-server/EventRing.hpp"
 #include "editor-server/FrameTracker.hpp"
 #include "editor-server/HostBuild.hpp"
+#include "editor-server/HostPortForward.hpp"
 #include "editor-server/HostPlugins.hpp"
 #include "editor-server/LogCoalescer.hpp"
 #include "editor-server/PreAuthSlots.hpp"
@@ -510,7 +511,8 @@ namespace N2Engine::Editor
          */
         void SetBuildOwner(std::string owner) { _buildOwner = std::move(owner); }
 
-        /// The build commands (BuildList, BuildDoctor, BuildStart, BuildCancel, GetBuildState and, since 1.40.0, BuildArtifact)
+        /// The build commands (BuildList, BuildDoctor, BuildStart, BuildCancel, GetBuildState and, since 1.40.0, BuildArtifact),
+        /// with the commands that reach a served game (since 1.43.0: PortOpen, PortData, PortClose)
         [[nodiscard]] static bool IsBuildCommand(uint8_t commandType);
 
         /// Whether `user` may run the build commands of a host whose owner is `owner` (empty: everyone the role allows)
@@ -1270,6 +1272,8 @@ namespace N2Engine::Editor
         void HandleBuild(int clientSocket, uint8_t commandType, const std::vector<uint8_t> &payload);
         /// BuildArtifact (1.40.0): one chunk of the last build's archive
         void HandleBuildArtifact(int clientSocket, const std::vector<uint8_t> &payload);
+        /// PortOpen, PortData and PortClose (1.43.0): streams to the game the running build serves, over this connection
+        void HandlePort(int clientSocket, uint8_t commandType, const std::vector<uint8_t> &payload);
         /// What every build answer starts with: allowed, gate, reason, detail and owner (ok is false); `gate` is set
         [[nodiscard]] nlohmann::json BuildGateInfo(HostBuildGate &gate) const;
         /// Makes the runner the first time it is needed (the gate is open and a project is set)
@@ -1617,6 +1621,9 @@ namespace N2Engine::Editor
         std::string _buildOwner;
         /// The runner, made by the first build command with an open gate; its build ends with the server
         std::unique_ptr<HostBuildRunner> _build;
+        /// The streams to a served game (1.43.0), made by the first port command with an open gate; they reach only the port
+        /// the running build serves on, and end with it, with the session and with the server
+        std::unique_ptr<HostPortForwarder> _ports;
 
         /// The Lua editor extensions (--editor-extensions): null on a host without the flag
         std::unique_ptr<ExtensionHost> _extensions;

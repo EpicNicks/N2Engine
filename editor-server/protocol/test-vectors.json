@@ -1,6 +1,6 @@
 {
   "description": "Golden vectors, generated from protocol.json by generators/generate_test_vectors.py - do not edit. payload is the hex of the payload (no frame header) that fields encode to. bytes fields are hex strings, mat4 16 numbers (column-major), json fields their parsed value (encoded as compact JSON with sorted keys only so this file is deterministic: compare json fields as parsed values, never as bytes); Error's payload is its message's raw UTF-8 bytes. shortPayloads are what a peer from before a message's optional trailing fields sends: the payload ends before the omitted fields (the last one to all of the message's optional ones) and fields holds what a reader decodes (the omitted ones at their zero defaults: false, 0, the empty string or a vec3 of zeros).",
-  "protocolVersion": "1.42.0",
+  "protocolVersion": "1.43.0",
   "requests": [
     {
       "command": "SetViewportSize",
@@ -856,6 +856,24 @@
         ]
       },
       "payload": "190000005b22696473203020e29c93222c22696473203120e29c93225d"
+    },
+    {
+      "command": "PortData",
+      "id": "0x45",
+      "fields": {
+        "stream": 305419896,
+        "maxBytes": 305419897,
+        "data": "02274c7196bbe005"
+      },
+      "payload": "785634127956341202274c7196bbe005"
+    },
+    {
+      "command": "PortClose",
+      "id": "0x46",
+      "fields": {
+        "stream": 305419896
+      },
+      "payload": "78563412"
     },
     {
       "command": "GetBuildState",
@@ -4565,6 +4583,32 @@
         "data": "01264b7095badf04"
       },
       "payload": "c80000007b22616c6c6f776564223a747275652c226275696c644964223a31312e352c2264657461696c223a2264657461696c203320e29c93222c226572726f72223a226572726f72203620e29c93222c2267617465223a2267617465203120e29c93222c226e616d65223a226e616d65203720e29c93222c226f6666736574223a31322e352c226f6b223a66616c73652c226f776e6572223a226f776e6572203420e29c93222c22726561736f6e223a22726561736f6e203220e29c93222c2273697a65223a31302e357d01264b7095badf04"
+    },
+    {
+      "response": "Port",
+      "id": "0x2D",
+      "fields": {
+        "info": {
+          "accepted": 10.5,
+          "allowed": true,
+          "closed": true,
+          "detail": "detail 3 ✓",
+          "error": "error 6 ✓",
+          "gate": "gate 1 ✓",
+          "ok": false,
+          "owner": "owner 4 ✓",
+          "ready": [
+            13.5,
+            14.5
+          ],
+          "reason": "reason 2 ✓",
+          "stream": 9.5,
+          "streams": 14.5,
+          "window": 11.5
+        },
+        "data": "01264b7095badf04"
+      },
+      "payload": "e70000007b226163636570746564223a31302e352c22616c6c6f776564223a747275652c22636c6f736564223a747275652c2264657461696c223a2264657461696c203320e29c93222c226572726f72223a226572726f72203620e29c93222c2267617465223a2267617465203120e29c93222c226f6b223a66616c73652c226f776e6572223a226f776e6572203420e29c93222c227265616479223a5b31332e352c31342e355d2c22726561736f6e223a22726561736f6e203220e29c93222c2273747265616d223a392e352c2273747265616d73223a31342e352c2277696e646f77223a31312e357d01264b7095badf04"
     },
     {
       "response": "ErrorCoded",
