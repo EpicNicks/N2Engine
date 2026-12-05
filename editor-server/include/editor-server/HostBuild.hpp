@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -94,6 +95,26 @@ namespace N2Engine::Editor
         /// BuildState.id of the build it belongs to
         uint32_t buildId = 0;
         std::vector<uint8_t> data;
+    };
+
+    /// One thing a build left under the project's .n2/out, as BuildFiles lists it (since 1.41.0)
+    struct BuildFileEntry
+    {
+        /// What a client names to delete it: the path under .n2/out with '/' ("windows-release/Game", "game.zip"). Never a
+        /// path a client can make up: the host matches it against a fresh listing and deletes the path it found itself.
+        std::string id;
+        std::string name;
+        /// The folder under .n2/out the entry is in (a target and configuration, "windows-release"), empty at the top
+        std::string group;
+        /// "package" (a folder), "archive" (a .zip or .7z), "file" or "link" (a symbolic link: only the link is ever removed)
+        std::string kind;
+        /// Bytes (a folder: the sum of what is inside, links not followed)
+        uint64_t size = 0;
+        /// Last modified, Unix milliseconds
+        int64_t modifiedMs = 0;
+        /// The archive the newest build made (the one BuildArtifact serves)
+        bool current = false;
+        std::filesystem::path path;
     };
 
     /// Why the request would not be run, empty when it is fine
@@ -216,6 +237,19 @@ namespace N2Engine::Editor
                                                BuildArtifactChunk &chunk) const;
 
         static constexpr uint32_t MaxArtifactChunk = 4u * 1024u * 1024u;
+
+        /// What the builds left under the project's .n2/out (BuildFiles, since 1.41.0): the entries one level below each
+        /// target-and-configuration folder, and the files at the top. At most MaxListedFiles, newest first. Empty when it
+        /// worked (and when there is no output folder yet), else why not.
+        [[nodiscard]] std::string ListFiles(std::vector<BuildFileEntry> &files) const;
+        /// Deletes the entries whose ids a fresh ListFiles has (BuildDelete, since 1.41.0). A folder goes with everything in
+        /// it; a link goes alone. Refused (nothing deleted, the reason returned) while a build runs. `failed` holds the ids
+        /// that are not entries (any more) or that the system would not remove, with why.
+        [[nodiscard]] std::string DeleteFiles(const std::vector<std::string> &ids, std::vector<std::string> &deleted,
+                                              std::vector<std::pair<std::string, std::string>> &failed);
+
+        static constexpr std::size_t MaxListedFiles = 2000;
+        static constexpr std::size_t MaxDeleteIds = 200;
 
         /// Ends the running build (nothing when none runs). The state turns to "cancelled" when the process tree is gone.
         void Cancel();

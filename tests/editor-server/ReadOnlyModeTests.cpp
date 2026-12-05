@@ -79,6 +79,8 @@ namespace
             {"BuildCancel", Class::Admin}, {"GetBuildState", Class::Admin},
             // 1.40.0: the last build's archive
             {"BuildArtifact", Class::Admin},
+            // 1.41.0: the files builds left, and deleting them
+            {"BuildFiles", Class::Admin}, {"BuildDelete", Class::Admin},
             // The Network panel (since 1.21.0): the two reads, and the change that saves the project file
             {"GetNetworkSettings", Class::Read}, {"GetNetworkValidation", Class::Read},
             {"SetNetworkSettings", Class::Write},

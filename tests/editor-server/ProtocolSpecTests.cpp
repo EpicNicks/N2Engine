@@ -117,6 +117,8 @@ namespace
             {"BuildCancel", CommandType::BuildCancel},
             {"GetBuildState", CommandType::GetBuildState},
             {"BuildArtifact", CommandType::BuildArtifact},
+            {"BuildFiles", CommandType::BuildFiles},
+            {"BuildDelete", CommandType::BuildDelete},
             {"SetImportSettings", CommandType::SetImportSettings},
             {"ReadTextAsset", CommandType::ReadTextAsset},
             {"WriteTextAsset", CommandType::WriteTextAsset},
@@ -287,6 +289,7 @@ namespace
             {"BuildStart", [](BufferReader &r) { (void)BuildStartCmd::Deserialize(r); }},
             {"GetBuildState", [](BufferReader &r) { (void)GetBuildStateCmd::Deserialize(r); }},
             {"BuildArtifact", [](BufferReader &r) { (void)BuildArtifactCmd::Deserialize(r); }},
+            {"BuildDelete", [](BufferReader &r) { (void)BuildDeleteCmd::Deserialize(r); }},
             {"SetBuildTargets", [](BufferReader &r) { (void)SetBuildTargetsCmd::Deserialize(r); }},
             {"SetBuildSettings", [](BufferReader &r) { (void)SetBuildSettingsCmd::Deserialize(r); }},
             {"BeginEditGroup", [](BufferReader &r) { (void)BeginEditGroupCmd::Deserialize(r); }},
@@ -537,6 +540,25 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_40_0AndHasBuildArtifact)
     EXPECT_EQ(fields.at("data").get<std::string>(), "bytes");
     const auto capabilities = EditorServer::Capabilities();
     EXPECT_NE(std::ranges::find(capabilities, "buildArtifacts"), capabilities.end());
+}
+
+TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_41_0AndHasBuildFilesAndBuildDelete)
+{
+    const auto version = ParseProtocolVersion(ProtocolVersion);
+    ASSERT_TRUE(version.has_value());
+    EXPECT_TRUE(version->majorVersion > 1 || (version->majorVersion == 1 && version->minorVersion >= 41)) << ProtocolVersion;
+
+    const spec_json spec = LoadSpec();
+    EXPECT_EQ(spec.at("commands").at("BuildFiles").at("id").get<std::string>(), "0x5C");
+    EXPECT_EQ(spec.at("commands").at("BuildDelete").at("id").get<std::string>(), "0x5D");
+    // BuildFiles names nothing; BuildDelete names ids the list gave and no path
+    EXPECT_TRUE(spec.at("commands").at("BuildFiles").at("request").empty());
+    const spec_json &request = spec.at("commands").at("BuildDelete").at("request");
+    EXPECT_EQ(request.size(), 1u);
+    EXPECT_EQ(request.at("ids").get<std::string>(), "json:string[]");
+    EXPECT_EQ(spec.at("commands").at("BuildFiles").at("response").at("type").get<std::string>(), "Build");
+    EXPECT_EQ(spec.at("commands").at("BuildDelete").at("response").at("type").get<std::string>(), "Build");
+    EXPECT_EQ(spec.at("jsonTypes").at("BuildInfo").at("files?").get<std::string>(), "BuildFile[]");
 }
 
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
@@ -849,6 +871,8 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         {"BuildList", true}, {"BuildDoctor", true}, {"BuildStart", true}, {"BuildCancel", true}, {"GetBuildState", true},
         // 1.40.0: the archive of a build; a play host builds nothing
         {"BuildArtifact", true},
+        // 1.41.0: the files builds left, and deleting them; a play host builds nothing
+        {"BuildFiles", true}, {"BuildDelete", true},
         // A play host runs no editor extension: the lists answer (nothing is loaded there), the reload and the invocation
         // are refused
         {"ListEditorExtensions", false}, {"GetEditorUi", false}, {"ReloadEditorExtensions", true},
