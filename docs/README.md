@@ -24,7 +24,7 @@ What it makes, in every page:
 | Trail (Docs > section > page) | `<!--gen:trail-->` region before the `h1` | `nav.json`, the page's `h1` for a page that is not listed |
 | Read time ("N min read", 200 words a minute) | `<!--gen:meta-->` region after the `h1` | the page's text |
 | Previous and next page, "Report a problem with this page" (a new GitHub issue for the engine repository, titled with the page), "Back to top" | `<!--gen:footer-->` region at the end of `<div class="content">` | `nav.json` order |
-| "On this page" outline (right of the content on wide screens, absent on narrow ones) | `<!--gen:outline-->` region after `</main>` | the page's `h2` and `h3` headings **that have an `id`** (a PR badge in a heading is left out of the link) |
+| "On this page" outline (right of the content on wide screens, a collapsible list above the content on narrow ones) | `<!--gen:outline-->` region after `</main>` | the page's `h2` and `h3` headings **that have an `id`** (a PR badge in a heading is left out of the link) |
 
 The old hand-written `<div class="toc">` box is gone: the generator removes one it finds, so give every heading you want in the outline an `id`. The generator replaces what is between the `<!--gen:NAME-->` and `<!--/gen:NAME-->` comments and inserts them in a page that has none; it never changes the page's prose, and each file keeps its own line endings. A page not listed in `nav.json` (the hardware checklists) still gets the sidebar (no entry marked), the trail without a section, the outline and the feedback links, but no previous and next links. The search index ignores every generated region. The Vercel build command runs this check before the search-index check, so a stale page fails the preview like a stale index does. This is the second step of the redesign in issue #524; the layout (`assets/style.css`: left contents, trail, right outline, pager) is structure only, in the manner of a product manual.
 
@@ -41,7 +41,7 @@ node docs/tools/build-search-index.mjs           # writes docs/assets/search-ind
 node docs/tools/build-search-index.mjs --check   # exits 1 if the committed index is stale
 ```
 
-The generator reads every `docs/*.html` except `_template.html`, takes the text inside `<main>` (without the generated trail, read time, outline and links, and the page footer) and makes one record per `h2`/`h3` that has an `id`; text before the first one belongs to the page itself. A heading without an `id` stays in the section before it, so give headings ids if they should be search targets. Line endings are normalised, so Windows and Linux checkouts produce the same file.
+The generator reads every `docs/**/*.html` except `_template.html`, takes the text inside `<main>` (without the generated trail, read time, outline and links, and the page footer) and makes one record per `h2`/`h3` that has an `id`; text before the first one belongs to the page itself. A heading without an `id` stays in the section before it, so give headings ids if they should be search targets. Line endings are normalised, so Windows and Linux checkouts produce the same file.
 
 The stale-index check runs on every docs deployment: `vercel.json` sets the Vercel build command to `node tools/build-search-index.mjs --check`, so a pull request whose index is out of date fails its `docs (Vercel)` check and gets no preview, and master cannot deploy a stale index.
 

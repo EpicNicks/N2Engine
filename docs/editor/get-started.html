@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get started · N2Engine docs</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="../index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<div>
+<h2>Start</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../design-decisions.html">Design decisions</a></li>
+</ul>
+</div>
+<div>
+<h2>Core</h2>
+<ul>
+<li><a href="../application.html">Application &amp; frame loop</a></li>
+<li><a href="../gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="../transforms.html">Transforms</a></li>
+<li><a href="../scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="../coroutines.html">Coroutines</a></li>
+</ul>
+</div>
+<div>
+<h2>Systems</h2>
+<ul>
+<li><a href="../physics.html">Physics</a></li>
+<li><a href="../physics2d.html">2D physics</a></li>
+<li><a href="../input.html">Input</a></li>
+<li><a href="../audio.html">Audio</a></li>
+<li><a href="../text.html">Text &amp; fonts</a></li>
+<li><a href="../ui.html">UI</a></li>
+<li><a href="../meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="../sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="../post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="../user-shaders.html">User shaders</a></li>
+<li><a href="../particles.html">Particles</a></li>
+<li><a href="../soft-bodies.html">Soft bodies</a></li>
+<li><a href="../resources.html">Resources &amp; paths</a></li>
+<li><a href="../serialization.html">Serialization</a></li>
+<li><a href="../math.html">Math &amp; SIMD</a></li>
+<li><a href="../netcode.html">Netcode (n2net)</a></li>
+</ul>
+</div>
+<div>
+<h2>Scripting</h2>
+<ul>
+<li><a href="../scripting-lua.html">Lua scripting</a></li>
+<li><a href="../editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</div>
+<div>
+<h2>Editor</h2>
+<ul>
+<li><a href="manual.html">Editor manual</a></li>
+<li><a href="get-started.html" aria-current="page">Get started</a></li>
+<li><a href="window.html">The editor window</a></li>
+<li><a href="projects-scenes.html">Projects and scenes</a></li>
+<li><a href="inspector.html">Inspector and components</a></li>
+<li><a href="scripting.html">Scripting in the editor</a></li>
+<li><a href="play-debug.html">Play mode and debugging</a></li>
+<li><a href="remote-hosts.html">Remote hosts</a></li>
+<li><a href="building.html">Building and packaging</a></li>
+<li><a href="remote-builds.html">Remote builds</a></li>
+<li><a href="agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="troubleshooting.html">Troubleshooting</a></li>
+<li><a href="glossary.html">Glossary</a></li>
+</ul>
+</div>
+<div>
+<h2>Tooling</h2>
+<ul>
+<li><a href="../logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="../editor.html">Editor projects</a></li>
+<li><a href="../mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="../testing.html">Testing &amp; CI</a></li>
+<li><a href="../web-build.html">Web build</a></li>
+<li><a href="../project-modules.html">Project modules</a></li>
+<li><a href="../build-targets.html">Build targets</a></li>
+<li><a href="../platform.html">The platform layer</a></li>
+<li><a href="../packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="../android.html">Android</a></li>
+<li><a href="../apple.html">iOS &amp; macOS</a></li>
+<li><a href="../private-targets.html">Private targets</a></li>
+</ul>
+</div>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="../index.html">Docs</a></li><li>Editor</li><li aria-current="page">Get started</li></ol></nav>
+<!--/gen:trail-->
+<h1>Get started</h1>
+<!--gen:meta-->
+<p class="page-meta">4 min read</p>
+<!--/gen:meta-->
+<p class="lead">How to tell the editor where the engine's host program is, open or create a project, and read what the toolbar says about the host. This page is about the editor on your own machine; for a host somewhere else see <a href="remote-hosts.html">Remote hosts</a>.</p>
+
+<h2 id="requirements">Before you start</h2>
+<ul>
+<li>A built <code>N2EditorHost</code> (the engine's CI and build instructions produce it). The editor does not include it.</li>
+<li>Node.js and npm, to run the editor from its source repository (<code>npm install</code>, then <code>npm start</code>). <code>npm run dev</code> does the same with DevTools open (or set <code>N2_EDITOR_DEVTOOLS=1</code>).</li>
+<li>For building, the engine's <code>n2build</code> tool (see <a href="building.html">Building and packaging</a>); for a remote host, OpenSSH (<a href="remote-hosts.html">Remote hosts</a>).</li>
+</ul>
+
+<h2 id="locate-host">Tell the editor where the host is</h2>
+<p>Either:</p>
+<ul>
+<li>on the welcome screen press <strong>Locate N2EditorHost...</strong> and pick the executable. The path is saved in <code>settings.json</code> in the editor's user data folder (<code>%APPDATA%\n2enginewebfrontend</code> on Windows), and <strong>Change...</strong> picks another; or</li>
+<li>set <code>N2ENGINE_HOST</code> to the executable's path before starting the editor. It is used when no path is configured. A configured path wins.</li>
+</ul>
+<p><strong>Window &gt; Preferences...</strong> (also on the welcome screen) edits the same launch settings: the host's path, the renderer (host default, OpenGL, Vulkan or Software) and the start-up timeout (1 to 300 seconds, default 30). See <a href="settings-shortcuts.html#preferences">Preferences</a>.</p>
+
+<h2 id="open-project">Open a project</h2>
+<p>Choose a project folder, or reopen one from <strong>Recent Projects</strong> (kept as plain paths in <code>recent-projects.json</code>; the <strong>×</strong> removes an entry). The editor launches a host for that project, waits for it to say it is ready, connects, and shows the project's start-up scene.</p>
+<p>A folder without a <code>project.n2proj</code> is not a project. The editor offers to make it one where it is: the host's <code>--create</code> adopts the folder and keeps its files, giving the assets the UUIDs they already had.</p>
+
+<h2 id="create-project">Create a project</h2>
+<p><strong>Create New Project</strong> asks for a folder (it does not have to exist) and a name (the folder's name by default), and runs <code>N2EditorHost --create</code>, which writes <code>project.n2proj</code> and its layout without starting the engine. Then the editor opens it. If the folder already has a project the editor offers to open that one instead and changes nothing. If the host's reason for refusing is shown, it is the host's own.</p>
+<p>The button is disabled, with a note, when the host is older than the engine change that added project creation (its usage has no <code>--create</code>).</p>
+
+<h2 id="host-process">The host that the editor launched</h2>
+<p>Opening a project starts one host for it. The editor gives it a new random access token each time, which exists only in the host's environment, and never on a command line or in a log. The toolbar shows the host's state: <strong>starting</strong>, <strong>connected</strong>, <strong>stopped</strong>, <strong>exited</strong> or <strong>failed</strong>.</p>
+<ul>
+<li>If the host does not say it is ready within 30 seconds (<code>readyTimeoutMs</code> in <code>settings.json</code> changes that), opening fails and shows the host's last output lines.</li>
+<li><strong>Start host</strong> launches a new one for the open project. <strong>Stop host</strong> asks it to shut down and ends it if it has not exited after 3 seconds. <strong>Restart host</strong> does both.</li>
+<li>A host that ends on its own is reported in the toolbar and in the console with its exit code and its last output lines.</li>
+<li>The host ends when the editor's session ends. The editor stops it when you open another project, close the project (<strong>← Projects</strong> in the toolbar, or <strong>File &gt; Close Project</strong>, which asks about unsaved changes) or reload the page.</li>
+</ul>
+<div class="callout note">
+<p class="callout-title">Native plugins and editor extensions</p>
+<p>If the project lists native plugins, or has Lua editor extensions, the editor asks you before the host is started with permission to load them. See <a href="scripting.html#native-plugins">Native plugins</a> and <a href="scripting.html#extensions">Editor extensions</a>.</p>
+</div>
+
+<h2 id="engine-panel">The Engine panel</h2>
+<p>The Engine panel (bottom right) lists the engine's subsystems and their health from the host, for example <code>Audio Running</code> with the loopback device it uses. <strong>Refresh</strong> updates it. It also shows recent measurements from this client: frame request round trips, decoded pixel bytes per second, frames drawn, event poll round trips and the time since the last poll succeeded.</p>
+
+<div class="page-footer">
+<span>Describes the editor in the frontend repository as of its 1.41.0 release (engine master through PR #526).</span>
+<a href="manual.html">Back to the editor manual</a>
+</div>
+
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="manual.html"><span>Previous</span>Editor manual</a>
+<a class="pager-next" rel="next" href="window.html"><span>Next</span>The editor window</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Get%20started&amp;body=Page%3A%20editor%2Fget-started.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
+</div>
+</main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<details class="outline-details" open>
+<summary class="outline-title">On this page</summary>
+<ol>
+<li><a href="#requirements">Before you start</a></li>
+<li><a href="#locate-host">Tell the editor where the host is</a></li>
+<li><a href="#open-project">Open a project</a></li>
+<li><a href="#create-project">Create a project</a></li>
+<li><a href="#host-process">The host that the editor launched</a></li>
+<li><a href="#engine-panel">The Engine panel</a></li>
+</ol>
+</details>
+</aside>
+<!--/gen:outline-->
+</div>
+<script src="../assets/highlight.js" defer></script>
+<script src="../assets/search.js" defer></script>
+</body>
+</html>
