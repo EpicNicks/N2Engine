@@ -427,6 +427,8 @@ namespace N2Engine::Editor::Protocol
         std::string config;
         /// Since 1.40.0: "" (no archive), "zip" or "7z": n2build packs the package into an archive BuildArtifact can read
         std::string archive;
+        /// Since 1.42.0, the web target only: serve the package on the host's loopback address once it is built
+        bool serve = false;
 
         static BuildStartCmd Deserialize(BufferReader &r)
         {
@@ -437,6 +439,11 @@ namespace N2Engine::Editor::Protocol
             if (r.HasData())
             {
                 cmd.archive = r.ReadString();
+            }
+            // Since 1.42.0: absent from an older client's request
+            if (r.HasData())
+            {
+                cmd.serve = r.ReadBool();
             }
             return cmd;
         }

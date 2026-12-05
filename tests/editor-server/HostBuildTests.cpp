@@ -531,6 +531,91 @@ TEST(HostBuildRunnerTest, CancelWithNothingRunningDoesNothing)
     EXPECT_EQ(runner.Status(), "idle");
 }
 
+// ==================== Serving the web package (1.42.0) ====================
+
+TEST(HostBuildRequestTest, OnlyTheWebTargetIsServedAndNeverWithAnArchive)
+{
+    EXPECT_TRUE(ValidateBuildRequest({"web", "", "", true}).empty());
+    EXPECT_TRUE(ValidateBuildRequest({"web", "release", "", true}).empty());
+    EXPECT_FALSE(ValidateBuildRequest({"linux", "", "", true}).empty()) << "the host has no display for a native game";
+    EXPECT_FALSE(ValidateBuildRequest({"web", "", "zip", true}).empty());
+    EXPECT_TRUE(ValidateBuildRequest({"linux", "", "", false}).empty()) << "an ordinary build is as before";
+
+    const std::vector<std::string> served = BuildArguments({"web", "release", "", true}, "/proj", false);
+    EXPECT_EQ(served, (std::vector<std::string>{"run", "--target", "web", "--project", "/proj", "--json", "--port", "0",
+                                                "--config", "release"}));
+    EXPECT_EQ(BuildArguments({"web", "", "", false}, "/proj", true).front(), "build");
+}
+
+// A script that stands in for n2build run: the result line of a served package, then it waits like the server does
+static std::string ServingScript(const std::string &url)
+{
+    return "case \"$1\" in run) echo '{\"type\":\"result\",\"ok\":true,\"output\":\"/x\",\"url\":\"" + url +
+           "\",\"serving\":true}'; sleep 60 ;; *) echo '{\"type\":\"result\",\"ok\":true,\"url\":\"" + url +
+           "\",\"serving\":true}' ;; esac";
+}
+
+TEST(HostBuildRunnerTest, AServedBuildReportsItsPortAndCancelEndsIt)
+{
+    HostBuildRunner runner(ShellConfig(ServingScript("http://127.0.0.1:43210/")));
+    ASSERT_EQ(runner.Start({"web", "", "", true}), "");
+    ASSERT_TRUE(WaitFor([&] { return runner.State(0).contains("servePort"); }));
+    const json state = runner.State(0);
+    EXPECT_EQ(state.at("status").get<std::string>(), "running") << "serving is a running build";
+    EXPECT_TRUE(state.at("serving").get<bool>());
+    EXPECT_EQ(state.at("servePort").get<int>(), 43210);
+    EXPECT_NE(runner.Start({"web", "", "", true}).find("already running"), std::string::npos);
+
+    runner.Cancel();
+    ASSERT_TRUE(WaitUntilDone(runner));
+    const json ended = runner.State(0);
+    EXPECT_EQ(ended.at("status").get<std::string>(), "cancelled");
+    EXPECT_FALSE(ended.contains("serving"));
+    EXPECT_FALSE(ended.contains("servePort")) << "the port closed with the process tree";
+}
+
+TEST(HostBuildRunnerTest, AServedBuildEndsWhenItsSessionDoesButACompilingOneDoesNot)
+{
+    HostBuildRunner serving(ShellConfig(ServingScript("http://127.0.0.1:43211/")));
+    ASSERT_EQ(serving.Start({"web", "", "", true}), "");
+    ASSERT_TRUE(WaitFor([&] { return serving.State(0).contains("servePort"); }));
+    serving.CancelServing();
+    EXPECT_TRUE(WaitUntilDone(serving));
+
+    HostBuildRunner compiling(ShellConfig("echo compiling; sleep 60"));
+    ASSERT_EQ(compiling.Start({"web", "", "", true}), "");
+    ASSERT_TRUE(WaitFor([&] { return compiling.State(0).at("lines").size() == 1; }));
+    compiling.CancelServing();
+    EXPECT_EQ(compiling.Status(), "running") << "no port yet: it is still a build, and builds outlive a session";
+    compiling.Cancel();
+    EXPECT_TRUE(WaitUntilDone(compiling));
+}
+
+TEST(HostBuildRunnerTest, OnlyALoopbackPortInRangeOfAServedBuildIsReported)
+{
+    for (const char *url : {"http://0.0.0.0:43212/", "http://example.com:43212/", "http://127.0.0.1:0/",
+                            "http://127.0.0.1:65536/", "http://127.0.0.1:80x/", "http://127.0.0.1/", "https://127.0.0.1:4/",
+                            "http://127.0.0.1:43212/../x", "http://127.0.0.1.evil.test:43212/"})
+    {
+        HostBuildRunner runner(ShellConfig(ServingScript(url) + "; sleep 1"));
+        ASSERT_EQ(runner.Start({"web", "", "", true}), "") << url;
+        ASSERT_TRUE(WaitFor([&] { return runner.State(0).at("lines").size() >= 1; }));
+        EXPECT_FALSE(runner.State(0).contains("servePort")) << url;
+        runner.Cancel();
+        EXPECT_TRUE(WaitUntilDone(runner));
+    }
+}
+
+TEST(HostBuildRunnerTest, ABuildThatWasNotAskedToServeNeverReportsAPort)
+{
+    HostBuildRunner runner(ShellConfig(ServingScript("http://127.0.0.1:43213/") + "; sleep 60"));
+    ASSERT_EQ(runner.Start({"web", "", "", false}), "");
+    ASSERT_TRUE(WaitFor([&] { return runner.State(0).at("lines").size() >= 1; }));
+    EXPECT_FALSE(runner.State(0).contains("servePort"));
+    runner.Cancel();
+    EXPECT_TRUE(WaitUntilDone(runner));
+}
+
 TEST(HostBuildRunnerTest, ARunnerDestroyedDuringABuildEndsItAndWaits)
 {
     const TempFolder folder("destroy");
