@@ -104,16 +104,17 @@
 <!--/gen:trail-->
 <h1>Remote builds</h1>
 <!--gen:meta-->
-<p class="page-meta">5 min read</p>
+<p class="page-meta">6 min read</p>
 <!--/gen:meta-->
-<p class="lead">Building the project on the remote host's own machine, getting the archive back, managing the host's build files, who may start a build, and (planned) reaching the built game. For connecting to a host see <a href="remote-hosts.html">Remote hosts</a>.</p>
+<p class="lead">Building the project on the remote host's own machine, getting the archive back, managing the host's build files, who may start a build, and playing the built web game from your own browser. For connecting to a host see <a href="remote-hosts.html">Remote hosts</a>.</p>
 
 <h2 id="requirements">What a host needs</h2>
 <p>A remote host builds only when whoever started it gave it <code>--allow-builds</code> and your token is an admin's (<span class="badge">1.38.0</span>, the <code>remoteBuild</code> capability). When it cannot, the panel shows the host's own reason (not allowed, read-only, no project, no Node or <code>n2build</code>) in place of the Build button. A host without the capability shows the targets and settings but no Build button: builds then run only on the machine that has the project.</p>
 <ul>
 <li>The host runs <code>n2build</code> on its own machine, for the project it opened. The target list and Doctor come from the host's machine.</li>
 <li><strong>Build</strong> and <strong>Cancel</strong> work as locally; the configuration is <code>debug</code>, <code>release</code> or the project's own.</li>
-<li><strong>Not offered</strong>: Build and Run (the game would open on the host's machine), opening the output folder (the output is a path on the host, shown in the log), and reaching the web target.</li>
+<li><strong>Build and Run</strong> of the web target serves the game on the host and opens it in your browser (<a href="#play-web">Playing the web game</a>).</li>
+<li><strong>Not offered</strong>: Build and Run of a native target (the game would open on the host's machine, where you cannot see it; the button says so), and opening the output folder (the output is a path on the host, shown in the log).</li>
 <li>The build belongs to the host, not to your connection: it goes on when the editor disconnects. Listing the targets again (a reconnect, a restarted editor) takes up a build the host is still running, reading its log from the start.</li>
 <li>The host keeps the last 4000 log lines of the last build and says in the log when it dropped some.</li>
 <li>Native plugins are the host's decision (its own <code>--allow-plugins</code>); the editor's plugin question is only for builds on this machine.</li>
@@ -139,25 +140,36 @@
 <li>Another client with an admin token that talks to the host directly, not through your editor, is not asked by the editor. What binds it is the host's <code>--build-owner USER</code> (<span class="badge">1.39.0</span>; needs <code>--allow-builds</code> and <code>--tokens-file</code>): only that token user may run the build commands, and every other user, an admin included, is refused with <code>forbidden</code>. Whoever starts the host decides who the owner is. Your session sees the owner in the build information.</li>
 </ul>
 
-<h2 id="planned">Reaching the built game <span class="badge">planned</span></h2>
+<h2 id="play-web">Playing the web game</h2>
+<p>With a host at <span class="badge">1.42.0</span> (<code>buildServe</code>) and an editor connected through SSH, <strong>Build and Run</strong> of the web target builds the package on the host and serves it there. The host serves it only on its own loopback, on a port its system picks. The build stays running while it serves.</p>
+<ul>
+<li>The editor reaches the game through a <strong>second SSH forward</strong> next to its own tunnel. It uses the same address, SSH port and key, and only the port the host reported.</li>
+<li>While the forward opens, the panel says <em>Connecting to the game...</em>. Then it shows the address on your machine (<code>http://127.0.0.1:&lt;port&gt;/</code>) with <strong>Open</strong> (your system browser), <strong>Copy</strong> and <strong>Stop</strong>.</li>
+<li><strong>Stop</strong> (or Cancel) ends the build on the host, which closes the port. The forward ends with it. It also ends when the build ends, when the editor disconnects (the host ends a served game with the session that started it) and when the editor quits.</li>
+<li>If the forward drops, the panel says <em>Lost the connection to the game</em>, with SSH's own words, and offers <strong>Reconnect</strong> while the host still serves.</li>
+<li>Connected at the host's own address (TLS, no SSH), Build and Run is not offered, and the button says why: there is no SSH to forward the port with. A host without the capability says so too. When the host refuses, its own words are shown.</li>
+<li>An AI agent may build but not serve: the game opens a port on your machine, so starting it is yours.</li>
+</ul>
+
+<h3 id="planned">Through the editor <span class="badge">planned</span></h3>
 <div class="callout warning">
 <p class="callout-title">Planned, not built</p>
-<p>Nothing on this section exists yet. It is the design recorded in frontend issue #106, and it may change. Today a remote build gives you an archive to download and run on your own machine.</p>
+<p>The second way to reach the game, recorded in frontend issue #106, does not exist yet and may change. Native targets are not built and run on a host at all; a remote Play pane that streams them is planned separately (frontend issue #105).</p>
 </div>
-<p>The aim is to let you play a web target, or a game streamed from the host, from the editor. Two ways would be offered, with the person choosing in the interface, and with the trade-offs shown there:</p>
+<p>A choice in Build settings, <em>Reach the game</em>, would offer both ways, remembered per remote:</p>
 <table>
-<thead><tr><th></th><th>A second SSH forward</th><th>Over the editor's own stream</th></tr></thead>
+<thead><tr><th></th><th>Separate connection (built)</th><th>Through the editor (planned)</th></tr></thead>
 <tbody>
-<tr><td>How</td><td>The editor opens another tunnel next to the editor's, to the port the host reports for the game.</td><td>The game's pictures, audio and input travel over the editor's existing connection to the host.</td></tr>
+<tr><td>How</td><td>The editor opens another tunnel next to the editor's, to the port the host reports for the game.</td><td>The game's traffic travels over the editor's existing connection to the host.</td></tr>
 <tr><td>Needs</td><td>An SSH connection, and the host reporting the port.</td><td>Nothing beyond the editor connection, so it would also suit a direct TLS address.</td></tr>
-<tr><td>Strength</td><td>The game is reached as a normal page or client, at the speed of the tunnel.</td><td>No extra port or tunnel to open or close.</td></tr>
+<tr><td>Strength</td><td>The game is reached as a normal page, at the speed of the tunnel.</td><td>No extra port or tunnel to open or close.</td></tr>
 <tr><td>Cost</td><td>One more thing that can fail (a port, a tunnel).</td><td>Shares the one connection with the editor, so the editor and the game compete on a slow link.</td></tr>
 </tbody>
 </table>
 <p>The strengths and costs in this table come from the design discussion, not from measurements.</p>
 
 <div class="page-footer">
-<span>Describes the editor in the frontend repository as of its 1.41.0 release (engine master through PR #526).</span>
+<span>Describes the editor in the frontend repository at protocol 1.42.0 (engine master through PR #529, frontend PR #112).</span>
 <a href="manual.html">Back to the editor manual</a>
 </div>
 
@@ -179,7 +191,11 @@
 <li><a href="#download">Archives and download</a></li>
 <li><a href="#build-files">Build files on the host</a></li>
 <li><a href="#owner">Who may build</a></li>
-<li><a href="#planned">Reaching the built game</a></li>
+<li><a href="#play-web">Playing the web game</a>
+<ol>
+<li class="outline-sub"><a href="#planned">Through the editor</a></li>
+</ol>
+</li>
 </ol>
 </details>
 </aside>
