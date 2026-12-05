@@ -1,5 +1,5 @@
 {
-  "buildCommand": "node tools/build-search-index.mjs --check",
+  "buildCommand": "node tools/build-docs.mjs --check && node tools/build-search-index.mjs --check",
   "outputDirectory": ".",
   "cleanUrls": true,
   "trailingSlash": false,
