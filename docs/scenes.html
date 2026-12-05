@@ -80,33 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Core</li><li aria-current="page">Scenes &amp; SceneManager</li></ol></nav>
+<!--/gen:trail-->
 <h1>Scenes &amp; SceneManager</h1>
+<!--gen:meta-->
+<p class="page-meta">27 min read</p>
+<!--/gen:meta-->
 <p class="lead">A <code>Scene</code> owns a hierarchy of root GameObjects and drives their components through the frame. <code>SceneManager</code> stores scenes as JSON snapshots, loads one at a time, and switches scenes at the end of a frame. This page covers what each operation guarantees, in what order things happen, and what happens to objects that outlive their scene.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#scene-model">The Scene object</a></li>
-<li><a href="#roots">Root objects: add, remove, destroy</a></li>
-<li><a href="#finding">Finding objects and components</a></li>
-<li><a href="#traversal">Traversal</a></li>
-<li><a href="#frame-callbacks">Attach queue and per-frame callbacks</a></li>
-<li><a href="#destruction">Deferred destruction (ProcessDestroyed)</a></li>
-<li><a href="#detach-component">DetachComponent: the single "forget" hook</a></li>
-<li><a href="#lights">Lights</a></li>
-<li><a href="#clear">Scene::Clear</a></li>
-<li><a href="#scene-lifetime">Scene lifetime and objects that outlive it</a></li>
-<li><a href="#scenemanager">SceneManager storage model</a></li>
-<li><a href="#adding-scenes">Adding scenes</a></li>
-<li><a href="#lookups">Lookups: HasScene, GetSceneIndex, GetScene</a></li>
-<li><a href="#loading">Loading and the pending scene</a></li>
-<li><a href="#dropped-scenes">Scenes dropped without being loaded</a></li>
-<li><a href="#updating-deleting">UpdateScene and DeleteScene</a></li>
-<li><a href="#scene-switch">Scene switch teardown, step by step</a></li>
-<li><a href="#unloading">Unloading at shutdown</a></li>
-<li><a href="#editor">Editor create-scene rule</a></li>
-</ol>
-</div>
 
 <h2 id="scene-model">The Scene object</h2>
 <p>A <code>Scene</code> is created only through <code>Scene::Create(name)</code>, which returns a <code>std::unique_ptr&lt;Scene&gt;</code> (the constructor is private). It is also an <code>Asset</code>, so it has a UUID and a <code>GetResourceType()</code> of <code>"Scene"</code>; see <a href="resources.html">Resources</a>.</p>
@@ -462,8 +443,55 @@ assert(boss-&gt;GetScene() == SceneManager::GetCurScene());
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="transforms.html"><span>Previous</span>Transforms</a>
+<a class="pager-next" rel="next" href="coroutines.html"><span>Next</span>Coroutines</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Scenes%20%26%20SceneManager&amp;body=Page%3A%20scenes.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#scene-model">The Scene object</a></li>
+<li><a href="#roots">Root objects: add, remove, destroy</a></li>
+<li><a href="#finding">Finding objects and components</a></li>
+<li><a href="#traversal">Traversal</a></li>
+<li><a href="#frame-callbacks">Attach queue and per-frame callbacks</a></li>
+<li><a href="#destruction">Deferred destruction (ProcessDestroyed)</a></li>
+<li><a href="#detach-component">DetachComponent: the single "forget" hook</a></li>
+<li><a href="#lights">Lights</a></li>
+<li><a href="#clear">Scene::Clear</a></li>
+<li><a href="#scene-lifetime">Scene lifetime and objects that outlive it</a></li>
+<li><a href="#scenemanager">SceneManager storage model</a></li>
+<li><a href="#adding-scenes">Adding scenes</a>
+<ol>
+<li class="outline-sub"><a href="#add-scene-object">AddScene(std::unique_ptr&lt;Scene&gt; scene, bool loadAdded = false)</a></li>
+<li class="outline-sub"><a href="#add-scene-json">AddScene(nlohmann::json &amp;j)</a></li>
+</ol>
+</li>
+<li><a href="#lookups">Lookups: HasScene, GetSceneIndex, GetScene</a></li>
+<li><a href="#loading">Loading and the pending scene</a>
+<ol>
+<li class="outline-sub"><a href="#process-pending">ProcessAnyPendingSceneChange</a></li>
+<li class="outline-sub"><a href="#dropped-scenes">Scenes dropped without being loaded</a></li>
+</ol>
+</li>
+<li><a href="#updating-deleting">UpdateScene and DeleteScene</a>
+<ol>
+<li class="outline-sub"><a href="#update-scene">UpdateScene(index or name, json &amp;data)</a></li>
+<li class="outline-sub"><a href="#delete-scene">DeleteScene(name)</a></li>
+</ol>
+</li>
+<li><a href="#scene-switch">Scene switch teardown, step by step</a></li>
+<li><a href="#unloading">Unloading at shutdown</a></li>
+<li><a href="#editor">Editor create-scene rule</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

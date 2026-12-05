@@ -80,7 +80,13 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">Packs &amp; the virtual filesystem</li></ol></nav>
+<!--/gen:trail-->
 <h1>Packs &amp; the virtual filesystem</h1>
+<!--gen:meta-->
+<p class="page-meta">14 min read</p>
+<!--/gen:meta-->
 <p class="lead">A packaged game is one file, <code>game.n2pack</code>: the project folder's <code>project.n2proj</code>, <code>assets/</code> and <code>.import/</code> in a zip or 7z pack. The engine reads every game file through a virtual filesystem, so a player mounts the pack where the game's folder would be and opens that folder as it opens any project. This is stage 4 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #338</span>.</p>
 
 <h2 id="vfs">The virtual filesystem</h2>
@@ -228,8 +234,37 @@
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="platform.html"><span>Previous</span>The platform layer</a>
+<a class="pager-next" rel="next" href="android.html"><span>Next</span>Android</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Packs%20%26%20the%20virtual%20filesystem&amp;body=Page%3A%20packs.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#vfs">The virtual filesystem</a>
+<ol>
+<li class="outline-sub"><a href="#reads">What goes through it</a></li>
+</ol>
+</li>
+<li><a href="#formats">Pack formats</a></li>
+<li><a href="#cook">The cook step</a></li>
+<li><a href="#shaders">Shaders in a pack</a></li>
+<li><a href="#shaders-device">Compiling shaders on the device</a></li>
+<li><a href="#players">How a player finds its game</a></li>
+<li><a href="#measured">Measured</a></li>
+<li><a href="#audit">The audit of file access in engine/src</a></li>
+<li><a href="#tests">Tests</a></li>
+<li><a href="#web-saves">Web saves</a></li>
+<li><a href="#not-yet">Not done yet</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/search.js" defer></script>
 </body>

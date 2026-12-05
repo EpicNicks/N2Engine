@@ -80,26 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Soft bodies</li></ol></nav>
+<!--/gen:trail-->
 <h1>Soft bodies</h1>
+<!--gen:meta-->
+<p class="page-meta">33 min read</p>
+<!--/gen:meta-->
 <p class="lead">The <code>SoftBody</code> component makes the <code>MeshRenderer</code> on its object squash and wobble under gravity. The engine tetrahedralises the mesh's surface into a voxel body when play starts, a simulation backend moves it (the engine's CPU backend, on every machine, headless hosts included, or the PhysX GPU backend on an NVIDIA GPU) and the component feeds the deformed vertices back to the renderer through a runtime-only mesh override. This page covers the component, how a body is built from a mesh, the CPU solver and its limits, backend selection, play mode, drawing and the Lua API <span class="badge">PR #143</span>; the PhysX GPU backend has its own section <span class="badge">PR #146</span>.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#quick-start">Quick start</a></li>
-<li><a href="#component">The SoftBody component</a></li>
-<li><a href="#backends">Backends and the seam</a></li>
-<li><a href="#tets">Making a tetrahedral body</a></li>
-<li><a href="#cpu-solver">The CPU solver and its limits</a></li>
-<li><a href="#physx-backend">The PhysX GPU backend</a></li>
-<li><a href="#play-mode">Play mode, pause and saving</a></li>
-<li><a href="#rendering">Drawing</a></li>
-<li><a href="#health">The SoftBodies health row</a></li>
-<li><a href="#lua">Lua</a></li>
-<li><a href="#decisions">Design decisions</a></li>
-<li><a href="#tests">Tests and what is not verified</a></li>
-</ol>
-</div>
 
 <h2 id="quick-start">Quick start</h2>
 <p>Put a <code>SoftBody</code> next to a <code>MeshRenderer</code> and play the scene. The mesh should be a closed surface (a sphere, a cube, a character's body); a flat quad has no volume and the component says so and does nothing.</p>
@@ -382,8 +370,62 @@ sb:Reset()                              -- back to the rest shape at the current
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="particles.html"><span>Previous</span>Particles</a>
+<a class="pager-next" rel="next" href="resources.html"><span>Next</span>Resources &amp; paths</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Soft%20bodies&amp;body=Page%3A%20soft-bodies.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#quick-start">Quick start</a></li>
+<li><a href="#component">The SoftBody component</a>
+<ol>
+<li class="outline-sub"><a href="#requirements">Requirements</a></li>
+</ol>
+</li>
+<li><a href="#backends">Backends and the seam</a>
+<ol>
+<li class="outline-sub"><a href="#selection">Choosing a backend</a></li>
+<li class="outline-sub"><a href="#webgpu-backend">The WebGPU backend</a></li>
+</ol>
+</li>
+<li><a href="#tets">Making a tetrahedral body</a>
+<ol>
+<li class="outline-sub"><a href="#tet-caps">Caps</a></li>
+<li class="outline-sub"><a href="#tet-cache">The in-memory cache</a></li>
+</ol>
+</li>
+<li><a href="#cpu-solver">The CPU solver and its limits</a>
+<ol>
+<li class="outline-sub"><a href="#cpu-limits">Limits</a></li>
+</ol>
+</li>
+<li><a href="#physx-backend">The PhysX GPU backend</a>
+<ol>
+<li class="outline-sub"><a href="#physx-layers">The layers</a></li>
+<li class="outline-sub"><a href="#physx-mesh">The mesh and the skinning</a></li>
+<li class="outline-sub"><a href="#physx-differences">What the GPU body does differently</a></li>
+<li class="outline-sub"><a href="#physx-limits">Limits</a></li>
+<li class="outline-sub"><a href="#physx-failure">Failure and fallback</a></li>
+<li class="outline-sub"><a href="#gpu-test">Running the GPU test</a></li>
+</ol>
+</li>
+<li><a href="#play-mode">Play mode, pause and saving</a></li>
+<li><a href="#rendering">Drawing</a></li>
+<li><a href="#health">The SoftBodies health row</a></li>
+<li><a href="#lua">Lua</a></li>
+<li><a href="#leaving-it-out">Leaving it out of a game</a></li>
+<li><a href="#decisions">Design decisions</a></li>
+<li><a href="#tests">Tests and what is not verified</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

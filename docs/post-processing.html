@@ -80,7 +80,13 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Post-processing &amp; render textures</li></ol></nav>
+<!--/gen:trail-->
 <h1>Post-processing and render textures</h1>
+<!--gen:meta-->
+<p class="page-meta">6 min read</p>
+<!--/gen:meta-->
 <p class="lead">A <code>PostProcessStack</code> component gives a scene full-screen effects: a blur, a screen warp, bloom, colour inversion, chromatic aberration and a vignette. A <code>RenderTexture</code> is a texture a frame can be drawn into, for a snapshot of the scene shown on a sprite or UI image. Both are from <a href="https://github.com/EpicNicks/N2Engine/issues/445">issue #445</a> and work on every renderer (OpenGL, Vulkan, WebGPU and software).</p>
 
 <h2 id="stack">PostProcessStack</h2>
@@ -157,8 +163,27 @@ sprite:SetRenderTexture(snap)</code></pre>
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="sprite2d.html"><span>Previous</span>Sprites &amp; 2D shapes</a>
+<a class="pager-next" rel="next" href="user-shaders.html"><span>Next</span>User shaders</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Post-processing%20%26%20render%20textures&amp;body=Page%3A%20post-processing.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#stack">PostProcessStack</a></li>
+<li><a href="#order">Order and what it covers</a></li>
+<li><a href="#render-textures">Render textures</a></li>
+<li><a href="#lua">From Lua</a></li>
+<li><a href="#not-yet">Not yet</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/search.js" defer></script>
 </body>

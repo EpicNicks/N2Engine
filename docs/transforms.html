@@ -80,22 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Core</li><li aria-current="page">Transforms</li></ol></nav>
+<!--/gen:trail-->
 <h1>Transforms</h1>
+<!--gen:meta-->
+<p class="page-meta">10 min read</p>
+<!--/gen:meta-->
 <p class="lead">A GameObject's spatial state lives in an optional <code>Positionable</code>, which stores the local transform and computes the world transform lazily from its parent. This page covers local vs world access, how world values are derived, dirty tracking, reparenting with <code>keepWorldPosition</code>, edge cases with zero or tiny scale, and how transform changes reach physics.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#positionable">Positionable and Transform</a></li>
-<li><a href="#local-world">Local and world values</a></li>
-<li><a href="#world-computation">How the world transform is computed</a></li>
-<li><a href="#setting-world">Setting world values</a></li>
-<li><a href="#dirty-tracking">Dirty tracking</a></li>
-<li><a href="#reparenting">Reparenting and keepWorldPosition</a></li>
-<li><a href="#physics-sync">Transform and physics</a></li>
-<li><a href="#matrix-math">Matrix math before InitializeSIMD</a></li>
-</ol>
-</div>
 
 <h2 id="positionable">Positionable and Transform</h2>
 <p>Unlike Unity, a GameObject has no transform by default. <code>GameObject::CreatePositionable()</code> creates one (no-op if present); <code>GetPositionable()</code> returns <code>nullptr</code> until then, and <code>HasPositionable()</code> tells which. Many components create one in their constructor, so it is there as soon as <code>AddComponent</code> returns: the renderers (<code>Sprite2D</code>, <code>MeshRenderer</code>, <code>TextRenderer</code>, <code>ParticleSystem</code>, the line, trail and 2D mesh renderers, <code>SoftBody2D</code> and the built-in shapes), <code>CharacterController</code>, <code>SoftBody</code> and, <span class="badge">issue #478</span>, <code>Rigidbody</code>, the 3D colliders, <code>Rigidbody2D</code> and the 2D colliders (before that, the last four created it only when they attached, and only where there was a physics backend or world). <code>AudioSource</code> and <code>Light</code> create it later, when they first need it. Because it exists at once, reparenting such an object with <code>AddChild</code>, which keeps the world position by default, under a parent that has a transform keeps where the object is; set its local position afterwards, or add the child before the component, to have it follow the parent from the parent's origin. A Positionable starts at the identity (position 0, identity rotation, scale 1).</p>
@@ -248,8 +240,30 @@ weapon-&gt;GetPositionable()-&gt;SetLocalPosition(N2Engine::Math::Vector3{0.0f, 
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="gameobjects-components.html"><span>Previous</span>GameObjects &amp; components</a>
+<a class="pager-next" rel="next" href="scenes.html"><span>Next</span>Scenes &amp; SceneManager</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Transforms&amp;body=Page%3A%20transforms.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#positionable">Positionable and Transform</a></li>
+<li><a href="#local-world">Local and world values</a></li>
+<li><a href="#world-computation">How the world transform is computed</a></li>
+<li><a href="#setting-world">Setting world values</a></li>
+<li><a href="#dirty-tracking">Dirty tracking</a></li>
+<li><a href="#reparenting">Reparenting and keepWorldPosition</a></li>
+<li><a href="#physics-sync">Transform and physics</a></li>
+<li><a href="#matrix-math">Matrix math before InitializeSIMD</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

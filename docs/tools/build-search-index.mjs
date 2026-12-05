@@ -60,6 +60,8 @@ function indexPage(file) {
   const mainMatch = /<main\b[^>]*>([\s\S]*)<\/main>/i.exec(html);
   if (!mainMatch) throw new Error(`${file}: no <main> element`);
   let body = mainMatch[1]
+    // The generated trail, read time and footer (tools/build-docs.mjs) are not page text
+    .replace(/<!--gen:(\w+)-->[\s\S]*?<!--\/gen:\1-->/g, "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "")
     .replace(/<div class="toc">[\s\S]*?<\/div>/g, "")
