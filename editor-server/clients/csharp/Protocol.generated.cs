@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.41.0";
+        public const string ProtocolVersion = "1.42.0";
     }
 
     public enum CommandType : byte
@@ -1260,6 +1260,10 @@ namespace N2Engine.Editor.Protocol
         public double? ExitCode { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("error")]
         public string? Error { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("serving")]
+        public bool? Serving { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("servePort")]
+        public double? ServePort { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("firstSeq")]
         public double FirstSeq { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("nextSeq")]
@@ -1791,6 +1795,7 @@ namespace N2Engine.Editor.Protocol
         public string Target;
         public string Config;
         public string Archive;
+        public bool Serve;
     }
 
     public struct BuildArtifactRequest
