@@ -80,33 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">Editor projects</li></ol></nav>
+<!--/gen:trail-->
 <h1>Editor projects</h1>
+<!--gen:meta-->
+<p class="page-meta">263 min read</p>
+<!--/gen:meta-->
 <p class="lead">A project is a folder with a <code>project.n2proj</code> file at its root. This page covers the file, creating a project (<code>N2EditorHost --create</code>), what the editor host does when it opens one (<code>--project</code>), scenes as <code>.scene</code> files the host opens and saves, unsaved-change tracking, the hierarchy and entity commands, the component and inspector commands <span class="badge">PR #93</span>, undo, redo and autosave <span class="badge">PR #95</span>, the editor camera and render on demand <span class="badge">PR #98</span>, picking and bounds <span class="badge">PR #100</span>, play mode <span class="badge">PR #102</span>, assets (listing, text files, import settings) and the file watcher <span class="badge">PR #103</span>, the project commands, and each project's own <code>user://</code> folder. The host process, the wire format and every other command are on <a href="logging-and-editor.html">Logging, health &amp; editor</a>. Part of the editor plan <a href="https://github.com/EpicNicks/N2Engine/issues/6">#6</a>, phase E3 (<a href="https://github.com/EpicNicks/N2Engine/issues/75">#75</a>) <span class="badge">PR #90</span>.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#layout">A project's folder</a></li>
-<li><a href="#project-file">project.n2proj</a></li>
-<li><a href="#create">Creating a project: <code>--create</code></a></li>
-<li><a href="#open">Opening a project: <code>--project</code></a></li>
-<li><a href="#scene-files">Scene files</a></li>
-<li><a href="#revision">Unsaved changes: revision and savedRevision</a></li>
-<li><a href="#hierarchy">Hierarchy and entities</a></li>
-<li><a href="#components">Components and the inspector</a></li>
-<li><a href="#undo">Undo, redo and autosave</a></li>
-<li><a href="#viewport">Viewport: the editor camera and render on demand</a></li>
-<li><a href="#picking">Picking and bounds</a></li>
-<li><a href="#play">Play mode</a></li>
-<li><a href="#engine-stats">Host stats for the Profiler</a></li>
-<li><a href="#project-commands">Project commands</a></li>
-<li><a href="#assets">Assets and the file watcher</a></li>
-<li><a href="#user-data">user:// per project</a></li>
-<li><a href="#rescan">Rescanning assets</a></li>
-<li><a href="#editor-extensions">Lua editor extensions</a></li>
-<li><a href="#lua-project">lua_project</a></li>
-</ol>
-</div>
 
 <h2 id="layout">A project's folder</h2>
 <pre class="lang-text"><code>My Game/
@@ -1440,8 +1421,148 @@ volumes:
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="logging-and-editor.html"><span>Previous</span>Logging, health &amp; editor</a>
+<a class="pager-next" rel="next" href="mcp.html"><span>Next</span>MCP bridge (n2-mcp)</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Editor%20projects&amp;body=Page%3A%20editor.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#layout">A project's folder</a></li>
+<li><a href="#project-file">project.n2proj</a>
+<ol>
+<li class="outline-sub"><a href="#settings">Settings</a></li>
+</ol>
+</li>
+<li><a href="#create">Creating a project: --create</a></li>
+<li><a href="#open">Opening a project: --project</a></li>
+<li><a href="#scene-files">Scene files</a></li>
+<li><a href="#revision">Unsaved changes: revision and savedRevision</a></li>
+<li><a href="#hierarchy">Hierarchy and entities</a>
+<ol>
+<li class="outline-sub"><a href="#get-entity">What GetEntity returns</a></li>
+<li class="outline-sub"><a href="#scene-changed">sceneChanged says what changed</a></li>
+<li class="outline-sub"><a href="#edit-mode">Edit mode</a></li>
+<li class="outline-sub"><a href="#duplicate">Duplicating</a></li>
+</ol>
+</li>
+<li><a href="#components">Components and the inspector</a>
+<ol>
+<li class="outline-sub"><a href="#component-schema">What a type is: ComponentSchema and FieldSchema</a></li>
+<li class="outline-sub"><a href="#set-component-fields">SetComponentFields</a></li>
+<li class="outline-sub"><a href="#prefab-fields">Prefab fields (protocol 1.25.0)</a></li>
+<li class="outline-sub"><a href="#inspector-play-mode">The inspector is read-only while playing</a></li>
+</ol>
+</li>
+<li><a href="#undo">Undo, redo and autosave</a>
+<ol>
+<li class="outline-sub"><a href="#undo-steps">What is recorded</a></li>
+<li class="outline-sub"><a href="#undo-scene-changed">Undo and the revision</a></li>
+<li class="outline-sub"><a href="#undo-groups">Groups and coalescing</a></li>
+<li class="outline-sub"><a href="#undo-limits">Limits</a></li>
+<li class="outline-sub"><a href="#undo-failure">A step that can't be undone</a></li>
+<li class="outline-sub"><a href="#autosave">Autosave</a></li>
+</ol>
+</li>
+<li><a href="#viewport">Viewport: the editor camera and render on demand</a>
+<ol>
+<li class="outline-sub"><a href="#editor-camera">The editor camera</a></li>
+<li class="outline-sub"><a href="#editor-camera-limits">What SetEditorCamera accepts</a></li>
+<li class="outline-sub"><a href="#frame-revision">The frame revision and render on demand</a></li>
+<li class="outline-sub"><a href="#no-scene-camera">A scene with no camera</a></li>
+<li class="outline-sub"><a href="#viewport-limits">Limits</a></li>
+</ol>
+</li>
+<li><a href="#picking">Picking and bounds</a>
+<ol>
+<li class="outline-sub"><a href="#pick-how">How PickEntity decides</a></li>
+<li class="outline-sub"><a href="#entity-bounds">What GetEntityBounds returns</a></li>
+<li class="outline-sub"><a href="#world-bounds">IRenderable::GetWorldBounds</a></li>
+<li class="outline-sub"><a href="#picking-limits">Limits</a></li>
+</ol>
+</li>
+<li><a href="#play">Play mode</a>
+<ol>
+<li class="outline-sub"><a href="#play-launch">What a launcher does</a></li>
+<li class="outline-sub"><a href="#play-snapshot">WritePlaySnapshot</a></li>
+<li class="outline-sub"><a href="#play-host">What a play host is</a></li>
+<li class="outline-sub"><a href="#play-frames">The game's picture: RenderFrame</a></li>
+<li class="outline-sub"><a href="#play-pause-step">Pause and step</a></li>
+<li class="outline-sub"><a href="#play-input">Input: SendInput and Input::KeySource</a></li>
+<li class="outline-sub"><a href="#play-refused">What a play host refuses</a></li>
+<li class="outline-sub"><a href="#play-assets">The play host and the project's asset files</a></li>
+<li class="outline-sub"><a href="#play-limits">Limits and what isn't covered</a></li>
+</ol>
+</li>
+<li><a href="#engine-stats">Host stats for the Profiler: GetEngineStats</a></li>
+<li><a href="#shaders">User shaders: GetShaderInfo and cook on save</a></li>
+<li><a href="#project-commands">Project commands</a></li>
+<li><a href="#user-data">user:// per project</a></li>
+<li><a href="#assets">Assets and the file watcher</a>
+<ol>
+<li class="outline-sub"><a href="#move-asset">Moving assets (protocol 1.24.0)</a></li>
+<li class="outline-sub"><a href="#asset-paths">Paths</a></li>
+<li class="outline-sub"><a href="#editor-tooling">Editor tooling (protocol 1.17.0)</a></li>
+<li class="outline-sub"><a href="#entity-clipboard">Copy and paste (protocol 1.18.0)</a></li>
+<li class="outline-sub"><a href="#prefab-assets">Prefab assets (protocol 1.19.0)</a></li>
+<li class="outline-sub"><a href="#prefab-links">Prefab links in the editor (nested prefabs)</a></li>
+<li class="outline-sub"><a href="#prefab-stage">Prefab stage: editing a prefab (protocol 1.26.0)</a></li>
+<li class="outline-sub"><a href="#physics-backends">Physics backend picker (protocol 1.20.0)</a></li>
+<li class="outline-sub"><a href="#network-panel">Network panel (protocol 1.21.0; time dilation 1.23.0)</a></li>
+<li class="outline-sub"><a href="#asset-list">ListAssets and GetAssetInfo</a></li>
+<li class="outline-sub"><a href="#asset-text">Reading and writing text</a></li>
+<li class="outline-sub"><a href="#asset-create">CreateScriptAsset and CreateFolder</a></li>
+<li class="outline-sub"><a href="#import-settings">SetImportSettings</a></li>
+<li class="outline-sub"><a href="#hot-reload">Hot reload</a></li>
+<li class="outline-sub"><a href="#watcher">The file watcher</a></li>
+<li class="outline-sub"><a href="#assets-limits">Limits</a></li>
+</ol>
+</li>
+<li><a href="#rescan">Rescanning assets</a></li>
+<li><a href="#editor-extensions">Lua editor extensions</a>
+<ol>
+<li class="outline-sub"><a href="#editor-extensions-flag">Turning it on: --editor-extensions</a></li>
+<li class="outline-sub"><a href="#editor-extensions-files">Where the files are, and which are found</a></li>
+<li class="outline-sub"><a href="#editor-extensions-shape">What a file declares</a></li>
+<li class="outline-sub"><a href="#editor-extensions-inspector">Inspector sections: Editor.Inspector.Register</a></li>
+<li class="outline-sub"><a href="#editor-extensions-states">States, and the registry</a></li>
+<li class="outline-sub"><a href="#editor-extensions-sandbox">One state per file, and what it can reach</a></li>
+<li class="outline-sub"><a href="#editor-extensions-threads">Off the command thread, with an abandon deadline</a></li>
+<li class="outline-sub"><a href="#editor-extensions-budgets">Two limits of a whole load: memory and time</a></li>
+<li class="outline-sub"><a href="#editor-extensions-lifecycle">Load, reload, and what never loads</a></li>
+<li class="outline-sub"><a href="#editor-extensions-commands">The commands, and who may run them</a></li>
+<li class="outline-sub"><a href="#editor-extensions-invoke">Running a menu item: InvokeMenuItem</a></li>
+<li class="outline-sub"><a href="#editor-extensions-inspector-invoke">Running an inspector button: InvokeInspectorAction</a></li>
+<li class="outline-sub"><a href="#editor-extensions-hooks">Hooks</a></li>
+<li class="outline-sub"><a href="#editor-extensions-assets">Editor.Assets</a></li>
+<li class="outline-sub"><a href="#editor-extensions-watch">The editor/ watcher: --editor-extensions-watch</a></li>
+</ol>
+</li>
+<li><a href="#linux-host">Running the host on Linux</a></li>
+<li><a href="#exposed-host">Running a host other people reach</a>
+<ol>
+<li class="outline-sub"><a href="#exposed-host-tokens">1. Make the tokens and write the file</a></li>
+<li class="outline-sub"><a href="#exposed-host-permissions">2. Ownership and mode: the host refuses anything else</a></li>
+<li class="outline-sub"><a href="#exposed-host-systemd">3a. systemd</a></li>
+<li class="outline-sub"><a href="#exposed-host-docker">3b. Docker and Compose</a></li>
+<li class="outline-sub"><a href="#exposed-host-rotate">4. Rotate and revoke</a></li>
+<li class="outline-sub"><a href="#exposed-host-roles">Roles, and what a viewer cannot do</a></li>
+<li class="outline-sub"><a href="#exposed-host-logs">What to watch, and where it can be seen</a></li>
+<li class="outline-sub"><a href="#exposed-host-ratelimit">Rate limiting and the tunnel</a></li>
+<li class="outline-sub"><a href="#exposed-host-not-covered">What is not covered</a></li>
+<li class="outline-sub"><a href="#exposed-host-verified">What was run, and what was not</a></li>
+</ol>
+</li>
+<li><a href="#lua-project">lua_project</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

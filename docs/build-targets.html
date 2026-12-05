@@ -80,23 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">Build targets</li></ol></nav>
+<!--/gen:trail-->
 <h1>Build targets</h1>
+<!--gen:meta-->
+<p class="page-meta">21 min read</p>
+<!--/gen:meta-->
 <p class="lead"><code>n2build</code> builds a game for a target (Windows, Linux or the web so far) and packages it, from a project folder, with one command. The final game is always a full build from source: the target's player is compiled with the project's module list, then packaged with the game's data. The editor will call the same tool. This is stage 1 of the build targets plan <span class="badge">PR #328</span>.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#using">Using n2build</a></li>
-<li><a href="#targets">Targets</a></li>
-<li><a href="#where">Build trees and packages</a></li>
-<li><a href="#player">The desktop player</a></li>
-<li><a href="#physics">The physics check per target</a></li>
-<li><a href="#settings">Per-target settings in the project</a></li>
-<li><a href="#descriptors">Target descriptors</a></li>
-<li><a href="#json">JSON output</a></li>
-<li><a href="#not-yet">Status</a></li>
-</ol>
-</div>
 
 <h2 id="using">Using n2build</h2>
 <p><code>n2build</code> is a node script with no packages to install (node 22 or newer). Run it from anywhere:</p>
@@ -365,8 +356,41 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="project-modules.html"><span>Previous</span>Project modules</a>
+<a class="pager-next" rel="next" href="platform.html"><span>Next</span>The platform layer</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Build%20targets&amp;body=Page%3A%20build-targets.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#using">Using n2build</a></li>
+<li><a href="#targets">Targets</a></li>
+<li><a href="#where">Build trees and packages</a></li>
+<li><a href="#player">The desktop player</a>
+<ol>
+<li class="outline-sub"><a href="#player-config">The player config file</a></li>
+<li class="outline-sub"><a href="#icon">The game's icon</a></li>
+</ol>
+</li>
+<li><a href="#physics">The physics check per target</a></li>
+<li><a href="#settings">Per-target settings in the project</a>
+<ol>
+<li class="outline-sub"><a href="#settings-n2build">What n2build reads</a></li>
+<li class="outline-sub"><a href="#orientations">Orientations</a></li>
+</ol>
+</li>
+<li><a href="#descriptors">Target descriptors</a></li>
+<li><a href="#json">JSON output</a></li>
+<li><a href="#not-yet">Status</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/search.js" defer></script>
 </body>

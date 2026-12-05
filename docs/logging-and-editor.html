@@ -80,33 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">Logging, health &amp; editor</li></ol></nav>
+<!--/gen:trail-->
 <h1>Logging, health &amp; editor</h1>
+<!--gen:meta-->
+<p class="page-meta">240 min read</p>
+<!--/gen:meta-->
 <p class="lead">The <code>Logger</code> is the engine's single log channel: messages go to whoever subscribes, optionally queued until someone does. <code>EngineHealth</code> reports which subsystems started. The editor server (<code>N2EditorHost</code>) is a headless engine process that an external editor drives over a small binary TCP protocol. Projects, scene files and the project commands are on <a href="editor.html">Editor projects</a>.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#logger">Logger</a></li>
-<li><a href="#logger-threads">Logging from other threads</a></li>
-<li><a href="#console">Debug console and stream redirection</a></li>
-<li><a href="#health">Health</a></li>
-<li><a href="#editor-host">The editor host process</a></li>
-<li><a href="#framing">Wire format</a></li>
-<li><a href="#protocol-json">protocol.json and generated clients</a></li>
-<li><a href="#golden-vectors">Codecs and golden vectors</a></li>
-<li><a href="#hello">Sessions: Hello and the access token</a></li>
-<li><a href="#read-only">Read-only mode and error codes</a></li>
-<li><a href="#user-tokens">Per-user tokens and roles</a></li>
-<li><a href="#connection-deadlines">Connection deadlines: Hello budget, idle and write timeouts</a></li>
-<li><a href="#host-log">Host log output: stderr and --log-file</a></li>
-<li><a href="#events">Events: PollEvents and the log ring</a></li>
-<li><a href="#editor-threading">Threading: commands run on the main thread</a></li>
-<li><a href="#commands">Commands</a></li>
-<li><a href="#editor-errors">Malformed requests and errors</a></li>
-<li><a href="#editor-quit">Serving without a window, and quitting</a></li>
-<li><a href="#editor-open">Security and remaining gaps</a></li>
-</ol>
-</div>
 
 <h2 id="logger">Logger</h2>
 <p><code>Logger</code> is a static class. It does not write anywhere by itself: <code>Logger::Log(message, level)</code> raises <code>Logger::logEvent</code>, an <code>EventHandler&lt;std::string_view, LogLevel&gt;</code>, and subscribers decide what to do (print, show in a GUI, collect in a test).</p>
@@ -1271,8 +1252,130 @@ Add this entry to the tokens file (a JSON array), then ask the host to reload it
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="editor-extensions.html"><span>Previous</span>Lua editor extensions</a>
+<a class="pager-next" rel="next" href="editor.html"><span>Next</span>Editor projects</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Logging%2C%20health%20%26%20editor&amp;body=Page%3A%20logging-and-editor.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#logger">Logger</a>
+<ol>
+<li class="outline-sub"><a href="#backlog">Backlog</a></li>
+<li class="outline-sub"><a href="#subscribers">Subscribing</a></li>
+<li class="outline-sub"><a href="#logger-threads">Logging from other threads</a></li>
+</ol>
+</li>
+<li><a href="#console">Debug console and stream redirection</a></li>
+<li><a href="#health">Health</a></li>
+<li><a href="#editor-host">The editor host process</a>
+<ol>
+<li class="outline-sub"><a href="#run-host">A game's own editor host: Editor::RunHost</a></li>
+<li class="outline-sub"><a href="#ready-line">The ready line</a></li>
+<li class="outline-sub"><a href="#host-project">Project resources</a></li>
+<li class="outline-sub"><a href="#host-plugins">Native plugins: --allow-plugins</a></li>
+<li class="outline-sub"><a href="#host-build">Building on the host: --allow-builds</a></li>
+</ol>
+</li>
+<li><a href="#framing">Wire format</a></li>
+<li><a href="#protocol-json">protocol.json and generated clients</a>
+<ol>
+<li class="outline-sub"><a href="#protocol-version">Versioning</a></li>
+<li class="outline-sub"><a href="#golden-vectors">Codecs and golden vectors</a></li>
+</ol>
+</li>
+<li><a href="#hello">Sessions: Hello and the access token</a></li>
+<li><a href="#read-only">Read-only mode and error codes</a>
+<ol>
+<li class="outline-sub"><a href="#optional-trailing">Optional trailing fields</a></li>
+<li class="outline-sub"><a href="#command-classes">The classification</a></li>
+<li class="outline-sub"><a href="#error-codes">The refusal and its code</a></li>
+</ol>
+</li>
+<li><a href="#user-tokens">Per-user tokens and roles</a>
+<ol>
+<li class="outline-sub"><a href="#tokens-file">The tokens file</a></li>
+<li class="outline-sub"><a href="#new-token">Making a token: --new-token</a></li>
+<li class="outline-sub"><a href="#tokens-matching">Matching a token</a></li>
+<li class="outline-sub"><a href="#tokens-roles">Roles</a></li>
+<li class="outline-sub"><a href="#tokens-reload">Revoking a user without a restart</a></li>
+<li class="outline-sub"><a href="#tokens-identity">Who did what: logs and audit lines</a></li>
+<li class="outline-sub"><a href="#tokens-not-covered">What this does not give</a></li>
+</ol>
+</li>
+<li><a href="#rate-limit">Failed-Hello rate limiting</a>
+<ol>
+<li class="outline-sub"><a href="#rate-limit-policy">The policy</a></li>
+<li class="outline-sub"><a href="#rate-limit-counts">What counts, and what does not</a></li>
+<li class="outline-sub"><a href="#rate-limit-loopback">Loopback, tunnels and proxies</a></li>
+<li class="outline-sub"><a href="#rate-limit-user-tradeoff">The per-user tradeoff</a></li>
+<li class="outline-sub"><a href="#rate-limit-order">The order: the token before the user's backoff</a></li>
+<li class="outline-sub"><a href="#preauth-policy">Policy classes for bounded pre-auth slots</a></li>
+<li class="outline-sub"><a href="#rate-limit-logs">What it logs</a></li>
+<li class="outline-sub"><a href="#rate-limit-gaps">What it cannot do</a></li>
+</ol>
+</li>
+<li><a href="#preauth-threads">Pre-auth slots: the acceptor, the workers and the session thread</a>
+<ol>
+<li class="outline-sub"><a href="#preauth-limits">The limits</a></li>
+<li class="outline-sub"><a href="#preauth-busy">A second authenticated client: takeover, preemption or Busy</a></li>
+<li class="outline-sub"><a href="#preauth-yield">The yield flag: an agent gives way to a person</a></li>
+<li class="outline-sub"><a href="#preauth-keepalive">TCP keepalive on the session socket</a></li>
+<li class="outline-sub"><a href="#preauth-replay">The Hello replay</a></li>
+<li class="outline-sub"><a href="#preauth-proxy">Behind a proxy or a tunnel</a></li>
+<li class="outline-sub"><a href="#preauth-logging">What a pre-auth connection logs</a></li>
+<li class="outline-sub"><a href="#preauth-threadsafety">What is shared between threads</a></li>
+<li class="outline-sub"><a href="#preauth-eintr">Signals during a wait</a></li>
+<li class="outline-sub"><a href="#preauth-unverified">Not verified here</a></li>
+</ol>
+</li>
+<li><a href="#connection-deadlines">Connection deadlines: Hello budget, idle and write timeouts</a>
+<ol>
+<li class="outline-sub"><a href="#connection-deadlines-counting">Before Hello: what is counted</a></li>
+<li class="outline-sub"><a href="#connection-deadlines-gaps">What it does not cover</a></li>
+</ol>
+</li>
+<li><a href="#host-log">Host log output: stderr and --log-file</a>
+<ol>
+<li class="outline-sub"><a href="#host-log-format">The line format</a></li>
+<li class="outline-sub"><a href="#host-log-flags">Where it goes</a></li>
+<li class="outline-sub"><a href="#host-log-safety">What cannot reach it</a></li>
+<li class="outline-sub"><a href="#host-log-failure">When the output fails</a></li>
+<li class="outline-sub"><a href="#host-log-gaps">What it does not do</a></li>
+</ol>
+</li>
+<li><a href="#events">Events: PollEvents and the log ring</a></li>
+<li><a href="#editor-threading">Threading: commands run on the main thread</a></li>
+<li><a href="#commands">Commands</a>
+<ol>
+<li class="outline-sub"><a href="#viewport-frames">Viewport frames</a></li>
+<li class="outline-sub"><a href="#delete-scene">DeleteScene rules</a></li>
+</ol>
+</li>
+<li><a href="#editor-errors">Malformed requests and errors</a></li>
+<li><a href="#editor-quit">Serving without a window, and quitting</a></li>
+<li><a href="#sanitised-errors">What a client is told about a failure</a>
+<ol>
+<li class="outline-sub"><a href="#client-kind">Local and remote</a></li>
+<li class="outline-sub"><a href="#client-text">What each kind is told</a></li>
+<li class="outline-sub"><a href="#client-text-net">The net under the messages</a></li>
+<li class="outline-sub"><a href="#client-text-gaps">What this does not cover</a></li>
+</ol>
+</li>
+<li><a href="#editor-open">Security and remaining gaps</a>
+<ol>
+<li class="outline-sub"><a href="#editor-tls">Editor TLS: --tls</a></li>
+</ol>
+</li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

@@ -80,28 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Core</li><li aria-current="page">GameObjects &amp; components</li></ol></nav>
+<!--/gen:trail-->
 <h1>GameObjects &amp; components</h1>
+<!--gen:meta-->
+<p class="page-meta">25 min read</p>
+<!--/gen:meta-->
 <p class="lead">A <code>GameObject</code> is a named container of components, children and an optional <code>Positionable</code>. This page covers when component callbacks run, how active state propagates, how deferred destruction and the single teardown sequence work, hierarchy edits, component lookup and removal, and what is safe to do from inside a callback.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#frame-order">Callbacks in the frame</a></li>
-<li><a href="#creation">Creating objects</a></li>
-<li><a href="#attach">AddComponent and the attach queue</a></li>
-<li><a href="#callbacks">Component callbacks</a></li>
-<li><a href="#active-state">Active state</a></li>
-<li><a href="#destroy">Destroy</a></li>
-<li><a href="#teardown">The teardown sequence</a></li>
-<li><a href="#hierarchy">Hierarchy: AddChild, RemoveChild, SetParent</a></li>
-<li><a href="#lookup">Finding components</a></li>
-<li><a href="#removal">Removing components</a></li>
-<li><a href="#iteration-safety">Changing components during a callback</a></li>
-<li><a href="#lifetime-token">Lifetime token and copies</a></li>
-<li><a href="#names-tags">Names, tags and search helpers</a></li>
-<li><a href="#layers">Layer</a></li>
-</ol>
-</div>
 
 <h2 id="frame-order">Callbacks in the frame</h2>
 <p><code>Application::Run</code> drives the loaded scene in this order every frame. Component callbacks are only ever called from these points (plus collision callbacks, dispatched by the physics backend inside the fixed step, and the immediate callbacks described below for <code>SetActive</code>, <code>RemoveComponent</code> and scene switches).</p>
@@ -498,8 +484,47 @@ if (!token.expired())
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="application.html"><span>Previous</span>Application &amp; frame loop</a>
+<a class="pager-next" rel="next" href="transforms.html"><span>Next</span>Transforms</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20GameObjects%20%26%20components&amp;body=Page%3A%20gameobjects-components.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#frame-order">Callbacks in the frame</a></li>
+<li><a href="#creation">Creating objects</a></li>
+<li><a href="#attach">AddComponent and the attach queue</a></li>
+<li><a href="#callbacks">Component callbacks</a></li>
+<li><a href="#active-state">Active state</a>
+<ol>
+<li class="outline-sub"><a href="#gameobject-setactive">GameObject::SetActive</a></li>
+<li class="outline-sub"><a href="#component-setactive">Component::SetActive</a></li>
+</ol>
+</li>
+<li><a href="#destroy">Destroy</a></li>
+<li><a href="#teardown">The teardown sequence</a>
+<ol>
+<li class="outline-sub"><a href="#teardown-reentry">Changes made by teardown callbacks</a></li>
+<li class="outline-sub"><a href="#torn-down">IsDestroyed vs IsTornDown</a></li>
+<li class="outline-sub"><a href="#purge-and-destructor">Purge and ~GameObject</a></li>
+</ol>
+</li>
+<li><a href="#hierarchy">Hierarchy: AddChild, RemoveChild, SetParent</a></li>
+<li><a href="#lookup">Finding components</a></li>
+<li><a href="#removal">Removing components</a></li>
+<li><a href="#iteration-safety">Changing components during a callback</a></li>
+<li><a href="#lifetime-token">Lifetime token and copies</a></li>
+<li><a href="#names-tags">Names, tags and search helpers</a></li>
+<li><a href="#layers">Layer</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

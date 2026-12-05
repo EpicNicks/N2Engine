@@ -80,7 +80,13 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Sprites &amp; 2D shapes</li></ol></nav>
+<!--/gen:trail-->
 <h1>Sprites and 2D shapes</h1>
+<!--gen:meta-->
+<p class="page-meta">18 min read</p>
+<!--/gen:meta-->
 <p class="lead"><code>Sprite2D</code> draws a flat shape in its object's x, y plane: a rectangle, triangle, circle, regular polygon or convex polygon, filled or outlined, in a colour, optionally textured. For 2D games, with an <a href="application.html">orthographic camera</a> and <a href="physics2d.html">2D physics</a>.</p>
 
 <h2 id="fields">Fields</h2>
@@ -264,8 +270,34 @@ halo:SetBlendMode('Additive')</code></pre>
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="meshes.html"><span>Previous</span>Meshes, models &amp; textures</a>
+<a class="pager-next" rel="next" href="post-processing.html"><span>Next</span>Post-processing &amp; render textures</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Sprites%20%26%202D%20shapes&amp;body=Page%3A%20sprite2d.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#fields">Fields</a></li>
+<li><a href="#order">Draw order</a></li>
+<li><a href="#effects">Colour effects</a></li>
+<li><a href="#blend-mode">Blend modes</a></li>
+<li><a href="#software">On the software renderer</a></li>
+<li><a href="#texture-outline">Outlines of textured sprites</a></li>
+<li><a href="#shader">A user shader</a></li>
+<li><a href="#first-frame">A sprite created at runtime draws on its first frame</a></li>
+<li><a href="#performance">Performance</a></li>
+<li><a href="#batching">Batching</a></li>
+<li><a href="#lua">From Lua</a></li>
+<li><a href="#not-yet">Not yet</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/search.js" defer></script>
 </body>

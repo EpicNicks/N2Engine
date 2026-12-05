@@ -80,7 +80,13 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">2D physics</li></ol></nav>
+<!--/gen:trail-->
 <h1>2D physics</h1>
+<!--gen:meta-->
+<p class="page-meta">25 min read</p>
+<!--/gen:meta-->
 <p class="lead">2D rigid bodies, colliders, triggers, events and queries on <a href="physics.html#box2d">Box2D v3</a>. It is separate from the <a href="physics.html">3D physics</a> and follows the same rules wherever it can. Scripts use it through <a href="#lua">the same names</a>.</p>
 
 <h2 id="components">Components</h2>
@@ -317,8 +323,43 @@ return Crate</code></pre>
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="physics.html"><span>Previous</span>Physics</a>
+<a class="pager-next" rel="next" href="input.html"><span>Next</span>Input</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%202D%20physics&amp;body=Page%3A%20physics2d.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#components">Components</a></li>
+<li><a href="#plane">The plane and units</a></li>
+<li><a href="#world">The world</a></li>
+<li><a href="#step">The fixed step</a></li>
+<li><a href="#events">Events</a>
+<ol>
+<li class="outline-sub"><a href="#events-which">Which pairs raise events</a></li>
+</ol>
+</li>
+<li><a href="#bodies">Bodies and shapes</a></li>
+<li><a href="#layers">Layers</a></li>
+<li><a href="#queries">Queries</a></li>
+<li><a href="#joints">Joints (the Joint2D component)</a></li>
+<li><a href="#soft-bodies">Soft bodies (the SoftBody2D component)</a></li>
+<li><a href="#lua">From Lua</a></li>
+<li><a href="#network">Networking</a>
+<ol>
+<li class="outline-sub"><a href="#rollback">Rollback</a></li>
+</ol>
+</li>
+<li><a href="#stripping">Leaving it out of a game</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/search.js" defer></script>
 </body>

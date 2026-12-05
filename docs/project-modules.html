@@ -80,7 +80,13 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">Project modules</li></ol></nav>
+<!--/gen:trail-->
 <h1>Project modules</h1>
+<!--gen:meta-->
+<p class="page-meta">11 min read</p>
+<!--/gen:meta-->
 <p class="lead">A game can leave out the engine modules it does not use, so its build is smaller. The project lists its modules, a scan checks the list against what the project uses, and the build compiles the rest out. So far the list covers physics, particles, soft bodies, audio, UI, scripting, network and the Vulkan and WebGPU renderer backends.</p>
 
 <h2 id="list">The list</h2>
@@ -210,8 +216,38 @@ node scripts/project-modules.mjs path/to/game --target android   # the list a bu
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="web-build.html"><span>Previous</span>Web build</a>
+<a class="pager-next" rel="next" href="build-targets.html"><span>Next</span>Build targets</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Project%20modules&amp;body=Page%3A%20project-modules.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#list">The list</a></li>
+<li><a href="#renderers">Renderer backends</a></li>
+<li><a href="#building">Building a game with its list</a>
+<ol>
+<li class="outline-sub"><a href="#strict-fp">Strict floating point for a networked game</a></li>
+<li class="outline-sub"><a href="#per-target">A list per build target</a></li>
+</ol>
+</li>
+<li><a href="#scan">The scan</a></li>
+<li><a href="#runtime">What a stripped module does at run time</a></li>
+<li><a href="#scripting">Scripting</a></li>
+<li><a href="#size">What it saves</a>
+<ol>
+<li class="outline-sub"><a href="#size-particles">Particles and soft bodies</a></li>
+</ol>
+</li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/search.js" defer></script>
 </body>

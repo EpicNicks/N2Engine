@@ -80,28 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Serialization</li></ol></nav>
+<!--/gen:trail-->
 <h1>Serialization</h1>
+<!--gen:meta-->
+<p class="page-meta">45 min read</p>
+<!--/gen:meta-->
 <p class="lead">Scenes, GameObjects and components serialize to JSON (nlohmann::json). Loading runs in two phases: first every object and component is created, then cross-references are resolved by UUID. This page covers the JSON shape, how components declare serializable fields, how object, component and asset references survive a round trip, and what happens when the data is malformed.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#scene-json">Scene JSON</a></li>
-<li><a href="#gameobject-json">GameObject JSON</a></li>
-<li><a href="#component-registry">ComponentRegistry: type name to constructor</a></li>
-<li><a href="#serializable-component">SerializableComponent and RegisterMember</a></li>
-<li><a href="#reflection">Reflection: fields and the inspector API</a></li>
-<li><a href="#references">GameObject and component references</a></li>
-<li><a href="#asset-references">Asset references (RegisterAssetRef, RegisterAssetRefList)</a></li>
-<li><a href="#reference-resolver">ReferenceResolver: create, then resolve</a></li>
-<li><a href="#math-serialization">Math and colour types</a></li>
-<li><a href="#failure-handling">Failure handling</a></li>
-<li><a href="#prefabs">Prefabs</a></li>
-<li><a href="#instantiate-prefab">Instantiating and registering prefabs</a></li>
-<li><a href="#prefab-links">Prefab links (nested prefabs)</a></li>
-<li><a href="#other-formats">Input, layers and Lua data</a></li>
-</ol>
-</div>
 
 <h2 id="scene-json">Scene JSON</h2>
 <p><code>Scene::Serialize()</code> writes the scene name and its root objects, each serialized recursively. That's all: the scene's own UUID, the attach queue, coroutines and anything else at runtime are not saved. <code>SceneManager</code> stores scenes in exactly this form; see <a href="scenes.html#scenemanager">SceneManager storage model</a>.</p>
@@ -565,8 +551,54 @@ scene.AddRootGameObjects({first, second});
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="resources.html"><span>Previous</span>Resources &amp; paths</a>
+<a class="pager-next" rel="next" href="math.html"><span>Next</span>Math &amp; SIMD</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Serialization&amp;body=Page%3A%20serialization.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#scene-json">Scene JSON</a></li>
+<li><a href="#gameobject-json">GameObject JSON</a></li>
+<li><a href="#component-registry">ComponentRegistry: type name to constructor</a></li>
+<li><a href="#serializable-component">SerializableComponent and RegisterMember</a></li>
+<li><a href="#reflection">Reflection: fields and the inspector API</a>
+<ol>
+<li class="outline-sub"><a href="#field-info">FieldInfo and FieldKind</a></li>
+<li class="outline-sub"><a href="#field-traits">Kinds from the C++ type: FieldTraits and N2_SERIALIZE_ENUM</a></li>
+<li class="outline-sub"><a href="#field-builder">Opt-in hints: FieldBuilder</a></li>
+<li class="outline-sub"><a href="#replicated-fields">Replicated fields</a></li>
+<li class="outline-sub"><a href="#describe">Describing a type: ComponentRegistry::Describe</a></li>
+<li class="outline-sub"><a href="#set-editor-fields">Setting fields from an editor</a></li>
+<li class="outline-sub"><a href="#resource-type-name">ResourceTypeName</a></li>
+<li class="outline-sub"><a href="#reflection-lua">LuaComponent</a></li>
+</ol>
+</li>
+<li><a href="#references">GameObject and component references</a></li>
+<li><a href="#asset-references">Asset references (RegisterAssetRef)</a>
+<ol>
+<li class="outline-sub"><a href="#asset-ref-list">Lists of asset references (RegisterAssetRefList)</a></li>
+</ol>
+</li>
+<li><a href="#reference-resolver">ReferenceResolver: create, then resolve</a></li>
+<li><a href="#math-serialization">Math and colour types</a></li>
+<li><a href="#failure-handling">Failure handling</a></li>
+<li><a href="#prefabs">Prefabs</a>
+<ol>
+<li class="outline-sub"><a href="#instantiate-prefab">Instantiating and registering prefabs</a></li>
+<li class="outline-sub"><a href="#prefab-links">Prefab links (nested prefabs)</a></li>
+</ol>
+</li>
+<li><a href="#other-formats">Input, layers and Lua data</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

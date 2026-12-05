@@ -80,29 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Input</li></ol></nav>
+<!--/gen:trail-->
 <h1>Input</h1>
+<!--gen:meta-->
+<p class="page-meta">43 min read</p>
+<!--/gen:meta-->
 <p class="lead">The input system polls GLFW once per frame and turns keyboard, mouse and gamepad state into named <em>actions</em> grouped in <em>action maps</em>. This page covers who owns it, how bindings combine into a value, the action phase machine and its callbacks, what is safe to change from inside a callback, mouse picking and the <code>OnMouse*</code> callbacks, the JSON format and the Lua surface.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#ownership">Ownership and lifetime</a></li>
-<li><a href="#frame-timing">Where input runs in the frame</a></li>
-<li><a href="#model">Action maps and actions</a></li>
-<li><a href="#map-management">Adding, replacing and switching maps</a></li>
-<li><a href="#bindings">Binding types</a></li>
-<li><a href="#value-combination">How bindings combine into a value</a></li>
-<li><a href="#deadzones">Deadzones and axis normalization</a></li>
-<li><a href="#phases">Action phases and callbacks</a></li>
-<li><a href="#disabling">Disabling actions and maps</a></li>
-<li><a href="#mouse">Mouse position, buttons and scroll</a></li>
-<li><a href="#picking">Picking and <code>OnMouse*</code> callbacks</a></li>
-<li><a href="#callback-safety">Modifying input from callbacks</a></li>
-<li><a href="#json-format">JSON format and validation</a></li>
-<li><a href="#lua">Lua API</a></li>
-<li><a href="#gamepads">Connected gamepads</a></li>
-</ol>
-</div>
 
 <h2 id="ownership">Ownership and lifetime</h2>
 <p>The <code>InputSystem</code> is owned by the <code>Window</code> (<code>std::unique_ptr</code>), not by <code>Application</code>. It is created at the very end of a successful <code>Window::InitWindow</code>, after the GLFW window and the renderer are up, and destroyed in <code>Window::Shutdown</code> before the GLFW window is destroyed (so the <code>Mouse</code> can unregister its scroll callback on a live window).</p>
@@ -689,8 +674,84 @@ end)
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="physics2d.html"><span>Previous</span>2D physics</a>
+<a class="pager-next" rel="next" href="audio.html"><span>Next</span>Audio</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Input&amp;body=Page%3A%20input.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#ownership">Ownership and lifetime</a>
+<ol>
+<li class="outline-sub"><a href="#headless-construction">Constructing without a window</a></li>
+</ol>
+</li>
+<li><a href="#frame-timing">Where input runs in the frame</a></li>
+<li><a href="#model">Action maps and actions</a></li>
+<li><a href="#map-management">Adding, replacing and switching maps</a>
+<ol>
+<li class="outline-sub"><a href="#deserialize">Whole-system serialization</a></li>
+</ol>
+</li>
+<li><a href="#bindings">Binding types</a></li>
+<li><a href="#value-combination">How bindings combine into a value</a>
+<ol>
+<li class="outline-sub"><a href="#key-source">Keys from somewhere else: Input::KeySource</a></li>
+<li class="outline-sub"><a href="#gamepad-source">Gamepads from somewhere else: Input::GamepadSource</a></li>
+</ol>
+</li>
+<li><a href="#deadzones">Deadzones and axis normalization</a>
+<ol>
+<li class="outline-sub"><a href="#normalize-axis">Single axes: AxisBinding::NormalizeAxis</a></li>
+<li class="outline-sub"><a href="#stick-deadzone">Sticks: GamepadStickBinding</a></li>
+<li class="outline-sub"><a href="#axis-shape">Axis halves and press points: AxisBinding::Shape</a></li>
+</ol>
+</li>
+<li><a href="#phases">Action phases and callbacks</a>
+<ol>
+<li class="outline-sub"><a href="#on-state-changed">When OnStateChanged fires</a></li>
+<li class="outline-sub"><a href="#phase-queries">Phase helpers</a></li>
+</ol>
+</li>
+<li><a href="#disabling">Disabling actions and maps</a></li>
+<li><a href="#keyboard">Raw keys and typed text: Keyboard</a></li>
+<li><a href="#touch">Touches: Touchscreen</a></li>
+<li><a href="#rumble">Gamepad rumble: Rumble</a></li>
+<li><a href="#devices">Input devices and engine codes</a></li>
+<li><a href="#mouse">Mouse position, buttons and scroll</a>
+<ol>
+<li class="outline-sub"><a href="#scroll-timing">Scroll timing</a></li>
+<li class="outline-sub"><a href="#mouse-buttons">Buttons and the pointer test seam</a></li>
+</ol>
+</li>
+<li><a href="#picking">Picking and OnMouse* callbacks</a>
+<ol>
+<li class="outline-sub"><a href="#picking-2d">2D colliders</a></li>
+<li class="outline-sub"><a href="#screen-point-to-ray">Camera::ScreenPointToRay</a></li>
+</ol>
+</li>
+<li><a href="#callback-safety">Modifying input from callbacks</a>
+<ol>
+<li class="outline-sub"><a href="#eventhandler">EventHandler dispatch</a></li>
+<li class="outline-sub"><a href="#update-snapshot">ActionMap and InputSystem updates</a></li>
+</ol>
+</li>
+<li><a href="#json-format">JSON format and validation</a>
+<ol>
+<li class="outline-sub"><a href="#binding-validation">Binding validation (CreateBindingFromJson)</a></li>
+</ol>
+</li>
+<li><a href="#lua">Lua API</a></li>
+<li><a href="#gamepads">Connected gamepads</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

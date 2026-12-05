@@ -80,27 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Tooling</li><li aria-current="page">MCP bridge (n2-mcp)</li></ol></nav>
+<!--/gen:trail-->
 <h1>MCP bridge (n2-mcp)</h1>
+<!--gen:meta-->
+<p class="page-meta">35 min read</p>
+<!--/gen:meta-->
 <p class="lead"><code>n2-mcp</code> is a program, kept in the frontend repository (<code>N2Engine-Electron-Frontend</code>, folder <code>mcp/</code>), that lets an AI agent such as Claude Code inspect and change an N2Engine project. It speaks the Model Context Protocol (MCP) on stdio to the agent and the <a href="logging-and-editor.html#hello">editor protocol</a> to an <code>N2EditorHost</code>. This page covers how to run it, the safety model, the tools that exist today, and how it shares a host with a person, including the engine's <code>yield</code> Hello flag (protocol 1.22.0), what CI now runs against a real host (<a href="#verified">Verified in CI</a>) and what only a person can check (<a href="#checklist">Checklist for a person</a>).</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#what">What it is</a></li>
-<li><a href="#running">Running it</a></li>
-<li><a href="#register">Registering it with Claude Code and Claude Desktop</a></li>
-<li><a href="#safety">The safety model</a></li>
-<li><a href="#tools">The tools that exist today</a></li>
-<li><a href="#sessions">Agent sessions, undo and revert</a></li>
-<li><a href="#resources">Resources and prompts</a></li>
-<li><a href="#limits">Limits</a></li>
-<li><a href="#coexistence">Sharing the host with a person, and the yield flag</a></li>
-<li><a href="#not-built">What is not built yet</a></li>
-<li><a href="#verified">Verified in CI</a></li>
-<li><a href="#checklist">Checklist for a person</a></li>
-<li><a href="#verification">What this page is based on</a></li>
-</ol>
-</div>
 
 <div class="callout note">
 <p class="callout-title">Where the code is</p>
@@ -417,8 +404,62 @@ python3 tests/smoke/editor_host_smoke.py --scenario mcp --exe build/bin/N2Editor
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="editor.html"><span>Previous</span>Editor projects</a>
+<a class="pager-next" rel="next" href="testing.html"><span>Next</span>Testing &amp; CI</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20MCP%20bridge%20(n2-mcp)&amp;body=Page%3A%20mcp.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#what">What it is</a></li>
+<li><a href="#running">Running it</a>
+<ol>
+<li class="outline-sub"><a href="#launch">--launch: a host of the bridge's own</a></li>
+<li class="outline-sub"><a href="#connect">--connect: a running host</a></li>
+<li class="outline-sub"><a href="#options">Options</a></li>
+</ol>
+</li>
+<li><a href="#register">Registering it with Claude Code and Claude Desktop</a></li>
+<li><a href="#safety">The safety model</a></li>
+<li><a href="#tools">The tools that exist today</a>
+<ol>
+<li class="outline-sub"><a href="#read-tools">Read tools (11)</a></li>
+<li class="outline-sub"><a href="#write-tools">Write tools (23)</a></li>
+<li class="outline-sub"><a href="#play-tools">Play tools (7, --launch only)</a></li>
+</ol>
+</li>
+<li><a href="#sessions">Agent sessions, undo and revert</a></li>
+<li><a href="#resources">Resources and prompts</a></li>
+<li><a href="#limits">Limits</a></li>
+<li><a href="#coexistence">Sharing the host with a person, and the yield flag</a>
+<ol>
+<li class="outline-sub"><a href="#yield">The Hello yield flag (protocol 1.22.0)</a></li>
+<li class="outline-sub"><a href="#electron">Beside an open editor (--electron)</a></li>
+</ol>
+</li>
+<li><a href="#not-built">What is not built yet</a></li>
+<li><a href="#verified">Verified in CI</a>
+<ol>
+<li class="outline-sub"><a href="#verified-not">What the smoke test does not run</a></li>
+<li class="outline-sub"><a href="#verified-bump">The pinned bridge, and how to bump it</a></li>
+<li class="outline-sub"><a href="#verified-local">Running it locally</a></li>
+</ol>
+</li>
+<li><a href="#checklist">Checklist for a person</a>
+<ol>
+<li class="outline-sub"><a href="#headless-run">A scripted run, 2026-10-30</a></li>
+</ol>
+</li>
+<li><a href="#verification">What this page is based on</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

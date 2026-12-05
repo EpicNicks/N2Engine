@@ -80,27 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Particles</li></ol></nav>
+<!--/gen:trail-->
 <h1>Particles</h1>
+<!--gen:meta-->
+<p class="page-meta">38 min read</p>
+<!--/gen:meta-->
 <p class="lead">The <code>ParticleSystem</code> component emits small camera-facing quads that start at its object, fly under gravity and fade away. A simulation backend moves them (the CPU backend on every machine, headless hosts included, or the PhysX GPU backend where the project enables GPU physics and an NVIDIA GPU works) and the component draws them as one mesh per frame. This page covers the component, the backend seam and how one is chosen, the PhysX GPU backend and its limits, the simulation rules, play mode, drawing and the Lua API <span class="badge">PR #125</span> <span class="badge">PR #129</span>.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#quick-start">Quick start</a></li>
-<li><a href="#component">The ParticleSystem component</a></li>
-<li><a href="#backends">Backends and the seam</a></li>
-<li><a href="#physx-backend">The PhysX GPU backend</a></li>
-<li><a href="#gpu-test">Running the GPU test</a></li>
-<li><a href="#simulation">Emission and simulation</a></li>
-<li><a href="#play-mode">Play mode, pause and saving</a></li>
-<li><a href="#rendering">Drawing</a></li>
-<li><a href="#per-particle">Per-particle control: kills, rotation, motion</a></li>
-<li><a href="#collision">Per-particle collision</a></li>
-<li><a href="#health">The Particles health row</a></li>
-<li><a href="#lua">Lua</a></li>
-<li><a href="#tests">Tests and what is not verified</a></li>
-</ol>
-</div>
 
 <h2 id="quick-start">Quick start</h2>
 <p>Add the component to an object and play the scene. The defaults make a gently falling stream of white specks that fade out; everything else is a field.</p>
@@ -421,8 +408,51 @@ if sparks:GetCollisionCount() > 0 then self.tick:Play() end</code></pre>
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="user-shaders.html"><span>Previous</span>User shaders</a>
+<a class="pager-next" rel="next" href="soft-bodies.html"><span>Next</span>Soft bodies</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Particles&amp;body=Page%3A%20particles.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#quick-start">Quick start</a></li>
+<li><a href="#component">The ParticleSystem component</a></li>
+<li><a href="#shader">A user shader</a></li>
+<li><a href="#backends">Backends and the seam</a>
+<ol>
+<li class="outline-sub"><a href="#selection">Choosing a backend</a></li>
+</ol>
+</li>
+<li><a href="#physx-backend">The PhysX GPU backend</a>
+<ol>
+<li class="outline-sub"><a href="#pbd-presets">Material presets</a></li>
+<li class="outline-sub"><a href="#gpu-limits">Limits and notes</a></li>
+</ol>
+</li>
+<li><a href="#webgpu-backend">The WebGPU backend</a></li>
+<li><a href="#gpu-test">Running the GPU test</a></li>
+<li><a href="#simulation">Emission and simulation</a></li>
+<li><a href="#play-mode">Play mode, pause and saving</a></li>
+<li><a href="#rendering">Drawing</a>
+<ol>
+<li class="outline-sub"><a href="#render-modes">Render modes</a></li>
+</ol>
+</li>
+<li><a href="#health">The Particles health row</a></li>
+<li><a href="#per-particle">Per-particle control: kills, rotation, motion</a></li>
+<li><a href="#collision">Per-particle collision</a></li>
+<li><a href="#lua">Lua</a></li>
+<li><a href="#leaving-it-out">Leaving it out of a game</a></li>
+<li><a href="#tests">Tests and what is not verified</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

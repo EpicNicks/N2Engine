@@ -80,28 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Resources &amp; paths</li></ol></nav>
+<!--/gen:trail-->
 <h1>Resources &amp; paths</h1>
+<!--gen:meta-->
+<p class="page-meta">29 min read</p>
+<!--/gen:meta-->
 <p class="lead">How the engine names files (<code>res://</code>, <code>user://</code>), indexes a project's assets with stable UUIDs in <code>.meta</code> files, loads and caches them, and looks them up through one API. <code>IO::ResourceLoader</code> is the authority for project files. <code>IO::Resources</code> is the single lookup API, and it also holds assets registered at runtime.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#two-registries">Two registries, one lookup API</a></li>
-<li><a href="#resource-paths">ResourcePath: schemes and normalization</a></li>
-<li><a href="#resolve">Resolving to the filesystem</a></li>
-<li><a href="#user-data-path">User data path</a></li>
-<li><a href="#initialization">Initializing ResourceLoader</a></li>
-<li><a href="#metadata">.meta files</a></li>
-<li><a href="#uuid-stability">UUID stability across runs</a></li>
-<li><a href="#loading">Loading through ResourceLoader</a></li>
-<li><a href="#hot-reload">Change detection and Reload</a></li>
-<li><a href="#loaders">Loaders</a></li>
-<li><a href="#resources-api">IO::Resources: the lookup API</a></li>
-<li><a href="#cache-eviction">Clearing and eviction</a></li>
-<li><a href="#sub-assets">Sub-assets</a></li>
-<li><a href="#asset-base">The Asset base class</a></li>
-</ol>
-</div>
 
 <h2 id="two-registries">Two registries, one lookup API</h2>
 <div class="table-wrap">
@@ -423,8 +409,40 @@ res.RegisterAsset(generated);
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="soft-bodies.html"><span>Previous</span>Soft bodies</a>
+<a class="pager-next" rel="next" href="serialization.html"><span>Next</span>Serialization</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Resources%20%26%20paths&amp;body=Page%3A%20resources.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#two-registries">Two registries, one lookup API</a></li>
+<li><a href="#resource-paths">ResourcePath: schemes and normalization</a></li>
+<li><a href="#resolve">Resolving to the filesystem</a></li>
+<li><a href="#user-data-path">User data path</a></li>
+<li><a href="#initialization">Initializing ResourceLoader</a></li>
+<li><a href="#metadata">.meta files</a>
+<ol>
+<li class="outline-sub"><a href="#asset-state">.n2/asset-state.json</a></li>
+</ol>
+</li>
+<li><a href="#uuid-stability">UUID stability across runs</a></li>
+<li><a href="#loading">Loading through ResourceLoader</a></li>
+<li><a href="#hot-reload">Change detection and Reload</a></li>
+<li><a href="#loaders">Loaders</a></li>
+<li><a href="#resources-api">IO::Resources: the lookup API</a></li>
+<li><a href="#cache-eviction">Clearing and eviction</a></li>
+<li><a href="#sub-assets">Sub-assets</a></li>
+<li><a href="#asset-base">The Asset base class</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

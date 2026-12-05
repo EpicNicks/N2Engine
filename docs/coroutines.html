@@ -80,25 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Core</li><li aria-current="page">Coroutines</li></ol></nav>
+<!--/gen:trail-->
 <h1>Coroutines</h1>
+<!--gen:meta-->
+<p class="page-meta">15 min read</p>
+<!--/gen:meta-->
 <p class="lead">Coroutines are C++23 <code>std::generator</code> functions that yield wait objects. Each scene has a <code>CoroutineScheduler</code> that advances them once per frame; every coroutine belongs to a GameObject and stops when that object is deactivated, destroyed or leaves the scene. This page gives the exact frame arithmetic, the stop rules, re-entrancy and error handling.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#writing">Writing a coroutine</a></li>
-<li><a href="#starting">Starting a coroutine</a></li>
-<li><a href="#frame-timing">When it runs in the frame</a></li>
-<li><a href="#waits">Wait types and frame arithmetic</a></li>
-<li><a href="#custom-waits">Custom waits</a></li>
-<li><a href="#stopping">Stopping</a></li>
-<li><a href="#stop-rules">Automatic stop rules</a></li>
-<li><a href="#reentrancy">Re-entrancy</a></li>
-<li><a href="#exceptions">Exceptions</a></li>
-<li><a href="#lifetimes">Lifetimes and dangling references</a></li>
-<li><a href="#lua">Lua</a></li>
-</ol>
-</div>
 
 <h2 id="writing">Writing a coroutine</h2>
 <p>A coroutine is any function returning <code>std::generator&lt;N2Engine::Scheduling::ICoroutineWait&gt;</code>. Each <code>co_yield</code> hands the scheduler a wait object; the body resumes after the wait is over. Returning from the body (or falling off its end) completes it.</p>
@@ -376,8 +365,33 @@ end</code></pre>
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="scenes.html"><span>Previous</span>Scenes &amp; SceneManager</a>
+<a class="pager-next" rel="next" href="physics.html"><span>Next</span>Physics</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Coroutines&amp;body=Page%3A%20coroutines.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#writing">Writing a coroutine</a></li>
+<li><a href="#starting">Starting a coroutine</a></li>
+<li><a href="#frame-timing">When it runs in the frame</a></li>
+<li><a href="#waits">Wait types and frame arithmetic</a></li>
+<li><a href="#custom-waits">Custom waits</a></li>
+<li><a href="#stopping">Stopping</a></li>
+<li><a href="#stop-rules">Automatic stop rules</a></li>
+<li><a href="#reentrancy">Re-entrancy</a></li>
+<li><a href="#exceptions">Exceptions</a></li>
+<li><a href="#lifetimes">Lifetimes and dangling references</a></li>
+<li><a href="#lua">Lua</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

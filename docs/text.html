@@ -80,52 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Text &amp; fonts</li></ol></nav>
+<!--/gen:trail-->
 <h1>Text &amp; fonts</h1>
+<!--gen:meta-->
+<p class="page-meta">49 min read</p>
+<!--/gen:meta-->
 <p class="lead">The <code>text</code> library loads fonts, builds single-channel SDF glyph atlases and lays out UTF-8 text into glyph quads, all on the CPU. The engine wraps it in the <code>Text::Font</code> asset for <code>.ttf</code>/<code>.otf</code> files, ships one embedded default font, and draws world-space text with the <code>TextRenderer</code> component on OpenGL and the software renderer. Screen-space UI text is the <a href="ui.html#text"><code>UIText</code></a> component, which shares <code>TextRenderer</code>'s drawing code (<a href="#ui-text">UI text</a>) <span class="badge">PR #53</span>. This page covers the font backend interface, the atlas, layout rules, the asset and the component.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#module">The text module</a></li>
-<li><a href="#backends">Font backends</a>
-<ol>
-<li><a href="#font-validation">Checks before loading</a></li>
-<li><a href="#stb-truetype">stb_truetype</a></li>
-<li><a href="#freetype">FreeType (optional)</a></li>
-</ol>
-</li>
-<li><a href="#atlas">SDF atlas</a></li>
-<li><a href="#utf8">UTF-8 decoding</a></li>
-<li><a href="#layout">Layout</a></li>
-<li><a href="#missing-glyphs">Missing glyphs</a></li>
-<li><a href="#shaping">The shaper seam</a></li>
-<li><a href="#font-asset">The Font asset</a></li>
-<li><a href="#default-font">The default font</a></li>
-<li><a href="#text-renderer">The TextRenderer component</a>
-<ol>
-<li><a href="#text-renderer-drawing">How it draws</a></li>
-<li><a href="#text-shader">The SDF text shader</a></li>
-<li><a href="#text-shader-software">The software text shader</a></li>
-<li><a href="#text-backends">Backend support</a></li>
-<li><a href="#text-golden">Golden-image tests</a></li>
-<li><a href="#text-renderer-rich">Rich text</a></li>
-<li><a href="#text-renderer-lua">From Lua and scene files</a></li>
-</ol>
-</li>
-<li><a href="#ui-text">UI text</a></li>
-<li><a href="#effects">Text effects</a>
-<ol>
-<li><a href="#effects-settings">Settings and units</a></li>
-<li><a href="#effects-limits">Limits from the spread</a></li>
-<li><a href="#effects-opengl">On OpenGL</a></li>
-<li><a href="#effects-software">On the software renderer</a></li>
-<li><a href="#passes">Effect passes</a></li>
-<li><a href="#effects-lua">From Lua and scene files</a></li>
-<li><a href="#effects-next">Known limits and next steps</a></li>
-</ol>
-</li>
-</ol>
-</div>
 
 <h2 id="module">The text module <span class="badge">PR #45</span></h2>
 <p><code>text/</code> is its own static library, like <code>math/</code>. It depends only on <code>math</code> and the vendored <code>external/stb_truetype</code> (plus FreeType when the <a href="#freetype">optional FreeType backend</a> is built), never on the engine, the renderer, GLFW or nlohmann, so <code>text_tests</code> runs without any of them. The engine links it publicly. Its public headers are under <code>text/include/text/</code>, and none of them mention a font library's types.</p>
@@ -567,8 +529,60 @@ text:SetShadow(0.05, -0.05, Color.new(0, 0, 0, 0.6), 0.03) -- down-right, soft
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="audio.html"><span>Previous</span>Audio</a>
+<a class="pager-next" rel="next" href="ui.html"><span>Next</span>UI</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Text%20%26%20fonts&amp;body=Page%3A%20text.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#module">The text module</a></li>
+<li><a href="#backends">Font backends</a>
+<ol>
+<li class="outline-sub"><a href="#font-validation">Checks before loading</a></li>
+<li class="outline-sub"><a href="#stb-truetype">stb_truetype</a></li>
+<li class="outline-sub"><a href="#freetype">FreeType (optional)</a></li>
+</ol>
+</li>
+<li><a href="#atlas">SDF atlas</a></li>
+<li><a href="#utf8">UTF-8 decoding</a></li>
+<li><a href="#layout">Layout</a></li>
+<li><a href="#missing-glyphs">Missing glyphs</a></li>
+<li><a href="#shaping">The shaper seam</a></li>
+<li><a href="#font-asset">The Font asset</a></li>
+<li><a href="#default-font">The default font</a></li>
+<li><a href="#text-renderer">The TextRenderer component</a>
+<ol>
+<li class="outline-sub"><a href="#text-renderer-drawing">How it draws</a></li>
+<li class="outline-sub"><a href="#text-shader">The SDF text shader</a></li>
+<li class="outline-sub"><a href="#text-shader-software">The software text shader</a></li>
+<li class="outline-sub"><a href="#text-backends">Backend support</a></li>
+<li class="outline-sub"><a href="#text-golden">Golden-image tests</a></li>
+<li class="outline-sub"><a href="#text-renderer-rich">Rich text</a></li>
+<li class="outline-sub"><a href="#text-renderer-lua">From Lua and scene files</a></li>
+</ol>
+</li>
+<li><a href="#ui-text">UI text</a></li>
+<li><a href="#effects">Text effects</a>
+<ol>
+<li class="outline-sub"><a href="#effects-settings">Settings and units</a></li>
+<li class="outline-sub"><a href="#effects-limits">Limits from the spread</a></li>
+<li class="outline-sub"><a href="#effects-opengl">On OpenGL</a></li>
+<li class="outline-sub"><a href="#effects-software">On the software renderer</a></li>
+<li class="outline-sub"><a href="#passes">Effect passes</a></li>
+<li class="outline-sub"><a href="#effects-lua">From Lua and scene files</a></li>
+<li class="outline-sub"><a href="#effects-next">Known limits and next steps</a></li>
+</ol>
+</li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>

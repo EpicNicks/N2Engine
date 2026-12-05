@@ -80,33 +80,14 @@
 <main id="main">
 <div class="content">
 
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Math &amp; SIMD</li></ol></nav>
+<!--/gen:trail-->
 <h1>Math &amp; SIMD</h1>
+<!--gen:meta-->
+<p class="page-meta">47 min read</p>
+<!--/gen:meta-->
 <p class="lead">The <code>math</code> static library: vector, quaternion and matrix types, scalar helpers, random numbers and UUIDs, plus the runtime SIMD dispatch that picks scalar or SSE/AVX implementations on x86_64, or scalar or NEON on aarch64 <span class="badge">PR #128</span>. This page covers conventions, what the SIMD paths guarantee relative to scalar code, and the known flaws.</p>
-
-<div class="toc">
-<p class="toc-title">On this page</p>
-<ol>
-<li><a href="#types">Types at a glance</a></li>
-<li><a href="#build">Build requirement: AVX (x86_64)</a></li>
-<li><a href="#simd-dispatch">SIMD dispatch tiers</a></li>
-<li><a href="#tier-setting">Choosing the tier: math.simdTier</a></li>
-<li><a href="#tier-bit-differences">Which operations differ bit-wise across tiers</a></li>
-<li><a href="#strict-fp">Strict floating-point build</a></li>
-<li><a href="#engine-trig">Engine-owned transcendental functions</a></li>
-<li><a href="#fp-environment">Floating-point environment guard</a></li>
-<li><a href="#correctness">Correctness relative to scalar</a></li>
-<li><a href="#vector3">Vector3</a></li>
-<li><a href="#batch">Batch operations</a></li>
-<li><a href="#vector4">Vector4, Vector2 and VectorN</a></li>
-<li><a href="#quaternion">Quaternion conventions</a></li>
-<li><a href="#matrix">Matrix layout and conventions</a></li>
-<li><a href="#camera-conventions">Object forward and camera view direction</a></li>
-<li><a href="#helpers">Constants, Functions and Utils</a></li>
-<li><a href="#random">Random</a></li>
-<li><a href="#uuid">UUID</a></li>
-<li><a href="#known-flaws">Known flaws and open questions</a></li>
-</ol>
-</div>
 
 <h2 id="types">Types at a glance</h2>
 <p>Everything lives in <code>N2Engine::Math</code> under <code>math/include/math/</code>.</p>
@@ -572,8 +553,55 @@ assert(parsed &amp;&amp; *parsed == id);
 <a href="index.html">Back to overview</a>
 </div>
 
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="serialization.html"><span>Previous</span>Serialization</a>
+<a class="pager-next" rel="next" href="netcode.html"><span>Next</span>Netcode (n2net)</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Math%20%26%20SIMD&amp;body=Page%3A%20math.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
 </div>
 </main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<p class="outline-title">On this page</p>
+<ol>
+<li><a href="#types">Types at a glance</a></li>
+<li><a href="#build">Build requirement: AVX on x86_64</a></li>
+<li><a href="#simd-dispatch">SIMD dispatch tiers</a>
+<ol>
+<li class="outline-sub"><a href="#detection">CPU detection</a></li>
+<li class="outline-sub"><a href="#tier-table">What each tier switches on</a></li>
+<li class="outline-sub"><a href="#neon">NEON on aarch64</a></li>
+</ol>
+</li>
+<li><a href="#tier-setting">Choosing the tier: math.simdTier</a></li>
+<li><a href="#tier-bit-differences">Which operations differ bit-wise across tiers</a></li>
+<li><a href="#strict-fp">Strict floating-point build</a></li>
+<li><a href="#engine-trig">Engine-owned transcendental functions</a>
+<ol>
+<li class="outline-sub"><a href="#engine-trig-sites">Where the C library calls were, and what became of them</a></li>
+</ol>
+</li>
+<li><a href="#fp-environment">Floating-point environment guard</a></li>
+<li><a href="#correctness">Correctness relative to scalar</a></li>
+<li><a href="#vector3">Vector3</a></li>
+<li><a href="#batch">Batch operations</a></li>
+<li><a href="#vector4">Vector4, Vector2 and VectorN</a></li>
+<li><a href="#quaternion">Quaternion conventions</a></li>
+<li><a href="#matrix">Matrix layout and conventions</a></li>
+<li><a href="#camera-conventions">Object forward and camera view direction</a></li>
+<li><a href="#helpers">Constants, Functions and Utils</a></li>
+<li><a href="#random">Random</a>
+<ol>
+<li class="outline-sub"><a href="#deterministic-random">DeterministicRandom</a></li>
+</ol>
+</li>
+<li><a href="#uuid">UUID</a></li>
+<li><a href="#known-flaws">Known flaws and open questions</a></li>
+</ol>
+</aside>
+<!--/gen:outline-->
 </div>
 <script src="assets/highlight.js" defer></script>
 <script src="assets/search.js" defer></script>
