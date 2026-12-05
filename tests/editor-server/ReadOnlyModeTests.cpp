@@ -77,6 +77,8 @@ namespace
             // Building on the host's machine (since 1.38.0): admin-only, so a read-only host refuses all five
             {"BuildList", Class::Admin}, {"BuildDoctor", Class::Admin}, {"BuildStart", Class::Admin},
             {"BuildCancel", Class::Admin}, {"GetBuildState", Class::Admin},
+            // 1.40.0: the last build's archive
+            {"BuildArtifact", Class::Admin},
             // The Network panel (since 1.21.0): the two reads, and the change that saves the project file
             {"GetNetworkSettings", Class::Read}, {"GetNetworkValidation", Class::Read},
             {"SetNetworkSettings", Class::Write},

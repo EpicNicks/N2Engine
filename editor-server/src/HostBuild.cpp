@@ -4,7 +4,9 @@
 #include <atomic>
 #include <cstdlib>
 #include <format>
+#include <fstream>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <system_error>
 
@@ -284,6 +286,10 @@ namespace N2Engine::Editor
         {
             return "The configuration is empty, debug or release";
         }
+        if (!request.archive.empty() && request.archive != "zip" && request.archive != "7z")
+        {
+            return "The archive is empty, zip or 7z";
+        }
         return {};
     }
 
@@ -295,6 +301,11 @@ namespace N2Engine::Editor
         {
             arguments.push_back("--config");
             arguments.push_back(request.config);
+        }
+        if (!request.archive.empty())
+        {
+            arguments.push_back("--archive");
+            arguments.push_back(request.archive);
         }
         if (allowPlugins)
         {
@@ -927,6 +938,7 @@ namespace N2Engine::Editor
             _hasExitCode = false;
             _exitCode = 0;
             _error.clear();
+            _archive.clear();
             _cancelRequested = false;
             _process.reset();
             _log.Clear();
@@ -972,6 +984,105 @@ namespace N2Engine::Editor
         return {};
     }
 
+    void HostBuildRunner::NoteResultLine(const std::string &line)
+    {
+        // n2build's last line is {"type":"result","ok":true,"output":...,"archive":...}; only a successful one with an
+        // archive is kept, and the path is checked again whenever it is read
+        if (line.empty() || line.front() != '{' || line.find("\"archive\"") == std::string::npos)
+        {
+            return;
+        }
+        const nlohmann::json parsed = nlohmann::json::parse(line, nullptr, false);
+        if (!parsed.is_object())
+        {
+            return;
+        }
+        const auto type = parsed.find("type");
+        const auto ok = parsed.find("ok");
+        const auto archive = parsed.find("archive");
+        if (type == parsed.end() || !type->is_string() || type->get<std::string>() != "result" || ok == parsed.end() ||
+            !ok->is_boolean() || !ok->get<bool>() || archive == parsed.end() || !archive->is_string())
+        {
+            return;
+        }
+        const std::lock_guard lock(_mutex);
+        _archive = archive->get<std::string>();
+    }
+
+    std::string HostBuildRunner::ReadArtifact(const uint32_t buildId, const uint32_t offset, const uint32_t maxBytes,
+                                              BuildArtifactChunk &chunk) const
+    {
+        std::string archive;
+        {
+            const std::lock_guard lock(_mutex);
+            if (_status != "succeeded" || _archive.empty())
+            {
+                return _status == "running" ? "The build is still running"
+                                            : "The last build made no archive (ask for one with BuildStart's archive)";
+            }
+            if (buildId != 0 && buildId != _id)
+            {
+                return "That build is not the last one: the host holds only the archive of the newest build";
+            }
+            chunk.buildId = _id;
+            archive = _archive;
+        }
+
+        namespace fs = std::filesystem;
+        std::error_code error;
+        const fs::path outRoot = fs::weakly_canonical(_config.projectRoot / ".n2" / "out", error);
+        if (error)
+        {
+            return "The project's output folder is not readable";
+        }
+        const fs::path file = fs::weakly_canonical(fs::path(archive), error);
+        if (error)
+        {
+            return "The archive is not readable";
+        }
+        const fs::path relative = file.lexically_relative(outRoot);
+        if (relative.empty() || relative.native().starts_with(fs::path("..").native()) || relative.is_absolute())
+        {
+            return "The archive is outside the project's output folder: it is not served";
+        }
+        if (fs::is_symlink(fs::symlink_status(file, error)) || !fs::is_regular_file(file, error))
+        {
+            return "The archive is not a regular file";
+        }
+        const uintmax_t size = fs::file_size(file, error);
+        if (error)
+        {
+            return "The archive is not readable";
+        }
+        if (size > std::numeric_limits<uint32_t>::max())
+        {
+            return "The archive is larger than 4 GiB: a chunk's offset cannot address it";
+        }
+        chunk.name = file.filename().string();
+        chunk.size = size;
+        chunk.data.clear();
+        if (offset > size)
+        {
+            return "The offset is past the end of the archive";
+        }
+        const uint64_t wanted = std::min<uint64_t>({static_cast<uint64_t>(maxBytes), static_cast<uint64_t>(MaxArtifactChunk),
+                                                    size - offset});
+        if (wanted == 0)
+        {
+            return {};
+        }
+        std::ifstream in(file, std::ios::binary);
+        if (!in)
+        {
+            return "The archive could not be opened";
+        }
+        in.seekg(static_cast<std::streamoff>(offset));
+        chunk.data.resize(static_cast<std::size_t>(wanted));
+        in.read(reinterpret_cast<char *>(chunk.data.data()), static_cast<std::streamsize>(wanted));
+        chunk.data.resize(static_cast<std::size_t>(std::max<std::streamsize>(in.gcount(), 0)));
+        return {};
+    }
+
     void HostBuildRunner::RunBuild(const uint32_t)
     {
         std::shared_ptr<ProcessTree> process;
@@ -989,6 +1100,7 @@ namespace N2Engine::Editor
             SplitLines(pending, chunk, lines);
             for (std::string &line : lines)
             {
+                NoteResultLine(line);
                 _log.Append(std::move(line));
             }
             if (!more)
@@ -998,6 +1110,7 @@ namespace N2Engine::Editor
         }
         if (!pending.empty())
         {
+            NoteResultLine(pending);
             _log.Append(pending);
         }
         const int exitCode = process->Wait();

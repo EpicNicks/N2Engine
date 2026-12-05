@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.39.0";
+        public const string ProtocolVersion = "1.40.0";
     }
 
     public enum CommandType : byte
@@ -117,6 +117,7 @@ namespace N2Engine.Editor.Protocol
         BuildDoctor = 0x57,
         BuildStart = 0x58,
         BuildCancel = 0x59,
+        BuildArtifact = 0x5B,
         GetBuildState = 0x5A,
     }
 
@@ -174,6 +175,7 @@ namespace N2Engine.Editor.Protocol
         PrefabOverrides = 0x29,
         Plugins = 0x2A,
         Build = 0x2B,
+        BuildArtifact = 0x2C,
     }
 
     public struct Vec3
@@ -1264,6 +1266,32 @@ namespace N2Engine.Editor.Protocol
         public BuildLine[] Lines { get; set; }
     }
 
+    public class BuildArtifactInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("allowed")]
+        public bool Allowed { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("gate")]
+        public string Gate { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("reason")]
+        public string Reason { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("detail")]
+        public string? Detail { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("owner")]
+        public string? Owner { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ok")]
+        public bool Ok { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("error")]
+        public string? Error { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string? Name { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("size")]
+        public double? Size { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("buildId")]
+        public double? BuildId { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("offset")]
+        public double? Offset { get; set; }
+    }
+
     public class BuildInfo
     {
         [System.Text.Json.Serialization.JsonPropertyName("allowed")]
@@ -1726,6 +1754,14 @@ namespace N2Engine.Editor.Protocol
     {
         public string Target;
         public string Config;
+        public string Archive;
+    }
+
+    public struct BuildArtifactRequest
+    {
+        public uint BuildId;
+        public uint Offset;
+        public uint MaxBytes;
     }
 
     public struct GetBuildStateRequest
@@ -2074,6 +2110,13 @@ namespace N2Engine.Editor.Protocol
     {
         /// <summary>JSON text: BuildInfo</summary>
         public string Info;
+    }
+
+    public struct BuildArtifactResponse
+    {
+        /// <summary>JSON text: BuildArtifactInfo</summary>
+        public string Info;
+        public byte[] Data;
     }
 
     public struct ErrorCodedResponse

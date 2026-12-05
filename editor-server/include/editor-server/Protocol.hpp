@@ -11,7 +11,7 @@ namespace N2Engine::Editor
 {
     /// The version of protocol.json this server implements (ProtocolSpecTest pins the two equal). Hello compares the
     /// client's with it: the same major version is compatible, whatever the minor and patch versions.
-    inline constexpr std::string_view ProtocolVersion = "1.39.0";
+    inline constexpr std::string_view ProtocolVersion = "1.40.0";
 
     struct ProtocolVersionNumber
     {
@@ -133,6 +133,8 @@ namespace N2Engine::Editor
         BuildStart = 0x58,
         BuildCancel = 0x59,
         GetBuildState = 0x5A,
+        // The archive of the last build, in chunks (since 1.40.0)
+        BuildArtifact = 0x5B,
         GetComponentTypes = 0x60,
         AddComponent = 0x61,
         RemoveComponent = 0x62,
@@ -216,6 +218,7 @@ namespace N2Engine::Editor
         PrefabOverrides = 0x29,
         Plugins = 0x2A,
         Build = 0x2B,
+        BuildArtifact = 0x2C,
         AssetList = 0xA0,
         AssetDetail = 0xA1,
         TextData = 0xA2,

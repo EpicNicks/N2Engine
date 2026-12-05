@@ -140,6 +140,52 @@ namespace
         return writer.Release();
     }
 
+    std::vector<uint8_t> StartPayloadWithArchive(const std::string &target, const std::string &archive)
+    {
+        BufferWriter writer;
+        writer.WriteString(target);
+        writer.WriteString("");
+        writer.WriteString(archive);
+        return writer.Release();
+    }
+
+    std::vector<uint8_t> ArtifactPayload(const uint32_t buildId, const uint32_t offset, const uint32_t maxBytes)
+    {
+        BufferWriter writer;
+        writer.WriteU32(buildId);
+        writer.WriteU32(offset);
+        writer.WriteU32(maxBytes);
+        return writer.Release();
+    }
+
+    /// A BuildArtifact answer: the info object, then the chunk's bytes
+    struct Artifact
+    {
+        json info;
+        std::string data;
+    };
+
+    Artifact DecodeArtifact(const Response &response)
+    {
+        Artifact answer;
+        if (response.payload.size() < 4)
+        {
+            return answer;
+        }
+        uint32_t length = 0;
+        for (int i = 0; i < 4; ++i)
+        {
+            length |= static_cast<uint32_t>(response.payload[static_cast<std::size_t>(i)]) << (8 * i);
+        }
+        if (response.payload.size() < 4u + length)
+        {
+            return answer;
+        }
+        answer.info = json::parse(std::string(response.payload.begin() + 4, response.payload.begin() + 4 + length));
+        answer.data.assign(response.payload.begin() + 4 + length, response.payload.end());
+        return answer;
+    }
+
 #ifndef _WIN32
     /// A runner whose "n2build" is `sh -c <script> n2build <n2build's arguments>`: $1 is the n2build command
     HostBuildRunner::Config ShellConfig(const std::string &script, const fs::path &projectRoot = "/proj",
@@ -608,6 +654,38 @@ TEST(BuildCommandsTest, AHostNobodyAllowedBuildsNothingAndSaysWhy)
     EXPECT_FALSE(started.contains("state")) << "nothing started";
 }
 
+TEST(HostBuildRequestTest, AnArchiveIsEmptyZipOr7zAndGivesN2buildItsFlag)
+{
+    EXPECT_TRUE(ValidateBuildRequest({"windows", "", "zip"}).empty());
+    EXPECT_TRUE(ValidateBuildRequest({"windows", "release", "7z"}).empty());
+    EXPECT_TRUE(ValidateBuildRequest({"windows", "", ""}).empty());
+    EXPECT_FALSE(ValidateBuildRequest({"windows", "", "tar"}).empty());
+    EXPECT_FALSE(ValidateBuildRequest({"windows", "", "zip --out /etc"}).empty());
+
+    const std::vector<std::string> withArchive = BuildArguments({"windows", "", "zip"}, "/proj", false);
+    const auto flag = std::ranges::find(withArchive, "--archive");
+    ASSERT_NE(flag, withArchive.end());
+    ASSERT_NE(flag + 1, withArchive.end());
+    EXPECT_EQ(*(flag + 1), "zip");
+    const std::vector<std::string> without = BuildArguments({"windows", "", ""}, "/proj", false);
+    EXPECT_EQ(std::ranges::find(without, "--archive"), without.end());
+}
+
+TEST(BuildCommandsTest, ADownloadOnAHostThatDoesNotBuildIsClosedAndCarriesNoBytes)
+{
+    const TempFolder folder("artifactclosed");
+    const auto created = IO::CreateProject(folder.root / "game");
+    ASSERT_TRUE(created) << created.error().message;
+    EditorServer server;
+    server.SetProject(folder.root / "game", *created);
+    const Response response = Execute(server, CommandType::BuildArtifact, ArtifactPayload(0, 0, 16));
+    ASSERT_EQ(response.type, static_cast<uint8_t>(ResponseType::BuildArtifact)) << response.Text();
+    const Artifact answer = DecodeArtifact(response);
+    EXPECT_EQ(answer.info.at("gate").get<std::string>(), "notAllowed");
+    EXPECT_FALSE(answer.info.at("ok").get<bool>());
+    EXPECT_TRUE(answer.data.empty());
+}
+
 TEST(BuildCommandsTest, AnAllowedHostWithoutTheToolsSaysWhichAreMissing)
 {
     const TempFolder folder("notooling");
@@ -707,6 +785,121 @@ TEST_F(BuildCommandsOnAHostTest, ABadTargetOrASecondBuildIsRefusedInTheAnswer)
     const json bad = Info(server, CommandType::BuildStart, StartPayload("a;b"));
     EXPECT_FALSE(bad.at("ok").get<bool>());
     EXPECT_FALSE(bad.at("error").get<std::string>().empty());
+}
+
+// A script that stands in for n2build and makes the archive it was asked for: `game.zip` of ten bytes in the project's
+// .n2/out, and the result line that names it. With "--target outside" it names a file beside the project instead.
+class BuildArtifactOnAHostTest : public ::testing::Test
+{
+protected:
+    BuildArtifactOnAHostTest() : folder("artifact")
+    {
+        const auto created = IO::CreateProject(folder.root / "game");
+        EXPECT_TRUE(created);
+        server.SetProject(folder.root / "game", *created);
+        std::ofstream(folder.root / "outside.zip") << "SECRET";
+        script = folder.root / "fake-n2build.sh";
+        std::ofstream(script) << R"SH(case "$1" in
+  build)
+    proj=""; archive=""; target=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --project) proj="$2" ;;
+        --archive) archive="$2" ;;
+        --target) target="$2" ;;
+      esac
+      shift
+    done
+    mkdir -p "$proj/.n2/out"
+    if [ "$target" = outside ]; then
+      echo '{"type":"result","ok":true,"archive":"'"$proj"'/../outside.zip"}'
+    elif [ -n "$archive" ]; then
+      printf 'ABCDEFGHIJ' > "$proj/.n2/out/game.$archive"
+      echo '{"type":"result","ok":true,"archive":"'"$proj"'/.n2/out/game.'"$archive"'"}'
+    else
+      echo '{"type":"result","ok":true}'
+    fi ;;
+esac
+)SH";
+        BuildTooling tooling;
+        tooling.node = "/bin/sh";
+        tooling.script = script;
+        server.SetBuild(true, tooling, false);
+    }
+
+    /// Builds and waits for the end; the build's id
+    uint32_t Build(const std::string &target, const std::string &archive)
+    {
+        const json started = Info(server, CommandType::BuildStart, StartPayloadWithArchive(target, archive));
+        EXPECT_TRUE(started.at("ok").get<bool>()) << started.dump();
+        const uint32_t id = started.at("state").at("id").get<uint32_t>();
+        EXPECT_TRUE(WaitFor([&] {
+            return Info(server, CommandType::GetBuildState, StatePayload(0)).at("state").at("status").get<std::string>() !=
+                   "running";
+        }));
+        return id;
+    }
+
+    Artifact Read(const uint32_t buildId, const uint32_t offset, const uint32_t maxBytes)
+    {
+        const Response response = Execute(server, CommandType::BuildArtifact, ArtifactPayload(buildId, offset, maxBytes));
+        EXPECT_EQ(response.type, static_cast<uint8_t>(ResponseType::BuildArtifact)) << response.Text();
+        return DecodeArtifact(response);
+    }
+
+    TempFolder folder;
+    EditorServer server;
+    fs::path script;
+};
+
+TEST_F(BuildArtifactOnAHostTest, TheArchiveIsReadInChunksFromOffsetZeroToItsSize)
+{
+    const uint32_t id = Build("linux", "zip");
+    const Artifact first = Read(0, 0, 4);
+    ASSERT_TRUE(first.info.at("ok").get<bool>()) << first.info.dump();
+    EXPECT_EQ(first.info.at("name").get<std::string>(), "game.zip");
+    EXPECT_EQ(first.info.at("size").get<uint64_t>(), 10u);
+    EXPECT_EQ(first.info.at("buildId").get<uint32_t>(), id);
+    EXPECT_EQ(first.data, "ABCD");
+
+    const Artifact rest = Read(id, 4, 1000);
+    EXPECT_TRUE(rest.info.at("ok").get<bool>());
+    EXPECT_EQ(rest.data, "EFGHIJ");
+    EXPECT_EQ(rest.info.at("offset").get<uint32_t>(), 4u);
+
+    const Artifact end = Read(id, 10, 8);
+    EXPECT_TRUE(end.info.at("ok").get<bool>()) << "the end is an empty chunk, not an error";
+    EXPECT_TRUE(end.data.empty());
+
+    const Artifact past = Read(id, 11, 8);
+    EXPECT_FALSE(past.info.at("ok").get<bool>());
+    EXPECT_TRUE(past.data.empty());
+}
+
+TEST_F(BuildArtifactOnAHostTest, WithoutAnArchiveOrForAnotherBuildOrWhileRunningNothingIsServed)
+{
+    const uint32_t first = Build("linux", "zip");
+    const uint32_t second = Build("linux", "");
+    EXPECT_GT(second, first);
+    const Artifact none = Read(0, 0, 4);
+    EXPECT_FALSE(none.info.at("ok").get<bool>()) << "the last build made no archive";
+    EXPECT_FALSE(none.info.at("error").get<std::string>().empty());
+
+    Build("linux", "7z");
+    EXPECT_FALSE(Read(first, 0, 4).info.at("ok").get<bool>()) << "only the newest build's archive is held";
+    const Artifact sevenZip = Read(0, 0, 3);
+    EXPECT_EQ(sevenZip.info.at("name").get<std::string>(), "game.7z");
+    EXPECT_EQ(sevenZip.data, "ABC");
+}
+
+TEST_F(BuildArtifactOnAHostTest, AFileOutsideTheProjectsOutputFolderIsNeverServed)
+{
+    Build("outside", "zip");
+    const Artifact answer = Read(0, 0, 100);
+    EXPECT_FALSE(answer.info.at("ok").get<bool>());
+    EXPECT_NE(answer.info.at("error").get<std::string>().find("outside"), std::string::npos);
+    EXPECT_TRUE(answer.data.empty());
+    EXPECT_EQ(answer.data.find("SECRET"), std::string::npos);
 }
 
 #endif

@@ -510,7 +510,7 @@ namespace N2Engine::Editor
          */
         void SetBuildOwner(std::string owner) { _buildOwner = std::move(owner); }
 
-        /// The five build commands (BuildList, BuildDoctor, BuildStart, BuildCancel, GetBuildState)
+        /// The build commands (BuildList, BuildDoctor, BuildStart, BuildCancel, GetBuildState and, since 1.40.0, BuildArtifact)
         [[nodiscard]] static bool IsBuildCommand(uint8_t commandType);
 
         /// Whether `user` may run the build commands of a host whose owner is `owner` (empty: everyone the role allows)
@@ -1268,6 +1268,12 @@ namespace N2Engine::Editor
         void HandleGetPlugins(int clientSocket);
         /// BuildList, BuildDoctor, BuildStart, BuildCancel and GetBuildState (1.38.0): all answer one BuildInfo
         void HandleBuild(int clientSocket, uint8_t commandType, const std::vector<uint8_t> &payload);
+        /// BuildArtifact (1.40.0): one chunk of the last build's archive
+        void HandleBuildArtifact(int clientSocket, const std::vector<uint8_t> &payload);
+        /// What every build answer starts with: allowed, gate, reason, detail and owner (ok is false); `gate` is set
+        [[nodiscard]] nlohmann::json BuildGateInfo(HostBuildGate &gate) const;
+        /// Makes the runner the first time it is needed (the gate is open and a project is set)
+        void EnsureBuildRunner();
 
         void HandleUndo(int clientSocket);
         void HandleRedo(int clientSocket);

@@ -4,6 +4,8 @@ Read the memory index first, then orchestrator/README.md and the LAST entries of
 
 ## Current state (2026-12-04; read first)
 
+Issue #102 (frontend; the output of a remote build) is in a pull request stacked on #103's: branch `remote-build-download-102`, protocol **1.40.0**: `BuildStart` takes `archive` (`zip` or `7z`), `BuildArtifact` 0x5B reads the last build's archive in chunks (response `BuildArtifact` 0x2C: a `BuildArtifactInfo` then the bytes), Hello capability `buildArtifacts`. Only the path n2build reported, a regular file inside the project's `.n2/out`. Left out with reasons: Build and Run on the host (no display for the person) and web port forwarding. **Next free protocol minor: 1.41.0.**
+
 Issue #103 (frontend; the owner on the host) is **in a pull request**: branch `remote-build-owner-103`, protocol **1.39.0**: host flag `--build-owner USER` (needs `--allow-builds` and `--tokens-file`; only that token user may run the five build commands, any other user gets `forbidden`) and `BuildInfo.owner`. The approve step the user first chose cannot work: the host serves one session at a time and a higher role preempts the active one, so there is no second session to ask. The owner is decided when the host starts. **Next free protocol minor: 1.40.0** (planned for #102, downloading a build's output).
 
 ## Earlier state (2026-12-03)

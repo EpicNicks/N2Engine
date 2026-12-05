@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.39.0";
+export const PROTOCOL_VERSION = "1.40.0";
 
 // ==================== Types ====================
 
@@ -631,6 +631,20 @@ export interface BuildState {
   lines: BuildLine[];
 }
 
+export interface BuildArtifactInfo {
+  allowed: boolean;
+  gate: string;
+  reason: string;
+  detail?: string;
+  owner?: string;
+  ok: boolean;
+  error?: string;
+  name?: string;
+  size?: number;
+  buildId?: number;
+  offset?: number;
+}
+
 export interface BuildInfo {
   allowed: boolean;
   gate: string;
@@ -749,6 +763,7 @@ export const CommandType = {
   BuildDoctor: 0x57,
   BuildStart: 0x58,
   BuildCancel: 0x59,
+  BuildArtifact: 0x5B,
   GetBuildState: 0x5A,
 } as const;
 
@@ -807,6 +822,7 @@ export const ResponseType = {
   PrefabOverrides: 0x29,
   Plugins: 0x2A,
   Build: 0x2B,
+  BuildArtifact: 0x2C,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -916,6 +932,7 @@ export const CommandResponse = {
   BuildDoctor: "Build",
   BuildStart: "Build",
   BuildCancel: "Build",
+  BuildArtifact: "BuildArtifact",
   GetBuildState: "Build",
 } as const;
 
@@ -1270,6 +1287,13 @@ export interface BuildDoctorRequest {
 export interface BuildStartRequest {
   target: string;
   config: string;
+  archive: string;
+}
+
+export interface BuildArtifactRequest {
+  buildId: number;
+  offset: number;
+  maxBytes: number;
 }
 
 export interface GetBuildStateRequest {
@@ -1540,6 +1564,11 @@ export interface PluginsResponse {
 
 export interface BuildResponse {
   info: BuildInfo;
+}
+
+export interface BuildArtifactResponse {
+  info: BuildArtifactInfo;
+  data: Uint8Array;
 }
 
 export interface ErrorCodedResponse {
@@ -2950,6 +2979,7 @@ export function encodeBuildStartRequest(value: BuildStartRequest): Uint8Array {
   const writer = new ProtocolWriter();
   writer.string(value.target);
   writer.string(value.config);
+  writer.string(value.archive);
   return writer.finish();
 }
 
@@ -2958,7 +2988,26 @@ export function decodeBuildStartRequest(payload: Uint8Array): BuildStartRequest 
   const reader = new ProtocolReader(payload);
   const target = reader.string();
   const config = reader.string();
-  return { target, config };
+  const archive = reader.string();
+  return { target, config, archive };
+}
+
+/** BuildArtifact's request payload (without the frame header) */
+export function encodeBuildArtifactRequest(value: BuildArtifactRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.u32(value.buildId);
+  writer.u32(value.offset);
+  writer.u32(value.maxBytes);
+  return writer.finish();
+}
+
+/** Reads BuildArtifact's request payload; bytes after the last field are ignored */
+export function decodeBuildArtifactRequest(payload: Uint8Array): BuildArtifactRequest {
+  const reader = new ProtocolReader(payload);
+  const buildId = reader.u32();
+  const offset = reader.u32();
+  const maxBytes = reader.u32();
+  return { buildId, offset, maxBytes };
 }
 
 /** GetBuildState's request payload (without the frame header) */
@@ -3806,6 +3855,22 @@ export function decodeBuildResponse(payload: Uint8Array): BuildResponse {
   return { info };
 }
 
+/** BuildArtifact's payload (without the frame header) */
+export function encodeBuildArtifactResponse(value: BuildArtifactResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  writer.bytes(value.data);
+  return writer.finish();
+}
+
+/** Reads BuildArtifact's payload; bytes after the last field are ignored */
+export function decodeBuildArtifactResponse(payload: Uint8Array): BuildArtifactResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as BuildArtifactInfo;
+  const data = reader.rest();
+  return { info, data };
+}
+
 /** ErrorCoded's payload (without the frame header) */
 export function encodeErrorCodedResponse(value: ErrorCodedResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -3895,6 +3960,7 @@ export const RequestCodecs = {
   GetShaderInfo: { encode: encodeGetShaderInfoRequest, decode: decodeGetShaderInfoRequest },
   BuildDoctor: { encode: encodeBuildDoctorRequest, decode: decodeBuildDoctorRequest },
   BuildStart: { encode: encodeBuildStartRequest, decode: decodeBuildStartRequest },
+  BuildArtifact: { encode: encodeBuildArtifactRequest, decode: decodeBuildArtifactRequest },
   GetBuildState: { encode: encodeGetBuildStateRequest, decode: decodeGetBuildStateRequest },
 } as const;
 
@@ -3951,5 +4017,6 @@ export const ResponseCodecs = {
   ShaderInfo: { encode: encodeShaderInfoResponse, decode: decodeShaderInfoResponse },
   Plugins: { encode: encodePluginsResponse, decode: decodePluginsResponse },
   Build: { encode: encodeBuildResponse, decode: decodeBuildResponse },
+  BuildArtifact: { encode: encodeBuildArtifactResponse, decode: decodeBuildArtifactResponse },
   ErrorCoded: { encode: encodeErrorCodedResponse, decode: decodeErrorCodedResponse },
 } as const;
