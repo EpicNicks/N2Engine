@@ -5,15 +5,20 @@ headless Linux host and show it in an editor on another machine.
 The measurement workflow (.github/workflows/remote-play-measure.yml) runs it on a GitHub Linux runner with a Release
 N2EditorHost. Standard library only, plus ffmpeg (the encoders) and OpenSSH (the forward) when those parts run.
 
-What it measures, for two scenes (a still one: lua_project's viewport_check, four objects; a busy one: 160 cubes and
-spheres that a Lua script turns and bobs, so every frame differs) at 960x540 and 1280x720:
+What it measures, for three scenes at 960x540 and 1280x720:
+  Still    lua_project's viewport_check: four unlit objects that never move (the best case)
+  Busy     160 unlit cubes and spheres that a Lua script turns and bobs: a few percent of the pixels change a frame
+  Flyover  lit, checker-textured blocks on a textured ground with the camera flying round them: nearly every pixel
+           changes every frame (the worst case for a video encoder, and the usual one in a 3D game)
+
 
   render   a play host (N2EditorHost --play, --renderer software) asked for RenderFrame back to back: frames a second,
            the time per answer (median, p95), the host's CPU (all its threads, as a share of one core) and the game's own
            frame rate meanwhile (GetPlayState). Also the host's CPU and the game's frame rate with no client drawing.
   paced    the same at 30 frames a second (what a remote pane would ask for): the host's CPU. The frames are kept.
   encode   the kept frames through each encoder ffmpeg has here, pinned to one core (taskset): bytes a second at 30 fps,
-           encode frames a second, CPU per frame, and SSIM against the raw frames. x264 is GPL and only a reference: the
+           encode frames a second, CPU per frame, and SSIM against the raw frames. Each codec runs at constant
+           quality and again capped at 3 Mbit/s, which compares their pictures at one size. x264 is GPL and only a reference: the
            engine is MIT. MJPEG stands for "JPEG frames".
   audio    GetAudio polled every 100 ms: the PCM format and its bytes a second (raw, as the play pane gets it now).
   ssh      with --ssh-port: an ssh -L forward to the play host over a local sshd: the round trip of a small request
@@ -76,6 +81,60 @@ function MeasureSpin:OnUpdate()
 end
 
 return MeasureSpin
+"""
+
+
+FLYOVER_SCRIPT = """-- Builds a field of lit, checker-textured cubes on a textured ground, then flies the main camera round it, so nearly
+-- every pixel of every frame changes (the worst case for a video encoder: a game whose camera moves)
+local MeasureFlyover = {}
+MeasureFlyover.__index = MeasureFlyover
+
+local MATERIAL = "res://materials/checker_lit.mat"
+
+local function MeshObject(name, position, scale)
+    local gameObject = GameObject.Create(name)
+    local renderer = gameObject:AddComponent("MeshRenderer")
+    renderer:SetMesh("Cube")
+    renderer:SetMaterial(1, MATERIAL)
+    gameObject:CreatePositionable()
+    gameObject:GetPositionable():SetPosition(position)
+    gameObject:GetPositionable():SetScale(scale)
+    return gameObject
+end
+
+function MeasureFlyover:OnAttach()
+    local scene = SceneManager.GetCurrentScene()
+    local sun = GameObject.Create("Sun")
+    local light = sun:AddComponent("Light")
+    light:SetType("Directional")
+    light:SetDirection(Vector3(0.4, -0.6, -0.7))
+    light:SetIntensity(0.9)
+    scene:AddRootGameObject(sun)
+    scene:AddRootGameObject(MeshObject("Ground", Vector3(0.0, -0.6, 0.0), Vector3(60.0, 0.2, 60.0)))
+    for row = 0, 9 do
+        for column = 0, 9 do
+            local height = 0.5 + ((row * 7 + column * 3) % 5) * 0.6
+            local position = Vector3(-13.5 + column * 3.0, height * 0.5 - 0.5, -13.5 + row * 3.0)
+            scene:AddRootGameObject(MeshObject("Block " .. row .. "," .. column, position, Vector3(1.4, height, 1.4)))
+        end
+    end
+    self.angle = 0.0
+end
+
+function MeasureFlyover:OnUpdate()
+    local camera = Camera.Main()
+    if camera == nil then
+        return
+    end
+    self.angle = self.angle + 0.35 * Time.deltaTime
+    local radius = 16.0
+    local x = radius * math.sin(self.angle)
+    local z = radius * math.cos(self.angle)
+    camera:SetPosition(Vector3(x, 6.0, z))
+    camera:SetRotation(Quaternion.FromEulerAngles(-0.36, math.atan(x, z), 0.0))
+end
+
+return MeasureFlyover
 """
 
 
@@ -155,6 +214,14 @@ def make_project(exe, work):
     (scripts / "MeasureSpin.lua").write_text(SPIN_SCRIPT, encoding="utf-8")
     shutil.copyfile(REPO_ROOT / "lua_project" / "scenes" / "viewport_check.scene", scenes / "Still.scene")
     (scenes / "Busy.scene").write_text(json.dumps(busy_scene(), indent=2), encoding="utf-8")
+    (scripts / "MeasureFlyover.lua").write_text(FLYOVER_SCRIPT, encoding="utf-8")
+    for folder, name in (("textures", "checker.png"), ("materials", "checker_lit.mat")):
+        (project / "assets" / folder).mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO_ROOT / "lua_project" / "assets" / folder / name, project / "assets" / folder / name)
+    flyer = {"type": "LuaComponent", "data": {"uuid": str(uuid.uuid4()), "isActive": True,
+                                               "scriptPath": "res://scripts/MeasureFlyover.lua", "scriptData": {}}}
+    flyover = {"name": "Flyover", "rootGameObjects": [game_object("Flyover", (0.0, 0.0, 0.0), [flyer])]}
+    (scenes / "Flyover.scene").write_text(json.dumps(flyover, indent=2), encoding="utf-8")
     return project
 
 
@@ -350,8 +417,17 @@ ENCODERS = [
      ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-crf", "32", "-b:v", "0", "-g", "60", "-pix_fmt", "yuv420p"]),
     ("AV1 (SVT-AV1, preset 12, CRF 35)", "libsvtav1",
      ["-c:v", "libsvtav1", "-preset", "12", "-crf", "35", "-g", "60", "-svtav1-params", "lp=1", "-pix_fmt", "yuv420p"]),
-    ("AV1 (libaom, realtime, cpu-used 10, CRF 35)", "libaom-av1",
-     ["-c:v", "libaom-av1", "-usage", "realtime", "-cpu-used", "10", "-crf", "35", "-b:v", "0", "-g", "60", "-pix_fmt", "yuv420p"]),
+    ("AV1 (libaom, realtime, cpu-used 8, CRF 35)", "libaom-av1",
+     ["-c:v", "libaom-av1", "-usage", "realtime", "-cpu-used", "8", "-crf", "35", "-b:v", "0", "-g", "60", "-pix_fmt", "yuv420p"]),
+    # The same at one bit rate, 3 Mbit/s (about what a home upload or a busy LAN spares), so SSIM compares them at one size
+    ("H.264 (x264) at 3 Mbit/s; reference only", "libx264",
+     ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-b:v", "3M", "-maxrate", "3M", "-bufsize", "1M", "-g", "60", "-pix_fmt", "yuv420p"]),
+    ("VP8 (libvpx) at 3 Mbit/s", "libvpx",
+     ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "3M", "-maxrate", "3M", "-bufsize", "1M", "-g", "60", "-pix_fmt", "yuv420p"]),
+    ("VP9 (libvpx-vp9) at 3 Mbit/s", "libvpx-vp9",
+     ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-b:v", "3M", "-maxrate", "3M", "-bufsize", "1M", "-g", "60", "-pix_fmt", "yuv420p"]),
+    ("AV1 (SVT-AV1, preset 12) at 3 Mbit/s", "libsvtav1",
+     ["-c:v", "libsvtav1", "-preset", "12", "-b:v", "3M", "-g", "60", "-svtav1-params", "lp=1:rc=1", "-pix_fmt", "yuv420p"]),
     ("MJPEG (JPEG frames, q 5)", "mjpeg",
      ["-c:v", "mjpeg", "-q:v", "5", "-pix_fmt", "yuvj420p"]),
 ]
@@ -564,7 +640,7 @@ def main():
 
     hosts = []
     try:
-        for scene in ("Still", "Busy"):
+        for scene in ("Still", "Busy", "Flyover"):
             host = PlayHost(exe, project, scene, work, token)
             hosts.append(host)
             conn = session(host.port, token, version)
@@ -583,9 +659,9 @@ def main():
                 raw_path = work / ("frames-%s-%dx%d.rgba" % (scene, width, height))
                 size["paced"] = measure_paced(host, conn, width, height, args.frames, raw_path)
                 say("%s %s paced: %s" % (scene, size["size"], size["paced"]))
-                if scene == "Busy" and size["paced"]["changedPixelShare"] < 0.005:
-                    raise Failure("The busy scene doesn't move (%.4f of the pixels change): its script didn't run. %s" % (
-                        size["paced"]["changedPixelShare"], host.logs()))
+                if scene != "Still" and size["paced"]["changedPixelShare"] < 0.005:
+                    raise Failure("The %s scene doesn't move (%.4f of the pixels change): its script didn't run. %s" % (
+                        scene, size["paced"]["changedPixelShare"], host.logs()))
                 if size["paced"]["distinctColours"] < 4:
                     raise Failure("The %s scene's frame is nearly one colour: nothing in view. %s" % (scene, host.logs()))
                 keep_picture(raw_path, width, height, work / ("picture-%s-%dx%d.png" % (scene, width, height)))

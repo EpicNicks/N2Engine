@@ -1,7 +1,7 @@
 name: Remote Play measurements
 
 # What it costs to play a game on a headless Linux host and show it in an editor elsewhere (frontend issue #105; item 6
-# of orchestrator/CONTINUE.md). A Release N2EditorHost plays two scenes on the software renderer, and
+# of orchestrator/CONTINUE.md). A Release N2EditorHost plays three scenes (still, busy, a camera flyover) on the software renderer, and
 # scripts/remote-play-measure.py measures the frame rate and CPU of RenderFrame at 960x540 and 1280x720, the size and
 # cost of the frames through the video encoders ffmpeg has (one core each), the raw audio's rate, and an ssh -L forward
 # over a local sshd against the direct connection. The tables go to the run's summary, and the JSON record and one
