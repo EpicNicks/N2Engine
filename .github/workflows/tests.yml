@@ -1765,7 +1765,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-14 g++-14 cmake ninja-build python3             libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev ccache
+          sudo apt-get install -y --no-install-recommends gcc-14 g++-14 cmake ninja-build python3             libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev ccache nasm
 
       # The one leg built with the Vulkan renderer compiled out (N2ENGINE_RENDERER_VULKAN=OFF): it installs no Vulkan
       # headers, loader or driver, so it proves the OFF configuration needs none, and the Vulkan tests do not exist here.
@@ -1803,6 +1803,18 @@ jobs:
           set -o pipefail
           ./build/bin/jolt_smoke_tests | tee jolt-smoke.log
           { echo; echo "${{ github.job }}:"; echo; grep '^\[JOLT-DETERMINISM\]' jolt-smoke.log | sed 's/^/    /'; echo; } >> "$GITHUB_STEP_SUMMARY"
+
+      # The remote play encoders (N2ENGINE_REMOTE_PLAY; frontend #105, orchestrator/proposals/remote-play-105.md): libvpx,
+      # OpenH264, SVT-AV1 and Opus fetched at their pinned versions (cmake/remote-play) and built with nasm, in a tree of their
+      # own. remote_play_tests needs nothing of the engine: each video codec encodes a moving picture frame for frame with
+      # keyframes when asked, VP9 and H.264 decode back to it, AV1's OBUs are well formed, and Opus decodes back to its tone.
+      - name: Build and test the remote play encoders
+        run: |
+          set -e -o pipefail
+          cmake -S . -B build-remoteplay -G Ninja -DCMAKE_BUILD_TYPE=Release -DN2ENGINE_BUILD_TESTS=ON -DN2ENGINE_REMOTE_PLAY=ON -DN2ENGINE_USE_PHYSX=OFF -DN2ENGINE_RENDERER_VULKAN=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee configure-remoteplay.log
+          grep -q "Remote Play: VP9 (libvpx" configure-remoteplay.log
+          cmake --build build-remoteplay --parallel --target remote_play_tests
+          ./build-remoteplay/bin/remote_play_tests
 
       # A native build from the same list: the engine with no physics, particles, soft-body, audio or UI module at all, with its
       # whole test suite (the tests of a module left out are not built or skip themselves; tests/engine/modules/
