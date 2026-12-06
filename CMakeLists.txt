@@ -422,6 +422,14 @@ if(NOT N2ENGINE_PLATFORM_WEB)
     add_subdirectory(cmake/mbedtls)
 endif()
 
+# == Remote Play codecs (frontend #105; orchestrator/proposals/remote-play-105.md) ==
+# The play host's video (VP9, H.264, AV1) and Opus encoders, for an editor on another machine. OFF by default: the codecs
+# are fetched (pinned) and built only with it, for Linux hosts (cmake/remote-play/CMakeLists.txt).
+option(N2ENGINE_REMOTE_PLAY "Build the remote play encoders (libvpx, OpenH264, SVT-AV1, Opus; fetched, pinned; Linux)" OFF)
+if(N2ENGINE_REMOTE_PLAY AND NOT N2ENGINE_PLATFORM_WEB)
+    add_subdirectory(cmake/remote-play)
+endif()
+
 file(GLOB LUA_SOURCES
         ${CMAKE_SOURCE_DIR}/external/lua/*.c
 )
