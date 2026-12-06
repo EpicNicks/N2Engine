@@ -93,8 +93,14 @@ play at a time).
    `SendInput`, and has Stop; the game ends with the session, as a served web build does.
 5. **Default size 960x540**, 1280x720 offered.
 
-## Decisions for the user
+## Decisions (the user, 2026-12-06)
 
-- Codec: VP9 (recommended) or H.264 through OpenH264 (unmeasured here; patent terms tie it to Cisco's binaries).
-- Default size: 960x540 (recommended) or 1280x720.
-- Vendoring libvpx and libopus into the engine (build time and size grow; only hosts need them).
+- **Codecs: all three, as the user's choice per session**: VP9 (libvpx), H.264 (OpenH264) and AV1 (SVT-AV1). VP9 is
+  the default (royalty-free, BSD, measured best for its CPU); the play pane says what each costs.
+- **Default size 960x540**; 1280x720 offered.
+- **Audio**: Opus.
+- **Dependencies are fetched, pinned** (FetchContent from each project's release tarball by URL and SHA-256, as OpenAL
+  is), and only when the host's remote-play CMake option is ON; nothing is committed to `external/` (all four together
+  would be about 70 MB of source against 29 MB for everything there now). libvpx (configure/make) and OpenH264
+  (make/meson) have no CMake build: they are built with their own build systems as external projects, or ported; nasm
+  becomes a build dependency of their SIMD code.
