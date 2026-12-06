@@ -1,7 +1,7 @@
 name: Remote Play measurements
 
 # What it costs to play a game on a headless Linux host and show it in an editor elsewhere (frontend issue #105; item 6
-# of orchestrator/CONTINUE.md). A Release N2EditorHost plays three scenes (still, busy, a camera flyover) on the software renderer, and
+# of orchestrator/CONTINUE.md). A Release N2EditorHost plays three scenes (still, busy, a camera flyover) on the software renderer and on Vulkan over Mesa's lavapipe (a CPU driver), and
 # scripts/remote-play-measure.py measures the frame rate and CPU of RenderFrame at 960x540 and 1280x720, the size and
 # cost of the frames through the video encoders ffmpeg has (one core each), the raw audio's rate, and an ssh -L forward
 # over a local sshd against the direct connection. The tables go to the run's summary, and the JSON record and one
@@ -48,7 +48,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-14 g++-14 cmake ninja-build python3 \
             libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev ccache \
-            ffmpeg openssh-server openssh-client
+            libvulkan-dev mesa-vulkan-drivers glslang-tools ffmpeg openssh-server openssh-client
           ffmpeg -hide_banner -version | head -1
 
       # Only restores the GCC leg's cache (the Tests workflow saves it on master); this job never saves one
@@ -62,10 +62,17 @@ jobs:
             ccache-linux-x86_64-gcc14-
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DN2ENGINE_BUILD_TESTS=OFF -DN2ENGINE_USE_JOLT=ON -DN2ENGINE_USE_PHYSX=OFF -DN2ENGINE_STRICT_FP=ON -DN2ENGINE_EDITOR_TLS=ON -DN2ENGINE_TEXT_FREETYPE=ON -DN2ENGINE_MODEL_UFBX=ON -DN2ENGINE_RENDERER_VULKAN=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DN2ENGINE_BUILD_TESTS=OFF -DN2ENGINE_USE_JOLT=ON -DN2ENGINE_USE_PHYSX=OFF -DN2ENGINE_STRICT_FP=ON -DN2ENGINE_EDITOR_TLS=ON -DN2ENGINE_TEXT_FREETYPE=ON -DN2ENGINE_MODEL_UFBX=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build N2EditorHost
         run: cmake --build build --parallel --target N2EditorHost
+
+      # The runner has no GPU: Mesa's lavapipe (a Vulkan driver that draws on the CPU, on several threads) is the Vulkan
+      # device, as in the Tests workflow; pinned so the loader can't pick another
+      - name: Select the lavapipe Vulkan driver
+        run: |
+          icd=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
 
       # A local sshd for this user only (loopback, port 2222, its own host key, key login), as a remote host's would be
       - name: Start a local sshd
@@ -96,7 +103,7 @@ jobs:
       - name: Measure
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python3 scripts/remote-play-measure.py --exe build/bin/N2EditorHost --work "$RUNNER_TEMP/measure" --out "$RUNNER_TEMP/measure/remote-play.json" --ssh-port 2222 --ssh-key "$RUNNER_TEMP/sshd/client_key"
+        run: python3 scripts/remote-play-measure.py --exe build/bin/N2EditorHost --work "$RUNNER_TEMP/measure" --out "$RUNNER_TEMP/measure/remote-play.json" --ssh-port 2222 --ssh-key "$RUNNER_TEMP/sshd/client_key" --renderers software,vulkan
 
       - name: Upload the record and the pictures
         if: always()
