@@ -12,7 +12,7 @@ What it measures, for three scenes at 960x540 and 1280x720:
            changes every frame (the worst case for a video encoder, and the usual one in a 3D game)
 
 
-  render   a play host (N2EditorHost --play, --renderer software) asked for RenderFrame back to back: frames a second,
+  render   a play host (N2EditorHost --play, with each of --renderers: software; vulkan on Mesa's lavapipe, a CPU driver) asked for RenderFrame back to back: frames a second,
            the time per answer (median, p95), the host's CPU (all its threads, as a share of one core) and the game's own
            frame rate meanwhile (GetPlayState). Also the host's CPU and the game's frame rate with no client drawing.
   paced    the same at 30 frames a second (what a remote pane would ask for): the host's CPU. The frames are kept.
@@ -228,13 +228,13 @@ def make_project(exe, work):
 # ---- The play host ----
 
 class PlayHost:
-    def __init__(self, exe, project, scene, work, token):
-        self.out = work / ("play-%s.out" % scene)
-        self.err = work / ("play-%s.err" % scene)
+    def __init__(self, exe, project, scene, work, token, renderer):
+        self.out = work / ("play-%s-%s.out" % (renderer, scene))
+        self.err = work / ("play-%s-%s.err" % (renderer, scene))
         env = dict(os.environ, **{TOKEN_ENV: token})
         with open(self.out, "wb") as out, open(self.err, "wb") as err:
             self.proc = subprocess.Popen(
-                [exe, "--project", str(project), "--renderer", "software", "--play", "res://scenes/%s.scene" % scene,
+                [exe, "--project", str(project), "--renderer", renderer, "--play", "res://scenes/%s.scene" % scene,
                  "--port", "0", "--token-env", TOKEN_ENV],
                 stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=env)
         self.port = self._wait_ready()
@@ -553,16 +553,16 @@ def measure_ssh(host, token, version, ssh_port, ssh_key):
 
 def markdown(record):
     lines = ["## Remote Play measurements (#105)", "",
-             "Runner: %s, %d CPUs. The software renderer on a cloud VM; ssh over loopback (no network delay)." % (
+             "Runner: %s, %d CPUs, no GPU (a cloud VM); ssh over loopback (no network delay). The encoders ran on the first renderer's frames." % (
                  record["cpuModel"], record["cpus"]), ""]
     lines += ["### Rendering on the play host", "",
-              "| Scene | Size | Idle: host CPU, game fps | RenderFrame back to back: fps, answer ms (median/p95), host CPU, game fps | Paced 30 fps: host CPU, late | Changed pixels a frame | Colours |",
-              "|---|---|---|---|---|---|---|"]
+              "| Renderer | Scene | Size | Idle: host CPU, game fps | RenderFrame back to back: fps, answer ms (median/p95), host CPU, game fps | Paced 30 fps: host CPU, late | Changed pixels a frame | Colours |",
+              "|---|---|---|---|---|---|---|---|"]
     for scene in record["scenes"]:
         for size in scene["sizes"]:
             b, p = size["backToBack"], size["paced"]
-            lines.append("| %s | %s | %.2f cores, %.0f fps | %.1f fps, %.1f/%.1f ms, %.2f cores, %.0f fps | %.2f cores, %d late | %.1f%% | %d |" % (
-                scene["scene"], size["size"], scene["idle"]["hostCpuCores"], scene["idle"]["gameFps"],
+            lines.append("| %s | %s | %s | %.2f cores, %.0f fps | %.1f fps, %.1f/%.1f ms, %.2f cores, %.0f fps | %.2f cores, %d late | %.1f%% | %d |" % (
+                scene["renderer"], scene["scene"], size["size"], scene["idle"]["hostCpuCores"], scene["idle"]["gameFps"],
                 b["framesPerSecond"], b["answerMsMedian"], b["answerMsP95"], b["hostCpuCores"], b["gameFps"],
                 p["hostCpuCores"], p["late"], p["changedPixelShare"] * 100.0, p["distinctColours"]))
     lines += ["", "### Encoding the paced frames (one core, 30 fps)", "",
@@ -625,6 +625,8 @@ def main():
     parser.add_argument("--frames", type=int, default=150, help="paced frames kept for the encoders")
     parser.add_argument("--ssh-port", type=int, help="a local sshd to forward through")
     parser.add_argument("--ssh-key", help="the key for it")
+    parser.add_argument("--renderers", default="software",
+                        help="comma-separated host renderers; the encoders, audio and ssh run with the first only")
     args = parser.parse_args()
 
     exe = str(Path(args.exe).resolve())
@@ -640,15 +642,17 @@ def main():
 
     hosts = []
     try:
-        for scene in ("Still", "Busy", "Flyover"):
-            host = PlayHost(exe, project, scene, work, token)
+        renderers = [r for r in args.renderers.split(",") if r]
+        for renderer, scene in [(r, s) for r in renderers for s in ("Still", "Busy", "Flyover")]:
+            first = renderer == renderers[0]
+            host = PlayHost(exe, project, scene, work, token, renderer)
             hosts.append(host)
             conn = session(host.port, token, version)
             state, _, _ = play_state(conn)
             if state != "Playing":
                 raise Failure("The %s play host is %s, not Playing" % (scene, state))
             time.sleep(2.0)  # past the first frames (scripts attaching, the first draws)
-            entry = {"scene": scene, "idle": measure_idle(host, conn, min(args.seconds, 5.0)), "sizes": []}
+            entry = {"scene": scene, "renderer": renderer, "idle": measure_idle(host, conn, min(args.seconds, 5.0)), "sizes": []}
             say("%s: idle %s" % (scene, entry["idle"]))
             for width, height in SIZES:
                 set_size(conn, width, height)
@@ -656,7 +660,7 @@ def main():
                 size = {"size": "%dx%d" % (width, height)}
                 size["backToBack"] = measure_back_to_back(host, conn, width, height, args.seconds)
                 say("%s %s back to back: %s" % (scene, size["size"], size["backToBack"]))
-                raw_path = work / ("frames-%s-%dx%d.rgba" % (scene, width, height))
+                raw_path = work / ("frames-%s-%s-%dx%d.rgba" % (renderer, scene, width, height))
                 size["paced"] = measure_paced(host, conn, width, height, args.frames, raw_path)
                 say("%s %s paced: %s" % (scene, size["size"], size["paced"]))
                 if scene != "Still" and size["paced"]["changedPixelShare"] < 0.005:
@@ -664,21 +668,21 @@ def main():
                         scene, size["paced"]["changedPixelShare"], host.logs()))
                 if size["paced"]["distinctColours"] < 4:
                     raise Failure("The %s scene's frame is nearly one colour: nothing in view. %s" % (scene, host.logs()))
-                keep_picture(raw_path, width, height, work / ("picture-%s-%dx%d.png" % (scene, width, height)))
+                keep_picture(raw_path, width, height, work / ("picture-%s-%s-%dx%d.png" % (renderer, scene, width, height)))
                 size["encoders"] = []
                 for label, needed, encoder_args in ENCODERS:
-                    if needed not in have:
+                    if needed not in have or not first:
                         continue
                     result = encode(raw_path, width, height, args.frames, label, encoder_args, work)
                     say("  %s" % result)
                     size["encoders"].append(result)
                 raw_path.unlink()
                 entry["sizes"].append(size)
-            if scene == "Busy":
+            if scene == "Busy" and first:
                 record["audio"] = measure_audio(conn, 3.0)
                 say("audio: %s" % record["audio"])
             conn.close()
-            if scene == "Busy":
+            if scene == "Busy" and first:
                 if args.ssh_port:
                     time.sleep(0.5)
                     record["ssh"] = measure_ssh(host, token, version, args.ssh_port, args.ssh_key)
