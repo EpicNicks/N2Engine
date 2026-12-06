@@ -104,7 +104,7 @@
 <!--/gen:trail-->
 <h1>Remote builds</h1>
 <!--gen:meta-->
-<p class="page-meta">6 min read</p>
+<p class="page-meta">7 min read</p>
 <!--/gen:meta-->
 <p class="lead">Building the project on the remote host's own machine, getting the archive back, managing the host's build files, who may start a build, and playing the built web game from your own browser. For connecting to a host see <a href="remote-hosts.html">Remote hosts</a>.</p>
 
@@ -147,29 +147,30 @@
 <li>While the forward opens, the panel says <em>Connecting to the game...</em>. Then it shows the address on your machine (<code>http://127.0.0.1:&lt;port&gt;/</code>) with <strong>Open</strong> (your system browser), <strong>Copy</strong> and <strong>Stop</strong>.</li>
 <li><strong>Stop</strong> (or Cancel) ends the build on the host, which closes the port. The forward ends with it. It also ends when the build ends, when the editor disconnects (the host ends a served game with the session that started it) and when the editor quits.</li>
 <li>If the forward drops, the panel says <em>Lost the connection to the game</em>, with SSH's own words, and offers <strong>Reconnect</strong> while the host still serves.</li>
-<li>Connected at the host's own address (TLS, no SSH), Build and Run is not offered, and the button says why: there is no SSH to forward the port with. A host without the capability says so too. When the host refuses, its own words are shown.</li>
+<li>Connected at the host's own address (TLS, no SSH), there is no SSH to forward the port with, so the game can be reached only <a href="#reach">Through the editor</a>. Without that, Build and Run is not offered, and the button says why. A host without the capability says so too. When the host refuses, its own words are shown.</li>
 <li>An AI agent may build but not serve: the game opens a port on your machine, so starting it is yours.</li>
 </ul>
 
-<h3 id="planned">Through the editor <span class="badge">planned</span></h3>
-<div class="callout warning">
-<p class="callout-title">Planned, not built in the editor</p>
-<p>The second way to reach the game, recorded in frontend issue #106, is not in the editor yet and may change. The host's half is there: from protocol 1.43.0 (<code>portForward</code>) a host carries the game's traffic in <code>PortOpen</code>, <code>PortData</code> and <code>PortClose</code>, with flow control and a bandwidth cap (<a href="../logging-and-editor.html#host-build">Building on the host</a>). Native targets are not built and run on a host at all; a remote Play pane that streams them is planned separately (frontend issue #105).</p>
-</div>
-<p>A choice in Build settings, <em>Reach the game</em>, would offer both ways, remembered per remote:</p>
+<h3 id="reach">Reach the game <span class="badge">1.43.0</span></h3>
+<p>For a host that serves the game, Build settings offers <strong>Reach the game</strong>, remembered for each remote:</p>
+<ul>
+<li><strong>Separate connection (recommended)</strong>: the second SSH forward described above.</li>
+<li><strong>Through the editor</strong> (a host at <span class="badge">1.43.0</span>, <code>portForward</code>): the game's traffic travels in the editor's own connection to the host. The editor listens on this machine's loopback, and each browser connection becomes a stream that the host opens to the game's port, and only to that port (<code>PortOpen</code>, <code>PortData</code>, <code>PortClose</code>; see <a href="../logging-and-editor.html#host-build">Building on the host</a>). The host limits the number of streams, what it holds for each, and the bandwidth, so the game cannot crowd out the editor.</li>
+</ul>
+<p>An SSH remote starts with Separate connection. A remote at its own address starts with Through the editor, and choosing Separate connection there refuses Build and Run with a reason that says to choose Through the editor. On a host without <code>portForward</code>, Through the editor is marked unavailable. The panel is the same either way: the address on your machine, <strong>Open</strong>, <strong>Copy</strong>, <strong>Stop</strong>, and <strong>Reconnect</strong> after the connection to the game is lost. Changing the choice while a game is served moves the game to the other way, at a new address.</p>
 <table>
-<thead><tr><th></th><th>Separate connection (built)</th><th>Through the editor (planned)</th></tr></thead>
+<thead><tr><th></th><th>Separate connection</th><th>Through the editor</th></tr></thead>
 <tbody>
 <tr><td>How</td><td>The editor opens another tunnel next to the editor's, to the port the host reports for the game.</td><td>The game's traffic travels over the editor's existing connection to the host.</td></tr>
-<tr><td>Needs</td><td>An SSH connection, and the host reporting the port.</td><td>Nothing beyond the editor connection, so it would also suit a direct TLS address.</td></tr>
+<tr><td>Needs</td><td>An SSH connection, and the host reporting the port.</td><td>Nothing beyond the editor connection, so it also suits a direct TLS address.</td></tr>
 <tr><td>Strength</td><td>The game is reached as a normal page, at the speed of the tunnel.</td><td>No extra port or tunnel to open or close.</td></tr>
-<tr><td>Cost</td><td>One more thing that can fail (a port, a tunnel).</td><td>Shares the one connection with the editor, so the editor and the game compete on a slow link.</td></tr>
+<tr><td>Cost</td><td>One more thing that can fail (a port, a tunnel).</td><td>Shares the one connection with the editor, so the editor and the game compete on a slow link, and the editor asks for the game's bytes, which adds a little delay.</td></tr>
 </tbody>
 </table>
 <p>The strengths and costs in this table come from the design discussion, not from measurements.</p>
 
 <div class="page-footer">
-<span>Describes the editor in the frontend repository at protocol 1.42.0 (engine master through PR #529, frontend PR #112).</span>
+<span>Describes the editor in the frontend repository at protocol 1.43.0 (engine master through PR #531, frontend PR #113).</span>
 <a href="manual.html">Back to the editor manual</a>
 </div>
 
@@ -193,7 +194,7 @@
 <li><a href="#owner">Who may build</a></li>
 <li><a href="#play-web">Playing the web game</a>
 <ol>
-<li class="outline-sub"><a href="#planned">Through the editor</a></li>
+<li class="outline-sub"><a href="#reach">Reach the game</a></li>
 </ol>
 </li>
 </ol>
