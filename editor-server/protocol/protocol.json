@@ -1,5 +1,5 @@
 {
-  "version": "1.42.0",
+  "version": "1.43.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -60,7 +60,7 @@
     },
     "Hello": {
       "id": "0x04",
-      "description": "Opens a session: the client's name, the protocol version it speaks (its PROTOCOL_VERSION) and the host's access token (empty when it has none). Error when the major versions differ, or when the host requires a token and this isn't it. Optional on a host without a token. On a host with one, every other command (Shutdown included) is refused with an Error until a Hello on the same connection succeeds, and a failed Hello ends the session. The session belongs to the connection: a client that reconnects sends Hello again. capabilities names optional features beyond what the version implies: \"editorExtensions\" (since 1.14.0) says the host has the Lua editor extension commands (ListEditorExtensions, GetEditorUi, ReloadEditorExtensions, since 1.15.0, InvokeMenuItem and, since 1.16.0, InvokeInspectorAction); whether it was started with --editor-extensions is ListEditorExtensions' enabled; projectLoaded is whether the host has a project (was started with --project). Since 1.11.0: errorCodes (a trailing request field, false when absent) says the client understands ErrorCoded: the host answers a refused command with ErrorCoded (message and a stable code from errorCodes) to a client that sent true, and with a plain Error whose message says why to every other client, so a client of an older minor version keeps working and still shows the reason. The flag belongs to the connection, like the session: a later Hello on it replaces the value. readOnly (a trailing response field) is whether the host was started with --read-only: it answers every command that is not a read with the readOnly error (a client can show that and disable what would be refused). A read command is one the host classifies as a read: it changes nothing a client could save, run or lose (the host's own classification, which refuses a command it has not classified). Since 1.12.0: user (a trailing request field, empty when absent) names the user whose token this is, for a host started with --tokens-file: only that user's entry is considered, and an empty user matches the token against every entry (a client of an older minor version sends none). A host with one token (--token-env) or none ignores it. A wrong user and a wrong token are the same Error (Invalid access token). A host with a tokens file binds the matched user and its role (admin, editor or viewer) to the connection; user and role (trailing response fields, empty strings from an older host) report them. A host with no tokens file answers an empty user and the role admin (--token-env: the user token and the role admin), so role is always one of the three. A command the role may not run is refused with the forbidden code (ErrorCoded for a client that asked for it in Hello, else an Error whose message says why), and the connection stays open: a viewer may run reads only and may not play (SendInput, WritePlaySnapshot, SetPaused and Step are refused), an editor everything except Shutdown, an admin everything. The host re-reads its tokens file without a restart and closes the connection of a user whose entry was removed or changed. Since 1.13.0: a host serves one session at a time. A Hello that succeeds while another session is active ends that session when the new client is the same user with the same role (it takes over, so a client that lost its connection can reconnect at once) or has a strictly higher role (admin over editor over viewer: it preempts), and every other client is answered with the busy error and the connection is closed (ErrorCoded busy for a client that asked for it in Hello, else an Error whose message says why). A host with no access token has no Hello and every client is an admin with no name, so the newest connection takes over. Since 1.22.0: yield (a trailing request field, false when absent, sent after errorCodes and user; a client of an older minor version sends none) says the client is an agent that yields to people. A yielding client never takes over or preempts a session: when no session is active it is accepted, and otherwise it is answered with the busy error, even when it is the same user as the active session and even on a host with no access token. A session that yielded in its Hello is preempted by any client that does not yield, whatever the roles (a viewer preempts a yielding admin, and the same user preempts itself), also on a host with no access token. Two yielding clients never replace each other. The flag belongs to the connection, like the session: a later Hello on it replaces the value, and the host judges the next client against the flag the session has now. The host logs yield=1 on the line that says the client said Hello. Since 1.26.0: \"prefabStage\" says the host has the prefab stage commands (OpenPrefabStage, SetPrefabStageMode, SavePrefabStage, ClosePrefabStage, GetPrefabStage) and \"prefabStageContext\" that its renderer draws the In Scene mode's dimmed scene (every backend does: OpenGL, Vulkan, WebGPU and the software renderer). Since 1.28.0: \"engineStats\" says the host answers GetEngineStats (its frame timings, render counters and counts, for a Profiler). Since 1.29.0: \"buildTargets\" says the host answers SetBuildTargets (the project's per-target build settings). Since 1.37.0: \"plugins\" says the host answers GetPlugins (which native plugins of the project it loaded and which it left out, and why). Since 1.38.0: \"remoteBuild\" says the host has the build commands (BuildList, BuildDoctor, BuildStart, BuildCancel and GetBuildState); whether it builds is their gate (BuildInfo.gate). Since 1.40.0: \"buildArtifacts\" says BuildStart takes an archive and the host has BuildArtifact. Since 1.41.0: \"buildFiles\" says the host has BuildFiles and BuildDelete. Since 1.42.0: \"buildServe\" says BuildStart takes serve (the web target, run on the host and reachable on a loopback port).",
+      "description": "Opens a session: the client's name, the protocol version it speaks (its PROTOCOL_VERSION) and the host's access token (empty when it has none). Error when the major versions differ, or when the host requires a token and this isn't it. Optional on a host without a token. On a host with one, every other command (Shutdown included) is refused with an Error until a Hello on the same connection succeeds, and a failed Hello ends the session. The session belongs to the connection: a client that reconnects sends Hello again. capabilities names optional features beyond what the version implies: \"editorExtensions\" (since 1.14.0) says the host has the Lua editor extension commands (ListEditorExtensions, GetEditorUi, ReloadEditorExtensions, since 1.15.0, InvokeMenuItem and, since 1.16.0, InvokeInspectorAction); whether it was started with --editor-extensions is ListEditorExtensions' enabled; projectLoaded is whether the host has a project (was started with --project). Since 1.11.0: errorCodes (a trailing request field, false when absent) says the client understands ErrorCoded: the host answers a refused command with ErrorCoded (message and a stable code from errorCodes) to a client that sent true, and with a plain Error whose message says why to every other client, so a client of an older minor version keeps working and still shows the reason. The flag belongs to the connection, like the session: a later Hello on it replaces the value. readOnly (a trailing response field) is whether the host was started with --read-only: it answers every command that is not a read with the readOnly error (a client can show that and disable what would be refused). A read command is one the host classifies as a read: it changes nothing a client could save, run or lose (the host's own classification, which refuses a command it has not classified). Since 1.12.0: user (a trailing request field, empty when absent) names the user whose token this is, for a host started with --tokens-file: only that user's entry is considered, and an empty user matches the token against every entry (a client of an older minor version sends none). A host with one token (--token-env) or none ignores it. A wrong user and a wrong token are the same Error (Invalid access token). A host with a tokens file binds the matched user and its role (admin, editor or viewer) to the connection; user and role (trailing response fields, empty strings from an older host) report them. A host with no tokens file answers an empty user and the role admin (--token-env: the user token and the role admin), so role is always one of the three. A command the role may not run is refused with the forbidden code (ErrorCoded for a client that asked for it in Hello, else an Error whose message says why), and the connection stays open: a viewer may run reads only and may not play (SendInput, WritePlaySnapshot, SetPaused and Step are refused), an editor everything except Shutdown, an admin everything. The host re-reads its tokens file without a restart and closes the connection of a user whose entry was removed or changed. Since 1.13.0: a host serves one session at a time. A Hello that succeeds while another session is active ends that session when the new client is the same user with the same role (it takes over, so a client that lost its connection can reconnect at once) or has a strictly higher role (admin over editor over viewer: it preempts), and every other client is answered with the busy error and the connection is closed (ErrorCoded busy for a client that asked for it in Hello, else an Error whose message says why). A host with no access token has no Hello and every client is an admin with no name, so the newest connection takes over. Since 1.22.0: yield (a trailing request field, false when absent, sent after errorCodes and user; a client of an older minor version sends none) says the client is an agent that yields to people. A yielding client never takes over or preempts a session: when no session is active it is accepted, and otherwise it is answered with the busy error, even when it is the same user as the active session and even on a host with no access token. A session that yielded in its Hello is preempted by any client that does not yield, whatever the roles (a viewer preempts a yielding admin, and the same user preempts itself), also on a host with no access token. Two yielding clients never replace each other. The flag belongs to the connection, like the session: a later Hello on it replaces the value, and the host judges the next client against the flag the session has now. The host logs yield=1 on the line that says the client said Hello. Since 1.26.0: \"prefabStage\" says the host has the prefab stage commands (OpenPrefabStage, SetPrefabStageMode, SavePrefabStage, ClosePrefabStage, GetPrefabStage) and \"prefabStageContext\" that its renderer draws the In Scene mode's dimmed scene (every backend does: OpenGL, Vulkan, WebGPU and the software renderer). Since 1.28.0: \"engineStats\" says the host answers GetEngineStats (its frame timings, render counters and counts, for a Profiler). Since 1.29.0: \"buildTargets\" says the host answers SetBuildTargets (the project's per-target build settings). Since 1.37.0: \"plugins\" says the host answers GetPlugins (which native plugins of the project it loaded and which it left out, and why). Since 1.38.0: \"remoteBuild\" says the host has the build commands (BuildList, BuildDoctor, BuildStart, BuildCancel and GetBuildState); whether it builds is their gate (BuildInfo.gate). Since 1.40.0: \"buildArtifacts\" says BuildStart takes an archive and the host has BuildArtifact. Since 1.41.0: \"buildFiles\" says the host has BuildFiles and BuildDelete. Since 1.42.0: \"buildServe\" says BuildStart takes serve (the web target, run on the host and reachable on a loopback port). Since 1.43.0: \"portForward\" says the host has PortOpen, PortData and PortClose, which reach a served game over this connection.",
       "request": {
         "clientName": "string",
         "protocolVersion": "string",
@@ -1351,6 +1351,48 @@
         }
       }
     },
+    "PortOpen": {
+      "id": "0x44",
+      "description": "Since 1.43.0 (Hello lists the capability \"portForward\"). Admin command, never logged, and the owner's alone on a host started with --build-owner; the gate is the build commands' (BuildInfo's allowed, gate, reason, detail and owner come first in PortInfo). Opens a stream to the game a served build listens to (BuildStart with serve, BuildState.servePort): the host connects to 127.0.0.1 on that port and on no other, so a client reaches the game over its own connection, with no second ssh forward (\"Through the editor\"). The client names no port: there is none to name. Refused (ok false, error says why) when no build is serving, when the host already has 32 streams open, or when nothing listens there. The answer's stream is the new stream's id (never 0, never reused while the host runs), and data is empty. A browser opens a few connections to one server: the client opens a stream for each and closes it with PortClose. Every stream ends when the served build stops serving (BuildCancel, its process ending, the session that started it ending) and when the session ends.",
+      "request": {},
+      "response": {
+        "type": "Port",
+        "fields": {
+          "info": "json:PortInfo",
+          "data": "bytes"
+        }
+      }
+    },
+    "PortData": {
+      "id": "0x45",
+      "description": "Since 1.43.0 (portForward). Admin command, never logged, and the owner's alone on a host started with --build-owner; the gate is the build commands' (BuildInfo's allowed, gate, reason, detail and owner come first in PortInfo). Moves bytes both ways on one stream without waiting: data (the rest of the request) goes towards the game, and the answer's data is what the game sent, at most maxBytes. The editor protocol never pushes, so the client polls: stream 0 moves nothing and only answers ready, the streams that have bytes or an end waiting, so an idle client polls once instead of once per stream. Flow control: towards the game a stream holds at most 256 KiB that it has not delivered yet; info.accepted is how many of data's bytes it took (the client sends the rest again later) and info.window how many more it would take now. From the game, the host reads at most 256 KiB ahead of the client and then stops reading, so TCP slows the game down. Bandwidth cap: an answer carries at most 256 KiB, and the answers of all streams together carry at most 16 MiB a second (a budget that refills over time, a second's worth at most), so a game cannot crowd the editor's own commands out of the one connection. info.closed true: the game closed the stream and everything it sent has been delivered, or the connection failed (info.error says how); the stream is gone. A stream that does not exist (closed, or never opened) answers ok false with error. Every answer has ready and streams (how many are open).",
+      "request": {
+        "stream": "uint32",
+        "maxBytes": "uint32",
+        "data": "bytes"
+      },
+      "response": {
+        "type": "Port",
+        "fields": {
+          "info": "json:PortInfo",
+          "data": "bytes"
+        }
+      }
+    },
+    "PortClose": {
+      "id": "0x46",
+      "description": "Since 1.43.0 (portForward). Admin command, never logged, and the owner's alone on a host started with --build-owner; the gate is the build commands' (BuildInfo's allowed, gate, reason, detail and owner come first in PortInfo). Ends a stream: the host closes its connection to the game. ok true also for a stream that is already gone; data is empty.",
+      "request": {
+        "stream": "uint32"
+      },
+      "response": {
+        "type": "Port",
+        "fields": {
+          "info": "json:PortInfo",
+          "data": "bytes"
+        }
+      }
+    },
     "GetBuildState": {
       "id": "0x5A",
       "description": "Since 1.38.0. Admin command, never logs. The state of the last build (status idle when the host has built none since it started) and its output lines after afterSeq (0: every line the host holds). The log is the host's own bounded buffer of the last build, not the event ring: compiler output never pushes a scene or frame event out of PollEvents. A client polls it with the nextSeq of the last answer; at most 1000 lines come in one answer, and a client that sees firstSeq above its afterSeq plus one has missed lines (the oldest were dropped). Lines are n2build's --json lines as text; a client parses the ones that are JSON objects. info is a BuildInfo with state.",
@@ -1933,6 +1975,21 @@
       "buildId?": "number",
       "offset?": "number"
     },
+    "PortInfo": {
+      "allowed": "bool",
+      "gate": "string",
+      "reason": "string",
+      "detail?": "string",
+      "owner?": "string",
+      "ok": "bool",
+      "error?": "string",
+      "stream?": "number",
+      "accepted?": "number",
+      "window?": "number",
+      "closed?": "bool",
+      "ready?": "number[]",
+      "streams?": "number"
+    },
     "BuildInfo": {
       "allowed": "bool",
       "gate": "string",
@@ -2015,7 +2072,8 @@
     "PrefabOverrides": "0x29",
     "Plugins": "0x2A",
     "Build": "0x2B",
-    "BuildArtifact": "0x2C"
+    "BuildArtifact": "0x2C",
+    "Port": "0x2D"
   },
   "extraResponses": {
     "ErrorCoded": {

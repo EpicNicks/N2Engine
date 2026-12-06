@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.42.0";
+        public const string ProtocolVersion = "1.43.0";
     }
 
     public enum CommandType : byte
@@ -120,6 +120,9 @@ namespace N2Engine.Editor.Protocol
         BuildArtifact = 0x5B,
         BuildFiles = 0x5C,
         BuildDelete = 0x5D,
+        PortOpen = 0x44,
+        PortData = 0x45,
+        PortClose = 0x46,
         GetBuildState = 0x5A,
     }
 
@@ -178,6 +181,7 @@ namespace N2Engine.Editor.Protocol
         Plugins = 0x2A,
         Build = 0x2B,
         BuildArtifact = 0x2C,
+        Port = 0x2D,
     }
 
     public struct Vec3
@@ -1298,6 +1302,36 @@ namespace N2Engine.Editor.Protocol
         public double? Offset { get; set; }
     }
 
+    public class PortInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("allowed")]
+        public bool Allowed { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("gate")]
+        public string Gate { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("reason")]
+        public string Reason { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("detail")]
+        public string? Detail { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("owner")]
+        public string? Owner { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ok")]
+        public bool Ok { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("error")]
+        public string? Error { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("stream")]
+        public double? Stream { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("accepted")]
+        public double? Accepted { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("window")]
+        public double? Window { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("closed")]
+        public bool? Closed { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ready")]
+        public double[]? Ready { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("streams")]
+        public double? Streams { get; set; }
+    }
+
     public class BuildInfo
     {
         [System.Text.Json.Serialization.JsonPropertyName("allowed")]
@@ -1811,6 +1845,18 @@ namespace N2Engine.Editor.Protocol
         public string Ids;
     }
 
+    public struct PortDataRequest
+    {
+        public uint Stream;
+        public uint MaxBytes;
+        public byte[] Data;
+    }
+
+    public struct PortCloseRequest
+    {
+        public uint Stream;
+    }
+
     public struct GetBuildStateRequest
     {
         public uint AfterSeq;
@@ -2162,6 +2208,13 @@ namespace N2Engine.Editor.Protocol
     public struct BuildArtifactResponse
     {
         /// <summary>JSON text: BuildArtifactInfo</summary>
+        public string Info;
+        public byte[] Data;
+    }
+
+    public struct PortResponse
+    {
+        /// <summary>JSON text: PortInfo</summary>
         public string Info;
         public byte[] Data;
     }

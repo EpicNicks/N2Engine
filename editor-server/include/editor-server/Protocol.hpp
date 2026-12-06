@@ -11,7 +11,7 @@ namespace N2Engine::Editor
 {
     /// The version of protocol.json this server implements (ProtocolSpecTest pins the two equal). Hello compares the
     /// client's with it: the same major version is compatible, whatever the minor and patch versions.
-    inline constexpr std::string_view ProtocolVersion = "1.42.0";
+    inline constexpr std::string_view ProtocolVersion = "1.43.0";
 
     struct ProtocolVersionNumber
     {
@@ -103,6 +103,10 @@ namespace N2Engine::Editor
         RevertPrefabOverrides = 0x42,
         // Since 1.34.0: writes chosen overrides of an instance into a prefab of its link path
         ApplyPrefabOverrides = 0x43,
+        // Since 1.43.0: streams to the game a served build listens to, over this connection ("Through the editor")
+        PortOpen = 0x44,
+        PortData = 0x45,
+        PortClose = 0x46,
         ListAssets = 0xA0,
         GetAssetInfo = 0xA1,
         SetImportSettings = 0xA2,
@@ -222,6 +226,8 @@ namespace N2Engine::Editor
         Plugins = 0x2A,
         Build = 0x2B,
         BuildArtifact = 0x2C,
+        // Since 1.43.0: the answer of PortOpen, PortData and PortClose
+        Port = 0x2D,
         AssetList = 0xA0,
         AssetDetail = 0xA1,
         TextData = 0xA2,

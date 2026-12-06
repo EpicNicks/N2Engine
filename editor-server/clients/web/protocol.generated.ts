@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.42.0";
+export const PROTOCOL_VERSION = "1.43.0";
 
 // ==================== Types ====================
 
@@ -647,6 +647,22 @@ export interface BuildArtifactInfo {
   offset?: number;
 }
 
+export interface PortInfo {
+  allowed: boolean;
+  gate: string;
+  reason: string;
+  detail?: string;
+  owner?: string;
+  ok: boolean;
+  error?: string;
+  stream?: number;
+  accepted?: number;
+  window?: number;
+  closed?: boolean;
+  ready?: number[];
+  streams?: number;
+}
+
 export interface BuildInfo {
   allowed: boolean;
   gate: string;
@@ -787,6 +803,9 @@ export const CommandType = {
   BuildArtifact: 0x5B,
   BuildFiles: 0x5C,
   BuildDelete: 0x5D,
+  PortOpen: 0x44,
+  PortData: 0x45,
+  PortClose: 0x46,
   GetBuildState: 0x5A,
 } as const;
 
@@ -846,6 +865,7 @@ export const ResponseType = {
   Plugins: 0x2A,
   Build: 0x2B,
   BuildArtifact: 0x2C,
+  Port: 0x2D,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -958,6 +978,9 @@ export const CommandResponse = {
   BuildArtifact: "BuildArtifact",
   BuildFiles: "Build",
   BuildDelete: "Build",
+  PortOpen: "Port",
+  PortData: "Port",
+  PortClose: "Port",
   GetBuildState: "Build",
 } as const;
 
@@ -1326,6 +1349,16 @@ export interface BuildDeleteRequest {
   ids: string[];
 }
 
+export interface PortDataRequest {
+  stream: number;
+  maxBytes: number;
+  data: Uint8Array;
+}
+
+export interface PortCloseRequest {
+  stream: number;
+}
+
 export interface GetBuildStateRequest {
   afterSeq: number;
 }
@@ -1598,6 +1631,11 @@ export interface BuildResponse {
 
 export interface BuildArtifactResponse {
   info: BuildArtifactInfo;
+  data: Uint8Array;
+}
+
+export interface PortResponse {
+  info: PortInfo;
   data: Uint8Array;
 }
 
@@ -3056,6 +3094,38 @@ export function decodeBuildDeleteRequest(payload: Uint8Array): BuildDeleteReques
   return { ids };
 }
 
+/** PortData's request payload (without the frame header) */
+export function encodePortDataRequest(value: PortDataRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.u32(value.stream);
+  writer.u32(value.maxBytes);
+  writer.bytes(value.data);
+  return writer.finish();
+}
+
+/** Reads PortData's request payload; bytes after the last field are ignored */
+export function decodePortDataRequest(payload: Uint8Array): PortDataRequest {
+  const reader = new ProtocolReader(payload);
+  const stream = reader.u32();
+  const maxBytes = reader.u32();
+  const data = reader.rest();
+  return { stream, maxBytes, data };
+}
+
+/** PortClose's request payload (without the frame header) */
+export function encodePortCloseRequest(value: PortCloseRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.u32(value.stream);
+  return writer.finish();
+}
+
+/** Reads PortClose's request payload; bytes after the last field are ignored */
+export function decodePortCloseRequest(payload: Uint8Array): PortCloseRequest {
+  const reader = new ProtocolReader(payload);
+  const stream = reader.u32();
+  return { stream };
+}
+
 /** GetBuildState's request payload (without the frame header) */
 export function encodeGetBuildStateRequest(value: GetBuildStateRequest): Uint8Array {
   const writer = new ProtocolWriter();
@@ -3917,6 +3987,22 @@ export function decodeBuildArtifactResponse(payload: Uint8Array): BuildArtifactR
   return { info, data };
 }
 
+/** Port's payload (without the frame header) */
+export function encodePortResponse(value: PortResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  writer.bytes(value.data);
+  return writer.finish();
+}
+
+/** Reads Port's payload; bytes after the last field are ignored */
+export function decodePortResponse(payload: Uint8Array): PortResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as PortInfo;
+  const data = reader.rest();
+  return { info, data };
+}
+
 /** ErrorCoded's payload (without the frame header) */
 export function encodeErrorCodedResponse(value: ErrorCodedResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4008,6 +4094,8 @@ export const RequestCodecs = {
   BuildStart: { encode: encodeBuildStartRequest, decode: decodeBuildStartRequest },
   BuildArtifact: { encode: encodeBuildArtifactRequest, decode: decodeBuildArtifactRequest },
   BuildDelete: { encode: encodeBuildDeleteRequest, decode: decodeBuildDeleteRequest },
+  PortData: { encode: encodePortDataRequest, decode: decodePortDataRequest },
+  PortClose: { encode: encodePortCloseRequest, decode: decodePortCloseRequest },
   GetBuildState: { encode: encodeGetBuildStateRequest, decode: decodeGetBuildStateRequest },
 } as const;
 
@@ -4065,5 +4153,6 @@ export const ResponseCodecs = {
   Plugins: { encode: encodePluginsResponse, decode: decodePluginsResponse },
   Build: { encode: encodeBuildResponse, decode: decodeBuildResponse },
   BuildArtifact: { encode: encodeBuildArtifactResponse, decode: decodeBuildArtifactResponse },
+  Port: { encode: encodePortResponse, decode: decodePortResponse },
   ErrorCoded: { encode: encodeErrorCodedResponse, decode: decodeErrorCodedResponse },
 } as const;

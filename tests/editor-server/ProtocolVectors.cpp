@@ -322,6 +322,12 @@ namespace ProtocolVectors
                 return json{{"buildId", cmd.buildId}, {"offset", cmd.offset}, {"maxBytes", cmd.maxBytes}};
             }},
             {"BuildDelete", [](BufferReader &r) { return json{{"ids", BuildDeleteCmd::Deserialize(r).ids}}; }},
+            {"PortData", [](BufferReader &r)
+            {
+                const auto cmd = PortDataCmd::Deserialize(r);
+                return json{{"stream", cmd.stream}, {"maxBytes", cmd.maxBytes}, {"data", ToHex(cmd.data)}};
+            }},
+            {"PortClose", [](BufferReader &r) { return json{{"stream", PortCloseCmd::Deserialize(r).stream}}; }},
             {"GetBuildState", [](BufferReader &r) { return json{{"afterSeq", GetBuildStateCmd::Deserialize(r).afterSeq}}; }},
             {"SetBuildTargets", [](BufferReader &r)
             {
@@ -442,6 +448,11 @@ namespace ProtocolVectors
             {
                 const std::vector<uint8_t> data = FromHex(StringField(f, "data"));
                 WriteBuildArtifact(w, f.at("info"), data);
+            }},
+            {"Port", [](BufferWriter &w, const json &f)
+            {
+                const std::vector<uint8_t> data = FromHex(StringField(f, "data"));
+                WritePort(w, f.at("info"), data);
             }},
             {"PrefabOverrides", [](BufferWriter &w, const json &f) { WritePrefabOverrides(w, f.at("info")); }},
             {"TextData", [](BufferWriter &w, const json &f) { WriteTextData(w, StringField(f, "text")); }},
