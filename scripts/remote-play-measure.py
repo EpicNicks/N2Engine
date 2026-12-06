@@ -553,8 +553,8 @@ def measure_ssh(host, token, version, ssh_port, ssh_key):
 
 def markdown(record):
     lines = ["## Remote Play measurements (#105)", "",
-             "Runner: %s, %d CPUs, no GPU (a cloud VM); ssh over loopback (no network delay). The encoders ran on the first renderer's frames." % (
-                 record["cpuModel"], record["cpus"]), ""]
+             "Runner: %s, %d CPUs, no GPU (a cloud VM); ssh over loopback (no network delay). The encoders ran on the %s renderer's frames." % (
+                 record["cpuModel"], record["cpus"], record["encodedWith"]), ""]
     lines += ["### Rendering on the play host", "",
               "| Renderer | Scene | Size | Idle: host CPU, game fps | RenderFrame back to back: fps, answer ms (median/p95), host CPU, game fps | Paced 30 fps: host CPU, late | Changed pixels a frame | Colours |",
               "|---|---|---|---|---|---|---|---|"]
@@ -626,7 +626,8 @@ def main():
     parser.add_argument("--ssh-port", type=int, help="a local sshd to forward through")
     parser.add_argument("--ssh-key", help="the key for it")
     parser.add_argument("--renderers", default="software",
-                        help="comma-separated host renderers; the encoders, audio and ssh run with the first only")
+                        help="comma-separated host renderers; audio and ssh run with the first only")
+    parser.add_argument("--encode-with", help="the renderer whose frames go through the encoders (default: the first)")
     args = parser.parse_args()
 
     exe = str(Path(args.exe).resolve())
@@ -637,7 +638,7 @@ def main():
     project = make_project(exe, work)
     have = available_encoders()
     say("ffmpeg encoders found: %s" % ", ".join(sorted(n for _, n, _ in ENCODERS if n in have)))
-    record = {"cpus": os.cpu_count(), "cpuModel": cpu_model(), "protocol": version, "scenes": [],
+    record = {"encodedWith": args.encode_with or args.renderers.split(",")[0], "cpus": os.cpu_count(), "cpuModel": cpu_model(), "protocol": version, "scenes": [],
               "encodersMissing": [label for label, n, _ in ENCODERS if n not in have]}
 
     hosts = []
@@ -645,6 +646,7 @@ def main():
         renderers = [r for r in args.renderers.split(",") if r]
         for renderer, scene in [(r, s) for r in renderers for s in ("Still", "Busy", "Flyover")]:
             first = renderer == renderers[0]
+            encode_here = renderer == (args.encode_with or renderers[0])
             host = PlayHost(exe, project, scene, work, token, renderer)
             hosts.append(host)
             conn = session(host.port, token, version)
@@ -671,7 +673,7 @@ def main():
                 keep_picture(raw_path, width, height, work / ("picture-%s-%s-%dx%d.png" % (renderer, scene, width, height)))
                 size["encoders"] = []
                 for label, needed, encoder_args in ENCODERS:
-                    if needed not in have or not first:
+                    if needed not in have or not encode_here:
                         continue
                     result = encode(raw_path, width, height, args.frames, label, encoder_args, work)
                     say("  %s" % result)

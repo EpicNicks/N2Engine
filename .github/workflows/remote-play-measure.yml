@@ -103,7 +103,7 @@ jobs:
       - name: Measure
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python3 scripts/remote-play-measure.py --exe build/bin/N2EditorHost --work "$RUNNER_TEMP/measure" --out "$RUNNER_TEMP/measure/remote-play.json" --ssh-port 2222 --ssh-key "$RUNNER_TEMP/sshd/client_key" --renderers software,vulkan
+        run: python3 scripts/remote-play-measure.py --exe build/bin/N2EditorHost --work "$RUNNER_TEMP/measure" --out "$RUNNER_TEMP/measure/remote-play.json" --ssh-port 2222 --ssh-key "$RUNNER_TEMP/sshd/client_key" --renderers software,vulkan --encode-with vulkan
 
       - name: Upload the record and the pictures
         if: always()
