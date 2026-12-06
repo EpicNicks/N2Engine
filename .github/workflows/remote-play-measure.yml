@@ -1,0 +1,112 @@
+name: Remote Play measurements
+
+# What it costs to play a game on a headless Linux host and show it in an editor elsewhere (frontend issue #105; item 6
+# of orchestrator/CONTINUE.md). A Release N2EditorHost plays two scenes on the software renderer, and
+# scripts/remote-play-measure.py measures the frame rate and CPU of RenderFrame at 960x540 and 1280x720, the size and
+# cost of the frames through the video encoders ffmpeg has (one core each), the raw audio's rate, and an ssh -L forward
+# over a local sshd against the direct connection. The tables go to the run's summary, and the JSON record and one
+# picture of each scene and size to an artifact.
+#
+# The runner is a cloud VM with no GPU: the numbers compare the options and give their order of magnitude, not a given
+# host's speed. ssh runs over loopback, so it shows ssh's own cost and no network delay.
+#
+# It gates nothing and is not a required check: on demand, and on a pull request that changes this workflow or its
+# script.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/remote-play-measure.yml
+      - scripts/remote-play-measure.py
+
+concurrency:
+  group: remote-play-measure-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: remote play measure (Linux, software renderer)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CC: gcc-14
+      CXX: g++-14
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPRESS: "1"
+      CCACHE_COMPILERCHECK: content
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: "true"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build dependencies, ffmpeg and the OpenSSH server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-14 g++-14 cmake ninja-build python3 \
+            libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev ccache \
+            ffmpeg openssh-server openssh-client
+          ffmpeg -hide_banner -version | head -1
+
+      # Only restores the GCC leg's cache (the Tests workflow saves it on master); this job never saves one
+      - name: Restore ccache
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: .ccache
+          key: ccache-linux-x86_64-gcc14-${{ github.run_id }}
+          restore-keys: |
+            ccache-linux-x86_64-gcc14-
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DN2ENGINE_BUILD_TESTS=OFF -DN2ENGINE_USE_JOLT=ON -DN2ENGINE_USE_PHYSX=OFF -DN2ENGINE_STRICT_FP=ON -DN2ENGINE_EDITOR_TLS=ON -DN2ENGINE_TEXT_FREETYPE=ON -DN2ENGINE_MODEL_UFBX=ON -DN2ENGINE_RENDERER_VULKAN=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build N2EditorHost
+        run: cmake --build build --parallel --target N2EditorHost
+
+      # A local sshd for this user only (loopback, port 2222, its own host key, key login), as a remote host's would be
+      - name: Start a local sshd
+        run: |
+          mkdir -p "$HOME/.ssh" "$RUNNER_TEMP/sshd"
+          chmod 700 "$HOME/.ssh"
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/sshd/host_key"
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/sshd/client_key"
+          cp "$RUNNER_TEMP/sshd/client_key.pub" "$RUNNER_TEMP/sshd/authorized_keys"
+          chmod 600 "$RUNNER_TEMP/sshd/authorized_keys"
+          cat > "$RUNNER_TEMP/sshd/sshd_config" <<EOF
+          Port 2222
+          ListenAddress 127.0.0.1
+          HostKey $RUNNER_TEMP/sshd/host_key
+          PidFile $RUNNER_TEMP/sshd/sshd.pid
+          AuthorizedKeysFile $RUNNER_TEMP/sshd/authorized_keys
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          UsePAM no
+          StrictModes no
+          AllowTcpForwarding yes
+          EOF
+          sudo mkdir -p /run/sshd
+          /usr/sbin/sshd -f "$RUNNER_TEMP/sshd/sshd_config" -E "$RUNNER_TEMP/sshd/sshd.log"
+          ssh -p 2222 -i "$RUNNER_TEMP/sshd/client_key" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null 127.0.0.1 true \
+            || { cat "$RUNNER_TEMP/sshd/sshd.log"; exit 1; }
+
+      - name: Measure
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 scripts/remote-play-measure.py --exe build/bin/N2EditorHost --work "$RUNNER_TEMP/measure" --out "$RUNNER_TEMP/measure/remote-play.json" --ssh-port 2222 --ssh-key "$RUNNER_TEMP/sshd/client_key"
+
+      - name: Upload the record and the pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: remote-play-measure
+          path: |
+            ${{ runner.temp }}/measure/remote-play.json
+            ${{ runner.temp }}/measure/*.png
+            ${{ runner.temp }}/measure/*.out
+            ${{ runner.temp }}/measure/*.err
+          if-no-files-found: warn
+          retention-days: 30
