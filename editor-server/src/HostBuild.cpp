@@ -1404,6 +1404,12 @@ namespace N2Engine::Editor
         }
     }
 
+    uint16_t HostBuildRunner::ServedPort() const
+    {
+        const std::lock_guard lock(_mutex);
+        return _status == "running" ? _servePort : 0;
+    }
+
     std::string HostBuildRunner::Status() const
     {
         const std::lock_guard lock(_mutex);

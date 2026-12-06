@@ -261,6 +261,9 @@ namespace N2Engine::Editor
         /// Ends the build only when it is serving a web package (since 1.42.0): a served game never outlives the session that
         /// started it. A build that is still compiling, or any other, goes on.
         void CancelServing();
+        /// The port the running build serves its package on, on 127.0.0.1 (the one State reports as servePort), else 0. The
+        /// only port PortOpen ever connects to (since 1.43.0).
+        [[nodiscard]] uint16_t ServedPort() const;
         /// "idle" before the first build, "running", then "succeeded", "failed" or "cancelled"
         [[nodiscard]] std::string Status() const;
 

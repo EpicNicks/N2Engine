@@ -188,6 +188,10 @@ namespace N2Engine::Editor
             {CommandType::BuildArtifact, false},
             {CommandType::BuildFiles, false},
             {CommandType::BuildDelete, false},
+            // 1.43.0: the streams to a served game are the person's, never an extension's
+            {CommandType::PortOpen, false},
+            {CommandType::PortData, false},
+            {CommandType::PortClose, false},
         };
     }
 
