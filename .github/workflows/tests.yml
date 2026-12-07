@@ -1808,6 +1808,8 @@ jobs:
       # OpenH264, SVT-AV1 and Opus fetched at their pinned versions (cmake/remote-play) and built with nasm, in a tree of their
       # own. remote_play_tests needs nothing of the engine: each video codec encodes a moving picture frame for frame with
       # keyframes when asked, VP9 and H.264 decode back to it, AV1's OBUs are well formed, and Opus decodes back to its tone.
+      # Then the host with them: scripts/remote-play-stream-smoke.py plays a new project's scene in N2EditorHost with
+      # --stream-token-env and watches it with each codec (config, keyframes, rising timestamps, Opus, input, one viewer).
       - name: Build and test the remote play encoders
         run: |
           set -e -o pipefail
@@ -1815,6 +1817,8 @@ jobs:
           grep -q "Remote Play: VP9 (libvpx" configure-remoteplay.log
           cmake --build build-remoteplay --parallel --target remote_play_tests
           ./build-remoteplay/bin/remote_play_tests
+          cmake --build build-remoteplay --parallel --target N2EditorHost
+          ALSOFT_DRIVERS=null timeout 300 python3 scripts/remote-play-stream-smoke.py build-remoteplay/bin/N2EditorHost
 
       # A native build from the same list: the engine with no physics, particles, soft-body, audio or UI module at all, with its
       # whole test suite (the tests of a module left out are not built or skip themselves; tests/engine/modules/

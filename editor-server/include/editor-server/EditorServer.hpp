@@ -803,6 +803,19 @@ namespace N2Engine::Editor
          */
         size_t RunPlayFrame(std::chrono::milliseconds frameBudget = DefaultPlayFrameBudget);
 
+        // Remote Play (PlayStream.hpp): what the host's stream needs of a play host, all on the main thread
+
+        /// Called by RunPlayFrame after each game frame (paused ones too), inside the frame's budget; empty: nothing
+        void SetPlayFrameHook(std::function<void()> hook) { _playFrameHook = std::move(hook); }
+        /// Draws the running game at width x height and reads it into `pixels` as RenderFrame answers it. The viewport
+        /// takes that size, so SendInput's pointer coordinates are the picture's. False without a renderer, outside play
+        /// mode, or when the renderer can't draw at that size
+        [[nodiscard]] bool CaptureGameFrame(int width, int height, std::vector<uint8_t> &pixels);
+        /// What SendInput does with its events: the whole batch is checked first, and an error applies none of it
+        [[nodiscard]] std::expected<void, std::string> ApplyInput(const nlohmann::json &events);
+        /// Every key and button up, as the "releaseAll" event
+        void ReleaseAllInput() { _keys.ReleaseAll(); }
+
         /// What a client's Shutdown runs on the main thread before the host stops: ends open edit groups and removes the
         /// autosave this host wrote for the open scene (what it didn't save is what the client chose to drop). A play
         /// host has no autosave and removes none: the files under .n2/autosave are the edit host's. Public for tests.
@@ -1646,6 +1659,7 @@ namespace N2Engine::Editor
 
         int _viewportWidth{1280};
         int _viewportHeight{720};
+        std::function<void()> _playFrameHook;
         std::vector<uint8_t> _frameBuffer;
 
         /// What the viewport shows changed (the scene, the editor camera, the viewport size, the assets or the project's

@@ -118,6 +118,7 @@ namespace N2Engine::Editor
         HostOptions options;
         bool givenName = false;
         bool givenId = false;
+        std::string givenStreamSetting; // a --stream-* other than --stream-token-env, which they need
 
         // Help wins: "N2EditorHost --port x --help" shows the usage instead of complaining about the port
         for (const std::string &arg : args)
@@ -232,7 +233,9 @@ namespace N2Engine::Editor
                                     arg == "--create" || arg == "--name" || arg == "--project-id" || arg == "--play" ||
                                     arg == "--log-level" || arg == "--log-file" || arg == "--idle-timeout" ||
                                     arg == "--write-timeout" || arg == "--max-session" ||
-                                    arg == "--preauth-slots";
+                                    arg == "--preauth-slots" || arg == "--stream-token-env" || arg == "--stream-port" ||
+                                    arg == "--stream-codec" || arg == "--stream-size" || arg == "--stream-fps" ||
+                                    arg == "--stream-bitrate";
             if (!takesValue)
             {
                 continue; // unknown arguments are ignored
@@ -283,6 +286,71 @@ namespace N2Engine::Editor
             else if (arg == "--play")
             {
                 options.playScene = value;
+            }
+            else if (arg == "--stream-token-env")
+            {
+                // An empty name would otherwise mean "no stream" to a launcher that asked for one
+                if (value.empty())
+                {
+                    return std::unexpected("--stream-token-env is missing a value");
+                }
+                options.streamTokenEnv = value;
+            }
+            else if (arg == "--stream-port")
+            {
+                const std::optional<int> port = ParsePort(value);
+                if (!port)
+                {
+                    return std::unexpected("Invalid --stream-port: " + value);
+                }
+                options.streamPort = *port;
+                givenStreamSetting = arg;
+            }
+            else if (arg == "--stream-codec")
+            {
+                if (value != "vp9" && value != "h264" && value != "av1")
+                {
+                    return std::unexpected("Invalid --stream-codec: " + value + " (expected vp9, h264 or av1)");
+                }
+                options.streamCodec = value;
+                givenStreamSetting = arg;
+            }
+            else if (arg == "--stream-size")
+            {
+                const std::size_t cross = value.find('x');
+                const std::string_view text = value;
+                const std::optional<int> width =
+                    cross == std::string::npos ? std::nullopt : ParseWholeNumber(text.substr(0, cross), 16, 4096);
+                const std::optional<int> height =
+                    cross == std::string::npos ? std::nullopt : ParseWholeNumber(text.substr(cross + 1), 16, 4096);
+                if (!width || !height || *width % 2 != 0 || *height % 2 != 0)
+                {
+                    return std::unexpected("Invalid --stream-size: " + value +
+                                           " (expected <width>x<height>, even numbers from 16 to 4096)");
+                }
+                options.streamWidth = *width;
+                options.streamHeight = *height;
+                givenStreamSetting = arg;
+            }
+            else if (arg == "--stream-fps")
+            {
+                const std::optional<int> fps = ParseWholeNumber(value, 1, 60);
+                if (!fps)
+                {
+                    return std::unexpected("Invalid --stream-fps: " + value + " (expected 1 to 60)");
+                }
+                options.streamFps = *fps;
+                givenStreamSetting = arg;
+            }
+            else if (arg == "--stream-bitrate")
+            {
+                const std::optional<int> kbps = ParseWholeNumber(value, 100, 50000);
+                if (!kbps)
+                {
+                    return std::unexpected("Invalid --stream-bitrate: " + value + " (expected kbit/s from 100 to 50000)");
+                }
+                options.streamBitrateKbps = *kbps;
+                givenStreamSetting = arg;
             }
             else if (arg == "--idle-timeout")
             {
@@ -390,6 +458,14 @@ namespace N2Engine::Editor
         if (!options.createPath.empty() && !options.playScene.empty())
         {
             return std::unexpected("--create and --play can't be combined");
+        }
+        if (!options.streamTokenEnv.empty() && options.playScene.empty())
+        {
+            return std::unexpected("--stream-token-env needs --play: only a play host has a game to stream");
+        }
+        if (!givenStreamSetting.empty() && options.streamTokenEnv.empty())
+        {
+            return std::unexpected(givenStreamSetting + " needs --stream-token-env");
         }
         if (!options.buildOwner.empty() && !options.allowBuilds)
         {
@@ -669,6 +745,15 @@ Options:
                             as a game instead of opening the startup scene. Pass the same --project
                             and --renderer as the editing host, and --exit-on-disconnect. Serves
                             SetPaused, Step, SendInput and RenderFrame for the running game
+  --stream-token-env <var>  With --play: Remote Play. Also draw the game at a paced rate and serve it,
+                            encoded, on a port of 127.0.0.1 to the one viewer that sends the token in
+                            this environment variable. The ready line gets " stream=<port>". Needs a
+                            host built with N2ENGINE_REMOTE_PLAY
+  --stream-port <port>      The stream's port (default 0: any free one)
+  --stream-codec <name>     vp9 (default), h264 or av1
+  --stream-size <WxH>       The picture's size, even numbers from 16 to 4096 (default 960x540)
+  --stream-fps <n>          Frames a second, 1 to 60 (default 30)
+  --stream-bitrate <kbit>   The video's target bit rate in kbit/s, 100 to 50000 (default 3000)
   --create <path>           Make <path> a project (project.n2proj, assets/scenes/Main.scene,
                             assets/scripts/Example.lua), print one line to stdout, and exit
                             without starting the engine. Exit code 0: created; 2: the folder
@@ -728,12 +813,16 @@ With --create, prints "N2EditorHost created projectId=<uuid> startupScene=<res p
         return std::move(*value);
     }
 
-    std::string FormatReadyLine(const int port, const std::string_view tlsFingerprint)
+    std::string FormatReadyLine(const int port, const std::string_view tlsFingerprint, const int streamPort)
     {
         std::string line = std::format("{} port={}", ReadyLinePrefix, port);
         if (!tlsFingerprint.empty())
         {
             line += std::format(" tls=1 fingerprint={}", tlsFingerprint);
+        }
+        if (streamPort > 0)
+        {
+            line += std::format(" stream={}", streamPort);
         }
         return line;
     }
