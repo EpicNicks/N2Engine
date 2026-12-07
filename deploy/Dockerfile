@@ -55,9 +55,10 @@ FROM ubuntu:24.04 AS runtime
 # Shared libraries the host links (the X11, GL and ALSA ones come with the renderer and audio; with --renderer
 # software nothing opens a window or a sound device). The ldd check below fails the build if one is missing.
 # mesa-vulkan-drivers is lavapipe, so --renderer vulkan draws without a GPU: what a streamed 3D game needs.
+# libatomic1 is for the remote play codecs.
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libstdc++6 libgl1 libvulkan1 mesa-vulkan-drivers libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 \
+ && apt-get install -y --no-install-recommends libstdc++6 libatomic1 libgl1 libvulkan1 mesa-vulkan-drivers libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /src/build/bin/N2EditorHost /usr/local/bin/N2EditorHost
