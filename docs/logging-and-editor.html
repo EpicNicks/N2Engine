@@ -104,7 +104,7 @@
 <!--/gen:trail-->
 <h1>Logging, health &amp; editor</h1>
 <!--gen:meta-->
-<p class="page-meta">243 min read</p>
+<p class="page-meta">244 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>Logger</code> is the engine's single log channel: messages go to whoever subscribes, optionally queued until someone does. <code>EngineHealth</code> reports which subsystems started. The editor server (<code>N2EditorHost</code>) is a headless engine process that an external editor drives over a small binary TCP protocol. Projects, scene files and the project commands are on <a href="editor.html">Editor projects</a>.</p>
 
@@ -257,6 +257,8 @@ constexpr std::string_view ToString(SubsystemState);        // "NotStarted", "Ru
 <tr><td><code>--log-level &lt;info|warn|error&gt;</code> <span class="badge">PR #134</span></td><td>The least severe level the <a href="#host-log">log sink</a> writes (to stderr and to <code>--log-file</code>). <code>info</code> is the default; <code>warn</code> keeps Warn and Error, which drops the <code>audit:</code> lines (Info). The Logger has no Debug level, so <code>debug</code> is an error, like any other spelling ("Invalid log level: ... (expected info, warn or error)", exit code 1). It filters only the sink: <a href="#events"><code>PollEvents</code></a> and a Debug build's console still get every line.</td></tr>
 <tr><td><code>--log-file &lt;path&gt;</code> <span class="badge">PR #134</span></td><td>Also append the sink's lines to this file, which is created with mode 0600 on POSIX (an existing file keeps its mode, with one WARN line on stderr at start if group or others can read it) and opened once, at start, before the engine: a path that cannot be opened for appending, or is not a regular file, prints "N2EditorHost --log-file: &lt;path&gt; can't be opened for appending: &lt;reason&gt;" to stderr and exits with code 1. An empty value is the "is missing a value" error. There is no rotation: use <code>logrotate</code> with <code>copytruncate</code>, or restart the host.</td></tr>
 <tr><td><code>--play &lt;file&gt;</code> <span class="badge">PR #102</span></td><td>Start as a <strong>play host</strong>: instead of the startup scene, load the scene snapshot in <code>&lt;file&gt;</code> (what <code>WritePlaySnapshot</code> writes: an absolute path, or one relative to the working directory; or a <code>res://</code> <code>.scene</code> path of the project) and run it as a game, serving <code>SetPaused</code>, <code>Step</code>, <code>SendInput</code> and <code>RenderFrame</code> for it. A launcher gives it the edit host's <code>--project</code> and <code>--renderer</code>, and <code>--exit-on-disconnect</code>. A snapshot that is missing, isn't JSON or isn't a scene ends the host with exit code 1 and "N2EditorHost --play: &lt;reason&gt;" on stderr, before the ready line. Can't be combined with <code>--create</code>. The whole contract is on <a href="editor.html#play">Play mode</a>.</td></tr>
+<tr><td><code>--stream-token-env &lt;VAR&gt;</code> <span class="badge">frontend #105</span></td><td>With <code>--play</code>: also stream the game to one viewer that sends the token in this environment variable (read and removed like <code>--token-env</code>'s). Needs a host built with <code>-DN2ENGINE_REMOTE_PLAY=ON</code>. See <a href="editor.html#play-stream">Remote Play: the stream</a>.</td></tr>
+<tr><td><code>--stream-port</code>, <code>--stream-codec</code>, <code>--stream-size</code>, <code>--stream-fps</code>, <code>--stream-bitrate</code></td><td>The stream's port on <code>127.0.0.1</code> (default 0, any free one), codec (<code>vp9</code>, <code>h264</code> or <code>av1</code>; default <code>vp9</code>), size (<code>&lt;width&gt;x&lt;height&gt;</code>, even numbers from 16 to 4096; default 960x540), frames a second (1 to 60; default 30) and video bit rate in kbit/s (100 to 50000; default 3000). Each needs <code>--stream-token-env</code>.</td></tr>
 <tr><td><code>-h</code>, <code>--help</code></td><td>Print usage and exit 0. Help wins: if it appears anywhere, the host shows the usage and exits 0 even when other arguments are invalid <span class="badge">PR #84</span>.</td></tr>
 </tbody>
 </table>
@@ -306,6 +308,7 @@ int main(int argc, char *argv[])
 <p>Once the server is listening, the host writes one line to stdout and flushes it:</p>
 <pre class="lang-text"><code>N2EditorHost ready port=&lt;port&gt;
 </code></pre>
+<p>A play host with a <a href="editor.html#play-stream">stream</a> appends <code> stream=&lt;port&gt;</code>.</p>
 <p>With <code>--tls</code> <span class="badge">PR #112</span> the line has two more fields, after the port:</p>
 <pre class="lang-text"><code>N2EditorHost ready port=&lt;port&gt; tls=1 fingerprint=&lt;64 lowercase hex digits&gt;
 </code></pre>

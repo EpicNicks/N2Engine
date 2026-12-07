@@ -59,6 +59,13 @@ if(N2ENGINE_EDITOR_TLS)
     message(STATUS "Editor host: TLS enabled (--tls; Mbed TLS, vendored)")
 endif()
 
+# Remote Play (--stream-token-env; PlayStream.hpp): the stream is always built, the encoders only with the option, which
+# the root CMakeLists.txt declares and cmake/remote-play builds. PlayStreamCodecs.cpp is the only file that sees them.
+if(TARGET n2_remote_play)
+    target_link_libraries(N2EditorServer PRIVATE n2_remote_play)
+    message(STATUS "Editor host: remote play enabled (--stream-token-env)")
+endif()
+
 target_include_directories(N2EditorServer PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>

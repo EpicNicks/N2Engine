@@ -89,14 +89,21 @@ ExternalProject_Add(n2_svtav1_build
 # ---- libvpx 1.17.0 (VP9 only: encoder for the stream, decoder for the tests) ----
 n2_remote_play_tarball(libvpx "https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz"
     1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a _n2_vpx_tar)
+# Its configure would find the target by running `gcc`, and link with it: a Clang-only machine (deploy/Dockerfile) has
+# none, so both are named. nasm assembles the x86 code; on arm64 the compiler does.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    set(_n2_vpx_target --target=arm64-linux-gcc)
+else()
+    set(_n2_vpx_target --target=x86_64-linux-gcc --as=nasm)
+endif()
 ExternalProject_Add(n2_libvpx_build
     URL "${_n2_vpx_tar}"
     URL_HASH SHA256=1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     PREFIX "${N2_REMOTE_PLAY_ROOT}/libvpx"
-    CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env CC=${CMAKE_C_COMPILER} CXX=${CMAKE_CXX_COMPILER}
-        <SOURCE_DIR>/configure --prefix=${N2_REMOTE_PLAY_PREFIX} --libdir=${N2_REMOTE_PLAY_PREFIX}/lib
-        --enable-static --disable-shared --enable-pic --as=nasm
+    CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env CC=${CMAKE_C_COMPILER} CXX=${CMAKE_CXX_COMPILER} LD=${CMAKE_C_COMPILER}
+        <SOURCE_DIR>/configure ${_n2_vpx_target} --prefix=${N2_REMOTE_PLAY_PREFIX} --libdir=${N2_REMOTE_PLAY_PREFIX}/lib
+        --enable-static --disable-shared --enable-pic
         --disable-vp8 --enable-vp9 --enable-realtime-only
         --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-webm-io --disable-libyuv
     BUILD_COMMAND ${N2_REMOTE_PLAY_MAKE} -j${_n2_rp_jobs}

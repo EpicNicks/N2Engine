@@ -6804,6 +6804,11 @@ namespace N2Engine::Editor
             }
         }
 
+        if (_playFrameHook)
+        {
+            _playFrameHook();
+        }
+
         const auto deadline = start + frameBudget;
         size_t processed = 0;
         do
@@ -6880,12 +6885,23 @@ namespace N2Engine::Editor
             SendError(clientSocket, NotAPlayHostError);
             return;
         }
+        if (const auto applied = ApplyInput(cmd.events); !applied)
+        {
+            SendError(clientSocket, applied.error());
+            return;
+        }
+        BufferWriter response;
+        WriteOk(response);
+        SendResponse(clientSocket, response.Release());
+    }
+
+    std::expected<void, std::string> EditorServer::ApplyInput(const nlohmann::json &events)
+    {
         // All of it is checked first, so a bad event applies none of the batch
-        const auto actions = ParseInputEvents(cmd.events);
+        const auto actions = ParseInputEvents(events);
         if (!actions)
         {
-            SendError(clientSocket, actions.error());
-            return;
+            return std::unexpected(actions.error());
         }
         for (const InputAction &action : *actions)
         {
@@ -6911,9 +6927,24 @@ namespace N2Engine::Editor
                 break;
             }
         }
-        BufferWriter response;
-        WriteOk(response);
-        SendResponse(clientSocket, response.Release());
+        return {};
+    }
+
+    bool EditorServer::CaptureGameFrame(const int width, const int height, std::vector<uint8_t> &pixels)
+    {
+        auto &app = Application::GetInstance();
+        auto &window = app.GetWindow();
+        auto *renderer = window.GetRenderer();
+        if (!_playMode || !renderer || !IsViewportSizeValid(width, height) || !window.SetRenderSize(width, height))
+        {
+            return false;
+        }
+        _viewportWidth = width;
+        _viewportHeight = height;
+        _frames.InvalidateBuffer();
+        app.RenderGameFrame();
+        ReadFrame(*renderer, width, height, pixels);
+        return true;
     }
 
     void EditorServer::HandleGetEngineHealth(int clientSocket)

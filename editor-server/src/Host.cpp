@@ -4,6 +4,8 @@
 #include <chrono>
 #include <csignal>
 #include <cstdio>
+#include <cstring>
+#include <expected>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -16,6 +18,7 @@
 #include <vector>
 
 #include "engine/Application.hpp"
+#include "engine/audio/AudioSystem.hpp"
 #include "engine/Logger.hpp"
 #include "engine/ProjectSettings.hpp"
 #include "engine/Version.hpp"
@@ -26,6 +29,7 @@
 #include "engine/sceneManagement/ProjectScenes.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
+#include "engine/serialization/JsonLimits.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
 #include "engine/scripting/ScriptDeclarationCache.hpp"
 
@@ -34,6 +38,7 @@
 #include "editor-server/HostBuild.hpp"
 #include "editor-server/HostPlugins.hpp"
 #include "editor-server/LogSink.hpp"
+#include "editor-server/PlayStream.hpp"
 #include "editor-server/ServerLog.hpp"
 
 namespace N2Engine::Editor
@@ -169,6 +174,134 @@ namespace N2Engine::Editor
         return RunHost(*parsed);
     }
 
+    namespace
+    {
+        const char *RendererName(const HostRenderer renderer)
+        {
+            switch (renderer)
+            {
+            case HostRenderer::Software:
+                return "software";
+            case HostRenderer::Vulkan:
+                return "vulkan";
+            default:
+                return "opengl";
+            }
+        }
+
+        /// The Remote Play stream of a play host (--stream-token-env), listening; an error ends the host
+        std::expected<std::unique_ptr<PlayStreamer>, std::string> StartPlayStream(const HostOptions &options,
+                                                                                std::string token)
+        {
+            PlayStreamConfig config;
+            config.codec = options.streamCodec;
+            config.width = static_cast<uint32_t>(options.streamWidth);
+            config.height = static_cast<uint32_t>(options.streamHeight);
+            config.fps = static_cast<uint32_t>(options.streamFps);
+            config.bitrateKbps = static_cast<uint32_t>(options.streamBitrateKbps);
+            config.renderer = RendererName(options.renderer);
+            // The sound the headless engine mixes, when it is what Opus takes (48 kHz, mono or stereo)
+            const auto &audio = Audio::AudioSystem::Instance();
+            const bool hasSound = audio.IsLoopback() && audio.GetLoopbackFormat().sampleRate == 48000 &&
+                                  audio.GetLoopbackFormat().channels >= 1 && audio.GetLoopbackFormat().channels <= 2;
+            config.audioChannels = hasSound ? audio.GetLoopbackFormat().channels : 0;
+            if (!hasSound)
+            {
+                ServerLog::Warn("The stream has no sound: audio isn't running on a 48 kHz loopback device");
+            }
+
+            auto &window = Application::GetInstance().GetWindow();
+            if (!window.GetRenderer() || !window.SetRenderSize(options.streamWidth, options.streamHeight))
+            {
+                return std::unexpected(std::format("no renderer that can draw {}x{}", options.streamWidth,
+                                                   options.streamHeight));
+            }
+            auto encoder = CreatePlayStreamEncoder(config);
+            if (!encoder)
+            {
+                return std::unexpected(encoder.error());
+            }
+            auto stream = std::make_unique<PlayStreamer>(std::move(config), std::move(token), std::move(*encoder));
+            if (const std::string error = stream->Start(static_cast<uint16_t>(options.streamPort)); !error.empty())
+            {
+                return std::unexpected(error);
+            }
+            return stream;
+        }
+
+        /// The game's sound since the last call, as float samples
+        std::vector<float> TakeSound()
+        {
+            auto &audio = Audio::AudioSystem::Instance();
+            const std::size_t bytesPerSample = audio.GetLoopbackFormat().BytesPerSample();
+            const Audio::StreamedAudio streamed = audio.TakeStreamedAudio();
+            std::vector<float> samples(streamed.samples.size() / bytesPerSample);
+            if (bytesPerSample == sizeof(float))
+            {
+                std::memcpy(samples.data(), streamed.samples.data(), samples.size() * sizeof(float));
+            }
+            else
+            {
+                for (std::size_t i = 0; i < samples.size(); ++i)
+                {
+                    int16_t value = 0;
+                    std::memcpy(&value, streamed.samples.data() + i * sizeof(value), sizeof(value));
+                    samples[i] = static_cast<float>(value) / 32768.0f;
+                }
+            }
+            return samples;
+        }
+
+        /// The main thread's part of the stream, once a game frame
+        void ServePlayStream(EditorServer &server, PlayStreamer &stream, std::vector<uint8_t> &pixels)
+        {
+            if (const auto error = stream.TakeError())
+            {
+                ServerLog::PublicError(*error);
+            }
+            const bool joined = stream.TakeJoined();
+            if (joined)
+            {
+                ServerLog::Info("A viewer joined the stream");
+            }
+            for (const std::string &input : stream.TakeInputs())
+            {
+                // InputEvents are an array of flat objects: anything nested further is not worth parsing
+                const nlohmann::json events = JsonLimits::NestsDeeperThan(input, 8)
+                                                  ? nlohmann::json()
+                                                  : nlohmann::json::parse(input, nullptr, false);
+                if (const auto applied = server.ApplyInput(events); !applied)
+                {
+                    ServerLog::Warn("The stream's input was refused: " + applied.error());
+                }
+            }
+            if (stream.TakeLeft())
+            {
+                server.ReleaseAllInput(); // a key held when the connection dropped must not stay down
+                ServerLog::Info("The stream's viewer left");
+            }
+            if (!stream.HasViewer())
+            {
+                return;
+            }
+            if (stream.Config().audioChannels > 0)
+            {
+                // What piled up before the viewer came is not sent
+                const std::vector<float> sound = TakeSound();
+                if (!joined)
+                {
+                    stream.SubmitAudio(sound);
+                }
+            }
+            if (stream.FrameDue(std::chrono::steady_clock::now()) &&
+                server.CaptureGameFrame(static_cast<int>(stream.Config().width),
+                                        static_cast<int>(stream.Config().height), pixels))
+            {
+                stream.SubmitFrame(pixels);
+            }
+        }
+    }
+
     int RunHost(const HostOptions &options)
     {
         if (options.showHelp)
@@ -221,6 +354,26 @@ namespace N2Engine::Editor
                 return 1;
             }
             accessToken = std::move(*token);
+        }
+
+        // Remote Play's token, read (and removed from the environment) before Lua can run, as the access token is. A host
+        // asked to stream that can't must not start.
+        std::string streamToken;
+        if (!options.streamTokenEnv.empty())
+        {
+            if (!IsPlayStreamAvailable())
+            {
+                std::println(stderr, "N2EditorHost --stream-token-env: this build has no remote play encoders (configure "
+                                     "it with -DN2ENGINE_REMOTE_PLAY=ON)");
+                return 1;
+            }
+            auto token = ReadAccessToken(options.streamTokenEnv);
+            if (!token)
+            {
+                std::println(stderr, "{}", token.error());
+                return 1;
+            }
+            streamToken = std::move(*token);
         }
 
         // A tokens file needs the TLS library for its SHA-256: a host asked for per-user tokens that it can't check must
@@ -666,6 +819,37 @@ namespace N2Engine::Editor
                                         "take it"));
                 }
             }
+            // --stream-token-env: listening before the ready line, which carries the stream's port
+            std::unique_ptr<PlayStreamer> stream;
+            std::vector<uint8_t> streamPixels;
+            if (!streamToken.empty())
+            {
+                auto started = StartPlayStream(options, std::move(streamToken));
+                if (!started)
+                {
+                    std::println(stderr, "N2EditorHost --stream-token-env: {}", started.error());
+                    app.Shutdown();
+                    return 1;
+                }
+                stream = std::move(*started);
+                server.SetPlayFrameHook([&server, &stream, &streamPixels]
+                {
+                    try
+                    {
+                        ServePlayStream(server, *stream, streamPixels);
+                    }
+                    catch (const std::exception &e)
+                    {
+                        // Once: a renderer that throws would do so every frame
+                        ServerLog::PublicError(std::string("The stream failed and is closed: ") + e.what());
+                        stream->Stop();
+                    }
+                });
+                ServerLog::Info(std::format("Streaming {}x{} at {} fps ({}) on 127.0.0.1:{}", options.streamWidth,
+                                            options.streamHeight, options.streamFps, options.streamCodec,
+                                            stream->Port()));
+            }
+
             const bool serverStarted = server.Start(options.port, options.bindAddress);
             if (!serverStarted)
             {
@@ -677,7 +861,8 @@ namespace N2Engine::Editor
                 // Straight to C stdout, as the Logger's console lines are (std::cout is redirected into the Logger,
                 // which would prefix a level), and flushed, since a piped stdout is fully buffered. The network
                 // thread posts its log lines to this thread, so no log line is written in the middle of this one.
-                std::println(stdout, "{}", FormatReadyLine(server.GetPort(), server.TlsFingerprint()));
+                std::println(stdout, "{}", FormatReadyLine(server.GetPort(), server.TlsFingerprint(),
+                                                           stream ? stream->Port() : 0));
                 std::fflush(stdout);
             }
 
@@ -737,6 +922,11 @@ namespace N2Engine::Editor
             if (stdinClosed && stdinClosed->load())
             {
                 ServerLog::Info("Stdin closed");
+            }
+            server.SetPlayFrameHook({});
+            if (stream)
+            {
+                stream->Stop();
             }
             server.ProcessCommands(); // flushes log lines the network thread has posted
             server.Stop();
