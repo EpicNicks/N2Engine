@@ -192,6 +192,10 @@ namespace N2Engine::Editor
             {CommandType::PortOpen, false},
             {CommandType::PortData, false},
             {CommandType::PortClose, false},
+            // 1.44.0: playing on the host is the person's, never an extension's
+            {CommandType::RemotePlayStart, false},
+            {CommandType::RemotePlayStop, false},
+            {CommandType::GetRemotePlay, false},
         };
     }
 
