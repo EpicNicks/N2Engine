@@ -83,6 +83,8 @@ namespace
             {"BuildFiles", Class::Admin}, {"BuildDelete", Class::Admin},
             // 1.43.0: streams to a served game
             {"PortOpen", Class::Admin}, {"PortData", Class::Admin}, {"PortClose", Class::Admin},
+            // 1.44.0: Remote Play
+            {"RemotePlayStart", Class::Admin}, {"RemotePlayStop", Class::Admin}, {"GetRemotePlay", Class::Admin},
             // The Network panel (since 1.21.0): the two reads, and the change that saves the project file
             {"GetNetworkSettings", Class::Read}, {"GetNetworkValidation", Class::Read},
             {"SetNetworkSettings", Class::Write},

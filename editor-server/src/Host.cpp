@@ -253,7 +253,8 @@ namespace N2Engine::Editor
         }
 
         /// The main thread's part of the stream, once a game frame
-        void ServePlayStream(EditorServer &server, PlayStreamer &stream, std::vector<uint8_t> &pixels)
+        void ServePlayStream(EditorServer &server, PlayStreamer &stream, std::vector<uint8_t> &pixels,
+                             const bool exitWithViewer)
         {
             if (const auto error = stream.TakeError())
             {
@@ -279,6 +280,11 @@ namespace N2Engine::Editor
             {
                 server.ReleaseAllInput(); // a key held when the connection dropped must not stay down
                 ServerLog::Info("The stream's viewer left");
+                if (exitWithViewer)
+                {
+                    // The token is spent, so nobody else can watch
+                    Application::GetInstance().Quit();
+                }
             }
             if (!stream.HasViewer())
             {
@@ -587,6 +593,18 @@ namespace N2Engine::Editor
                                                          : "--allow-builds on a play host: a play host builds nothing");
                     }
                     server.SetBuild(builds, std::move(tooling), options.allowPlugins);
+#ifdef __linux__
+                    // Remote Play starts this same program as the play child (so a game's own host plays its components)
+                    if (builds && !options.readOnly && IsPlayStreamAvailable())
+                    {
+                        std::error_code selfError;
+                        const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", selfError);
+                        if (!selfError)
+                        {
+                            server.SetRemotePlayProgram(self);
+                        }
+                    }
+#endif
                     if (builds && !options.buildOwner.empty())
                     {
                         server.SetBuildOwner(options.buildOwner);
@@ -832,11 +850,11 @@ namespace N2Engine::Editor
                     return 1;
                 }
                 stream = std::move(*started);
-                server.SetPlayFrameHook([&server, &stream, &streamPixels]
+                server.SetPlayFrameHook([&server, &stream, &streamPixels, exitWithViewer = options.exitOnDisconnect]
                 {
                     try
                     {
-                        ServePlayStream(server, *stream, streamPixels);
+                        ServePlayStream(server, *stream, streamPixels, exitWithViewer);
                     }
                     catch (const std::exception &e)
                     {

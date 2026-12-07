@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.43.0";
+export const PROTOCOL_VERSION = "1.44.0";
 
 // ==================== Types ====================
 
@@ -647,6 +647,27 @@ export interface BuildArtifactInfo {
   offset?: number;
 }
 
+export interface RemotePlayInfo {
+  allowed: boolean;
+  gate: string;
+  reason: string;
+  detail?: string;
+  owner?: string;
+  ok: boolean;
+  error?: string;
+  status: string;
+  id?: number;
+  codec?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
+  bitrateKbps?: number;
+  renderer?: string;
+  port?: number;
+  token?: string;
+  note?: string;
+}
+
 export interface PortInfo {
   allowed: boolean;
   gate: string;
@@ -806,6 +827,9 @@ export const CommandType = {
   PortOpen: 0x44,
   PortData: 0x45,
   PortClose: 0x46,
+  RemotePlayStart: 0x47,
+  RemotePlayStop: 0x48,
+  GetRemotePlay: 0x49,
   GetBuildState: 0x5A,
 } as const;
 
@@ -866,6 +890,7 @@ export const ResponseType = {
   Build: 0x2B,
   BuildArtifact: 0x2C,
   Port: 0x2D,
+  RemotePlay: 0x2E,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -981,6 +1006,9 @@ export const CommandResponse = {
   PortOpen: "Port",
   PortData: "Port",
   PortClose: "Port",
+  RemotePlayStart: "RemotePlay",
+  RemotePlayStop: "RemotePlay",
+  GetRemotePlay: "RemotePlay",
   GetBuildState: "Build",
 } as const;
 
@@ -1349,6 +1377,10 @@ export interface BuildDeleteRequest {
   ids: string[];
 }
 
+export interface PortOpenRequest {
+  target: string;
+}
+
 export interface PortDataRequest {
   stream: number;
   maxBytes: number;
@@ -1357,6 +1389,15 @@ export interface PortDataRequest {
 
 export interface PortCloseRequest {
   stream: number;
+}
+
+export interface RemotePlayStartRequest {
+  scenePath: string;
+  codec: string;
+  width: number;
+  height: number;
+  fps: number;
+  bitrateKbps: number;
 }
 
 export interface GetBuildStateRequest {
@@ -1637,6 +1678,10 @@ export interface BuildArtifactResponse {
 export interface PortResponse {
   info: PortInfo;
   data: Uint8Array;
+}
+
+export interface RemotePlayResponse {
+  info: RemotePlayInfo;
 }
 
 export interface ErrorCodedResponse {
@@ -3094,6 +3139,20 @@ export function decodeBuildDeleteRequest(payload: Uint8Array): BuildDeleteReques
   return { ids };
 }
 
+/** PortOpen's request payload (without the frame header) */
+export function encodePortOpenRequest(value: PortOpenRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.target);
+  return writer.finish();
+}
+
+/** Reads PortOpen's request payload; bytes after the last field are ignored */
+export function decodePortOpenRequest(payload: Uint8Array): PortOpenRequest {
+  const reader = new ProtocolReader(payload);
+  const target = reader.remaining > 0 ? reader.string() : "";
+  return { target };
+}
+
 /** PortData's request payload (without the frame header) */
 export function encodePortDataRequest(value: PortDataRequest): Uint8Array {
   const writer = new ProtocolWriter();
@@ -3124,6 +3183,30 @@ export function decodePortCloseRequest(payload: Uint8Array): PortCloseRequest {
   const reader = new ProtocolReader(payload);
   const stream = reader.u32();
   return { stream };
+}
+
+/** RemotePlayStart's request payload (without the frame header) */
+export function encodeRemotePlayStartRequest(value: RemotePlayStartRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.scenePath);
+  writer.string(value.codec);
+  writer.u32(value.width);
+  writer.u32(value.height);
+  writer.u32(value.fps);
+  writer.u32(value.bitrateKbps);
+  return writer.finish();
+}
+
+/** Reads RemotePlayStart's request payload; bytes after the last field are ignored */
+export function decodeRemotePlayStartRequest(payload: Uint8Array): RemotePlayStartRequest {
+  const reader = new ProtocolReader(payload);
+  const scenePath = reader.string();
+  const codec = reader.string();
+  const width = reader.u32();
+  const height = reader.u32();
+  const fps = reader.u32();
+  const bitrateKbps = reader.u32();
+  return { scenePath, codec, width, height, fps, bitrateKbps };
 }
 
 /** GetBuildState's request payload (without the frame header) */
@@ -4003,6 +4086,20 @@ export function decodePortResponse(payload: Uint8Array): PortResponse {
   return { info, data };
 }
 
+/** RemotePlay's payload (without the frame header) */
+export function encodeRemotePlayResponse(value: RemotePlayResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  return writer.finish();
+}
+
+/** Reads RemotePlay's payload; bytes after the last field are ignored */
+export function decodeRemotePlayResponse(payload: Uint8Array): RemotePlayResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as RemotePlayInfo;
+  return { info };
+}
+
 /** ErrorCoded's payload (without the frame header) */
 export function encodeErrorCodedResponse(value: ErrorCodedResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4094,8 +4191,10 @@ export const RequestCodecs = {
   BuildStart: { encode: encodeBuildStartRequest, decode: decodeBuildStartRequest },
   BuildArtifact: { encode: encodeBuildArtifactRequest, decode: decodeBuildArtifactRequest },
   BuildDelete: { encode: encodeBuildDeleteRequest, decode: decodeBuildDeleteRequest },
+  PortOpen: { encode: encodePortOpenRequest, decode: decodePortOpenRequest },
   PortData: { encode: encodePortDataRequest, decode: decodePortDataRequest },
   PortClose: { encode: encodePortCloseRequest, decode: decodePortCloseRequest },
+  RemotePlayStart: { encode: encodeRemotePlayStartRequest, decode: decodeRemotePlayStartRequest },
   GetBuildState: { encode: encodeGetBuildStateRequest, decode: decodeGetBuildStateRequest },
 } as const;
 
@@ -4154,5 +4253,6 @@ export const ResponseCodecs = {
   Build: { encode: encodeBuildResponse, decode: decodeBuildResponse },
   BuildArtifact: { encode: encodeBuildArtifactResponse, decode: decodeBuildArtifactResponse },
   Port: { encode: encodePortResponse, decode: decodePortResponse },
+  RemotePlay: { encode: encodeRemotePlayResponse, decode: decodeRemotePlayResponse },
   ErrorCoded: { encode: encodeErrorCodedResponse, decode: decodeErrorCodedResponse },
 } as const;

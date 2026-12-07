@@ -70,6 +70,7 @@
 #include "renderer/common/Renderer.hpp"
 
 #include "editor-server/EditorServer.hpp"
+#include "editor-server/PlayStream.hpp"
 #include "editor-server/EditorTls.hpp"
 #include "editor-server/ExtensionHost.hpp"
 #include "editor-server/NetworkPanel.hpp"
@@ -2622,6 +2623,11 @@ namespace N2Engine::Editor
         {
             _build->CancelServing();
         }
+        // Nor does a remote play (1.44.0)
+        if (_remotePlay)
+        {
+            _remotePlay->Stop();
+        }
         // The streams to it end with it, and with the session in any case (1.43.0)
         if (_ports)
         {
@@ -3139,10 +3145,15 @@ namespace N2Engine::Editor
 
     std::vector<std::string> EditorServer::Capabilities()
     {
-        return {"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
+        std::vector<std::string> capabilities{"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
                 "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts","buildFiles","buildServe",
                 "portForward"};
+        if (IsPlayStreamAvailable())
+        {
+            capabilities.emplace_back("remotePlay");
+        }
+        return capabilities;
     }
 
     bool EditorServer::EnableEditorExtensions(std::filesystem::path projectRoot)
@@ -4617,6 +4628,9 @@ namespace N2Engine::Editor
         {CommandType::PortOpen, "PortOpen", EditorServer::CommandClass::Admin},
         {CommandType::PortData, "PortData", EditorServer::CommandClass::Admin},
         {CommandType::PortClose, "PortClose", EditorServer::CommandClass::Admin},
+        {CommandType::RemotePlayStart, "RemotePlayStart", EditorServer::CommandClass::Admin},
+        {CommandType::RemotePlayStop, "RemotePlayStop", EditorServer::CommandClass::Admin},
+        {CommandType::GetRemotePlay, "GetRemotePlay", EditorServer::CommandClass::Admin},
         // The extension lists answer from what was captured at load: they run no Lua. InvokeMenuItem (0x82) and
         // InvokeInspectorAction (0x83) run extension code, so they are Writes below.
         {CommandType::ListEditorExtensions, "ListEditorExtensions", EditorServer::CommandClass::Read},
@@ -4779,6 +4793,7 @@ namespace N2Engine::Editor
         case CommandType::PortOpen:           // a browser's connection to the served game, each
         case CommandType::PortData:           // every few ms while the served game is reached through the editor
         case CommandType::PortClose:
+        case CommandType::GetRemotePlay:      // the remote play pane, while a play starts or runs
         case CommandType::GetHierarchy:       // the hierarchy panel, whenever the scene revision moves
         case CommandType::GetEntity:          // the inspector, whenever the selected object changes
         case CommandType::GetComponent:       // the inspector, for the components it shows
@@ -5156,6 +5171,11 @@ namespace N2Engine::Editor
         case CommandType::PortData:
         case CommandType::PortClose:
             HandlePort(clientSocket, commandType, payload);
+            break;
+        case CommandType::RemotePlayStart:
+        case CommandType::RemotePlayStop:
+        case CommandType::GetRemotePlay:
+            HandleRemotePlay(clientSocket, commandType, payload);
             break;
         case CommandType::SetImportSettings:
             HandleSetImportSettings(clientSocket, payload);
@@ -6547,6 +6567,10 @@ namespace N2Engine::Editor
         case CommandType::PortOpen:
         case CommandType::PortData:
         case CommandType::PortClose:
+        // 1.44.0's: a play host starts no other play
+        case CommandType::RemotePlayStart:
+        case CommandType::RemotePlayStop:
+        case CommandType::GetRemotePlay:
             return true;
         default:
             return false;
@@ -13309,12 +13333,12 @@ namespace N2Engine::Editor
         SendResponse(clientSocket, response.Release());
     }
 
-    nlohmann::json EditorServer::BuildGateInfo(HostBuildGate &gate) const
+    nlohmann::json EditorServer::BuildGateInfo(HostBuildGate &gate, const bool needsTooling) const
     {
         gate = DecideHostBuildGate({.allowBuilds = _buildAllowed,
                                     .readOnly = _readOnly,
                                     .hasProject = _project.has_value(),
-                                    .toolingFound = _buildTooling.Available()});
+                                    .toolingFound = !needsTooling || _buildTooling.Available()});
         nlohmann::json info{{"allowed", _buildAllowed},
                             {"gate", std::string(HostBuildGateName(gate))},
                             {"reason", std::string(HostBuildGateReason(gate))},
@@ -13392,19 +13416,125 @@ namespace N2Engine::Editor
         case CommandType::PortOpen:
         case CommandType::PortData:
         case CommandType::PortClose:
+        case CommandType::RemotePlayStart:
+        case CommandType::RemotePlayStop:
+        case CommandType::GetRemotePlay:
             return true;
         default:
             return false;
         }
     }
 
+    void EditorServer::HandleRemotePlay(const int clientSocket, const uint8_t commandType,
+                                        const std::vector<uint8_t> &payload)
+    {
+        const auto command = static_cast<CommandType>(commandType);
+        BufferReader reader(payload);
+        RemotePlayStartCmd start{};
+        if (command == CommandType::RemotePlayStart)
+        {
+            start = RemotePlayStartCmd::Deserialize(reader);
+        }
+        if (!_project)
+        {
+            SendNoProject(clientSocket);
+            return;
+        }
+
+        HostBuildGate gate = HostBuildGate::Open;
+        // The gate of the builds, without their tools: playing needs no n2build
+        nlohmann::json info = BuildGateInfo(gate, false);
+        std::string error;
+        if (gate != HostBuildGate::Open)
+        {
+            error = info.at("reason").get<std::string>();
+        }
+        else if (_remotePlayProgram.empty() || !IsPlayStreamAvailable())
+        {
+            error = "This host can't stream: it needs a Linux build with N2ENGINE_REMOTE_PLAY";
+        }
+        else
+        {
+            if (!_remotePlay)
+            {
+                _remotePlay = std::make_unique<HostRemotePlay>(HostRemotePlay::Config{.program = _remotePlayProgram,
+                                                                                      .projectRoot = _project->root,
+                                                                                      .allowPlugins = _buildAllowPlugins});
+            }
+            if (command == CommandType::RemotePlayStart)
+            {
+                RemotePlaySettings settings;
+                if (!start.codec.empty())
+                {
+                    settings.codec = start.codec;
+                }
+                settings.width = start.width != 0 ? start.width : settings.width;
+                settings.height = start.height != 0 ? start.height : settings.height;
+                settings.fps = start.fps != 0 ? start.fps : settings.fps;
+                settings.bitrateKbps = start.bitrateKbps != 0 ? start.bitrateKbps : settings.bitrateKbps;
+                error = CheckRemotePlaySettings(settings);
+                if (error.empty())
+                {
+                    if (const auto written = WritePlaySnapshot(start.scenePath); !written)
+                    {
+                        error = written.error();
+                    }
+                    else
+                    {
+                        // OnBeforePlay (E-X6), as WritePlaySnapshot's command runs it: it warns, never blocks
+                        if (_extensions != nullptr)
+                        {
+                            const std::string scene = start.scenePath.empty() ? OpenScenePath() : start.scenePath;
+                            (void)RunExtensionHook("OnBeforePlay", nlohmann::json{{"scene", SanitizeForLog(scene, 300)}});
+                        }
+                        error = _remotePlay->Start(settings, *written);
+                        if (error.empty())
+                        {
+                            const std::string user = CurrentIdentity().user;
+                            ServerLog::Info(std::format("Remote play started by {} ({} {}x{} at {} fps)",
+                                                        user.empty() ? "the client" : SanitizeForLog(user, 80),
+                                                        settings.codec, settings.width, settings.height, settings.fps));
+                        }
+                    }
+                }
+            }
+            else if (command == CommandType::RemotePlayStop)
+            {
+                _remotePlay->Stop();
+            }
+        }
+
+        // The play's state, then this command's own answer: its error wins over the state's
+        if (_remotePlay)
+        {
+            info.update(_remotePlay->State());
+        }
+        else
+        {
+            info["status"] = "idle";
+        }
+        info["ok"] = error.empty();
+        if (!error.empty())
+        {
+            info["error"] = error;
+        }
+        BufferWriter response;
+        WriteRemotePlay(response, info);
+        SendResponse(clientSocket, response.Release());
+    }
+
     void EditorServer::HandlePort(const int clientSocket, const uint8_t commandType, const std::vector<uint8_t> &payload)
     {
         const auto command = static_cast<CommandType>(commandType);
         BufferReader reader(payload);
+        PortOpenCmd open{};
         PortDataCmd data{};
         PortCloseCmd close{};
-        if (command == CommandType::PortData)
+        if (command == CommandType::PortOpen)
+        {
+            open = PortOpenCmd::Deserialize(reader);
+        }
+        else if (command == CommandType::PortData)
         {
             data = PortDataCmd::Deserialize(reader);
         }
@@ -13419,7 +13549,9 @@ namespace N2Engine::Editor
         }
 
         HostBuildGate gate = HostBuildGate::Open;
-        nlohmann::json info = BuildGateInfo(gate);
+        const uint16_t streamed = _remotePlay ? _remotePlay->StreamPort() : uint16_t{0};
+        // A remote play's stream needs no build tools
+        nlohmann::json info = BuildGateInfo(gate, streamed == 0 && open.target != "play");
         std::vector<uint8_t> bytes;
         if (gate == HostBuildGate::Open)
         {
@@ -13428,17 +13560,29 @@ namespace N2Engine::Editor
             {
                 _ports = std::make_unique<HostPortForwarder>();
             }
-            // A stream reaches only the port the running build serves on: when it stops serving, or serves elsewhere, the
-            // streams go with it
+            // A stream reaches only the port the running build serves on, or the remote play's: when one stops, or moves,
+            // its streams go with it
             const uint16_t served = _build->ServedPort();
-            _ports->Follow(served);
+            _ports->Follow(served, streamed);
             switch (command)
             {
             case CommandType::PortOpen:
             {
                 uint32_t stream = 0;
-                const std::string error =
-                    served == 0 ? std::string("No game is being served: Build and Run the web target first") : _ports->Open(served, stream);
+                std::string error;
+                if (open.target == "play")
+                {
+                    error = streamed == 0 ? std::string("No remote play is running") : _ports->Open(streamed, stream);
+                }
+                else if (open.target.empty() || open.target == "build")
+                {
+                    error = served == 0 ? std::string("No game is being served: Build and Run the web target first")
+                                        : _ports->Open(served, stream);
+                }
+                else
+                {
+                    error = "Unknown target: expected build or play";
+                }
                 info["ok"] = error.empty();
                 if (!error.empty())
                 {

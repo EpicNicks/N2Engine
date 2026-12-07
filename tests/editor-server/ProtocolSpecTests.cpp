@@ -122,6 +122,9 @@ namespace
             {"PortOpen", CommandType::PortOpen},
             {"PortData", CommandType::PortData},
             {"PortClose", CommandType::PortClose},
+            {"RemotePlayStart", CommandType::RemotePlayStart},
+            {"RemotePlayStop", CommandType::RemotePlayStop},
+            {"GetRemotePlay", CommandType::GetRemotePlay},
             {"SetImportSettings", CommandType::SetImportSettings},
             {"ReadTextAsset", CommandType::ReadTextAsset},
             {"WriteTextAsset", CommandType::WriteTextAsset},
@@ -207,6 +210,7 @@ namespace
             {"Plugins", ResponseType::Plugins},
             {"BuildArtifact", ResponseType::BuildArtifact},
             {"Port", ResponseType::Port},
+            {"RemotePlay", ResponseType::RemotePlay},
             {"Build", ResponseType::Build},
             {"PrefabOverrides", ResponseType::PrefabOverrides},
             {"TextData", ResponseType::TextData},
@@ -294,7 +298,9 @@ namespace
             {"GetBuildState", [](BufferReader &r) { (void)GetBuildStateCmd::Deserialize(r); }},
             {"BuildArtifact", [](BufferReader &r) { (void)BuildArtifactCmd::Deserialize(r); }},
             {"BuildDelete", [](BufferReader &r) { (void)BuildDeleteCmd::Deserialize(r); }},
+            {"PortOpen", [](BufferReader &r) { (void)PortOpenCmd::Deserialize(r); }},
             {"PortData", [](BufferReader &r) { (void)PortDataCmd::Deserialize(r); }},
+            {"RemotePlayStart", [](BufferReader &r) { (void)RemotePlayStartCmd::Deserialize(r); }},
             {"PortClose", [](BufferReader &r) { (void)PortCloseCmd::Deserialize(r); }},
             {"SetBuildTargets", [](BufferReader &r) { (void)SetBuildTargetsCmd::Deserialize(r); }},
             {"SetBuildSettings", [](BufferReader &r) { (void)SetBuildSettingsCmd::Deserialize(r); }},
@@ -602,8 +608,9 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_43_0AndHasThePortCommands)
     EXPECT_EQ(commands.at("PortData").at("id").get<std::string>(), "0x45");
     EXPECT_EQ(commands.at("PortClose").at("id").get<std::string>(), "0x46");
     EXPECT_EQ(spec.at("responses").at("Port").get<std::string>(), "0x2D");
-    // A client never names a port: PortOpen reaches the one the served build reported, and nothing else
-    EXPECT_TRUE(commands.at("PortOpen").at("request").empty());
+    // A client never names a port: PortOpen takes only which of the host's own servers (since 1.44.0)
+    EXPECT_EQ(commands.at("PortOpen").at("request").size(), 1u);
+    EXPECT_EQ(commands.at("PortOpen").at("request").at("target").get<std::string>(), "string");
     const spec_json &data = commands.at("PortData").at("request");
     EXPECT_EQ(data.size(), 3u);
     EXPECT_EQ(data.at("stream").get<std::string>(), "uint32");
@@ -938,6 +945,8 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         {"BuildFiles", true}, {"BuildDelete", true},
         // 1.43.0: streams to a served game; a play host serves none
         {"PortOpen", true}, {"PortData", true}, {"PortClose", true},
+        // 1.44.0: a play host starts no other play
+        {"RemotePlayStart", true}, {"RemotePlayStop", true}, {"GetRemotePlay", true},
         // A play host runs no editor extension: the lists answer (nothing is loaded there), the reload and the invocation
         // are refused
         {"ListEditorExtensions", false}, {"GetEditorUi", false}, {"ReloadEditorExtensions", true},
