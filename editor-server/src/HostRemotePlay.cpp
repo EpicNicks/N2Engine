@@ -19,7 +19,7 @@ namespace N2Engine::Editor
         constexpr const char *EditorTokenVariable = "N2_PLAY_EDITOR_TOKEN";
 
         /// 32 random bytes in hex, or empty when the generator fails
-        std::string NewToken()
+        std::string NewPlayToken()
         {
             std::array<std::uint8_t, 32> bytes{};
             if (!Security::InitializeCrypto() || !Security::RandomBytes(bytes))
@@ -103,8 +103,8 @@ namespace N2Engine::Editor
         {
             _thread.join();
         }
-        std::string streamToken = NewToken();
-        std::string editorToken = NewToken();
+        std::string streamToken = NewPlayToken();
+        std::string editorToken = NewPlayToken();
         if (streamToken.empty() || editorToken.empty())
         {
             return "Couldn't make a token for the play";
