@@ -84,8 +84,9 @@ namespace N2Engine::Editor
         void Close(uint32_t stream);
         /// Ends every stream (the session ended)
         void CloseAll();
-        /// Ends every stream that does not reach `port`; 0 ends them all (the game stopped being served, or moved)
-        void Follow(uint16_t port);
+        /// Ends every stream that reaches neither `port` nor `other` (0: no such server); two zeros end them all (the game
+        /// stopped being served, or moved)
+        void Follow(uint16_t port, uint16_t other = 0);
         /// The streams with bytes or an end for the client, oldest first (moves what it can first)
         [[nodiscard]] std::vector<uint32_t> Ready();
         [[nodiscard]] std::size_t Count() const;
