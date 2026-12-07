@@ -124,10 +124,17 @@
 <p>For a game that turns the camera with the mouse, press <strong>Capture mouse</strong> over the view: the cursor is hidden and locked. <strong>Esc</strong> releases the mouse, and that Esc is not sent to the game. Capture also ends when the game stops or crashes, and when the view loses focus.</p>
 <h3 id="read-only-play">What is read-only while playing</h3>
 <p>The Inspector is read-only, the hierarchy shows but does not change, the script editor is read-only, and undo and redo are disabled. They come back when the game ends.</p>
-<div class="callout warning">
-<p class="callout-title">No Play on a remote host</p>
-<p>Play launches a second host <em>on the editor's machine</em> from the project's folder, which a remote host's project is not. On a <a href="remote-hosts.html">remote host</a> the Play button is disabled with that explanation. A web game built on a remote host can be played in your browser through Build and Run (<a href="remote-builds.html#play-web">Remote builds</a>); a Play pane that streams native games from the host is planned.</p>
-</div>
+<h2 id="remote-play">Playing on a remote host</h2>
+<p>Local Play launches a second host <em>on the editor's machine</em> from the project's folder, which a remote host's project is not. A <a href="remote-hosts.html">remote host</a> that offers <strong>Remote Play</strong> plays the open scene itself, unsaved changes included, and streams the picture and sound to a <strong>Remote Play</strong> tab beside the viewport.</p>
+<ul>
+<li><strong>What the host needs</strong>: Linux, built with remote play (the <a href="../editor.html#play-remote">editor host reference</a>), started with <code>--allow-builds</code>, and an admin's token (the build owner's alone with <code>--build-owner</code>).</li>
+<li><strong>Choices</strong>: the codec (VP9 by default, H.264 or AV1), the size (960x540, or 1280x720) and the bit rate. The tab says what the codec and size cost the host.</li>
+<li><strong>The way there</strong> is the one chosen under <strong>Reach the game</strong> in Build Settings: a second ssh forward, or through the editor's connection.</li>
+<li>Keys and the mouse over the picture go to the game, and <strong>Capture mouse</strong> works as above. <strong>Ctrl+Esc</strong> leaves the picture.</li>
+<li><strong>Stop</strong>, a disconnect or quitting ends the game. There is no Pause, Step or Play Fullscreen, the game's log does not join the console, and the scene stays editable.</li>
+<li>A host with no Vulkan draws with the software renderer, which suits only simple scenes; the tab says so.</li>
+</ul>
+<p>On a host that does not offer it, the Play button is disabled. A web game built on a remote host can also be played in your browser through Build and Run (<a href="remote-builds.html#play-web">Remote builds</a>).</p>
 
 <h2 id="debugging">Finding out what is happening</h2>
 <ul>
@@ -140,7 +147,7 @@
 <p>The <strong>Profiler</strong> (a tab beside the console; it needs a host with the <code>engineStats</code> capability, <span class="badge">1.28.0</span>) asks the host for frame timings, only while the panel is shown. It shows the host line (edit or play host, state, renderer, time scale, frames per second) and a stacked bar for each of the newest 240 frames, split into fixed steps, physics, update, audio, render and the rest, with 60 and 30 fps guide lines. An <em>edit</em> host runs no game frames, so its list is empty: press Play. A host without the capability is never asked, and the panel says so.</p>
 <div class="callout open-question">
 <p class="callout-title">Not verified</p>
-<p>Play mode, fullscreen, mouse capture and the Profiler have been tested with stand-in hosts, not in a real Electron window against a live host.</p>
+<p>Play mode, Remote Play, fullscreen, mouse capture and the Profiler have been tested with stand-in hosts, not in a real Electron window against a live host.</p>
 </div>
 
 <div class="page-footer">
@@ -170,6 +177,7 @@
 <li class="outline-sub"><a href="#read-only-play">What is read-only while playing</a></li>
 </ol>
 </li>
+<li><a href="#remote-play">Playing on a remote host</a></li>
 <li><a href="#debugging">Finding out what is happening</a>
 <ol>
 <li class="outline-sub"><a href="#profiler">The Profiler</a></li>
