@@ -1258,3 +1258,47 @@ TEST(HostOptionsTest, TheUsageNamesEditorExtensions)
     EXPECT_NE(usage.find("--play"), std::string_view::npos);
     EXPECT_NE(usage.find("--tokens-file"), std::string_view::npos);
 }
+
+TEST(HostOptionsTest, RemotePlayStreamOptions)
+{
+    const auto defaults = ParseHostArguments({"--play", "res://scenes/Main.scene", "--stream-token-env", "N2_STREAM"});
+    ASSERT_TRUE(defaults.has_value()) << defaults.error();
+    EXPECT_EQ(defaults->streamTokenEnv, "N2_STREAM");
+    EXPECT_EQ(defaults->streamPort, 0);
+    EXPECT_EQ(defaults->streamCodec, "vp9");
+    EXPECT_EQ(defaults->streamWidth, 960);
+    EXPECT_EQ(defaults->streamHeight, 540);
+    EXPECT_EQ(defaults->streamFps, 30);
+    EXPECT_EQ(defaults->streamBitrateKbps, 3000);
+
+    const auto given = ParseHostArguments({"--play", "x.scene", "--stream-token-env", "T", "--stream-port", "4000",
+                                           "--stream-codec", "av1", "--stream-size", "1280x720", "--stream-fps", "60",
+                                           "--stream-bitrate", "8000"});
+    ASSERT_TRUE(given.has_value()) << given.error();
+    EXPECT_EQ(given->streamPort, 4000);
+    EXPECT_EQ(given->streamCodec, "av1");
+    EXPECT_EQ(given->streamWidth, 1280);
+    EXPECT_EQ(given->streamHeight, 720);
+    EXPECT_EQ(given->streamFps, 60);
+    EXPECT_EQ(given->streamBitrateKbps, 8000);
+}
+
+TEST(HostOptionsTest, RemotePlayStreamOptionsThatAreRefused)
+{
+    EXPECT_FALSE(ParseHostArguments({"--stream-token-env", "T"}).has_value()) << "no --play";
+    EXPECT_FALSE(ParseHostArguments({"--play", "x.scene", "--stream-codec", "vp9"}).has_value()) << "no token";
+    for (const auto &[option, value] : std::vector<std::pair<std::string, std::string>>{
+             {"--stream-codec", "vp8"}, {"--stream-size", "960"}, {"--stream-size", "961x540"},
+             {"--stream-size", "960x8"}, {"--stream-size", "x540"}, {"--stream-size", "8192x540"},
+             {"--stream-fps", "0"}, {"--stream-fps", "61"}, {"--stream-bitrate", "99"}, {"--stream-port", "70000"}})
+    {
+        EXPECT_FALSE(ParseHostArguments({"--play", "x.scene", "--stream-token-env", "T", option, value}).has_value())
+            << option << ' ' << value;
+    }
+}
+
+TEST(HostOptionsTest, TheReadyLineNamesTheStreamsPort)
+{
+    EXPECT_EQ(FormatReadyLine(54321, {}, 4000), "N2EditorHost ready port=54321 stream=4000");
+    EXPECT_EQ(FormatReadyLine(54321, {}, 0), "N2EditorHost ready port=54321");
+}
