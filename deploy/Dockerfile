@@ -23,6 +23,7 @@ RUN apt-get update \
  && apt-get update \
  && apt-get install -y --no-install-recommends clang-20 libstdc++-14-dev cmake ninja-build python3 \
         libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers glslang-tools libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev \
+        make nasm \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
@@ -34,6 +35,10 @@ COPY . .
 # instruction) the strict profile changes no instruction of the engine; Jolt adds its library to the host (the measured
 # cost is in docs/editor.html#linux-host). --build-arg N2ENGINE_DETERMINISTIC=OFF builds the image without either.
 ARG N2ENGINE_DETERMINISTIC=ON
+# Remote Play (--stream-token-env): the video and Opus encoders, fetched at their pinned versions and built with nasm
+# (cmake/remote-play; THIRD_PARTY_NOTICES.md has their licences, OpenH264's patent note included).
+# --build-arg N2ENGINE_REMOTE_PLAY=OFF leaves them out.
+ARG N2ENGINE_REMOTE_PLAY=ON
 # uname -m is x86_64 or aarch64, the directory name GCC's libstdc++ 14 lives under on each
 ENV CC=clang-20 CXX=clang++-20
 RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -41,6 +46,7 @@ RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DN2ENGINE_BUILD_TESTS=OFF -DN2ENGINE_USE_PHYSX=ON \
         -DN2ENGINE_USE_JOLT=${N2ENGINE_DETERMINISTIC} -DN2ENGINE_STRICT_FP=${N2ENGINE_DETERMINISTIC} \
         -DN2ENGINE_EDITOR_TLS=ON -DN2ENGINE_TEXT_FREETYPE=ON -DN2ENGINE_MODEL_UFBX=ON \
+        -DN2ENGINE_REMOTE_PLAY=${N2ENGINE_REMOTE_PLAY} \
  && cmake --build build --parallel --target N2EditorHost \
  && mkdir /openal-libs && cp -a build/lib/libopenal.so* /openal-libs/
 
@@ -48,9 +54,11 @@ FROM ubuntu:24.04 AS runtime
 
 # Shared libraries the host links (the X11, GL and ALSA ones come with the renderer and audio; with --renderer
 # software nothing opens a window or a sound device). The ldd check below fails the build if one is missing.
+# mesa-vulkan-drivers is lavapipe, so --renderer vulkan draws without a GPU: what a streamed 3D game needs.
+# libatomic1 is for the remote play codecs.
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libstdc++6 libgl1 libvulkan1 libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 \
+ && apt-get install -y --no-install-recommends libstdc++6 libatomic1 libgl1 libvulkan1 mesa-vulkan-drivers libx11-6 libxrandr2 libxinerama1 libxcursor1 libxi6 libasound2t64 \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /src/build/bin/N2EditorHost /usr/local/bin/N2EditorHost

@@ -145,6 +145,23 @@ namespace N2Engine::Editor
         /// RenderFrame for it. A launcher passes the edit host's --project and --renderer. Empty: an ordinary host.
         std::string playScene;
 
+        /// --stream-token-env <variable>, with --play: Remote Play (PlayStream.hpp): the host also draws the game at a
+        /// paced rate and serves it, encoded, on a loopback port of its own to the one viewer that sends the token this
+        /// environment variable holds (read and removed as --token-env's is). Needs a host built with
+        /// N2ENGINE_REMOTE_PLAY (RunHost refuses it otherwise). Empty: no stream.
+        std::string streamTokenEnv;
+        /// --stream-port: the stream's port on 127.0.0.1; 0, the default, takes any free one (the ready line says which)
+        int streamPort = 0;
+        /// --stream-codec: "vp9" (the default), "h264" or "av1"
+        std::string streamCodec = "vp9";
+        /// --stream-size <width>x<height>: even numbers from 16 to 4096
+        int streamWidth = 960;
+        int streamHeight = 540;
+        /// --stream-fps: 1 to 60
+        int streamFps = 30;
+        /// --stream-bitrate: the video's target in kbit/s, 100 to 50000
+        int streamBitrateKbps = 3000;
+
         /// --create: make this folder a project (IO::CreateProject), print the created line, and exit; the engine
         /// isn't started. Empty: open --project (or none) as usual.
         std::string createPath;
@@ -239,5 +256,6 @@ namespace N2Engine::Editor
     /// later fields may be appended, so a parser must ignore keys it doesn't know. With a TLS fingerprint (the host
     /// was started with --tls) the line is "N2EditorHost ready port=<port> tls=1 fingerprint=<64 lowercase hex digits,
     /// no colons>": the SHA-256 of the certificate, which the client pins. Without one, the line is as before.
-    [[nodiscard]] std::string FormatReadyLine(int port, std::string_view tlsFingerprint = {});
+    /// A host with a Remote Play stream appends " stream=<port>", the stream's port on 127.0.0.1.
+    [[nodiscard]] std::string FormatReadyLine(int port, std::string_view tlsFingerprint = {}, int streamPort = 0);
 }
