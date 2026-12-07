@@ -36,6 +36,7 @@
 #include "editor-server/FrameTracker.hpp"
 #include "editor-server/HostBuild.hpp"
 #include "editor-server/HostPortForward.hpp"
+#include "editor-server/HostRemotePlay.hpp"
 #include "editor-server/HostPlugins.hpp"
 #include "editor-server/LogCoalescer.hpp"
 #include "editor-server/PreAuthSlots.hpp"
@@ -512,13 +513,23 @@ namespace N2Engine::Editor
         void SetBuildOwner(std::string owner) { _buildOwner = std::move(owner); }
 
         /// The build commands (BuildList, BuildDoctor, BuildStart, BuildCancel, GetBuildState and, since 1.40.0, BuildArtifact),
-        /// with the commands that reach a served game (since 1.43.0: PortOpen, PortData, PortClose)
+        /// with the commands that reach a served game (since 1.43.0: PortOpen, PortData, PortClose) and the remote play's
+        /// (since 1.44.0: RemotePlayStart, RemotePlayStop, GetRemotePlay)
         [[nodiscard]] static bool IsBuildCommand(uint8_t commandType);
 
         /// Whether `user` may run the build commands of a host whose owner is `owner` (empty: everyone the role allows)
         [[nodiscard]] static bool BuildOwnerAllows(std::string_view owner, std::string_view user)
         {
             return owner.empty() || owner == user;
+        }
+
+        /// Remote Play (since 1.44.0): the executable a play child is started from, this host's own. Empty (the default),
+        /// or a build without N2ENGINE_REMOTE_PLAY: RemotePlayStart says the host can't. The gate is the build commands'
+        /// (SetBuild), without their tools
+        void SetRemotePlayProgram(std::filesystem::path program)
+        {
+            _remotePlay.reset();
+            _remotePlayProgram = std::move(program);
         }
 
         void SetBuild(bool allowed, BuildTooling tooling, bool allowPlugins)
@@ -1288,7 +1299,9 @@ namespace N2Engine::Editor
         /// PortOpen, PortData and PortClose (1.43.0): streams to the game the running build serves, over this connection
         void HandlePort(int clientSocket, uint8_t commandType, const std::vector<uint8_t> &payload);
         /// What every build answer starts with: allowed, gate, reason, detail and owner (ok is false); `gate` is set
-        [[nodiscard]] nlohmann::json BuildGateInfo(HostBuildGate &gate) const;
+        [[nodiscard]] nlohmann::json BuildGateInfo(HostBuildGate &gate, bool needsTooling = true) const;
+        /// RemotePlayStart, RemotePlayStop and GetRemotePlay
+        void HandleRemotePlay(int clientSocket, uint8_t commandType, const std::vector<uint8_t> &payload);
         /// Makes the runner the first time it is needed (the gate is open and a project is set)
         void EnsureBuildRunner();
 
@@ -1637,6 +1650,8 @@ namespace N2Engine::Editor
         /// The streams to a served game (1.43.0), made by the first port command with an open gate; they reach only the port
         /// the running build serves on, and end with it, with the session and with the server
         std::unique_ptr<HostPortForwarder> _ports;
+        std::filesystem::path _remotePlayProgram;
+        std::unique_ptr<HostRemotePlay> _remotePlay;
 
         /// The Lua editor extensions (--editor-extensions): null on a host without the flag
         std::unique_ptr<ExtensionHost> _extensions;

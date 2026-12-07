@@ -517,6 +517,43 @@ namespace N2Engine::Editor::Protocol
         }
     };
 
+    /// PortOpen's one field (since 1.44.0; a client of an older minor version sends none): which server on the host's
+    /// loopback the stream reaches, empty or "build" the served build, "play" the remote play's stream
+    struct PortOpenCmd
+    {
+        std::string target;
+
+        static PortOpenCmd Deserialize(BufferReader &r)
+        {
+            PortOpenCmd cmd;
+            cmd.target = ReadTrailing(r, &BufferReader::ReadString, std::string{});
+            return cmd;
+        }
+    };
+
+    /// RemotePlayStart (since 1.44.0). An empty codec and a 0 number are the defaults
+    struct RemotePlayStartCmd
+    {
+        std::string scenePath;
+        std::string codec;
+        uint32_t width;
+        uint32_t height;
+        uint32_t fps;
+        uint32_t bitrateKbps;
+
+        static RemotePlayStartCmd Deserialize(BufferReader &r)
+        {
+            RemotePlayStartCmd cmd;
+            cmd.scenePath = r.ReadString();
+            cmd.codec = r.ReadString();
+            cmd.width = r.ReadU32();
+            cmd.height = r.ReadU32();
+            cmd.fps = r.ReadU32();
+            cmd.bitrateKbps = r.ReadU32();
+            return cmd;
+        }
+    };
+
     /// GetBuildState (since 1.38.0)
     struct GetBuildStateCmd
     {
@@ -1487,6 +1524,17 @@ namespace N2Engine::Editor::Protocol
 
     /// The response of PortOpen, PortData and PortClose (since 1.43.0): a PortInfo object (a length-prefixed string), then
     /// the game's bytes to the end of the payload
+    /// RemotePlayStart, RemotePlayStop and GetRemotePlay (since 1.44.0): a RemotePlayInfo object
+    inline void WriteRemotePlay(BufferWriter &w, const nlohmann::json &info)
+    {
+        BufferWriter head;
+        WriteJson(head, info);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::RemotePlay));
+        w.WriteU32(static_cast<uint32_t>(head.Size()));
+        w.WriteBytes(head.Data());
+    }
+
     inline void WritePort(BufferWriter &w, const nlohmann::json &info, std::span<const uint8_t> data)
     {
         BufferWriter head;

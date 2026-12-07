@@ -160,6 +160,17 @@ namespace N2Engine::Editor
         uint32_t _next = 1;
     };
 
+    /// What ProcessTree::Start takes besides the program and its arguments
+    struct ProcessTreeOptions
+    {
+        /// Variables the child has besides this process's own (replacing one of the same name). POSIX only: a Windows
+        /// Start with any is refused
+        std::vector<std::pair<std::string, std::string>> environment;
+        /// The child's stdin is a pipe that stays open until the tree is destroyed or this process dies (so
+        /// --exit-on-stdin-eof ends it then) instead of reading nothing. On Windows the Job already ends it
+        bool keepInputOpen = false;
+    };
+
     /// One child process and everything it starts, which end together: a Windows Job object with kill-on-close (the child
     /// gets only the handles it needs), a POSIX process group of its own (SIGTERM, then SIGKILL when it has not gone). Its
     /// stdout and stderr arrive together, and it reads nothing. Internal to HostBuildRunner; public so the tests can run it.
@@ -173,7 +184,8 @@ namespace N2Engine::Editor
         /// Starts program with arguments (no shell); null with `error` saying why when it could not be
         [[nodiscard]] static std::unique_ptr<ProcessTree> Start(const std::filesystem::path &program,
                                                                 const std::vector<std::string> &arguments,
-                                                                std::string &error);
+                                                                std::string &error,
+                                                                const ProcessTreeOptions &options = {});
 
         /// Appends what the child wrote, waiting up to `wait` for some. False once the child is gone and everything it wrote
         /// has been read. Call from one thread.

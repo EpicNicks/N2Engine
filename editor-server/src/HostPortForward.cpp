@@ -340,12 +340,13 @@ namespace N2Engine::Editor
         _streams.clear();
     }
 
-    void HostPortForwarder::Follow(const uint16_t port)
+    void HostPortForwarder::Follow(const uint16_t port, const uint16_t other)
     {
         const std::lock_guard lock(_mutex);
         for (auto it = _streams.begin(); it != _streams.end();)
         {
-            if (port == 0 || it->second.port != port)
+            // A stream's port is never 0
+            if (it->second.port != port && it->second.port != other)
             {
                 CloseSocket(it->second.socket);
                 it = _streams.erase(it);

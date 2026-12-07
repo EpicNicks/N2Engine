@@ -322,6 +322,13 @@ namespace ProtocolVectors
                 return json{{"buildId", cmd.buildId}, {"offset", cmd.offset}, {"maxBytes", cmd.maxBytes}};
             }},
             {"BuildDelete", [](BufferReader &r) { return json{{"ids", BuildDeleteCmd::Deserialize(r).ids}}; }},
+            {"PortOpen", [](BufferReader &r) { return json{{"target", PortOpenCmd::Deserialize(r).target}}; }},
+            {"RemotePlayStart", [](BufferReader &r)
+            {
+                const auto cmd = RemotePlayStartCmd::Deserialize(r);
+                return json{{"scenePath", cmd.scenePath}, {"codec", cmd.codec}, {"width", cmd.width},
+                            {"height", cmd.height}, {"fps", cmd.fps}, {"bitrateKbps", cmd.bitrateKbps}};
+            }},
             {"PortData", [](BufferReader &r)
             {
                 const auto cmd = PortDataCmd::Deserialize(r);
@@ -454,6 +461,7 @@ namespace ProtocolVectors
                 const std::vector<uint8_t> data = FromHex(StringField(f, "data"));
                 WritePort(w, f.at("info"), data);
             }},
+            {"RemotePlay", [](BufferWriter &w, const json &f) { WriteRemotePlay(w, f.at("info")); }},
             {"PrefabOverrides", [](BufferWriter &w, const json &f) { WritePrefabOverrides(w, f.at("info")); }},
             {"TextData", [](BufferWriter &w, const json &f) { WriteTextData(w, StringField(f, "text")); }},
             {"AssetCreated", [](BufferWriter &w, const json &f)

@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.43.0";
+inline constexpr const char *ProtocolVersion = "1.44.0";
 
 enum class CommandType : uint8_t
 {
@@ -124,6 +124,9 @@ enum class CommandType : uint8_t
     PortOpen = 0x44,
     PortData = 0x45,
     PortClose = 0x46,
+    RemotePlayStart = 0x47,
+    RemotePlayStop = 0x48,
+    GetRemotePlay = 0x49,
     GetBuildState = 0x5A,
 };
 
@@ -183,6 +186,7 @@ enum class ResponseType : uint8_t
     Build = 0x2B,
     BuildArtifact = 0x2C,
     Port = 0x2D,
+    RemotePlay = 0x2E,
 };
 
 // Custom types
@@ -651,6 +655,11 @@ struct BuildDeleteCmd
     std::string ids; // JSON: string[]
 };
 
+struct PortOpenCmd
+{
+    std::string target; // optional trailing: the default (false, 0, empty or a zero vector) when the payload ends before it
+};
+
 struct PortDataCmd
 {
     uint32_t stream;
@@ -661,6 +670,16 @@ struct PortDataCmd
 struct PortCloseCmd
 {
     uint32_t stream;
+};
+
+struct RemotePlayStartCmd
+{
+    std::string scenePath;
+    std::string codec;
+    uint32_t width;
+    uint32_t height;
+    uint32_t fps;
+    uint32_t bitrateKbps;
 };
 
 struct GetBuildStateCmd
@@ -986,6 +1005,11 @@ struct PortData
 {
     std::string info; // JSON: PortInfo
     std::vector<uint8_t> data;
+};
+
+struct RemotePlayData
+{
+    std::string info; // JSON: RemotePlayInfo
 };
 
 struct ErrorCodedData

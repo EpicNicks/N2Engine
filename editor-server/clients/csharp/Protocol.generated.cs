@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.43.0";
+        public const string ProtocolVersion = "1.44.0";
     }
 
     public enum CommandType : byte
@@ -123,6 +123,9 @@ namespace N2Engine.Editor.Protocol
         PortOpen = 0x44,
         PortData = 0x45,
         PortClose = 0x46,
+        RemotePlayStart = 0x47,
+        RemotePlayStop = 0x48,
+        GetRemotePlay = 0x49,
         GetBuildState = 0x5A,
     }
 
@@ -182,6 +185,7 @@ namespace N2Engine.Editor.Protocol
         Build = 0x2B,
         BuildArtifact = 0x2C,
         Port = 0x2D,
+        RemotePlay = 0x2E,
     }
 
     public struct Vec3
@@ -1302,6 +1306,46 @@ namespace N2Engine.Editor.Protocol
         public double? Offset { get; set; }
     }
 
+    public class RemotePlayInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("allowed")]
+        public bool Allowed { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("gate")]
+        public string Gate { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("reason")]
+        public string Reason { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("detail")]
+        public string? Detail { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("owner")]
+        public string? Owner { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ok")]
+        public bool Ok { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("error")]
+        public string? Error { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("status")]
+        public string Status { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public double? Id { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("codec")]
+        public string? Codec { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("width")]
+        public double? Width { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("height")]
+        public double? Height { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("fps")]
+        public double? Fps { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("bitrateKbps")]
+        public double? BitrateKbps { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("renderer")]
+        public string? Renderer { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("port")]
+        public double? Port { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("token")]
+        public string? Token { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("note")]
+        public string? Note { get; set; }
+    }
+
     public class PortInfo
     {
         [System.Text.Json.Serialization.JsonPropertyName("allowed")]
@@ -1845,6 +1889,12 @@ namespace N2Engine.Editor.Protocol
         public string Ids;
     }
 
+    public struct PortOpenRequest
+    {
+        /// <summary>Optional trailing: the default (false, 0, empty or a zero vector) when the payload ends before it</summary>
+        public string Target;
+    }
+
     public struct PortDataRequest
     {
         public uint Stream;
@@ -1855,6 +1905,16 @@ namespace N2Engine.Editor.Protocol
     public struct PortCloseRequest
     {
         public uint Stream;
+    }
+
+    public struct RemotePlayStartRequest
+    {
+        public string ScenePath;
+        public string Codec;
+        public uint Width;
+        public uint Height;
+        public uint Fps;
+        public uint BitrateKbps;
     }
 
     public struct GetBuildStateRequest
@@ -2217,6 +2277,12 @@ namespace N2Engine.Editor.Protocol
         /// <summary>JSON text: PortInfo</summary>
         public string Info;
         public byte[] Data;
+    }
+
+    public struct RemotePlayResponse
+    {
+        /// <summary>JSON text: RemotePlayInfo</summary>
+        public string Info;
     }
 
     public struct ErrorCodedResponse

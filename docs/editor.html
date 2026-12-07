@@ -104,7 +104,7 @@
 <!--/gen:trail-->
 <h1>Editor projects</h1>
 <!--gen:meta-->
-<p class="page-meta">265 min read</p>
+<p class="page-meta">266 min read</p>
 <!--/gen:meta-->
 <p class="lead">A project is a folder with a <code>project.n2proj</code> file at its root. This page covers the file, creating a project (<code>N2EditorHost --create</code>), what the editor host does when it opens one (<code>--project</code>), scenes as <code>.scene</code> files the host opens and saves, unsaved-change tracking, the hierarchy and entity commands, the component and inspector commands <span class="badge">PR #93</span>, undo, redo and autosave <span class="badge">PR #95</span>, the editor camera and render on demand <span class="badge">PR #98</span>, picking and bounds <span class="badge">PR #100</span>, play mode <span class="badge">PR #102</span>, assets (listing, text files, import settings) and the file watcher <span class="badge">PR #103</span>, the project commands, and each project's own <code>user://</code> folder. The host process, the wire format and every other command are on <a href="logging-and-editor.html">Logging, health &amp; editor</a>. Part of the editor plan <a href="https://github.com/EpicNicks/N2Engine/issues/6">#6</a>, phase E3 (<a href="https://github.com/EpicNicks/N2Engine/issues/75">#75</a>) <span class="badge">PR #90</span>.</p>
 
@@ -769,7 +769,7 @@ The token is passed in the environment variable named by <code>--token-env</code
 <p>The edit host owns the files the asset system keeps in the project: the <code>.meta</code> files under <code>.import/</code> and <code>.n2/asset-state.json</code>. A play host reads them and <strong>writes none</strong>: <code>RunHost</code> puts the <code>ResourceLoader</code> in read-only mode (<code>SetReadOnly(true)</code>, before <code>Initialize</code>) for <code>--play</code>, so it indexes the assets in memory (UUIDs come from the project id and the path, so they match the edit host's) but writes no new, re-typed or sub-asset-index <code>.meta</code>, no <code>asset-state.json</code>, creates no <code>.import</code> folder, and <code>SetImportSettings</code> answers an error. <code>EnterPlayMode</code> also turns the <a href="#watcher">asset file watcher</a> off. What a play host still writes: the log, and the game's own <code>user://</code> folder (which the game owns, and which is created if missing), and nothing under the project. A model's sub-asset index that is stale on disk is rebuilt in memory each time the model loads in the play host rather than saved.</p>
 
 <h3 id="play-stream">Remote Play: the stream <span class="badge">frontend #105</span></h3>
-<p>A play host started with <code>--stream-token-env &lt;VAR&gt;</code> also sends its game to one viewer: it draws the game at a paced rate (30 frames a second unless <code>--stream-fps</code> says otherwise), encodes the picture (VP9, H.264 or AV1, <code>--stream-codec</code>) and the sound (Opus, 20&nbsp;ms packets) and serves both on a port of <code>127.0.0.1</code> of its own, named by <code>stream=</code> on the <a href="logging-and-editor.html#ready-line">ready line</a>. It is meant for an editor on another machine, which reaches the port through an SSH forward. Nothing starts such a host yet: the editor command and the editor's play pane are later steps of the same work. It needs a Linux host built with <code>-DN2ENGINE_REMOTE_PLAY=ON</code> (off by default; <code>deploy/Dockerfile</code> has it on); any other build refuses the flag and exits 1 before the engine starts.</p>
+<p>A play host started with <code>--stream-token-env &lt;VAR&gt;</code> also sends its game to one viewer: it draws the game at a paced rate (30 frames a second unless <code>--stream-fps</code> says otherwise), encodes the picture (VP9, H.264 or AV1, <code>--stream-codec</code>) and the sound (Opus, 20&nbsp;ms packets) and serves both on a port of <code>127.0.0.1</code> of its own, named by <code>stream=</code> on the <a href="logging-and-editor.html#ready-line">ready line</a>. It is meant for an editor on another machine, which reaches the port through an SSH forward. An editing host starts one with <a href="#play-remote"><code>RemotePlayStart</code></a> (protocol 1.44.0); the editor's play pane is a later step of the same work. It needs a Linux host built with <code>-DN2ENGINE_REMOTE_PLAY=ON</code> (off by default; <code>deploy/Dockerfile</code> has it on); any other build refuses the flag and exits 1 before the engine starts.</p>
 <p>The wire, both ways, is a <code>u32</code> length (little-endian, of what follows), a <code>u8</code> type and the body:</p>
 <table>
 <tr><th>From</th><th>Type</th><th>Body</th></tr>
@@ -787,6 +787,17 @@ The token is passed in the environment variable named by <code>--token-env</code
 <li><strong>The editor port is still served</strong> beside the stream. A <code>RenderFrame</code> or <code>GetAudio</code> sent there while a viewer watches changes the render size or takes the sound the viewer would have had.</li>
 </ul>
 <p class="src">Source: <code>editor-server/include/editor-server/PlayStream.hpp</code>, <code>editor-server/src/PlayStream.cpp</code>, <code>PlayStreamCodecs.cpp</code>, <code>Host.cpp</code> (<code>StartPlayStream</code>, <code>ServePlayStream</code>); tests: <code>tests/editor-server/PlayStreamTests.cpp</code> and <code>scripts/remote-play-stream-smoke.py</code> (a real host with each codec, in the GCC CI leg).</p>
+
+<h3 id="play-remote">Remote Play from the editing host <span class="badge">protocol 1.44.0</span></h3>
+<p><code>RemotePlayStart</code> makes the editing host write a play snapshot and start <strong>itself</strong> as the play child with a stream, so a game's own host plays its own components. <code>GetRemotePlay</code> follows it from <code>starting</code> to <code>running</code>, which has the stream's <code>port</code> and the <code>token</code> the viewer sends; <code>RemotePlayStop</code> ends it. The editor reaches the port through an SSH forward, or over its own connection with <code>PortOpen</code> and the target <code>play</code>.</p>
+<ul>
+<li><strong>The gate</strong> is the build commands': admin, <code>--allow-builds</code>, not <code>--read-only</code>, a project, and only the owner with <code>--build-owner</code>. It needs no build tools. Playing runs the project's scripts on the host.</li>
+<li><strong>The renderer</strong> is Vulkan. A child that doesn't reach its ready line with it is started again with the software renderer, and the state's <code>note</code> says so.</li>
+<li><strong>One play at a time.</strong> It ends on <code>RemotePlayStop</code>, when its viewer leaves, when the session that asked ends, and when the editing host dies (the child's stdin closes). A play nobody connects to runs until one of those.</li>
+<li><strong>The child's editor port</strong> is on loopback with a token of its own that no client is told.</li>
+<li><strong>Linux only</strong>, with <code>N2ENGINE_REMOTE_PLAY</code>: such a host lists the capability <code>remotePlay</code>.</li>
+</ul>
+<p class="src">Source: <code>editor-server/src/HostRemotePlay.cpp</code>, <code>EditorServer.cpp</code> (<code>HandleRemotePlay</code>); tests: <code>tests/editor-server/HostRemotePlayTests.cpp</code> and <code>scripts/remote-play-stream-smoke.py</code>.</p>
 
 <h3 id="play-limits">Limits and what isn't covered</h3>
 <ul>
@@ -1538,6 +1549,7 @@ volumes:
 <li class="outline-sub"><a href="#play-refused">What a play host refuses</a></li>
 <li class="outline-sub"><a href="#play-assets">The play host and the project's asset files</a></li>
 <li class="outline-sub"><a href="#play-stream">Remote Play: the stream</a></li>
+<li class="outline-sub"><a href="#play-remote">Remote Play from the editing host</a></li>
 <li class="outline-sub"><a href="#play-limits">Limits and what isn't covered</a></li>
 </ol>
 </li>

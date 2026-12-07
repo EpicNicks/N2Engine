@@ -6,6 +6,9 @@ Usage: remote-play-stream-smoke.py <path to N2EditorHost built with N2ENGINE_REM
 For each codec: a new project's Main scene is played with the software renderer; the viewer says Hello with the token,
 then checks the Config packet, a first video packet that is a keyframe, more frames with rising timestamps, a keyframe
 when it asks for one, Opus packets when the host has sound, input that is accepted, and that the token works once.
+
+Then through an editing host (protocol 1.44.0): RemotePlayStart makes it start itself as the play child, GetRemotePlay
+gives the port and token, PortOpen reaches the stream over the editor connection, and the play ends when its viewer leaves.
 """
 
 import json
@@ -19,6 +22,12 @@ import sys
 import tempfile
 import threading
 import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "smoke"))
+import n2_frames as frames  # noqa: E402
+
+PORT_OPEN, REMOTE_PLAY_START, GET_REMOTE_PLAY = 0x44, 0x47, 0x49
+PORT_RESPONSE, REMOTE_PLAY_RESPONSE = 0x2D, 0x2E
 
 CONFIG, VIDEO, AUDIO, HELLO, INPUT, KEYFRAME = 0x01, 0x02, 0x03, 0x10, 0x11, 0x12
 
@@ -137,6 +146,69 @@ def watch(port, token, codec):
         pass
 
 
+def remote_play(conn, command, payload=b""):
+    answer = conn.expect(command, payload, REMOTE_PLAY_RESPONSE, "remote play command 0x%02X" % command)
+    return json.loads(frames.Reader(answer).string())
+
+
+def through_the_editor(host, project):
+    with tempfile.TemporaryFile(mode="w+") as log:
+        process = subprocess.Popen(
+            [host, "--port", "0", "--project", project, "--renderer", "software", "--allow-builds",
+             "--exit-on-stdin-eof"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True)
+        try:
+            out = lines_of(process.stdout)
+            ready = None
+            while ready is None:
+                line = out.get(timeout=60)
+                check(line is not None, "the editing host ended before its ready line")
+                if line.startswith("N2EditorHost ready "):
+                    ready = dict(field.split("=", 1) for field in line.split()[2:])
+            conn = frames.connect(int(ready["port"]), timeout=30)
+            request = frames.wire_string("") + frames.wire_string("") + b"".join(
+                frames.u32(value) for value in (320, 180, 0, 0))
+            started = remote_play(conn, REMOTE_PLAY_START, request)
+            check(started["ok"] and started["status"] == "starting", "RemotePlayStart: %s" % started)
+
+            deadline = time.monotonic() + 90
+            state = started
+            while state["status"] == "starting":
+                check(time.monotonic() < deadline, "the play never started: %s" % state)
+                time.sleep(0.2)
+                state = remote_play(conn, GET_REMOTE_PLAY)
+            check(state["status"] == "running", "the play is not running: %s" % state)
+            print("remote play: %s renderer on port %d" % (state["renderer"], state["port"]))
+
+            opened = conn.expect(PORT_OPEN, frames.wire_string("play"), PORT_RESPONSE, "PortOpen play")
+            info = json.loads(frames.Reader(opened).string())
+            check(info["ok"], "PortOpen to the play: %s" % info)
+
+            with socket.create_connection(("127.0.0.1", state["port"]), timeout=20) as viewer:
+                send(viewer, HELLO, state["token"].encode())
+                kind, body = receive(viewer)
+                check(kind == CONFIG and json.loads(body)["width"] == 320, "the child's config")
+                while kind != VIDEO:
+                    kind, body = receive(viewer)
+                check(body[0] & 1, "the first frame is not a keyframe")
+
+            deadline = time.monotonic() + 30
+            while state["status"] == "running":
+                check(time.monotonic() < deadline, "the play outlived its viewer")
+                time.sleep(0.2)
+                state = remote_play(conn, GET_REMOTE_PLAY)
+            check(state["status"] == "ended" and "error" not in state, "after the viewer left: %s" % state)
+            conn.close()
+        finally:
+            process.stdin.close()
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            log.seek(0)
+            print(log.read())
+
+
 def main():
     host = os.path.abspath(sys.argv[1])
     with tempfile.TemporaryDirectory() as folder:
@@ -144,6 +216,7 @@ def main():
         subprocess.run([host, "--create", project, "--name", "Stream Smoke"], check=True)
         for codec in ("vp9", "h264", "av1"):
             smoke(host, project, codec)
+        through_the_editor(host, project)
     print("Remote play stream smoke test passed")
 
 

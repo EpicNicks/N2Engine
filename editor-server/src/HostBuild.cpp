@@ -467,8 +467,14 @@ namespace N2Engine::Editor
     }
 
     std::unique_ptr<ProcessTree> ProcessTree::Start(const std::filesystem::path &program,
-                                                    const std::vector<std::string> &arguments, std::string &error)
+                                                    const std::vector<std::string> &arguments, std::string &error,
+                                                    const ProcessTreeOptions &options)
     {
+        if (!options.environment.empty())
+        {
+            error = "extra environment variables are not supported on Windows";
+            return nullptr;
+        }
         std::wstring commandLine = QuoteArgument(program.wstring());
         for (const std::string &argument : arguments)
         {
@@ -630,6 +636,8 @@ namespace N2Engine::Editor
     {
         pid_t pid = 0;
         int readFd = -1;
+        /// The writing end of the child's stdin, held open (ProcessTreeOptions::keepInputOpen); -1 without one
+        int inputFd = -1;
         std::mutex mutex;
         bool reaped = false;
         bool terminated = false;
@@ -666,6 +674,10 @@ namespace N2Engine::Editor
         {
             close(_impl->readFd);
         }
+        if (_impl->inputFd >= 0)
+        {
+            close(_impl->inputFd);
+        }
         if (!_impl->reaped)
         {
             kill(-_impl->pid, SIGKILL);
@@ -675,7 +687,8 @@ namespace N2Engine::Editor
     }
 
     std::unique_ptr<ProcessTree> ProcessTree::Start(const std::filesystem::path &program,
-                                                    const std::vector<std::string> &arguments, std::string &error)
+                                                    const std::vector<std::string> &arguments, std::string &error,
+                                                    const ProcessTreeOptions &options)
     {
         int pipeEnds[2];
         if (pipe(pipeEnds) != 0)
@@ -689,7 +702,18 @@ namespace N2Engine::Editor
         posix_spawn_file_actions_init(&actions);
         posix_spawn_file_actions_adddup2(&actions, pipeEnds[1], 1);
         posix_spawn_file_actions_adddup2(&actions, pipeEnds[1], 2);
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+        int inputEnds[2] = {-1, -1};
+        if (options.keepInputOpen && pipe(inputEnds) == 0)
+        {
+            // The writing end is this process's alone: no other child may hold the pipe open
+            fcntl(inputEnds[1], F_SETFD, FD_CLOEXEC);
+            posix_spawn_file_actions_adddup2(&actions, inputEnds[0], 0);
+            posix_spawn_file_actions_addclose(&actions, inputEnds[0]);
+        }
+        else
+        {
+            posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+        }
         posix_spawn_file_actions_addclose(&actions, pipeEnds[1]);
 #if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 34))
         // No descriptor of the host (its listening socket, its clients) is the child's
@@ -716,13 +740,42 @@ namespace N2Engine::Editor
         }
         argv.push_back(nullptr);
 
+        std::vector<std::string> variables;
+        for (char **entry = N2_BUILD_ENVIRON; entry != nullptr && *entry != nullptr; ++entry)
+        {
+            const std::string_view text = *entry;
+            const std::string_view name = text.substr(0, text.find('='));
+            if (std::ranges::none_of(options.environment, [name](const auto &added) { return added.first == name; }))
+            {
+                variables.emplace_back(text);
+            }
+        }
+        for (const auto &[name, value] : options.environment)
+        {
+            variables.push_back(name + "=" + value);
+        }
+        std::vector<char *> envp;
+        for (std::string &text : variables)
+        {
+            envp.push_back(text.data());
+        }
+        envp.push_back(nullptr);
+
         pid_t pid = 0;
-        const int spawned = posix_spawn(&pid, storage[0].c_str(), &actions, &attributes, argv.data(), N2_BUILD_ENVIRON);
+        const int spawned = posix_spawn(&pid, storage[0].c_str(), &actions, &attributes, argv.data(), envp.data());
         posix_spawn_file_actions_destroy(&actions);
         posix_spawnattr_destroy(&attributes);
         close(pipeEnds[1]);
+        if (inputEnds[0] >= 0)
+        {
+            close(inputEnds[0]);
+        }
         if (spawned != 0)
         {
+            if (inputEnds[1] >= 0)
+            {
+                close(inputEnds[1]);
+            }
             close(pipeEnds[0]);
             error = std::format("the program could not be started ({})", std::system_category().message(spawned));
             return nullptr;
@@ -731,6 +784,7 @@ namespace N2Engine::Editor
         auto impl = std::make_unique<Impl>();
         impl->pid = pid;
         impl->readFd = pipeEnds[0];
+        impl->inputFd = inputEnds[1];
         return std::unique_ptr<ProcessTree>(new ProcessTree(std::move(impl)));
     }
 
