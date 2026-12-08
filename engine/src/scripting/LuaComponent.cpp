@@ -86,7 +86,7 @@ namespace N2Engine::Scripting
             {
                 if (value.contains("w"))
                     return LuaDefaultKind::Vector4;
-                return value.contains("z") ? LuaDefaultKind::Vector3 : LuaDefaultKind::Vector2;
+                return value.contains("y") && !value.contains("z") ? LuaDefaultKind::Vector2 : LuaDefaultKind::Vector3;
             }
             return LuaDefaultKind::Other;
         }
@@ -95,8 +95,8 @@ namespace N2Engine::Scripting
     namespace
     {
         /// A saved vector or colour as the script's own type, told by its keys. {x, y} is a Vector2 unless the field is
-        /// declared a Vector3, whose missing or non-numeric components are 0 (a partial one used to throw out of scene
-        /// loading)
+        /// declared a Vector3; any other partial vector is a Vector3. Missing or non-numeric components are 0 (a partial
+        /// one used to throw out of scene loading)
         void InjectVectorValue(sol::table &instance, const std::string &key, const nlohmann::json &value,
                                const sol::optional<sol::table> &fieldsTable)
         {
@@ -126,7 +126,7 @@ namespace N2Engine::Scripting
             }
             if (!declaredVector3 && value.contains("w"))
                 instance[key] = Math::Vector4{component("w"), component("x"), component("y"), component("z")};
-            else if (!declaredVector3 && !value.contains("z"))
+            else if (!declaredVector3 && value.contains("y") && !value.contains("z"))
                 instance[key] = Math::Vector2{component("x"), component("y")};
             else
                 instance[key] = Math::Vector3{component("x"), component("y"), component("z")};
