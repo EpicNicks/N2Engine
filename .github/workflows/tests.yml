@@ -448,6 +448,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # The editor host as built here, to try a change in the editor, or take the manual's screenshots, without a local build
+      # (without PhysXGpu_64.dll: most of the size, and only a project with physics.gpu on needs it)
       - name: Upload the editor host
         if: needs.changes.outputs.docs_only != 'true' && matrix.config == 'Release' && matrix.physx == 'ON' && !cancelled()
         uses: actions/upload-artifact@v7
@@ -456,6 +457,7 @@ jobs:
           path: |
             build/bin/Release/N2EditorHost.exe
             build/bin/Release/*.dll
+            !build/bin/Release/PhysXGpu_64.dll
           if-no-files-found: warn
           retention-days: 14
 
