@@ -831,8 +831,8 @@ TEST_F(DeclarationEvaluatorTest, NoEngineBindingAndNoUnsafeLibraryIsReachable)
         C.__index = C
         C.SerializableFields = {}
         local names = {
-            "Application", "GameObject", "Input", "SceneManager", "Debug", "Time", "Math", "Vector2", "Quaternion",
-            "Color", "Physics", "Window", "Camera", "Event", "Scene", "Logger",
+            "Application", "GameObject", "Input", "SceneManager", "Debug", "Time", "Math", "Quaternion",
+            "Physics", "Window", "Camera", "Event", "Scene", "Logger",
             "io", "os", "debug", "package", "coroutine", "utf8", "require", "dofile", "loadfile", "load", "print",
             "warn", "collectgarbage", "_loaded_modules",
         }
@@ -842,7 +842,7 @@ TEST_F(DeclarationEvaluatorTest, NoEngineBindingAndNoUnsafeLibraryIsReachable)
         return C
     )LUA");
     EXPECT_TRUE(result.Complete());
-    ASSERT_EQ(result.fields.size(), 30u);
+    ASSERT_EQ(result.fields.size(), 28u);
     for (const DeclaredField &field : result.fields)
     {
         EXPECT_EQ(field.defaultValue, "absent") << field.name;

@@ -31,7 +31,11 @@
 #include <utility>
 #include <vector>
 
+#include <math/Vector2.hpp>
 #include <math/Vector3.hpp>
+#include <math/Vector4.hpp>
+#include "engine/common/Color.hpp"
+#include "engine/scripting/LuaFieldAnnotations.hpp"
 
 namespace N2Engine::Scripting
 {
@@ -76,9 +80,56 @@ namespace N2Engine::Scripting
                 return LuaDefaultKind::Bool;
             if (value.is_string())
                 return LuaDefaultKind::String;
+            if (value.is_object() && value.contains("r") && value.contains("g") && value.contains("b"))
+                return LuaDefaultKind::Color;
             if (value.is_object() && value.contains("x"))
-                return LuaDefaultKind::Vector3;
+            {
+                if (value.contains("w"))
+                    return LuaDefaultKind::Vector4;
+                return value.contains("z") ? LuaDefaultKind::Vector3 : LuaDefaultKind::Vector2;
+            }
             return LuaDefaultKind::Other;
+        }
+    }
+
+    namespace
+    {
+        /// A saved vector or colour as the script's own type, told by its keys. {x, y} is a Vector2 unless the field is
+        /// declared a Vector3, whose missing or non-numeric components are 0 (a partial one used to throw out of scene
+        /// loading)
+        void InjectVectorValue(sol::table &instance, const std::string &key, const nlohmann::json &value,
+                               const sol::optional<sol::table> &fieldsTable)
+        {
+            const auto component = [&value](const char *name)
+            {
+                return value.contains(name) && value[name].is_number() ? value[name].get<float>() : 0.0f;
+            };
+            if (value.contains("r") && value.contains("g") && value.contains("b"))
+            {
+                const float alpha = value.contains("a") ? component("a") : 1.0f;
+                instance[key] = Common::Color{component("r"), component("g"), component("b"), alpha};
+                return;
+            }
+            if (!value.contains("x"))
+                return;
+            bool declaredVector3 = false;
+            if (fieldsTable)
+            {
+                const sol::object definition = fieldsTable->get<sol::object>(key);
+                declaredVector3 = definition.is<Math::Vector3>(); // the shorthand
+                if (definition.get_type() == sol::type::table)
+                {
+                    const auto table = definition.as<sol::table>();
+                    declaredVector3 = table.get_or<std::string>("type", "") == "Vector3" ||
+                                      table.get<sol::object>("default").is<Math::Vector3>();
+                }
+            }
+            if (!declaredVector3 && value.contains("w"))
+                instance[key] = Math::Vector4{component("w"), component("x"), component("y"), component("z")};
+            else if (!declaredVector3 && !value.contains("z"))
+                instance[key] = Math::Vector2{component("x"), component("y")};
+            else
+                instance[key] = Math::Vector3{component("x"), component("y"), component("z")};
         }
     }
 
@@ -952,6 +1003,10 @@ namespace N2Engine::Scripting
         {
             // The same mapping as a running instance's (MakeLuaFieldInfo), sorted by name
             std::vector<FieldInfo> declared = _declaration->ToFieldInfos();
+            // What the script's ---@field comments add. Only here, where a host that edits describes a script it does not
+            // run: a running game's fields (and what it replicates) come from the declaration alone
+            if (_script)
+                ApplyLuaFieldAnnotations(declared, *_declaration, _script->GetSourceCode());
             fields.insert(fields.end(), std::make_move_iterator(declared.begin()), std::make_move_iterator(declared.end()));
             return;
         }
@@ -1124,11 +1179,18 @@ namespace N2Engine::Scripting
                     _scriptData[fieldName] = defaultVal.as<bool>();
                 else if (defaultVal.is<std::string>())
                     _scriptData[fieldName] = defaultVal.as<std::string>();
+                // A Color is a Vector4 to sol (its base), so it is asked about first
+                else if (defaultVal.is<Common::Color>())
+                    _scriptData[fieldName] = nlohmann::json(defaultVal.as<Common::Color &>());
+                else if (defaultVal.is<Math::Vector4>())
+                    _scriptData[fieldName] = nlohmann::json(defaultVal.as<Math::Vector4 &>());
                 else if (defaultVal.is<Math::Vector3>())
                 {
                     auto vec = defaultVal.as<Math::Vector3>();
                     _scriptData[fieldName] = {{"x", vec.x}, {"y", vec.y}, {"z", vec.z}};
                 }
+                else if (defaultVal.is<Math::Vector2>())
+                    _scriptData[fieldName] = nlohmann::json(defaultVal.as<Math::Vector2 &>());
             }
         }
         });
@@ -1180,16 +1242,8 @@ namespace N2Engine::Scripting
                 _scriptInstance[key] = value.get<bool>();
             else if (value.is_string())
                 _scriptInstance[key] = value.get<std::string>();
-            else if (value.is_object() && value.contains("x"))
-            {
-                // Missing or non-numeric components default to 0 (a partial vector used to throw
-                // out of scene loading)
-                const auto component = [&value](const char *axis)
-                {
-                    return value.contains(axis) && value[axis].is_number() ? value[axis].get<float>() : 0.0f;
-                };
-                _scriptInstance[key] = Math::Vector3{component("x"), component("y"), component("z")};
-            }
+            else if (value.is_object())
+                InjectVectorValue(_scriptInstance, key, value, fieldsTable);
         }
         });
     }
@@ -1790,8 +1844,16 @@ namespace N2Engine::Scripting
             case LUA_TSTRING:
                 return DefaultKind::String;
             default:
-                return sol::stack_object(state, index).is<Math::Vector3>() ? DefaultKind::Vector3
-                                                                            : DefaultKind::Other;
+            {
+                const sol::stack_object object(state, index);
+                if (object.is<Common::Color>())
+                    return DefaultKind::Color;
+                if (object.is<Math::Vector4>())
+                    return DefaultKind::Vector4;
+                if (object.is<Math::Vector3>())
+                    return DefaultKind::Vector3;
+                return object.is<Math::Vector2>() ? DefaultKind::Vector2 : DefaultKind::Other;
+            }
             }
         };
 
@@ -1996,14 +2058,8 @@ namespace N2Engine::Scripting
                 _scriptInstance[key] = value.get<bool>();
             else if (value.is_string())
                 _scriptInstance[key] = value.get<std::string>();
-            else if (value.is_object() && value.contains("x"))
-            {
-                const auto component = [&value](const char *axis)
-                {
-                    return value.contains(axis) && value[axis].is_number() ? value[axis].get<float>() : 0.0f;
-                };
-                _scriptInstance[key] = Math::Vector3{component("x"), component("y"), component("z")};
-            }
+            else if (value.is_object())
+                InjectVectorValue(_scriptInstance, key, value, fieldsTable);
         });
     }
 
