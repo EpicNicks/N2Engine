@@ -124,6 +124,10 @@
 <p><strong>Window &gt; Preferences...</strong> (also on the welcome screen) edits the same launch settings: the host's path, the renderer (host default, OpenGL, Vulkan or Software) and the start-up timeout (1 to 300 seconds, default 30). See <a href="settings-shortcuts.html#preferences">Preferences</a>.</p>
 
 <h2 id="open-project">Open a project</h2>
+<figure class="shot">
+<a href="../assets/editor/welcome.png"><img src="../assets/editor/welcome.png" width="1440" height="900" loading="lazy" alt="The start screen: Local engine and Remote engine buttons, Open Project, Create New Project, the path of the editor host, and a list of recent projects with one called Demo."></a>
+<figcaption>The start screen. Editor with engine protocol 1.45.0, December 2026.</figcaption>
+</figure>
 <p>Choose a project folder, or reopen one from <strong>Recent Projects</strong> (kept as plain paths in <code>recent-projects.json</code>; the <strong>×</strong> removes an entry). The editor launches a host for that project, waits for it to say it is ready, connects, and shows the project's start-up scene.</p>
 <p>A folder without a <code>project.n2proj</code> is not a project. The editor offers to make it one where it is: the host's <code>--create</code> adopts the folder and keeps its files, giving the assets the UUIDs they already had.</p>
 
