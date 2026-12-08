@@ -447,6 +447,18 @@ jobs:
           & "./build/bin/Release/engine_tests.exe" --gtest_filter='GoldenReplayCorpusTest.*'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # The editor host as built here, to try a change in the editor, or take the manual's screenshots, without a local build
+      - name: Upload the editor host
+        if: needs.changes.outputs.docs_only != 'true' && matrix.config == 'Release' && matrix.physx == 'ON' && !cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: editor-host-windows-x86_64
+          path: |
+            build/bin/Release/N2EditorHost.exe
+            build/bin/Release/*.dll
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Upload the replay hashes
         if: needs.changes.outputs.docs_only != 'true' && matrix.config == 'Release' && matrix.physx == 'ON' && !cancelled()
         uses: actions/upload-artifact@v7
