@@ -104,11 +104,15 @@
 <!--/gen:trail-->
 <h1>Play mode and debugging</h1>
 <!--gen:meta-->
-<p class="page-meta">4 min read</p>
+<p class="page-meta">5 min read</p>
 <!--/gen:meta-->
 <p class="lead">Running the open scene as a game from the editor, controlling it, and finding out what it is doing: the console, the History and the Profiler.</p>
 
 <h2 id="play">Playing the scene</h2>
+<figure class="shot">
+<a href="../assets/editor/play.png"><img src="../assets/editor/play.png" width="1440" height="900" loading="lazy" alt="A running game in the viewport: the cube has turned, the toolbar shows Pause and Stop with the frame number, and the editing panels are greyed out."></a>
+<figcaption>Play mode: editing is off while the game runs. Editor with engine protocol 1.45.0, December 2026.</figcaption>
+</figure>
 <p><strong>Play</strong> runs the open scene as a game in a <strong>second</strong> host process. The editor's own host is never touched: its scene, undo history and unsaved changes stay as they were, and a script that crashes or hangs takes down only the game.</p>
 <ul>
 <li><strong>Unsaved changes are played</strong>: the host writes the scene as it is in memory to <code>.n2/play/</code> and the game opens that. Nothing is saved.</li>
