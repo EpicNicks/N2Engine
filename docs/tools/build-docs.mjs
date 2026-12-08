@@ -7,7 +7,8 @@
 // docs/nav.json is the table of contents: sections, each with pages (file and title). Add a page there and run this; no page
 // is edited by hand to add a link. What is generated, in every page and in _template.html:
 //
-//   - the left sidebar (from `<aside class="sidebar">` to `</aside>`), with aria-current on the page's own entry;
+//   - the left sidebar (from `<aside class="sidebar">` to `</aside>`), with aria-current on the page's own entry and only
+//     that entry's section unfolded;
 //   - the trail above the title (Docs > section > page), and the read time under it;
 //   - the right-hand "On this page" outline, from the page's h2 and h3 headings that have an id (it replaces the hand-written
 //     `<div class="toc">` box, which the generator removes);
@@ -61,13 +62,16 @@ export function readNav() {
 export function sidebarFor(nav, current) {
   const home = hrefTo(current ?? "index.html", "index.html")
   const lines = ['<aside class="sidebar">', `<a class="brand" href="${home}">N2Engine</a>`, '<p class="brand-sub">Behaviour reference</p>', '<nav aria-label="Documentation">']
+  // The section of the current page is open and the others fold away; a page that is in no section shows them all
+  const listed = nav.sections.some((s) => s.pages.some((p) => p.file === current))
   for (const section of nav.sections) {
-    lines.push("<div>", `<h2>${escapeHtml(section.title)}</h2>`, "<ul>")
+    const open = !listed || section.pages.some((p) => p.file === current) ? " open" : ""
+    lines.push(`<details class="nav-section"${open}>`, `<summary><h2>${escapeHtml(section.title)}</h2></summary>`, "<ul>")
     for (const page of section.pages) {
       const here = page.file === current ? ' aria-current="page"' : ""
       lines.push(`<li><a href="${hrefTo(current ?? "index.html", page.file)}"${here}>${escapeHtml(page.title)}</a></li>`)
     }
-    lines.push("</ul>", "</div>")
+    lines.push("</ul>", "</details>")
   }
   lines.push("</nav>", "</aside>")
   return lines.join("\n")
