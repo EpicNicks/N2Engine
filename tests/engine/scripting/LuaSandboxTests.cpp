@@ -160,7 +160,7 @@ namespace
 
     // What the declaration evaluator leaves after its environment script (what a declaration script sees)
     const std::vector<std::string> EvaluatorGlobals = Joined(
-        {"Vector3", "_G", "_VERSION", "assert", "error", "getmetatable", "ipairs", "math", "next", "pairs", "pcall",
+        {"Color", "Vector2", "Vector3", "Vector4", "_G", "_VERSION", "assert", "error", "getmetatable", "ipairs", "math", "next", "pairs", "pcall",
          "rawequal", "rawget", "rawlen", "rawset", "select", "setmetatable", "string", "table", "tonumber", "tostring",
          "type", "xpcall"},
         SolGlobals);
