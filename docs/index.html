@@ -13,15 +13,15 @@
 <a class="brand" href="index.html">N2Engine</a>
 <p class="brand-sub">Behaviour reference</p>
 <nav aria-label="Documentation">
-<div>
-<h2>Start</h2>
+<details class="nav-section" open>
+<summary><h2>Start</h2></summary>
 <ul>
 <li><a href="index.html" aria-current="page">Overview</a></li>
 <li><a href="design-decisions.html">Design decisions</a></li>
 </ul>
-</div>
-<div>
-<h2>Core</h2>
+</details>
+<details class="nav-section">
+<summary><h2>Core</h2></summary>
 <ul>
 <li><a href="application.html">Application &amp; frame loop</a></li>
 <li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
@@ -29,9 +29,9 @@
 <li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
 <li><a href="coroutines.html">Coroutines</a></li>
 </ul>
-</div>
-<div>
-<h2>Systems</h2>
+</details>
+<details class="nav-section">
+<summary><h2>Systems</h2></summary>
 <ul>
 <li><a href="physics.html">Physics</a></li>
 <li><a href="physics2d.html">2D physics</a></li>
@@ -50,16 +50,16 @@
 <li><a href="math.html">Math &amp; SIMD</a></li>
 <li><a href="netcode.html">Netcode (n2net)</a></li>
 </ul>
-</div>
-<div>
-<h2>Scripting</h2>
+</details>
+<details class="nav-section">
+<summary><h2>Scripting</h2></summary>
 <ul>
 <li><a href="scripting-lua.html">Lua scripting</a></li>
 <li><a href="editor-extensions.html">Lua editor extensions</a></li>
 </ul>
-</div>
-<div>
-<h2>Editor</h2>
+</details>
+<details class="nav-section">
+<summary><h2>Editor</h2></summary>
 <ul>
 <li><a href="editor/manual.html">Editor manual</a></li>
 <li><a href="editor/get-started.html">Get started</a></li>
@@ -76,9 +76,9 @@
 <li><a href="editor/troubleshooting.html">Troubleshooting</a></li>
 <li><a href="editor/glossary.html">Glossary</a></li>
 </ul>
-</div>
-<div>
-<h2>Tooling</h2>
+</details>
+<details class="nav-section">
+<summary><h2>Tooling</h2></summary>
 <ul>
 <li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
 <li><a href="editor.html">Editor projects</a></li>
@@ -93,7 +93,7 @@
 <li><a href="apple.html">iOS &amp; macOS</a></li>
 <li><a href="private-targets.html">Private targets</a></li>
 </ul>
-</div>
+</details>
 </nav>
 </aside>
 <main id="main">
@@ -104,9 +104,16 @@
 <!--/gen:trail-->
 <h1>N2Engine behaviour reference</h1>
 <!--gen:meta-->
-<p class="page-meta">52 min read</p>
+<p class="page-meta">53 min read</p>
 <!--/gen:meta-->
 <p class="lead">N2Engine is a C++23 game engine with a GameObject/Component model, PhysX physics, OpenAL audio, an action-based input system, Lua scripting and a headless editor host. These pages describe how the engine <em>behaves</em>: what is guaranteed, in which order things happen, how long objects live, and what counts as an error.</p>
+
+<div class="map featured">
+<div class="card"><h2><a href="editor/get-started.html">Get started</a></h2><p>Install the editor, open a project and press Play.</p></div>
+<div class="card"><h2><a href="scripting-lua.html">Write a script</a></h2><p>Lua components, lifecycle callbacks, fields the inspector can edit.</p></div>
+<div class="card"><h2><a href="editor/manual.html">Use the editor</a></h2><p>The window, scenes, the inspector, play mode and remote hosts.</p></div>
+<div class="card"><h2><a href="build-targets.html">Ship a game</a></h2><p>Package for Windows, Linux, the web, Android and Apple devices.</p></div>
+</div>
 
 <h2 id="scope">What these docs cover</h2>
 <p>These pages describe the engine as it is on <code>master</code>. Behaviour that a specific pull request introduced or changed carries a badge such as <span class="badge">PR #34</span>, so you can find the PR description and review thread that explain it. Much of the baseline was settled by the fixes for the <a href="https://github.com/EpicNicks/N2Engine/issues/16">engine code review (#16)</a> in PRs #17–#24; later work added PhysX mass properties (#26), SIMD correctness and dispatch (#27, #30), scene storage and asset registries (#28), Lua checked handles (#29, #31), editor-server hardening (#33) and core lifetime fixes (#34).</p>
@@ -447,6 +454,14 @@
 </table>
 </div>
 
+<h2 id="resources">Additional resources</h2>
+<ul>
+<li><a href="https://github.com/EpicNicks/N2Engine">The engine's source</a> and its <a href="https://github.com/EpicNicks/N2Engine/issues">issues</a></li>
+<li><a href="https://github.com/EpicNicks/N2Engine-Electron-Frontend">The editor's source</a></li>
+<li><a href="editor/glossary.html">Glossary</a> and <a href="editor/troubleshooting.html">Troubleshooting</a></li>
+<li><a href="design-decisions.html">Why the engine is built the way it is</a></li>
+</ul>
+
 <h2 id="extending">Extending these docs</h2>
 <p>The site is plain HTML and CSS: no build step, no JavaScript, no external fonts or scripts. It works when opened from the filesystem and on GitHub Pages. <code>docs/README.md</code> explains the conventions in full. In short:</p>
 <ul>
@@ -484,6 +499,7 @@
 <li><a href="#frame">How a frame runs</a></li>
 <li><a href="#cross-cutting">Cross-cutting rules</a></li>
 <li><a href="#design-decisions">Design decisions</a></li>
+<li><a href="#resources">Additional resources</a></li>
 <li><a href="#extending">Extending these docs</a></li>
 </ol>
 </details>
