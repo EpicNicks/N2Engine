@@ -1,5 +1,7 @@
 #include "engine/scripting/DeclarationEvaluator.hpp"
 
+#include <vector>
+#include <array>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -52,7 +54,7 @@ namespace N2Engine::Scripting
 -- refuse: ends the evaluation as an exhausted budget (RefuseLongLoop); LOOPMAX: DeclarationEvaluator::MaxTableLoop
 local refuse, LOOPMAX = ...
 local type, rawequal, rawget, next, pcall, setmetatable = type, rawequal, rawget, next, pcall, setmetatable
-local select, error = select, error
+local select, error, ipairs = select, error, ipairs
 local mathtype, mtoint, maxint = math.type, math.tointeger, math.maxinteger
 local ssub, sfind, srep, sformat = string.sub, string.find, string.rep, string.format
 -- The only C table functions still called, and only on plain tables this script filled itself (see below)
@@ -336,6 +338,9 @@ string.rep = function(s, n, sep)
     return srep(s, n, sep)
 end
 
+)LUA"
+        // In two literals: MSVC takes at most 16380 characters in one
+        R"LUA(
 local isVec = setmetatable({}, { __mode = "k" })
 local vecMeta = {
     __metatable = "protected",
@@ -345,19 +350,50 @@ local vecMeta = {
     __add = stub, __sub = stub, __mul = stub, __div = stub, __mod = stub, __pow = stub, __idiv = stub,
     __lt = no, __le = no,
 }
-local function makeVec(x, y, z)
-    if x == nil then x = 0 end
-    if y == nil then y = 0 end
-    if z == nil then z = 0 end
-    local v = setmetatable({ x = x, y = y, z = z }, vecMeta)
-    isVec[v] = true
+-- The vector and colour types, as plain tables that say which they are
+local function orZero(n)
+    if n == nil then return 0 end
+    return n
+end
+local function tagged(kind, v)
+    setmetatable(v, vecMeta)
+    isVec[v] = kind
     return v
 end
-Vector3 = setmetatable({ new = function(x, y, z) return makeVec(x, y, z) end }, {
-    __metatable = "protected",
-    __index = stub,
-    __call = function(_, x, y, z) return makeVec(x, y, z) end,
-})
+local function vectorType(make)
+    return setmetatable({ new = make }, {
+        __metatable = "protected",
+        __index = stub,
+        __call = function(_, a, b, c, d) return make(a, b, c, d) end,
+    })
+end
+Vector2 = vectorType(function(x, y)
+    if y == nil then y = x end
+    return tagged("vec2", { x = orZero(x), y = orZero(y) })
+end)
+Vector3 = vectorType(function(x, y, z)
+    return tagged("vec3", { x = orZero(x), y = orZero(y), z = orZero(z) })
+end)
+Vector4 = vectorType(function(w, x, y, z)
+    if x == nil and y == nil and z == nil then x, y, z = w, w, w end
+    return tagged("vec4", { w = orZero(w), x = orZero(x), y = orZero(y), z = orZero(z) })
+end)
+Color = vectorType(function(r, g, b, a)
+    return tagged("color", { r = orZero(r), g = orZero(g), b = orZero(b), a = orZero(a) })
+end)
+local vectorKeys = {
+    vec2 = { "x", "y" },
+    vec3 = { "x", "y", "z" },
+    vec4 = { "w", "x", "y", "z" },
+    color = { "r", "g", "b", "a" },
+}
+-- Whether a component of a vector came from an engine call
+local function vectorHasStub(v)
+    for _, key in ipairs(vectorKeys[isVec[v]]) do
+        if rawequal(rawget(v, key), STUB) then return true end
+    end
+    return false
+end
 
 setmetatable(_G, { __metatable = "protected", __index = stub })
 
@@ -383,11 +419,15 @@ local function classify(v, maxString)
             return "stub"
         end
         if isVec[v] then
-            local x, y, z = rawget(v, "x"), rawget(v, "y"), rawget(v, "z")
-            if type(x) == "number" and type(y) == "number" and type(z) == "number" then
-                return "vec3", x, y, z
+            local values, numbers = {}, true
+            for i, key in ipairs(vectorKeys[isVec[v]]) do
+                values[i] = rawget(v, key)
+                numbers = numbers and type(values[i]) == "number"
             end
-            if rawequal(x, STUB) or rawequal(y, STUB) or rawequal(z, STUB) then
+            if numbers then
+                return isVec[v], values[1], values[2], values[3], values[4]
+            end
+            if vectorHasStub(v) then
                 return "stub"
             end
         end
@@ -441,12 +481,11 @@ local function readDeclarations(class, maxFields, maxString, maxName)
                 if rawequal(value, STUB) then
                     field.kind = "stub"
                 elseif type(value) == "table" then
-                    -- As DescribeFields reads it: a table is a definition, and so is a Vector3 (a userdata there), whose
+                    -- As DescribeFields reads it: a table is a definition, and so is a vector or colour (a userdata there), whose
                     -- `type` and `default` are nothing
                     field.definition = true
                     if isVec[value] then
-                        if rawequal(rawget(value, "x"), STUB) or rawequal(rawget(value, "y"), STUB)
-                            or rawequal(rawget(value, "z"), STUB) then
+                        if vectorHasStub(value) then
                             field.kind = "stub"
                         else
                             field.kind = "other"
@@ -470,13 +509,13 @@ local function readDeclarations(class, maxFields, maxString, maxName)
                             field.typeStub = true
                         end
                         if read then
-                            field.kind, field.a, field.b, field.c = classify(defaultValue, maxString)
+                            field.kind, field.a, field.b, field.c, field.d = classify(defaultValue, maxString)
                         else
                             field.kind = "other"
                         end
                     end
                 else
-                    field.kind, field.a, field.b, field.c = classify(value, maxString)
+                    field.kind, field.a, field.b, field.c, field.d = classify(value, maxString)
                 end
                 result.fields[count] = field
             end
@@ -683,19 +722,38 @@ end
                             field.defaultKind = LuaDefaultKind::String;
                             field.defaultValue = std::string(text, length);
                         }
-                        else if (kind == "vec3")
+                        else if (kind == "vec2" || kind == "vec3" || kind == "vec4" || kind == "color")
                         {
-                            // As ExtractSerializableFields stores a Vector3: its float components
-                            const double x = lua_tonumber(L, first);
-                            const double y = GetNumber(L, entry, "b");
-                            const double z = GetNumber(L, entry, "c");
-                            field.defaultKind = LuaDefaultKind::Vector3;
-                            const auto fx = static_cast<float>(x);
-                            const auto fy = static_cast<float>(y);
-                            const auto fz = static_cast<float>(z);
-                            if (std::isfinite(fx) && std::isfinite(fy) && std::isfinite(fz))
+                            // As ExtractSerializableFields stores them: float components, under the type's keys
+                            std::vector<const char *> keys{"x", "y"};
+                            field.defaultKind = LuaDefaultKind::Vector2;
+                            if (kind == "vec3")
                             {
-                                field.defaultValue = {{"x", fx}, {"y", fy}, {"z", fz}};
+                                keys = {"x", "y", "z"};
+                                field.defaultKind = LuaDefaultKind::Vector3;
+                            }
+                            else if (kind == "vec4")
+                            {
+                                keys = {"w", "x", "y", "z"};
+                                field.defaultKind = LuaDefaultKind::Vector4;
+                            }
+                            else if (kind == "color")
+                            {
+                                keys = {"r", "g", "b", "a"};
+                                field.defaultKind = LuaDefaultKind::Color;
+                            }
+                            const std::array<const char *, 4> answers{"a", "b", "c", "d"};
+                            nlohmann::json value = nlohmann::json::object();
+                            bool finite = true;
+                            for (std::size_t i = 0; i < keys.size(); ++i)
+                            {
+                                const auto component = static_cast<float>(GetNumber(L, entry, answers[i]));
+                                finite = finite && std::isfinite(component);
+                                value[keys[i]] = component;
+                            }
+                            if (finite)
+                            {
+                                field.defaultValue = std::move(value);
                             }
                             else
                             {
