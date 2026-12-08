@@ -13,6 +13,39 @@
   var outline = document.querySelector(".outline-details");
   if (outline && window.matchMedia && !window.matchMedia("(min-width: 78rem)").matches) outline.open = false;
 
+  // "On this page": mark the section being read, which is the last heading above the upper part of the window.
+  var links = Array.prototype.slice.call(document.querySelectorAll(".outline a"));
+  var headings = links.map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); });
+  var queued = false;
+  function markSection() {
+    queued = false;
+    var page = document.documentElement;
+    var atEnd = window.innerHeight + window.pageYOffset >= page.scrollHeight - 2;
+    var current = -1;
+    headings.forEach(function (h, i) {
+      if (h && h.getBoundingClientRect().top <= (atEnd ? window.innerHeight : 120)) current = i;
+    });
+    links.forEach(function (a, i) {
+      if (i === current) a.setAttribute("aria-current", "location");
+      else a.removeAttribute("aria-current");
+    });
+    // A long outline scrolls on its own: keep the marked entry in view, without moving the page.
+    var column = document.querySelector(".outline");
+    if (current >= 0 && column) {
+      var box = column.getBoundingClientRect();
+      var link = links[current].getBoundingClientRect();
+      if (link.top < box.top || link.bottom > box.bottom) column.scrollTop += link.top - box.top - box.height / 3;
+    }
+  }
+  function queueMark() {
+    if (!queued) { queued = true; window.requestAnimationFrame(markSection); }
+  }
+  if (links.length) {
+    window.addEventListener("scroll", queueMark, { passive: true });
+    window.addEventListener("resize", queueMark);
+    markSection();
+  }
+
   var main = document.getElementById("main");
   if (!main || document.querySelector(".docsearch")) return;
 
