@@ -629,6 +629,7 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_43_0AndHasThePortCommands)
     EXPECT_EQ(info.at("ready?").get<std::string>(), "number[]");
     const auto capabilities = EditorServer::Capabilities();
     EXPECT_NE(std::ranges::find(capabilities, "portForward"), capabilities.end());
+    EXPECT_NE(std::ranges::find(capabilities, "luaFieldAnnotations"), capabilities.end());
 }
 
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
