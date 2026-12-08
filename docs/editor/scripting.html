@@ -104,11 +104,15 @@
 <!--/gen:trail-->
 <h1>Scripting (Lua) in the editor</h1>
 <!--gen:meta-->
-<p class="page-meta">5 min read</p>
+<p class="page-meta">6 min read</p>
 <!--/gen:meta-->
 <p class="lead">Writing Lua in the editor's script editor, how a script's saved fields appear in the Inspector, and the two things a project can ask the editor to trust: Lua editor extensions and native plugins. The Lua language and the engine's API are on <a href="../scripting-lua.html">Lua scripting</a>.</p>
 
 <h2 id="script-editor">The script editor</h2>
+<figure class="shot">
+<a href="../assets/editor/script-editor.png"><img src="../assets/editor/script-editor.png" width="1440" height="900" loading="lazy" alt="The script editor showing Spinner.lua, with three field comments at the top whose names, types and range are coloured, and the Inspector fields they describe on the right."></a>
+<figcaption>A script with field comments, and the fields they give. Editor with engine protocol 1.45.0, December 2026.</figcaption>
+</figure>
 <p>Double-click a <code>.lua</code>, <code>.json</code> or <code>.txt</code> file in the Assets panel to open it in a tab of the bottom panel. It has highlighting, completion, hover and a syntax check. Ctrl+S writes the file.</p>
 <ul>
 <li><strong>Completion and hover</strong> come from the engine's annotation file: globals, class members, a behaviour's <code>self.</code> methods and its <code>SerializableFields</code>. The editor does not infer the type of an arbitrary local variable and does not run your code.</li>
@@ -129,10 +133,12 @@
 }
 </code></pre>
 <p>The exact declaration syntax is in the Lua scripting page; the snippet above shows the idea and is not a copy of it.</p>
-<div class="callout note">
-<p class="callout-title">What script fields cannot say yet</p>
-<p>The declaration accepts <code>type</code>, <code>default</code> and <code>replicated</code>. A script field cannot ask for a slider (<code>min</code> and <code>max</code>), a tooltip, read-only, hidden or a Color. C++ components and native plugins can set these, and the Inspector shows them when the schema has them. Adding them to scripts is a proposal, not built.</p>
-</div>
+<h3 id="field-comments">Sliders, tooltips, lists and colours</h3>
+<p>A comment line above the class tells the Inspector more about a field than its default does:</p>
+<pre class="lang-lua"><code>---@field speed number [0..360] Degrees per second
+---@field axis "x"|"y"|"z" The axis it turns about
+---@field glow Color Added to its colour</code></pre>
+<p>A range gives a slider, the text after it a tooltip, a list of quoted strings a drop-down and <code>Color</code> a colour picker. Only the editor reads these lines; the rules are in <a href="../scripting-lua.html#field-comments">Field comments</a>.</p>
 
 <h2 id="extensions">Editor extensions</h2>
 <p>A project can have Lua <strong>editor extensions</strong>: <code>.lua</code> files in its <code>editor/</code> folder (beside <code>project.n2proj</code>, not in <code>assets/</code>) that add items to a <strong>Tools</strong> menu. They run on the host in a sandbox of their own, never in the editor window: the editor only receives data (names, menu paths, form fields, messages) and shows it as text. The format and the API are on <a href="../editor-extensions.html">Lua editor extensions</a>.</p>
@@ -184,7 +190,11 @@
 <summary class="outline-title">On this page</summary>
 <ol>
 <li><a href="#script-editor">The script editor</a></li>
-<li><a href="#script-fields">Script fields in the Inspector</a></li>
+<li><a href="#script-fields">Script fields in the Inspector</a>
+<ol>
+<li class="outline-sub"><a href="#field-comments">Sliders, tooltips, lists and colours</a></li>
+</ol>
+</li>
 <li><a href="#extensions">Editor extensions</a>
 <ol>
 <li class="outline-sub"><a href="#extension-trust">Trusting a project's extensions</a></li>

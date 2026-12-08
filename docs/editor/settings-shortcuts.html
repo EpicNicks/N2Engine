@@ -109,10 +109,18 @@
 <p class="lead">Where the editor's settings live (Preferences, Project Settings, the layer collision matrix) and every default keyboard shortcut. <strong>Ctrl</strong> is <strong>Cmd</strong> on macOS.</p>
 
 <h2 id="preferences">Preferences</h2>
+<figure class="shot">
+<a href="../assets/editor/preferences.png"><img src="../assets/editor/preferences.png" width="1440" height="900" loading="lazy" alt="The Preferences dialog: the editor host executable, the renderer, the startup timeout, and the viewport tool, space and pivot."></a>
+<figcaption>Preferences. Editor with engine protocol 1.45.0, December 2026.</figcaption>
+</figure>
 <p><strong>Window &gt; Preferences...</strong> (also on the welcome screen) edits the launch settings: the path of <code>N2EditorHost</code>, the renderer (host default, OpenGL, Vulkan or Software) and the start-up timeout (1 to 300 seconds, default 30). The rest of the editor's remembered state is in two scopes: <em>user</em> (this machine) and <em>project</em> (for each project's id). Examples: the layout, the viewport tool, space and pivot, the Mute button, the console filters, the view overlays and the snap settings. No secret is ever stored there: a token is never saved.</p>
 <p>The editor's own files are in its user data folder (<code>%APPDATA%\n2enginewebfrontend</code> on Windows): <code>settings.json</code>, <code>recent-projects.json</code>, <code>pinned-fingerprints.json</code>, <code>extension-trust.json</code>, <code>plugin-trust.json</code>, <code>agent-projects.json</code> and <code>build-policy.json</code>.</p>
 
 <h2 id="project-settings">Project Settings</h2>
+<figure class="shot">
+<a href="../assets/editor/project-settings.png"><img src="../assets/editor/project-settings.png" width="1440" height="1200" loading="lazy" alt="The Project Settings panel at the right, with its sections listed and General showing the project name, id, engine version and startup scene."></a>
+<figcaption>Project Settings (right). Editor with engine protocol 1.45.0, December 2026.</figcaption>
+</figure>
 <p>The <strong>Project Settings</strong> panel (a tab beside the Inspector) has a list of sections on the left and a form for the selected one on the right.</p>
 <ul>
 <li><strong>Sections</strong>: General (name, id, engine version, start-up scene), Physics, Rendering, Math, Determinism, Layers, Network, Extensions, Input (the action maps as validated JSON) and Raw JSON (the whole settings object, with a confirm before Apply).</li>
