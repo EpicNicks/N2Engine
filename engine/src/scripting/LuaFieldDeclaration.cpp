@@ -67,6 +67,21 @@ namespace N2Engine::Scripting
             info.kind = FieldKind::Vector3;
             info.typeName = "Vector3";
         }
+        else if (declaredType == "Vector2")
+        {
+            info.kind = FieldKind::Vector2;
+            info.typeName = "Vector2";
+        }
+        else if (declaredType == "Vector4")
+        {
+            info.kind = FieldKind::Vector4;
+            info.typeName = "Vector4";
+        }
+        else if (declaredType == "Color")
+        {
+            info.kind = FieldKind::Color;
+            info.typeName = "Color";
+        }
         else if (defaultKind == LuaDefaultKind::Integer || defaultKind == LuaDefaultKind::Float)
         {
             // As ExtractSerializableFields stores it: a Lua integer is an integer
@@ -88,6 +103,21 @@ namespace N2Engine::Scripting
         {
             info.kind = FieldKind::Vector3;
             info.typeName = "Vector3";
+        }
+        else if (defaultKind == LuaDefaultKind::Vector2)
+        {
+            info.kind = FieldKind::Vector2;
+            info.typeName = "Vector2";
+        }
+        else if (defaultKind == LuaDefaultKind::Vector4)
+        {
+            info.kind = FieldKind::Vector4;
+            info.typeName = "Vector4";
+        }
+        else if (defaultKind == LuaDefaultKind::Color)
+        {
+            info.kind = FieldKind::Color;
+            info.typeName = "Color";
         }
         // else Json (the FieldInfo's own default): whatever the data holds
         info.replicated = replicated && IsLuaReplicableKind(info.kind);

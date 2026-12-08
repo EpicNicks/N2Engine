@@ -3148,7 +3148,7 @@ namespace N2Engine::Editor
         std::vector<std::string> capabilities{"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
                 "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts","buildFiles","buildServe",
-                "portForward"};
+                "portForward","luaFieldAnnotations"};
         if (IsPlayStreamAvailable())
         {
             capabilities.emplace_back("remotePlay");

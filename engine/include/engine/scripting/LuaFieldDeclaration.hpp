@@ -16,7 +16,10 @@ namespace N2Engine::Scripting
         Float,
         Bool,
         String,
-        Vector3
+        Vector3,
+        Vector2,
+        Vector4,
+        Color
     };
 
     /// The `type` of a SerializableFields entry that holds a prefab asset (`enemy = { type = "Prefab" }`): stored in
