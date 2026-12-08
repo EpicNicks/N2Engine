@@ -20,11 +20,11 @@ What it makes, in every page:
 
 | Part | Where | From |
 |---|---|---|
-| Sidebar | `<aside class="sidebar">` to `</aside>`; the page's own entry gets `aria-current="page"` | `nav.json` |
+| Sidebar | `<aside class="sidebar">` to `</aside>`; the page's own entry gets `aria-current="page"` and only its section is unfolded (a page in no section shows them all) | `nav.json` |
 | Trail (Docs > section > page) | `<!--gen:trail-->` region before the `h1` | `nav.json`, the page's `h1` for a page that is not listed |
 | Read time ("N min read", 200 words a minute) | `<!--gen:meta-->` region after the `h1` | the page's text |
 | Previous and next page, "Report a problem with this page" (a new GitHub issue for the engine repository, titled with the page), "Back to top" | `<!--gen:footer-->` region at the end of `<div class="content">` | `nav.json` order |
-| "On this page" outline (right of the content on wide screens, a collapsible list above the content on narrow ones) | `<!--gen:outline-->` region after `</main>` | the page's `h2` and `h3` headings **that have an `id`** (a PR badge in a heading is left out of the link) |
+| "On this page" outline (right of the content on wide screens, a collapsible list above the content on narrow ones; `assets/search.js` marks the section being read) | `<!--gen:outline-->` region after `</main>` | the page's `h2` and `h3` headings **that have an `id`** (a PR badge in a heading is left out of the link) |
 
 The old hand-written `<div class="toc">` box is gone: the generator removes one it finds, so give every heading you want in the outline an `id`. The generator replaces what is between the `<!--gen:NAME-->` and `<!--/gen:NAME-->` comments and inserts them in a page that has none; it never changes the page's prose, and each file keeps its own line endings. A page not listed in `nav.json` (the hardware checklists) still gets the sidebar (no entry marked), the trail without a section, the outline and the feedback links, but no previous and next links. The search index ignores every generated region. The Vercel build command runs this check before the search-index check, so a stale page fails the preview like a stale index does. This is the second step of the redesign in issue #524; the layout (`assets/style.css`: left contents, trail, right outline, pager) is structure only, in the manner of a product manual.
 
