@@ -183,21 +183,28 @@ export function writeSevenZip(entries, outFile, { sevenZip, env = process.env })
  * Cooks projectDir into outFile. format: zip, stored or 7z. target: for the module check (the target's own list) and the
  * manifest. Returns the manifest.
  */
+/**
+ * The module-list check for a target (scripts/project-modules.mjs): a project that uses a module its list leaves out fails
+ * with what uses it. The cook runs it, and so does a player compiled with the list when it links; a package made from a
+ * cached player with the folder as it is runs it through n2build
+ */
+export function checkProjectModules(projectDir, target) {
+  let scan;
+  try {
+    scan = scanProject(projectDir, target);
+  } catch (error) {
+    throw new BuildError(`The project can't be checked: ${error.message}`);
+  }
+  const conflicts = findConflicts(scan);
+  if (conflicts.length > 0) {
+    throw new BuildError(`The engine modules do not fit the project:\n${conflicts.map((c) => `  ${c}`).join('\n')}`);
+  }
+}
+
 export function cookPack({ projectDir, outFile, format, target, game, sevenZip, env = process.env, skipModuleCheck = false,
   shaderTargets = ['vulkan', 'gl', 'webgpu'], stripShaderSources = false, shaderTools = null, log = () => {} }) {
   if (!PACK_FORMATS.includes(format)) throw new BuildError(`Unknown pack format '${format}' (${PACK_FORMATS.join(', ')})`);
-  if (!skipModuleCheck) {
-    let scan;
-    try {
-      scan = scanProject(projectDir, target);
-    } catch (error) {
-      throw new BuildError(`The project can't be checked: ${error.message}`);
-    }
-    const conflicts = findConflicts(scan);
-    if (conflicts.length > 0) {
-      throw new BuildError(`The engine modules do not fit the project:\n${conflicts.map((c) => `  ${c}`).join('\n')}`);
-    }
-  }
+  if (!skipModuleCheck) checkProjectModules(projectDir, target);
   let files = packFiles(projectDir).map(({ name, file }) => ({ name, data: fs.readFileSync(file) }));
   // Shaders: the cooked payloads of this target replace whatever .import/shaders/ holds on disk (the editor's cook is for the editor)
   const shaders = cookProjectShaders({ projectDir, targets: shaderTargets, strip: stripShaderSources, env, tools: shaderTools, log });

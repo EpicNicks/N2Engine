@@ -240,12 +240,12 @@
 <p><strong>Why.</strong> Stated: toolchains and devices are on the user's machine, and a remote host keeps the project on the host, so there is nothing local to build. The user answered "run the builds locally".</p>
 <p><strong>Consequences and trade-offs.</strong> Remote hosts cannot build from the editor yet.</p>
 <p class="src">Where to look: <code>orchestrator/proposals/build-targets-design.md sections 3.5, 6 (D1)</code>; <a href="build-targets.html"><code>build-targets.html</code></a></p>
-<h3 id="full-build">The final game is always a full build from source <span class="badge" title="Rationale stated in the repository">stated</span></h3>
-<p><strong>Decision.</strong> A shipped build compiles the player with the game's module list. Prebuilt players may come later as a fast option for test builds, never as the only path.</p>
+<h3 id="full-build">The final game is always built from source, and a compiled desktop player is reused <span class="badge" title="Rationale stated in the repository">stated</span></h3>
+<p><strong>Decision.</strong> A shipped build compiles the player with the game's module list. A desktop player compiled on the machine is kept in the player cache and reused for any later build whose player would compile the same (amended 2026-12-10). Prebuilt players downloaded per engine version may come later as a fast option for test builds, never as the only path.</p>
 <p><strong>Context.</strong> The design recommended prebuilt players by default; the user chose otherwise.</p>
-<p><strong>Why.</strong> Stated: the editor's play mode is the everyday "player", and a full build is what makes stripping possible. Decided by the user on 2026-11-10.</p>
-<p><strong>Consequences and trade-offs.</strong> Every target's compiler must be on the building machine; <code>doctor</code> checks this.</p>
-<p class="src">Where to look: <a href="build-targets.html#design-full-build"><code>build-targets.html#design-full-build</code></a>; <code>orchestrator/proposals/build-targets-design.md D3</code></p>
+<p><strong>Why.</strong> Stated: the editor's play mode is the everyday "player", and a full build is what makes stripping possible. Decided by the user on 2026-11-10. The amendment, asked for by the user on 2026-12-10: a player stripped a certain way is compiled again only when what decides its bytes changes, or when the user asks (<code>--rebuild-engine</code>).</p>
+<p><strong>Consequences and trade-offs.</strong> A target's compiler must be on the machine that first builds each player; <code>doctor</code> checks this. A player cache key that missed an input would ship a stale player, so a test holds every configure argument to the key.</p>
+<p class="src">Where to look: <a href="build-targets.html#design-full-build"><code>build-targets.html#design-full-build</code></a>, <a href="build-targets.html#player-cache"><code>build-targets.html#player-cache</code></a>; <code>orchestrator/proposals/build-targets-design.md D3</code>, <code>orchestrator/proposals/player-cache.md</code></p>
 <h3 id="separate-desktop-player">A separate desktop player; lua_project stays a demo <span class="badge" title="Rationale stated in the repository">stated</span></h3>
 <p><strong>Decision.</strong> A new <code>players/desktop</code> reuses what <code>lua_project</code> solved (project folder argument, <code>--renderer</code> parsing).</p>
 <p><strong>Context.</strong> Converting <code>lua_project</code> into the player was the recommended option.</p>
@@ -1148,7 +1148,7 @@
 <tr><td>WebAssembly SIMD in the web baseline</td><td>Not in baseline</td><td>Adds a browser requirement; possible as a separate artifact.</td><td><a href="web-build.html#design-physx-web-scalar"><code>web-build.html#design-physx-web-scalar</code></a></td></tr>
 <tr><td>Per-asset lazy loading on the web</td><td>Not done</td><td>Needs a pack format, a request path through the synchronous file API and a loading state.</td><td><a href="web-build.html#design-web-lazy-pack"><code>web-build.html#design-web-lazy-pack</code></a></td></tr>
 <tr><td>PhysX on Android and Apple</td><td>Not supported</td><td>A large extra build to maintain; revisit if a game needs it.</td><td><code>orchestrator/proposals/build-targets-design.md D8</code></td></tr>
-<tr><td>Prebuilt players as the default build</td><td>Deferred (optional later)</td><td>The user chose full source builds.</td><td><a href="build-targets.html#design-full-build"><code>build-targets.html#design-full-build</code></a></td></tr>
+<tr><td>Prebuilt players as the default build</td><td>Deferred (optional later)</td><td>The user chose source builds; since 2026-12-10 a desktop player compiled on the machine is reused from the player cache.</td><td><a href="build-targets.html#design-full-build"><code>build-targets.html#design-full-build</code></a></td></tr>
 <tr><td>Building from a remote (Docker or SSH) host</td><td>Gap</td><td>The toolchain is on the user's machine; no host-side build command exists yet.</td><td><code>orchestrator/proposals/build-targets-design.md D1</code></td></tr>
 <tr><td>MCP over HTTP; an MCP server inside shipped games; build, test or shell tools</td><td>Deferred / refused</td><td>No new network surface, and a shell would erase the capability boundary.</td><td><code>orchestrator/proposals/mcp-engine-design.md M6, M12</code></td></tr>
 <tr><td>A PROXY protocol or trusted-proxy mode on the host</td><td>Refused</td><td>Spoofing it defeats the lockout; a firewall allow-list or an SSH tunnel is the control.</td><td><code>orchestrator/proposals/exposed-host-hardening.md</code></td></tr>
@@ -1217,7 +1217,7 @@
 <li class="outline-sub"><a href="#stripped-stubs">Stripped components stay registered as thin data holders stated</a></li>
 <li class="outline-sub"><a href="#editor-builds-all">The editor and host always build every module; physics was stripped first stated</a></li>
 <li class="outline-sub"><a href="#local-builds">Builds run on the user's machine through n2build stated</a></li>
-<li class="outline-sub"><a href="#full-build">The final game is always a full build from source stated</a></li>
+<li class="outline-sub"><a href="#full-build">The final game is always built from source, and a compiled desktop player is reused stated</a></li>
 <li class="outline-sub"><a href="#separate-desktop-player">A separate desktop player; lua_project stays a demo stated</a></li>
 <li class="outline-sub"><a href="#platform-layer">A platform layer confines GLFW to one backend; input uses engine codes first stated</a></li>
 <li class="outline-sub"><a href="#stage-order">Build-target stages ordered to ship the Build button before the riskiest refactor stated</a></li>
