@@ -25,8 +25,10 @@
 // Common: --json (one JSON event per line on stdout, for the editor), --targets-dir DIR (more target descriptors; also
 // N2BUILD_TARGET_DIRS and "targetFolders" in the user's n2build.json).
 //
-// The final game is always a full build from source (decision D3): the target's player is compiled with the project's
-// module list in a build tree kept per target, configuration and list, then packaged with the game's data.
+// The final game is always built from source (decision D3): the target's player is compiled with the project's module list
+// in a build tree kept per target, configuration and list, then packaged with the game's data. A desktop player is also
+// kept in the player cache (lib/player-cache.mjs), and a later build of any project whose player would compile the same is
+// packaged from it with no compile; --rebuild-engine compiles it again (orchestrator/proposals/player-cache.md).
 //
 // Exit codes: 0 done, 1 the build or a check failed, 2 wrong usage.
 import fs from 'node:fs';
@@ -36,14 +38,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   archivePackage, checkPhysics, engineRevision, needsConfigure, packageDesktop, packageWeb, packBeforeConfigure, packPath, planBuild, safeName,
-  preparePackageDir, privatePath, readMarker, readProject, recordConfigure, resolvePackFormat, runProcess, writeMarker,
+  playerListName, preparePackageDir, privatePath, readMarker, readProject, recordConfigure, resolvePackFormat, runProcess, writeMarker,
 } from './lib/build.mjs';
+import { engineState, findPlayer, iconHash, playerCacheDir, playerInputs, playerKey, prunePlayers, storePlayer } from './lib/player-cache.mjs';
 import { findAdb, parseDevices, pickDevice, runOnDevice, streamLines } from './lib/adb.mjs';
 import { captureProcess, iosConfigureArgs, iosSettings, packageIos, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
 import { checkPushed, dispatchAndFollow, gitState, workflowInputs, workflowTemplate } from './lib/remote.mjs';
 import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepareGradleTree } from './lib/android.mjs';
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
-import { PACK_EXTENSION, cookPack, findSevenZip } from './lib/cook.mjs';
+import { PACK_EXTENSION, checkProjectModules, cookPack, findSevenZip } from './lib/cook.mjs';
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
 import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, requirePluginPlatform } from './lib/plugins.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
@@ -62,7 +65,7 @@ const COMMANDS = ['list', 'doctor', 'build', 'run', 'cook', 'plugins', 'apple-wo
 const HOST_TARGETS = { win32: 'windows', linux: 'linux', darwin: 'macos' };
 const VALUE_OPTIONS = new Set(['--target', '--project', '--config', '--out', '--build-dir', '--archive', '--jobs', '--frames', '--port', '--targets-dir', '--pack',
   '--signing', '--device', '--seconds']);
-const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins']);
+const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine']);
 
 export const USAGE = `Usage: n2build <command> [options]
   list                         the targets, and which build on this machine
@@ -81,6 +84,7 @@ export const USAGE = `Usage: n2build <command> [options]
          macOS build there when this machine is not a Mac; docs/apple.html#remote)
          build also takes --pack zip|stored|7z|folder (how the game's files are packaged)
          and --signing PROFILE (a signing profile in your n2build.json; default: the project's)
+         and --rebuild-engine (a desktop target: compile the player even when the player cache has it)
 Common: --json (JSON lines for the editor), --targets-dir DIR (more targets)`;
 
 export class UsageError extends Error {}
@@ -249,9 +253,12 @@ async function build(descriptor, options, ctx, reporter) {
   for (const check of toolchains.checks) {
     if (!check.ok && !check.required) reporter.warning(`${check.title}: ${check.detail}. ${check.fix ?? ''}`.trim());
   }
-  if (!report.ok && !options.dryRun) {
-    throw new BuildError(physicsProblem ?? `This machine cannot build the ${descriptor.name} target yet (see above, or run n2build doctor --target ${descriptor.name})`);
-  }
+  const notReadyError = physicsProblem ?? `This machine cannot build the ${descriptor.name} target yet (see above, or run n2build doctor --target ${descriptor.name})`;
+  // A desktop target built here can be packaged from the player cache, which needs no compiler: when only toolchains are
+  // missing, the build stops once it knows the cache has no player for it (below)
+  const cacheable = descriptor.package.kind === 'desktop' && !buildsRemotely(descriptor, ctx.platform);
+  const toolchainsOnly = report.checks.filter((check) => check.required && !check.ok).every((check) => check.id !== 'host' && check.id !== 'physics');
+  if (!report.ok && !options.dryRun && !(cacheable && toolchainsOnly)) throw new BuildError(notReadyError);
 
   // The icon is read before anything compiles, so a missing or unreadable one fails at once
   const wanted = effectiveIcon(project.project, project.settings, descriptor.name);
@@ -294,18 +301,36 @@ async function build(descriptor, options, ctx, reporter) {
   const gamePack = packFormat === 'folder' ? null : packPath({ descriptor, packageDir: plan.packageDir, treeDir: plan.treeDir });
   const plugins = planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor, names: pluginNames, config, options: plan.options, treeDir: plan.treeDir,
     toolchainFile: descriptor.cmake.toolchainFile ? privatePath(descriptor, descriptor.cmake.toolchainFile) : null, jobs: planOptions.jobs });
+  const player = cacheable ? playerCacheFor({ descriptor, config, project, plan, icon, options, ctx }) : {};
+  const cached = player.hit ?? null;
+  // A cached player needs no compiler, but a native plugin built from its sources still does
+  const pluginsToCompile = plugins.filter((plugin) => plugin.kind === 'build').map((plugin) => plugin.name);
+  const ready = report.ok || (cached !== null && toolchainsOnly && pluginsToCompile.length === 0);
+  if (!ready && !options.dryRun) {
+    throw new BuildError(cached && toolchainsOnly
+      ? `The player is cached, but the native plugins ${pluginsToCompile.join(', ')} are built from their sources, which needs this target's compiler (see above)`
+      : notReadyError);
+  }
+  if (!report.ok && ready) reporter.warning(`This machine cannot compile the ${descriptor.name} target, but the player cache has its player: packaging that one`);
   if (options.dryRun) {
     reporter.step('plan', `Plan for ${descriptor.name} (${config})`);
-    reporter.log('stdout', `build tree: ${plan.treeDir}`);
-    reporter.log('stdout', `cmake ${plan.configureArgs.join(' ')}`);
-    reporter.log('stdout', `cmake ${plan.buildArgs.join(' ')}`);
+    if (cached) {
+      reporter.log('stdout', `player: cached ${cached.dir} (no compile; --rebuild-engine compiles it)`);
+    } else {
+      reporter.log('stdout', `build tree: ${plan.treeDir}`);
+      reporter.log('stdout', `cmake ${plan.configureArgs.join(' ')}`);
+      reporter.log('stdout', `cmake ${plan.buildArgs.join(' ')}`);
+      if (player.key) reporter.log('stdout', `player: compiled, then cached as ${path.join(player.root, player.key)}`);
+      else if (player.off) reporter.log('stdout', `player: compiled, not cached (${player.off})`);
+    }
     reporter.log('stdout', `package: ${plan.packageDir}`);
     reporter.log('stdout', `game: ${gamePack ? `${packFormat} pack ${gamePack}` : 'the project folder, copied'}`);
     for (const plugin of plugins) {
       reporter.log('stdout', plugin.kind === 'build' ? `plugin ${plugin.name}: cmake ${plugin.configureArgs.join(' ')}` : `plugin ${plugin.name}: prebuilt ${plugin.library}`);
     }
     if (plugging === 'linked') for (const name of pluginNames) reporter.log('stdout', `plugin ${name}: linked into the player from plugins/${name}`);
-    return { ok: report.ok, dryRun: true, output: plan.packageDir, treeDir: plan.treeDir, ...(report.ok ? {} : { error: 'Not ready (see the doctor report)' }) };
+    return { ok: ready, dryRun: true, output: plan.packageDir, treeDir: plan.treeDir, ...playerResult(player),
+      ...(ready ? {} : { error: 'Not ready (see the doctor report)' }) };
   }
 
   const cmake = findOnPath('cmake', toolchains.env, ctx) ?? 'cmake';
@@ -318,25 +343,32 @@ async function build(descriptor, options, ctx, reporter) {
     fs.mkdirSync(plan.treeDir, { recursive: true });
     cookPack({ projectDir, outFile: gamePack, format: packFormat, target: descriptor.name, game: project.name, sevenZip, env: toolchains.env, ...shaderOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) });
   }
-  if (icon && descriptor.name === 'windows') writeIconResource(plan.treeDir, icon.image);
-  if (icon && descriptor.package.kind === 'ios') writeIosIcon(plan.treeDir, icon.image);
-  if (icon && descriptor.package.kind === 'web') writeWebIcons(plan.treeDir, icon.image);
-  if (!icon && descriptor.package.kind === 'ios') removeStaleIosIcon(plan.treeDir, config);
-  if (needsConfigure(plan.treeDir, plan.configureArgs)) {
-    reporter.step('configure', `Configuring ${descriptor.displayName} (${config}) in ${plan.treeDir}`);
-    const code = await runProcess(cmake, plan.configureArgs, { env: toolchains.env, cwd: ENGINE_ROOT, reporter });
-    if (code !== 0) throw new BuildError(`CMake could not configure the ${descriptor.name} build (exit code ${code}; see the log above)`);
-    recordConfigure(plan.treeDir, plan.configureArgs);
+  if (cached) {
+    reporter.step('player', `Using the cached player ${player.key} (no compile; --rebuild-engine compiles it again)`);
+    // The check the player's link step runs on a compiled build; the cook runs it for a pack
+    if (packFormat === 'folder') checkProjectModules(projectDir, descriptor.name);
+  } else {
+    if (icon && descriptor.name === 'windows') writeIconResource(plan.treeDir, icon.image);
+    if (icon && descriptor.package.kind === 'ios') writeIosIcon(plan.treeDir, icon.image);
+    if (icon && descriptor.package.kind === 'web') writeWebIcons(plan.treeDir, icon.image);
+    if (!icon && descriptor.package.kind === 'ios') removeStaleIosIcon(plan.treeDir, config);
+    if (needsConfigure(plan.treeDir, plan.configureArgs)) {
+      reporter.step('configure', `Configuring ${descriptor.displayName} (${config}) in ${plan.treeDir}`);
+      const code = await runProcess(cmake, plan.configureArgs, { env: toolchains.env, cwd: ENGINE_ROOT, reporter });
+      if (code !== 0) throw new BuildError(`CMake could not configure the ${descriptor.name} build (exit code ${code}; see the log above)`);
+      recordConfigure(plan.treeDir, plan.configureArgs);
+    }
+    reporter.step('compile', `Building ${descriptor.cmake.target}`);
+    const code = await runProcess(cmake, plan.buildArgs, { env: toolchains.env, cwd: ENGINE_ROOT, reporter });
+    if (code !== 0) throw new BuildError(`The ${descriptor.name} build failed (exit code ${code}; see the log above)`);
+    if (player.key) cachePlayer({ player, binDir: path.join(plan.treeDir, descriptor.package.from), descriptor, reporter });
   }
-  reporter.step('compile', `Building ${descriptor.cmake.target}`);
-  const code = await runProcess(cmake, plan.buildArgs, { env: toolchains.env, cwd: ENGINE_ROOT, reporter });
-  if (code !== 0) throw new BuildError(`The ${descriptor.name} build failed (exit code ${code}; see the log above)`);
 
   reporter.step('package', `Packaging into ${plan.packageDir}`);
   if (descriptor.package.kind === 'desktop') await prepareShaderTools({ descriptor, projectDir, env: toolchains.env, reporter });
   preparePackageDir(plan.packageDir);
   const entry = descriptor.package.kind === 'desktop'
-    ? packageDesktop({ treeDir: plan.treeDir, descriptor, projectDir, packageDir: plan.packageDir, gameName: project.name, platform: ctx.platform,
+    ? packageDesktop({ treeDir: plan.treeDir, binDir: cached?.dir, descriptor, projectDir, packageDir: plan.packageDir, gameName: project.name, platform: ctx.platform,
       pack: { format: packFormat, sevenZip, env: toolchains.env, ...shaderOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) },
       physicsGpu: project.project.settings?.physics?.gpu,
       plugins: pluginLibraries,
@@ -347,13 +379,51 @@ async function build(descriptor, options, ctx, reporter) {
   writeMarker(plan.packageDir, {
     ...markerInfo({ descriptor, config, entry, project, engine: engineRevision(ENGINE_ROOT), builtAt: new Date().toISOString(), plugins: pluginNames }),
     ...(descriptor.package.kind === 'ios' ? { appId: iosSettings(project.settings, project.name).appId, sdk: 'iphonesimulator' } : {}),
+    ...(player.key ? { playerKey: player.key } : {}),
   });
   let archive;
   if (options.archive) {
     reporter.step('archive', `Writing a .${options.archive} archive`);
     archive = archivePackage({ packageDir: plan.packageDir, format: options.archive, cmake, env: toolchains.env });
   }
-  return { ok: true, output: plan.packageDir, entry, ...(archive ? { archive } : {}) };
+  return { ok: true, output: plan.packageDir, entry, ...playerResult(player), ...(archive ? { archive } : {}) };
+}
+
+/**
+ * The player cache for a desktop build (lib/player-cache.mjs; docs/build-targets.html#player-cache): {root, inputs, key,
+ * hit} with hit the entry or null, or {off: why} when this build cannot use the cache. --rebuild-engine never takes a hit,
+ * and a dry run looks without marking the entry used
+ */
+export function playerCacheFor({ descriptor, config, project, plan, icon, options, ctx }) {
+  // A private target's own CMake folder and toolchain file are outside the engine checkout, so its state cannot see them
+  if (descriptor.cmake.sourceDir || descriptor.cmake.toolchainFile) return { off: `the ${descriptor.name} target compiles files from its own folder` };
+  const root = playerCacheDir(ctx.env, ctx.platform);
+  if (!root) return { off: 'this machine has no cache folder; set N2BUILD_PLAYER_CACHE' };
+  const engine = (ctx.engineState ?? engineState)(ENGINE_ROOT);
+  if (!engine) return { off: 'the engine is not a git checkout, so its version cannot be told apart' };
+  // Only the Windows player compiles its icon in (app.rc); Linux and macOS read it from the pack
+  const inputs = playerInputs({ descriptor, config, options: plan.options, modules: project.modules, strictFp: project.project.build?.strictFp,
+    engine, icon: descriptor.name === 'windows' ? iconHash(icon?.image) : null });
+  const key = playerKey(inputs);
+  const hit = options.rebuildEngine ? null : findPlayer(root, key, { touch: !options.dryRun });
+  return { root, inputs, key, hit };
+}
+
+/** Stores a compiled player and prunes the cache; a failure is a warning, since the package is still made */
+function cachePlayer({ player, binDir, descriptor, reporter }) {
+  try {
+    const dir = storePlayer({ root: player.root, key: player.key, inputs: player.inputs, binDir, listName: playerListName(descriptor) });
+    reporter.log('stdout', `Player cached as ${dir}`);
+    for (const name of prunePlayers(player.root)) reporter.log('stdout', `Player cache: removed ${name}, the least recently used`);
+  } catch (error) {
+    reporter.warning(`The player was not cached (${error.message}); the next build compiles it again`);
+  }
+}
+
+/** What a build result says about the player: cached or compiled, and its key */
+function playerResult(player) {
+  if (player.key === undefined && player.off === undefined) return {};
+  return { player: player.hit ? 'cached' : 'compiled', ...(player.key ? { playerKey: player.key } : {}) };
 }
 
 /**

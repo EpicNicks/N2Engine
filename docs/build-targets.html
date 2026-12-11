@@ -104,9 +104,9 @@
 <!--/gen:trail-->
 <h1>Build targets</h1>
 <!--gen:meta-->
-<p class="page-meta">21 min read</p>
+<p class="page-meta">25 min read</p>
 <!--/gen:meta-->
-<p class="lead"><code>n2build</code> builds a game for a target (Windows, Linux or the web so far) and packages it, from a project folder, with one command. The final game is always a full build from source: the target's player is compiled with the project's module list, then packaged with the game's data. The editor will call the same tool. This is stage 1 of the build targets plan <span class="badge">PR #328</span>.</p>
+<p class="lead"><code>n2build</code> builds a game for a target (Windows, Linux or the web so far) and packages it, from a project folder, with one command. The final game is always built from source: the target's player is compiled with the project's module list, then packaged with the game's data. A desktop player is kept in the <a href="#player-cache">player cache</a>, so a later build of any project whose player would compile the same is packaged with no compile. The editor will call the same tool. This is stage 1 of the build targets plan <span class="badge">PR #328</span>.</p>
 
 <h2 id="using">Using n2build</h2>
 <p><code>n2build</code> is a node script with no packages to install (node 22 or newer). Run it from anywhere:</p>
@@ -126,9 +126,10 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <tr><td><code>--build-dir DIR</code></td><td>build, run, plugins</td><td>Where build trees go. Default: <code>&lt;project&gt;/.n2/build</code></td></tr>
 <tr><td><code>--archive zip|7z</code></td><td>build</td><td>Also writes <code>&lt;package&gt;.zip</code> or <code>.7z</code> beside the package folder, with CMake's own archiver</td></tr>
 <tr><td><code>--jobs N</code></td><td>build, run, plugins</td><td>Parallel compile jobs. Default: the machine's processor count</td></tr>
-<tr><td><code>--dry-run</code></td><td>build, plugins</td><td>Prints the build tree, the CMake commands and the package folder, and runs nothing. <code>run</code> refuses it, since it starts the game</td></tr>
+<tr><td><code>--dry-run</code></td><td>build, plugins</td><td>Prints the build tree, the CMake commands and the package folder (or, for a desktop target, the cached player it would use), and runs nothing. <code>run</code> refuses it, since it starts the game</td></tr>
 <tr><td><code>--pack zip|stored|7z|folder</code></td><td>build, cook (not <code>folder</code>)</td><td>How the game's files are packaged (<a href="packs.html#formats">Pack formats</a>)</td></tr>
 <tr><td><code>--allow-plugins</code></td><td>build, run, <a href="scripting-lua.html#native-plugins-into-project">plugins</a></td><td>Needed when the project (for <code>run</code>, also the package) lists <a href="scripting-lua.html#native-plugins-packaging">native plugins</a> (<code>build.plugins</code>): their code runs on this machine, their <code>CMakeLists.txt</code> when they are built and their libraries when the game runs. Without it such a project is refused before anything runs (a <code>--dry-run</code> needs none). The editor passes it only after you have said you trust the project</td></tr>
+<tr><td><code>--rebuild-engine</code></td><td>build, run</td><td>A desktop target: compiles the player even when the <a href="#player-cache">player cache</a> has one for this build, and stores the new one in its place</td></tr>
 <tr><td><code>--signing PROFILE</code></td><td>build</td><td>A signing profile from your <code>n2build.json</code> instead of the project's (<a href="android.html#signing">Android signing</a>)</td></tr>
 <tr><td><code>--device SERIAL</code>, <code>--seconds N</code></td><td>run (Android; <code>--seconds</code> also the iOS simulator)</td><td>The device to run on, and how long to follow the game's log (<a href="android.html#run">Running on a device</a>)</td></tr>
 <tr><td><code>--no-build</code></td><td>run</td><td>Runs the package already built</td></tr>
@@ -141,15 +142,16 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 </div>
 <p>Exit codes: 0 done, 1 a check or the build failed (the last line says why), 2 wrong usage.</p>
 <ol class="steps">
-<li><strong>Checks</strong>, before anything compiles: the project file, its module list and its plugin list (a project that lists plugins needs <code>--allow-plugins</code>), the <a href="#physics">physics check</a>, and the target's toolchains (the same report as <code>doctor</code>). A missing required tool stops here with how to fix it. A missing optional one (the Vulkan SDK) is a warning, and the build leaves that part out.</li>
+<li><strong>Checks</strong>, before anything compiles: the project file, its module list and its plugin list (a project that lists plugins needs <code>--allow-plugins</code>), the <a href="#physics">physics check</a>, and the target's toolchains (the same report as <code>doctor</code>). A missing required tool stops here with how to fix it, except for a desktop target, where it stops the build only when the <a href="#player-cache">player cache</a> has no player for it. A missing optional one (the Vulkan SDK) is a warning, and the build leaves that part out.</li>
 <li><strong>Plugins</strong>, when the project lists <a href="scripting-lua.html#native-plugins-packaging">native plugins</a>. For a desktop target each is built with its own CMake build, or its prebuilt library is checked, before the engine compiles. For <code>android</code>, <code>web</code> and <code>ios</code> n2build checks that each has what the target needs, and <a href="scripting-lua.html#native-plugins-cmake">the player&rsquo;s own build compiles them</a> in the next steps. One that fails stops the build.</li>
+<li><strong>Player cache</strong>, for a desktop target: when it has this build's player, the next two steps are skipped and the package is made from it (<a href="#player-cache">The player cache</a>).</li>
 <li><strong>Configure</strong> the build tree with CMake, only when the tree is new or its arguments changed. <code>-DN2ENGINE_PROJECT</code> is the project, so its module list applies (<a href="project-modules.html">Project modules</a>).</li>
-<li><strong>Compile</strong> the target's CMake target. Ninja rebuilds only what changed.</li>
+<li><strong>Compile</strong> the target's CMake target. Ninja rebuilds only what changed. A desktop player is then stored in the player cache.</li>
 <li><strong>Package</strong> into the package folder, then write the archive when asked.</li>
 </ol>
-<p class="src">Source: <code>tools/n2build/n2build.mjs</code>, <code>tools/n2build/lib/</code>; tests: <code>tools/n2build/n2build.test.mjs</code></p>
+<p class="src">Source: <code>tools/n2build/n2build.mjs</code>, <code>tools/n2build/lib/</code>; tests: <code>tools/n2build/n2build.test.mjs</code>, <code>tools/n2build/player-cache.test.mjs</code></p>
 
-<div class="callout note" id="design-full-build"><p class="callout-title">Design decision: the final game is always a full build from source</p><p>Decided by the user on 2026-11-10 (D3 of <code>orchestrator/proposals/build-targets-design.md</code>). While a game is being made it runs in the editor's play mode, on the machine running the editor. A shipped build compiles the player with the game's module list, so a stripped engine is the normal case, not a special one. Prebuilt players (one compiled per engine version, plus the game's data) may come later as a fast option for test builds, never as a replacement. The cost is that every target's compiler must be on the building machine, which <code>doctor</code> checks.</p></div>
+<div class="callout note" id="design-full-build"><p class="callout-title">Design decision: the final game is always built from source</p><p>Decided by the user on 2026-11-10 (D3 of <code>orchestrator/proposals/build-targets-design.md</code>), amended on 2026-12-10 (<code>orchestrator/proposals/player-cache.md</code>). While a game is being made it runs in the editor's play mode, on the machine running the editor. A shipped build compiles the player with the game's module list, so a stripped engine is the normal case, not a special one. Since the amendment, a desktop player compiled on this machine is reused for any later build whose player would compile the same (<a href="#player-cache">The player cache</a>), instead of being compiled again. Prebuilt players downloaded per engine version may still come later as a fast option for test builds, never as a replacement. The cost is that a target's compiler must be on the machine that first builds each player, which <code>doctor</code> checks.</p></div>
 
 <h2 id="targets">Targets</h2>
 <div class="table-wrap">
@@ -168,7 +170,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <p>The Vulkan renderer is built when the Vulkan SDK is found and left out otherwise; the software and OpenGL renderers are always in a desktop build.</p>
 
 <h2 id="where">Build trees and packages</h2>
-<p>A build tree is kept per target, configuration, module list and project: <code>&lt;project&gt;/.n2/build/&lt;target&gt;-&lt;config&gt;-&lt;hash&gt;</code>, where the hash covers the project's path, its module list and the CMake options. So a build after a script or asset edit only re-packages, a build after an engine update recompiles what changed, and switching a module list never rebuilds the other trees. <code>.n2/</code> is the editor's per-machine folder, which a new project's <code>.gitignore</code> already leaves out (<a href="editor.html">Editor projects</a>).</p>
+<p>A build tree is kept per target, configuration, module list and project: <code>&lt;project&gt;/.n2/build/&lt;target&gt;-&lt;config&gt;-&lt;hash&gt;</code>, where the hash covers the project's path, its module list and the CMake options. So a build after a script or asset edit only re-packages, a build after an engine update recompiles what changed, and switching a module list never rebuilds the other trees. A desktop build uses its tree only when the <a href="#player-cache">player cache</a> has no player for it, so a project whose player another project already compiled never makes a tree at all. <code>.n2/</code> is the editor's per-machine folder, which a new project's <code>.gitignore</code> already leaves out (<a href="editor.html">Editor projects</a>).</p>
 <pre class="lang-text"><code>&lt;game&gt;/                    a desktop package
   &lt;game&gt;.exe               n2player, named after the game (no .exe on Linux)
   OpenAL32.dll             and any other file players/desktop lists in n2player-files.txt
@@ -176,9 +178,31 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
   n2player-files.txt       only with plugins: the executable, the runtime files shipped and the plugins' libraries
   game.n2pack             the game: project.n2proj, assets/ and .import/ in one zip (stage 4; docs/packs.html)
   game.n2pack.manifest.json  every file's size and SHA-256
-  .n2build-package.json    what was built: target, configuration, game, engine commit, time (no local paths:
+  .n2build-package.json    what was built: target, configuration, game, engine commit, time, the player cache key (no local paths:
                            a web package is uploaded with it)</code></pre>
 <div class="callout guarantee"><p class="callout-title">Guarantee: n2build only replaces a folder it made</p><p>A package folder is emptied before it is written only when it is empty or holds <code>.n2build-package.json</code>. Any other folder is refused, so a mistyped <code>--out</code> cannot delete files. Test: <code>a package folder is only ever emptied when n2build made it</code>.</p></div>
+
+<h2 id="player-cache">The player cache</h2>
+<p>A desktop player (<code>windows</code>, <code>linux</code>, <code>macos</code> built on a Mac) reads its game at run time, so two projects whose players would compile the same get the same program. After it compiles one, n2build keeps a copy, once per machine, under a key made of everything that decides the player's bytes. A later build of any project with the same key, or of the same project after a script, scene or asset edit, is packaged from that copy: no configure, no compile, and no compiler needed.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>In the key</th><th>Not in the key</th></tr></thead>
+<tbody>
+<tr><td>The target and configuration; the CMake options (the descriptor's, the configuration's, the Vulkan SDK present or not); the module list (<code>build.modules</code> with <code>build.targets.&lt;target&gt;.modules</code> over it); strict floating point (<code>build.strictFp</code>, and what n2build resolves from the project); the descriptor's <code>cmake</code> section; the engine's commit and its local changes; on Windows, the icon's pixels, which are compiled into the executable</td><td>The project's folder and name (the executable is renamed when it is packaged); its scripts, scenes, assets and shaders (all in the pack); the pack format; the renderer the game picks; <code>physics.gpu</code> (it only decides which files are copied); native plugins on the desktop, which are libraries beside the player</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>The engine's state</strong> is its git commit, plus a hash of <code>git diff HEAD</code> and of the untracked files a build could read (sources, headers, CMake files, shaders) when the checkout has local changes. Edited engine source makes a new key; a log left in the checkout does not. An engine that is not a git checkout has no state, and the cache is not used.</li>
+<li><strong>Where:</strong> <code>N2BUILD_PLAYER_CACHE</code> when it is an absolute path; else <code>%LOCALAPPDATA%\N2Engine\players</code> on Windows (local, not roaming: an entry with PhysX's GPU library is about 450 MB), <code>$XDG_CACHE_HOME/n2engine/players</code> or <code>~/.cache/n2engine/players</code> elsewhere. An entry is a folder named <code>&lt;target&gt;-&lt;config&gt;-&lt;hash&gt;</code> holding the files <code>n2player-files.txt</code> lists, the list, and <code>player.json</code> (the key's inputs with no local paths, each file's size, when it was built and last used).</li>
+<li><strong>Whole or not at all:</strong> an entry is written into a folder beside it and renamed into place, and a lookup checks that every listed file is there with its size, so a stopped build never leaves an entry that is used. After each store the least recently used entries beyond 4 are removed; only folders that are entries are ever removed, whatever folder <code>N2BUILD_PLAYER_CACHE</code> names.</li>
+<li><strong>When the cache has the player</strong>, a missing compiler is a warning, not an error, unless a native plugin of the project is built from its sources. The module check that the player's link step runs on a compiled build is run by n2build (the cook runs it for a pack, n2build itself for <code>--pack folder</code>). <code>--archive</code> still needs CMake, whose archiver writes it.</li>
+<li><strong>When it does not</strong>, or with <code>--rebuild-engine</code>, the build is the one above, in the project's own tree, and the compiled player is then stored. A store that fails is a warning: the package is already made.</li>
+<li><strong>Not cached:</strong> the web, Android and iOS builds (the web and iOS builds put the game inside what they compile), builds in GitHub Actions, and a <a href="private-targets.html">private target</a> that compiles files from its own folder (<code>cmake.sourceDir</code> or <code>cmake.toolchainFile</code>), which the engine's state cannot see.</li>
+<li><strong>Reported:</strong> the result says <code>player</code> (<code>cached</code> or <code>compiled</code>) and <code>playerKey</code>, the package marker <code>playerKey</code>, and a dry run which of the two it would do.</li>
+</ul>
+<p>A compiler upgrade does not change the key: the cached player is still a valid program, and <code>--rebuild-engine</code> replaces it.</p>
+<p class="src">Source: <code>tools/n2build/lib/player-cache.mjs</code>, <code>playerCacheFor</code> in <code>tools/n2build/n2build.mjs</code>; design: <code>orchestrator/proposals/player-cache.md</code>; tests: <code>tools/n2build/player-cache.test.mjs</code> (among them <code>every configure argument of a desktop build is covered by the key, or is the project folder</code>), and the <code>n2build</code> CI job, which builds a copy of <code>lua_project</code> from another folder and checks that nothing was compiled and the executable is the same file</p>
 
 <h2 id="player">The desktop player</h2>
 <p><code>players/desktop</code> builds <code>n2player</code>, the program a desktop package ships. <code>lua_project</code> stays a demo project with its own executable; the player takes what it solved (decision D4).</p>
@@ -351,12 +375,12 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <table>
 <thead><tr><th><code>type</code></th><th>Fields</th></tr></thead>
 <tbody>
-<tr><td><code>step</code></td><td><code>id</code> (<code>plugin</code>, <code>configure</code>, <code>compile</code>, <code>cook</code>, <code>package</code>, <code>archive</code>, <code>run</code>, <code>serve</code>, <code>plan</code>), <code>title</code></td></tr>
+<tr><td><code>step</code></td><td><code>id</code> (<code>plugin</code>, <code>player</code> (the <a href="#player-cache">cached player</a> is used), <code>configure</code>, <code>compile</code>, <code>cook</code>, <code>package</code>, <code>archive</code>, <code>run</code>, <code>serve</code>, <code>plan</code>), <code>title</code></td></tr>
 <tr><td><code>log</code></td><td><code>stream</code> (<code>stdout</code>, <code>stderr</code>, or <code>logcat</code>: the game on an Android device), <code>text</code>: one line from a tool n2build runs, or from the game. A signing password never appears in one (<a href="android.html#signing">signing</a>)</td></tr>
 <tr><td><code>warning</code></td><td><code>text</code></td></tr>
 <tr><td><code>doctor</code></td><td><code>target</code>, <code>displayName</code>, <code>ok</code>, <code>checks</code> (each: <code>id</code>, <code>title</code>, <code>required</code>, <code>ok</code>, <code>version</code>, <code>detail</code>, <code>fix</code>)</td></tr>
 <tr><td><code>targets</code></td><td><code>targets</code> (each: <code>name</code>, <code>displayName</code>, <code>hostSystems</code>, <code>buildableHere</code>, <code>source</code>)</td></tr>
-<tr><td><code>result</code></td><td><code>ok</code>; on success <code>output</code> (the package folder), <code>entry</code>, <code>archive</code>, <code>url</code> (web run); on failure <code>error</code></td></tr>
+<tr><td><code>result</code></td><td><code>ok</code>; on success <code>output</code> (the package folder), <code>entry</code>, <code>archive</code>, <code>url</code> (web run); on failure <code>error</code>. A desktop build (a dry run too) also has <code>player</code>, <code>cached</code> or <code>compiled</code>, and <code>playerKey</code> when the <a href="#player-cache">player cache</a> is used</td></tr>
 </tbody>
 </table>
 </div>
@@ -365,7 +389,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <ul>
 <li><strong>The editor.</strong> The Build Settings panel (stage 3) is in the frontend and writes the per-target settings with <code>SetBuildTargets</code> (editor protocol 1.29.0); n2build reads them (<a href="#settings-n2build">above</a>). For a project that lists <a href="scripting-lua.html#native-plugins">native plugins</a> (<code>build.plugins</code>) the editor builds, or builds and runs, only after its user allowed them for that list: it asks the same question as before it starts a host with <code>--allow-plugins</code> (<a href="logging-and-editor.html#host-plugins">Native plugins</a>), and Don't allow builds nothing.</li>
 <li><strong>Packs</strong> (stage 4, PR #338): a package carries <code>game.n2pack</code> (zip by default, <code>--pack stored|7z|folder</code>), and <code>n2build cook</code> makes one alone (<a href="packs.html">Packs &amp; the virtual filesystem</a>).</li>
-<li><strong>CI</strong> builds every desktop and web package through n2build: Linux in the <code>n2build</code> job (run for 60 frames under Xvfb), Windows and the web in <code>n2build-packages</code>. The Windows package's files are checked; it is then packaged again with <code>physics.gpu</code> off, and that package, which must not hold <code>PhysXGpu_64.dll</code>, runs for 60 frames with <code>--headless</code> (the software renderer, because the runner has no OpenGL 3.3 context). The web package runs n2build's node smoke for 30 frames. Android is built and run on an x86_64 emulator in <code>android (APK of lua_project, emulator smoke)</code>, and macOS and iOS (the simulator) on a macOS runner in the <code>apple</code> matrix job.</li>
+<li><strong>CI</strong> builds every desktop and web package through n2build: Linux in the <code>n2build</code> job (run for 60 frames under Xvfb; a copy of the game in another folder is then packaged from the <a href="#player-cache">player cache</a>, with nothing compiled), Windows and the web in <code>n2build-packages</code>. The Windows package's files are checked; it is then packaged again with <code>physics.gpu</code> off, and that package, which must not hold <code>PhysXGpu_64.dll</code>, runs for 60 frames with <code>--headless</code> (the software renderer, because the runner has no OpenGL 3.3 context). The web package runs n2build's node smoke for 30 frames. Android is built and run on an x86_64 emulator in <code>android (APK of lua_project, emulator smoke)</code>, and macOS and iOS (the simulator) on a macOS runner in the <code>apple</code> matrix job.</li>
 <li><strong>Package size on Windows.</strong> A build with PhysX ships <code>PhysXGpu_64.dll</code> (about 360 MB of the 374 MB <code>lua_project</code> package, measured 2026-11-10), because the engine's PhysX build always lists it. n2build leaves it out of the package unless the project's <code>physics.gpu</code> is <code>on</code> or <code>auto</code> (the default is <code>off</code>), and logs that it did; the build tree still has it, so turning GPU physics on needs only a new package (<code>runtimeFilesFor</code> in <code>tools/n2build/lib/build.mjs</code>). The player starts without the library in both configurations (<a href="physics.html#physx-gpu-library">how</a>). A project with <code>"physics3d": "none"</code> or <code>"jolt"</code> ships no PhysX at all.</li>
 <li><strong>Android</strong> builds an APK, and with a signing profile a signed release APK and AAB; <code>run</code> installs it on a device and streams its log (<a href="android.html">Android</a>). <strong>iOS and macOS</strong> build on a Mac, or in GitHub Actions from any machine (stage 10, <a href="apple.html">iOS &amp; macOS</a>). A target folder outside the repository adds a <a href="private-targets.html">private target</a>, with its own player, backend and renderer (stage 11).</li>
 </ul>
@@ -392,6 +416,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <li><a href="#using">Using n2build</a></li>
 <li><a href="#targets">Targets</a></li>
 <li><a href="#where">Build trees and packages</a></li>
+<li><a href="#player-cache">The player cache</a></li>
 <li><a href="#player">The desktop player</a>
 <ol>
 <li class="outline-sub"><a href="#player-config">The player config file</a></li>
