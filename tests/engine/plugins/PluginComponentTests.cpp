@@ -474,6 +474,52 @@ TEST_F(PluginComponentTest, ABadDescriptionIsRefusedWithTheReasonAndNothingStays
     g_break = nullptr;
 }
 
+namespace
+{
+    int Forgotten(N2_PLUGIN_ENTRY_PARAMETERS)
+    {
+        (void)error;
+        (void)error_capacity;
+        info->abi = N2_PLUGIN_ABI;
+        info->name = "p4forget";
+        n2_field field{};
+        Describe(field, "level", N2_FIELD_FLOAT);
+        n2_component component{};
+        component.struct_size = sizeof(n2_component);
+        component.field_size = sizeof(n2_field);
+        component.name = "Gone";
+        component.fields = &field;
+        component.field_count = 1;
+        return host->register_component(host->context, &component);
+    }
+}
+
+TEST_F(PluginComponentTest, ForgettingAPluginForATestUnregistersItsComponentTypes)
+{
+    PluginRegistry &plugins = PluginRegistry::Instance();
+    ComponentRegistry &types = ComponentRegistry::Instance();
+    (void)plugins.ForgetForTesting("p4forget"); // a repeated run of this test in one process
+    const std::uint64_t before = Network::HashRegistry(Network::PrefabTable());
+
+    const auto loaded = plugins.Register(&Forgotten);
+    ASSERT_TRUE(loaded.has_value()) << loaded.error();
+    ASSERT_TRUE(types.IsRegistered("p4forget.Gone"));
+    EXPECT_NE(Network::HashRegistry(Network::PrefabTable()), before);
+
+    ASSERT_TRUE(plugins.ForgetForTesting("p4forget"));
+    EXPECT_EQ(plugins.Find("p4forget"), nullptr);
+    EXPECT_FALSE(types.IsRegistered("p4forget.Gone"));
+    EXPECT_EQ(Network::HashRegistry(Network::PrefabTable()), before) << "nothing of the plugin is left in the hash";
+    EXPECT_FALSE(plugins.ForgetForTesting("p4forget"));
+
+    // Its type can be registered again, as the stateful-plugin tests rely on
+    const auto again = plugins.Register(&Forgotten);
+    ASSERT_TRUE(again.has_value()) << again.error();
+    EXPECT_TRUE(types.IsRegistered("p4forget.Gone"));
+    EXPECT_TRUE(plugins.ForgetForTesting("p4forget"));
+    EXPECT_FALSE(types.IsRegistered("p4forget.Gone"));
+}
+
 TEST_F(PluginComponentTest, PluginTypeNamesAreAPluginAndAComponent)
 {
     EXPECT_EQ(Plugins::PluginNameOfComponentType("n2sample.Spinner"), "n2sample");
