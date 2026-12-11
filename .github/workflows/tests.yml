@@ -843,7 +843,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-14 g++-14 cmake ninja-build libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev xvfb xauth libgl1-mesa-dri
 
       - name: n2build unit tests
-        run: node --test tools/n2build/n2build.test.mjs tools/n2build/shaders.test.mjs
+        run: node --test tools/n2build/n2build.test.mjs tools/n2build/shaders.test.mjs tools/n2build/player-cache.test.mjs
 
       # The user-shader cook tool (stage 1 of orchestrator/proposals/user-shaders.md): no glslang, Tint or naga on this leg, so
       # the stages that need them are skipped; the "wgsl (Tint, naga)" job runs them all
@@ -899,6 +899,22 @@ jobs:
           test -f "$pkg.zip"
           ldd "$pkg/lua_project" | tee ldd.txt
           if grep -q "not found" ldd.txt; then echo "::error::The packaged player is missing a shared library"; exit 1; fi
+
+      # The player cache (docs/build-targets.html#player-cache): the build above stored its player, so the same game in
+      # another folder, with a build tree of its own, is packaged from the cache with no configure and no compile
+      - name: n2build from the player cache (another folder, nothing compiled)
+        run: |
+          set -o pipefail
+          copy="$RUNNER_TEMP/CachedCopy"
+          cp -r lua_project "$copy"
+          rm -rf "$copy/.n2"
+          node tools/n2build/n2build.mjs build --target linux --project "$copy" --build-dir "$RUNNER_TEMP/n2build-copy" --out "$RUNNER_TEMP/package/CachedCopy" --json | tee cached.txt
+          grep '"type":"result"' cached.txt | tail -n 1 | tee cached-result.txt
+          grep -q '"ok":true' cached-result.txt
+          grep -q '"player":"cached"' cached-result.txt
+          if grep -Eq '"id":"(configure|compile)"' cached.txt; then echo "::error::A build whose player is cached configured or compiled"; exit 1; fi
+          test ! -e "$RUNNER_TEMP/n2build-copy"
+          cmp "$RUNNER_TEMP/package/LuaDemo/lua_project" "$RUNNER_TEMP/package/CachedCopy/lua_project"
 
       - name: n2build run (60 frames under Xvfb)
         run: |

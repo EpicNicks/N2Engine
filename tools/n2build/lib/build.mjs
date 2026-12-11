@@ -293,15 +293,21 @@ export function checkPluginFileNames(plugins, taken) {
   }
 }
 
+/** The file beside a desktop player that lists what a package ships with it (players/desktop/CMakeLists.txt) */
+export function playerListName(descriptor) {
+  return descriptor.package.fileList ?? 'n2player-files.txt';
+}
+
 /**
  * A desktop package: the player (renamed after the game) and the files players/desktop lists beside it, the libraries of
  * the project's native plugins (plugins: [{name, file, source}], lib/plugins.mjs) beside it too, and the game folder. A
  * package with plugins also gets the list of its player files, under the list's own name: the executable, the runtime
  * files shipped and the plugins' libraries. Returns the executable's file name.
  */
-export function packageDesktop({ treeDir, descriptor, projectDir, packageDir, gameName, platform = process.platform, pack = null, physicsGpu, onLeftOut, plugins = [] }) {
-  const binDir = path.join(treeDir, descriptor.package.from);
-  const listFile = path.join(binDir, descriptor.package.fileList ?? 'n2player-files.txt');
+export function packageDesktop({ treeDir, binDir: playerDir, descriptor, projectDir, packageDir, gameName, platform = process.platform, pack = null, physicsGpu, onLeftOut, plugins = [] }) {
+  // The player's folder: the build tree's, or a player cache entry's (lib/player-cache.mjs), which holds the same list
+  const binDir = playerDir ?? path.join(treeDir, descriptor.package.from);
+  const listFile = path.join(binDir, playerListName(descriptor));
   if (!fs.existsSync(listFile)) throw new BuildError(`${listFile} is missing: the build did not produce the player`);
   const files = fs.readFileSync(listFile, 'utf8').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const [player, ...runtime] = files;
