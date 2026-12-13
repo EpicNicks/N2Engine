@@ -51,6 +51,8 @@ if(WIN32)
     set(OPUS_BUILD_PROGRAMS OFF)
     set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF)
     set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF)
+    # Opus picks the DLL runtime itself unless told otherwise; the engine links the static one
+    set(OPUS_STATIC_RUNTIME ON)
     add_subdirectory("${_n2_opus_src}/opus-1.5.2" "${N2_REMOTE_PLAY_ROOT}/opus-build" EXCLUDE_FROM_ALL SYSTEM)
     # The installed layout's <opus/opus.h>, as the Linux build includes it
     file(GLOB _n2_opus_headers "${_n2_opus_src}/opus-1.5.2/include/*.h")
