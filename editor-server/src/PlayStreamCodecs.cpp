@@ -4,6 +4,7 @@
 
 #ifdef N2ENGINE_REMOTE_PLAY
 #include "RemotePlayCodecs.hpp"
+#include "editor-server/ServerLog.hpp"
 
 #include <algorithm>
 #include <thread>
@@ -76,6 +77,10 @@ namespace N2Engine::Editor
         if (!video)
         {
             return std::unexpected(video.error());
+        }
+        if (const std::string implementation = (*video)->Implementation(); !implementation.empty())
+        {
+            ServerLog::Info("The stream's video encoder: " + implementation);
         }
         std::unique_ptr<RemotePlay::AudioEncoder> audio;
         if (config.audioChannels > 0)

@@ -19,7 +19,7 @@ namespace N2Engine::RemotePlay
     enum class VideoCodec
     {
         Vp9,  // libvpx, realtime: the default (royalty-free; measured best for its CPU)
-        H264, // OpenH264, constrained baseline, Annex B
+        H264, // OpenH264 (Linux) or Media Foundation (Windows), baseline, Annex B
         Av1,  // SVT-AV1, real-time low-delay mode
     };
 
@@ -29,7 +29,7 @@ namespace N2Engine::RemotePlay
 
     struct VideoSettings
     {
-        VideoCodec codec = VideoCodec::Vp9;
+        VideoCodec codec = VideoCodec::Vp9; // Windows builds encode H264 only
         uint32_t width = 960;  // even, 16 to 4096
         uint32_t height = 540; // even, 16 to 4096
         uint32_t fps = 30;     // 1 to 120
@@ -56,9 +56,21 @@ namespace N2Engine::RemotePlay
         /// lookahead, so a frame in is a frame out
         virtual std::expected<EncodedFrame, std::string> Encode(std::span<const uint8_t> rgba, bool forceKeyframe) = 0;
         [[nodiscard]] virtual const VideoSettings &Settings() const = 0;
+        /// Which encoder this is, for the log (Media Foundation names the one it chose); empty when there is nothing to add
+        [[nodiscard]] virtual std::string Implementation() const { return {}; }
     };
 
     std::expected<std::unique_ptr<VideoEncoder>, std::string> CreateVideoEncoder(const VideoSettings &settings);
+
+    /// The codecs this build encodes: VP9, H.264 and AV1 on Linux (libvpx, OpenH264, SVT-AV1); H.264 alone on Windows
+    std::vector<VideoCodec> AvailableVideoCodecs();
+
+#ifdef _WIN32
+    /// H.264 through Media Foundation (RemotePlayMediaFoundation.cpp): the GPU's hardware encoder when the system has
+    /// one, else Microsoft's software encoder. Baseline profile, no B-frames, low-latency mode, CBR; Annex B, with the
+    /// sequence and picture parameter sets before every keyframe. settings were checked by CreateVideoEncoder
+    std::expected<std::unique_ptr<VideoEncoder>, std::string> CreateMediaFoundationH264Encoder(const VideoSettings &settings);
+#endif
 
     /// One I420 picture in one buffer: Y (width * height), then U and V (width/2 * height/2 each)
     struct I420Picture
