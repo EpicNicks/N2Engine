@@ -41,6 +41,12 @@
 #include "editor-server/PlayStream.hpp"
 #include "editor-server/ServerLog.hpp"
 
+#ifdef _WIN32
+// timeapi.h's two functions (winmm), declared here so that this file doesn't take in windows.h and its macros
+extern "C" __declspec(dllimport) unsigned int __stdcall timeBeginPeriod(unsigned int period);
+extern "C" __declspec(dllimport) unsigned int __stdcall timeEndPeriod(unsigned int period);
+#endif
+
 namespace N2Engine::Editor
 {
     namespace
@@ -904,6 +910,24 @@ namespace N2Engine::Editor
                 stdinClosed = StartStdinEofWatcher();
                 ServerLog::Info("The host exits when its stdin closes (--exit-on-stdin-eof)");
             }
+
+#ifdef _WIN32
+            // A play host's frame waits out the rest of its 16 ms budget (RunPlayFrame). Windows rounds such waits up to
+            // its timer tick, 15.6 ms by default, so every frame took two ticks and the game ran at about 30 frames a
+            // second. A 1 ms tick while this process plays; an edit host keeps the default (it mostly idles).
+            struct PlayTimerResolution
+            {
+                PlayTimerResolution() { timeBeginPeriod(1); }
+                ~PlayTimerResolution() { timeEndPeriod(1); }
+                PlayTimerResolution(const PlayTimerResolution &) = delete;
+                PlayTimerResolution &operator=(const PlayTimerResolution &) = delete;
+            };
+            std::optional<PlayTimerResolution> playTimer;
+            if (!options.playScene.empty())
+            {
+                playTimer.emplace();
+            }
+#endif
 
             // Main loop: handle OS events and run the editor's requests. Requests touch engine state, so they
             // run here on the main thread (see EditorServer); waiting for them doubles as the idle sleep. A
