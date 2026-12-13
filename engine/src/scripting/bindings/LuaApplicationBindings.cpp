@@ -41,9 +41,14 @@ namespace N2Engine::Scripting::Bindings
                 Application::QuitFromScript();
             },
             
+            // Android before Linux and iOS before macOS: their compilers also define __linux__ and __APPLE__
             "GetPlatform", []() -> std::string {
 #ifdef _WIN32
                 return "Windows";
+#elif defined(__ANDROID__)
+                return "Android";
+#elif defined(N2ENGINE_PLATFORM_IOS)
+                return "iOS";
 #elif __APPLE__
                 return "macOS";
 #elif __linux__
