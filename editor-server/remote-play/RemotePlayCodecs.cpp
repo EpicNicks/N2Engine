@@ -4,10 +4,12 @@
 #include <format>
 
 #include <opus/opus.h>
+#if N2_REMOTE_PLAY_LIBRARY_CODECS
 #include <svt-av1/EbSvtAv1Enc.h>
 #include <vpx/vp8cx.h>
 #include <vpx/vpx_encoder.h>
 #include <wels/codec_api.h>
+#endif
 
 namespace N2Engine::RemotePlay
 {
@@ -110,6 +112,7 @@ namespace N2Engine::RemotePlay
         }
     }
 
+#if N2_REMOTE_PLAY_LIBRARY_CODECS
     namespace
     {
         bool RgbaFits(const std::span<const uint8_t> rgba, const VideoSettings &settings)
@@ -495,6 +498,32 @@ namespace N2Engine::RemotePlay
             return Open<Av1Encoder>(settings);
         }
         return std::unexpected("Unknown codec");
+    }
+#elif defined(_WIN32)
+    std::expected<std::unique_ptr<VideoEncoder>, std::string> CreateVideoEncoder(const VideoSettings &settings)
+    {
+        if (const auto problem = CheckVideoSettings(settings))
+        {
+            return std::unexpected(*problem);
+        }
+        if (settings.codec != VideoCodec::H264)
+        {
+            return std::unexpected(std::format("{} isn't in this build: a Windows host encodes h264 only (Media "
+                                               "Foundation)", VideoCodecName(settings.codec)));
+        }
+        return CreateMediaFoundationH264Encoder(settings);
+    }
+#else
+#error "N2ENGINE_REMOTE_PLAY: no video encoders for this platform"
+#endif
+
+    std::vector<VideoCodec> AvailableVideoCodecs()
+    {
+#if N2_REMOTE_PLAY_LIBRARY_CODECS
+        return {VideoCodec::Vp9, VideoCodec::H264, VideoCodec::Av1};
+#else
+        return {VideoCodec::H264};
+#endif
     }
 
     // ---- Opus ----
