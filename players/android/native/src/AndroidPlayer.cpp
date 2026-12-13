@@ -538,6 +538,32 @@ namespace
         android_app_clear_motion_events(input);
         android_app_clear_key_events(input);
     }
+
+    /// GameActivity's key filter: false hands a key back to the system, which then changes the volume, plays or
+    /// pauses media, or opens the camera. With no filter (nullptr) GameActivity takes every key, and the volume
+    /// buttons did nothing while a game ran. Back stays with the game (Escape; BackRequested).
+    bool KeepKeyForGame(const GameActivityKeyEvent *event)
+    {
+        switch (event->keyCode)
+        {
+        case AKEYCODE_VOLUME_UP:
+        case AKEYCODE_VOLUME_DOWN:
+        case AKEYCODE_VOLUME_MUTE:
+        case AKEYCODE_MUTE:
+        case AKEYCODE_MEDIA_PLAY:
+        case AKEYCODE_MEDIA_PAUSE:
+        case AKEYCODE_MEDIA_PLAY_PAUSE:
+        case AKEYCODE_MEDIA_NEXT:
+        case AKEYCODE_MEDIA_PREVIOUS:
+        case AKEYCODE_MEDIA_STOP:
+        case AKEYCODE_HEADSETHOOK:
+        case AKEYCODE_CAMERA:
+        case AKEYCODE_POWER:
+            return false;
+        default:
+            return true;
+        }
+    }
 }
 
 namespace N2Engine::Android
@@ -548,8 +574,9 @@ namespace N2Engine::Android
         app->userData = &state;
         app->onAppCmd = OnAppCommand;
         Logger::logEvent += LogToLogcat;
-        // Every key goes to the game, the back button included (Escape; BackRequested)
-        android_app_set_key_event_filter(app, nullptr);
+        // Keys go to the game, the back button included (Escape; BackRequested), but not the volume, media, camera
+        // and power keys: those stay the system's (KeepKeyForGame)
+        android_app_set_key_event_filter(app, KeepKeyForGame);
         android_app_set_motion_event_filter(app, nullptr);
 
         Application &application = Application::GetInstance();

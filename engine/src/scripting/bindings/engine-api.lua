@@ -4836,7 +4836,7 @@ Application = {}
 ---Quit the application
 function Application.Quit() end
 
----Get the platform name
+---Get the platform name: "Windows", "Android", "iOS", "macOS", "Linux" or "Unknown" (the web)
 ---@return string
 function Application.GetPlatform() end
 
