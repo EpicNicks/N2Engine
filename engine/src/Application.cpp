@@ -1067,7 +1067,7 @@ void Application::Render()
     Render(_mainCamera ? *_mainCamera : fallbackCamera);
 }
 
-void Application::Render(const Camera &camera, const bool screenSpaceUI)
+void Application::Render(const Camera &camera, const bool screenSpaceUI, const Vector2i &overlayInWorld)
 {
     auto *renderer = _window.GetRenderer();
     if (!renderer)
@@ -1126,7 +1126,13 @@ void Application::Render(const Camera &camera, const bool screenSpaceUI)
         ApplyScenePostEffects(curScene, renderer, camera);
         // The UI pass, over the scene: canvases in sort order, in window coordinates (the cursor's space), or
         // over the frame's own size when Window::SetRenderSize set one (the editor's viewport)
-        if (screenSpaceUI)
+        if (overlayInWorld[0] > 0 && overlayInWorld[1] > 0)
+        {
+            // The editor view's UI: in the world, under the camera's view again (the post effects may have set their own)
+            renderer->SetViewProjection(viewMatrix.Data(), projectionMatrix.Data());
+            UI::UISystem::RenderOverlayInWorld(curScene, renderer, overlayInWorld);
+        }
+        else if (screenSpaceUI)
         {
             UI::UISystem::Render(curScene, renderer, _window.GetRenderDimensions());
         }
@@ -1380,20 +1386,25 @@ void Application::RenderEditorFrame(const Camera &camera, const EditorStageView 
     if (stage != nullptr)
     {
         stage->Render(renderer, camera);
+        if (view.overlayInWorld[0] > 0 && view.overlayInWorld[1] > 0)
+        {
+            UI::UISystem::RenderOverlayInWorld(*stage, renderer, view.overlayInWorld);
+        }
     }
 
     renderer->EndFrame();
     renderer->Present();
 }
 
-void Application::RenderEditorFrame(const Camera &camera)
+void Application::RenderEditorFrame(const Camera &camera, const Vector2i &overlayInWorld)
 {
     if (!_window.IsValid())
     {
         return;
     }
-    // A scene view is not the game: no window events or input (the host's client drives it), and no screen-space UI
+    // A scene view is not the game: no window events or input (the host's client drives it), and no screen-space UI over
+    // the frame (in the world when the editor asks for it)
     Time::Update();
     Audio::AudioSystem::Instance().Update();
-    Render(camera, false);
+    Render(camera, false, overlayInWorld);
 }
