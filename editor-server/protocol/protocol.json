@@ -1,5 +1,5 @@
 {
-  "version": "1.46.0",
+  "version": "1.47.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -173,7 +173,7 @@
     },
     "PickEntity": {
       "id": "0x15",
-      "description": "The object under a point of the editor view, for clicking in the viewport (since 1.8.0). x and y are pixels in the viewport, the origin its top-left corner and y pointing down, as the frames RenderFrameIfChanged returns (SetViewportSize's size): a point outside the viewport (or a non-finite one: an Error) picks nothing. The server casts a ray through the point from the editor camera (SetEditorCamera) at the viewport size and tests it against the open scene's renderables on the CPU, with no physics (an edit-mode scene has no bodies, and most visual objects have no collider). Each active renderable with world bounds is a candidate, tried nearest box first and then exactly: the triangles of a mesh (MeshRenderer and the built-in cube, sphere and quad, either face), the laid-out text rectangle of a TextRenderer, and for a world-space canvas the topmost graphic under the ray (any graphic, whatever its raycast target; entityId is that graphic's object, and a ray through an empty part of the canvas goes on to what is behind). An object with a transform and no shape of its own (an empty object, a light, a camera, text with no text) is picked by a sphere of radius 0.25 world units around its position, but a UI object (a canvas, or anything with a RectTransform) never is; an object without a transform has no place in the world and is never picked. Screen-space overlay canvases are not part of the editor view and are never picked. The nearest hit between the camera's near and far planes wins; at the same distance, the object earlier in hierarchy order. includeInactive false skips objects that are inactive (in the hierarchy) and disabled components; true picks them too (a canvas's graphics follow its layout, which skips inactive objects either way). entityId is the object's UUID string, empty for a miss (then point is (0, 0, 0) and distance 0); point is where the ray meets it in world space; distance is the length from the ray's origin, the point on the camera's near plane under the pixel, to point, in world units. Since 1.27.0, normal (a trailing response field) is the unit normal, in world space, of the surface at point, turned to face the camera (against the ray, so point + normal * d is on the camera's side of the surface, for dropping something onto it): a mesh's or a text rectangle's triangle that was hit (its flat face normal, not the vertex normals), the face a renderable picked by its box was entered through, the outward normal of an object's pick sphere, a world-space canvas's plane; when the ray starts inside a box or a pick sphere (distance 0) it is the ray's direction reversed. It is (0, 0, 0) for a miss, which is what a 1.26 or older host's PickResult decodes to (it ends after distance: optionalTrailing), so a client tells a host without normals by a zero normal on a hit, or by Hello's version. Pure: it changes nothing and never logs (clients send it on every click or mouse move).",
+      "description": "The object under a point of the editor view, for clicking in the viewport (since 1.8.0). x and y are pixels in the viewport, the origin its top-left corner and y pointing down, as the frames RenderFrameIfChanged returns (SetViewportSize's size): a point outside the viewport (or a non-finite one: an Error) picks nothing. The server casts a ray through the point from the editor camera (SetEditorCamera) at the viewport size and tests it against the open scene's renderables on the CPU, with no physics (an edit-mode scene has no bodies, and most visual objects have no collider). Each active renderable with world bounds is a candidate, tried nearest box first and then exactly: the triangles of a mesh (MeshRenderer and the built-in cube, sphere and quad, either face), the laid-out text rectangle of a TextRenderer, and for a world-space canvas the topmost graphic under the ray (any graphic, whatever its raycast target; entityId is that graphic's object, and a ray through an empty part of the canvas goes on to what is behind). An object with a transform and no shape of its own (an empty object, a light, a camera, text with no text) is picked by a sphere of radius 0.25 world units around its position, but a UI object (a canvas, or anything with a RectTransform) never is; an object without a transform has no place in the world and is never picked. Screen-space overlay canvases are not part of the world and are never picked, except while SetEditorViewOptions' ui is on (since 1.47.0; a 1.46 host never picks them): then they are picked where the editor view draws them, laid out together for the same screen size (uiWidth x uiHeight, or the viewport's for 0 x 0), one pixel to one world unit, the screen's bottom-left corner at the world origin, in the z = 0 plane, by the world-space canvas rule: the topmost graphic under the ray across all of them (sortOrder, then hierarchy order), whatever its raycast target, and an empty part lets the ray through. The nearest hit between the camera's near and far planes wins; at the same distance, the object earlier in hierarchy order. includeInactive false skips objects that are inactive (in the hierarchy) and disabled components; true picks them too (a canvas's graphics follow its layout, which skips inactive objects either way). entityId is the object's UUID string, empty for a miss (then point is (0, 0, 0) and distance 0); point is where the ray meets it in world space; distance is the length from the ray's origin, the point on the camera's near plane under the pixel, to point, in world units. Since 1.27.0, normal (a trailing response field) is the unit normal, in world space, of the surface at point, turned to face the camera (against the ray, so point + normal * d is on the camera's side of the surface, for dropping something onto it): a mesh's or a text rectangle's triangle that was hit (its flat face normal, not the vertex normals), the face a renderable picked by its box was entered through, the outward normal of an object's pick sphere, a world-space canvas's plane; when the ray starts inside a box or a pick sphere (distance 0) it is the ray's direction reversed. It is (0, 0, 0) for a miss, which is what a 1.26 or older host's PickResult decodes to (it ends after distance: optionalTrailing), so a client tells a host without normals by a zero normal on a hit, or by Hello's version. Pure: it changes nothing and never logs (clients send it on every click or mouse move).",
       "request": {
         "x": "float32",
         "y": "float32",
@@ -189,9 +189,25 @@
         }
       }
     },
+    "PickEntities": {
+      "id": "0x4A",
+      "description": "Since 1.47.0 (a client checks Hello's version: an older host answers an unknown command with an Error). Every object under a point of the editor view, nearest first, so a client can select what is behind the nearest object by clicking the same place again. x, y and includeInactive are PickEntity's, and so are the ray, the rules of what is hit and the editor view's UI (SetEditorViewOptions' ui). hits has one PickHitInfo per object hit, each object once with its nearest hit (entityId, point, distance and normal as PickEntity's), at most maxHits of them and never more than 64 (maxHits 0 is an Error); empty for a miss or a point outside the viewport. The order is by distance, then hierarchy order, as PickEntity breaks ties, so the first is PickEntity's answer. On a canvas (world space, or the overlay canvases while ui is on) every graphic under the ray is listed, not only the topmost: they are all at the same distance, topmost first, in the order they are drawn from the top down. Every candidate the ray reaches is tested exactly, so it costs more than PickEntity: send it for a click, not on every mouse move. Pure: it changes nothing and never logs. Error when there is no scene or x or y is not finite.",
+      "request": {
+        "x": "float32",
+        "y": "float32",
+        "includeInactive": "bool",
+        "maxHits": "uint32"
+      },
+      "response": {
+        "type": "PickResults",
+        "fields": {
+          "hits": "json:PickHitInfo[]"
+        }
+      }
+    },
     "GetEntityBounds": {
       "id": "0x16",
-      "description": "World-space bounds of objects, for \"frame selected\" and a selection box (since 1.8.0). entityIds is a JSON array of object UUID strings (at most 4096; anything else is an Error). bounds has one {id, min, max} for each of them that has bounds, in the order asked (an id asked twice is answered once); min and max are the corners of an axis-aligned box in world space. An id that names no object is left out, not an Error, as is an object with neither a transform nor any bounds below it, so a client compares what it asked with what came back. An object's box is the union of the world bounds of the renderables on it and on everything under it (a rotated mesh's box is larger than the mesh: it is a box around the transformed mesh bounds), plus the rect of each UI element of a world-space canvas; descendants that are switched off don't count (nor what is under them), nor does a disabled renderable component, and the object itself counts even when it is inactive; a UI element of an inactive object or canvas has no rect to measure. An object with nothing to measure but a transform (an empty object, a light; not a UI object, which has only its rect) gets the box of its pick sphere: 0.25 world units either side of its position, so \"frame selected\" has something to frame. Pure: it changes nothing and never logs. Error when there is no scene.",
+      "description": "World-space bounds of objects, for \"frame selected\" and a selection box (since 1.8.0). entityIds is a JSON array of object UUID strings (at most 4096; anything else is an Error). bounds has one {id, min, max} for each of them that has bounds, in the order asked (an id asked twice is answered once); min and max are the corners of an axis-aligned box in world space. An id that names no object is left out, not an Error, as is an object with neither a transform nor any bounds below it, so a client compares what it asked with what came back. An object's box is the union of the world bounds of the renderables on it and on everything under it (a rotated mesh's box is larger than the mesh: it is a box around the transformed mesh bounds), plus the rect of each UI element of a world-space canvas and, while SetEditorViewOptions' ui is on (since 1.47.0), of each UI element of a screen-space overlay canvas where the editor view draws it (in screen pixels as world units, z 0; an overlay root canvas object gets the whole screen, (0, 0, 0) to (width, height, 0)); descendants that are switched off don't count (nor what is under them), nor does a disabled renderable component, and the object itself counts even when it is inactive; a UI element of an inactive object or canvas has no rect to measure. An object with nothing to measure but a transform (an empty object, a light; not a UI object, which has only its rect) gets the box of its pick sphere: 0.25 world units either side of its position, so \"frame selected\" has something to frame. Pure: it changes nothing and never logs. Error when there is no scene.",
       "request": {
         "entityIds": "json:string[]"
       },
@@ -987,7 +1003,7 @@
     },
     "SetEditorViewOptions": {
       "id": "0x17",
-      "description": "Since 1.17.0. Read/view-only command; sets editor wireframe drawing without changing the scene, history or saved project. A changed value invalidates the editor frame; a no-op does not. Applied only around editor-frame rendering and restored afterwards. Refused by play hosts. Since 1.46.0 ui, uiWidth and uiHeight (trailing request fields, sent together; a client of an older minor version sends none, which is ui false): with ui true the editor view draws the open scene's (or the prefab stage's) screen-space overlay canvases in the world, laid out for a screen of uiWidth x uiHeight pixels (both 0: the viewport's size, SetViewportSize; else each 1 to 16384, and one 0 without the other is an Error), with their CanvasScalers, one screen pixel to one world unit, the screen's bottom-left corner at the world origin and its top-right at (uiWidth, uiHeight, 0), drawn after the scene, depth-tested without writing depth, as world-space canvases are. They are drawn only: PickEntity does not pick them. A 1.45 or older host answers the longer payload with an Error (trailing bytes), so a client sends the three only once Hello has shown 1.46.0.",
+      "description": "Since 1.17.0. Read/view-only command; sets editor wireframe drawing without changing the scene, history or saved project. A changed value invalidates the editor frame; a no-op does not. Applied only around editor-frame rendering and restored afterwards. Refused by play hosts. Since 1.46.0 ui, uiWidth and uiHeight (trailing request fields, sent together; a client of an older minor version sends none, which is ui false): with ui true the editor view draws the open scene's (or the prefab stage's) screen-space overlay canvases in the world, laid out for a screen of uiWidth x uiHeight pixels (both 0: the viewport's size, SetViewportSize; else each 1 to 16384, and one 0 without the other is an Error), with their CanvasScalers, one screen pixel to one world unit, the screen's bottom-left corner at the world origin and its top-right at (uiWidth, uiHeight, 0), drawn after the scene, depth-tested without writing depth, as world-space canvases are. Since 1.47.0 they are also picked (PickEntity, PickEntities) and measured (GetEntityBounds) where they are drawn, while ui is on; a 1.46 host draws them only. A 1.45 or older host answers the longer payload with an Error (trailing bytes), so a client sends the three only once Hello has shown 1.46.0.",
       "request": {
         "wireframe": "bool",
         "ui": "bool",
@@ -1647,6 +1663,12 @@
       "min": "JsonVec3",
       "max": "JsonVec3"
     },
+    "PickHitInfo": {
+      "entityId": "string",
+      "point": "JsonVec3",
+      "distance": "number",
+      "normal": "JsonVec3"
+    },
     "LocalTransform": {
       "position": "JsonVec3",
       "rotation": "JsonQuat",
@@ -2139,7 +2161,8 @@
     "Build": "0x2B",
     "BuildArtifact": "0x2C",
     "Port": "0x2D",
-    "RemotePlay": "0x2E"
+    "RemotePlay": "0x2E",
+    "PickResults": "0x2F"
   },
   "extraResponses": {
     "ErrorCoded": {

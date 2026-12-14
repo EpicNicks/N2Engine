@@ -4583,6 +4583,7 @@ namespace N2Engine::Editor
         {CommandType::CheckLuaSyntax, "CheckLuaSyntax", EditorServer::CommandClass::Read},
         {CommandType::GetAssetPreview, "GetAssetPreview", EditorServer::CommandClass::Read},
         {CommandType::PickEntity, "PickEntity", EditorServer::CommandClass::Read},
+        {CommandType::PickEntities, "PickEntities", EditorServer::CommandClass::Read},
         {CommandType::GetEntityBounds, "GetEntityBounds", EditorServer::CommandClass::Read},
         {CommandType::GetCurrentScene, "GetCurrentScene", EditorServer::CommandClass::Read},
         {CommandType::GetHierarchy, "GetHierarchy", EditorServer::CommandClass::Read},
@@ -4773,6 +4774,7 @@ namespace N2Engine::Editor
         case CommandType::GetAssetPreview:
         case CommandType::GetEditorCamera:    // the scene view, with each frame, for its gizmos
         case CommandType::PickEntity:         // a click, or the mouse moving over the scene view
+        case CommandType::PickEntities:       // a click in the scene view
         case CommandType::GetEntityBounds:    // the selection box, whenever the selection or the scene changes
         case CommandType::GetPlayState:       // the play toolbar
         case CommandType::SendInput:          // the play viewport: every key and pointer event
@@ -4938,6 +4940,9 @@ namespace N2Engine::Editor
             break;
         case CommandType::PickEntity:
             HandlePickEntity(clientSocket, payload);
+            break;
+        case CommandType::PickEntities:
+            HandlePickEntities(clientSocket, payload);
             break;
         case CommandType::GetEntityBounds:
             HandleGetEntityBounds(clientSocket, payload);
@@ -5580,13 +5585,7 @@ namespace N2Engine::Editor
         } restoreWireframe{renderer};
         renderer->SetWireframe(_editorWireframe);
         // The screen-space canvases, in the world, laid out for the size the client named, else the viewport's
-        Vector2i overlayInWorld{0, 0};
-        if (_editorUI)
-        {
-            overlayInWorld = _editorUIWidth > 0
-                                 ? Vector2i{static_cast<int>(_editorUIWidth), static_cast<int>(_editorUIHeight)}
-                                 : Vector2i{static_cast<int>(_viewportWidth), static_cast<int>(_viewportHeight)};
-        }
+        const Vector2i overlayInWorld = EditorUISize();
         if (_stage != nullptr)
         {
             // The prefab stage: alone with a default light (Isolated), or in front of the parked scene, dimmed, with the
@@ -5821,6 +5820,39 @@ namespace N2Engine::Editor
         SendResponse(clientSocket, response.Release());
     }
 
+    Vector2i EditorServer::EditorUISize() const
+    {
+        if (!_editorUI)
+        {
+            return Vector2i{0, 0};
+        }
+        return _editorUIWidth > 0 ? Vector2i{static_cast<int>(_editorUIWidth), static_cast<int>(_editorUIHeight)}
+                                  : Vector2i{static_cast<int>(_viewportWidth), static_cast<int>(_viewportHeight)};
+    }
+
+    std::optional<Math::Ray> EditorServer::EditorViewRay(const float x, const float y,
+                                                         Picking::PickOptions &options) const
+    {
+        // A point outside the viewport is over nothing (the same rule as the UI's window hit test)
+        if (!(x >= 0.0f && y >= 0.0f && x < static_cast<float>(_viewportWidth) &&
+              y < static_cast<float>(_viewportHeight)))
+        {
+            return std::nullopt;
+        }
+        // The ray the editor view's frames are seen through: the same camera, at the viewport size
+        const Camera camera = _editorCamera.ToCamera(GetViewportAspect());
+        float nearToFar = 0.0f;
+        const Math::Ray ray =
+            camera.ScreenPointToRay(Math::Vector2{x, y}, Vector2i{_viewportWidth, _viewportHeight}, &nearToFar);
+        if (std::isfinite(nearToFar) && nearToFar > 0.0f)
+        {
+            options.maxDistance = nearToFar; // nothing beyond the far plane is drawn
+        }
+        // The game's UI, where the editor view draws it (since 1.47.0)
+        options.overlayInWorld = EditorUISize();
+        return ray;
+    }
+
     void EditorServer::HandlePickEntity(int clientSocket, const std::vector<uint8_t> &payload)
     {
         BufferReader reader(payload);
@@ -5843,22 +5875,11 @@ namespace N2Engine::Editor
         Math::Vector3 point{0.0f, 0.0f, 0.0f};
         float distance = 0.0f;
         Math::Vector3 normal{0.0f, 0.0f, 0.0f}; // since 1.27.0: zero for a miss
-        // A point outside the viewport is over nothing (the same rule as the UI's window hit test)
-        if (cmd.x >= 0.0f && cmd.y >= 0.0f && cmd.x < static_cast<float>(_viewportWidth) &&
-            cmd.y < static_cast<float>(_viewportHeight))
+        Picking::PickOptions options;
+        options.includeInactive = cmd.includeInactive;
+        if (const std::optional<Math::Ray> ray = EditorViewRay(cmd.x, cmd.y, options))
         {
-            // The ray the editor view's frames are seen through: the same camera, at the viewport size
-            const Camera camera = _editorCamera.ToCamera(GetViewportAspect());
-            float nearToFar = 0.0f;
-            const Math::Ray ray = camera.ScreenPointToRay(Math::Vector2{cmd.x, cmd.y},
-                                                          Vector2i{_viewportWidth, _viewportHeight}, &nearToFar);
-            Picking::PickOptions options;
-            options.includeInactive = cmd.includeInactive;
-            if (std::isfinite(nearToFar) && nearToFar > 0.0f)
-            {
-                options.maxDistance = nearToFar; // nothing beyond the far plane is drawn
-            }
-            const Picking::PickHit hit = Picking::PickGameObject(*scene, ray, options);
+            const Picking::PickHit hit = Picking::PickGameObject(*scene, *ray, options);
             if (hit.gameObject != nullptr)
             {
                 entityId = hit.gameObject->GetUUID().ToString();
@@ -5870,6 +5891,56 @@ namespace N2Engine::Editor
 
         BufferWriter response;
         WritePickResult(response, entityId, point, distance, normal);
+        SendResponse(clientSocket, response.Release());
+    }
+
+    static_assert(PickEntitiesCmd::MaxHits == Picking::MaxPickHits, "PickEntities answers what PickGameObjects finds");
+
+    void EditorServer::HandlePickEntities(int clientSocket, const std::vector<uint8_t> &payload)
+    {
+        BufferReader reader(payload);
+        const PickEntitiesCmd cmd = PickEntitiesCmd::Deserialize(reader);
+        if (reader.HasData())
+        {
+            SendError(clientSocket, "Malformed payload: trailing bytes");
+            return;
+        }
+
+        // Never logs (a polled-rate command): a refusal is the Error response
+        if (!std::isfinite(cmd.x) || !std::isfinite(cmd.y))
+        {
+            SendError(clientSocket, "x and y must be finite numbers");
+            return;
+        }
+        if (cmd.maxHits == 0)
+        {
+            SendError(clientSocket, "maxHits must be at least 1");
+            return;
+        }
+        Scene *scene = SceneManager::GetCurScene();
+        if (scene == nullptr)
+        {
+            SendError(clientSocket, "No scene loaded");
+            return;
+        }
+
+        nlohmann::json hits = nlohmann::json::array();
+        Picking::PickOptions options;
+        options.includeInactive = cmd.includeInactive;
+        if (const std::optional<Math::Ray> ray = EditorViewRay(cmd.x, cmd.y, options))
+        {
+            const std::size_t most = std::min<std::size_t>(cmd.maxHits, PickEntitiesCmd::MaxHits);
+            for (const Picking::PickHit &hit : Picking::PickGameObjects(*scene, *ray, most, options))
+            {
+                hits.push_back(nlohmann::json{{"entityId", hit.gameObject->GetUUID().ToString()},
+                                              {"point", Vec3Json(hit.point)},
+                                              {"distance", hit.distance},
+                                              {"normal", Vec3Json(hit.normal)}});
+            }
+        }
+
+        BufferWriter response;
+        WritePickResults(response, hits);
         SendResponse(clientSocket, response.Release());
     }
 
@@ -5907,7 +5978,8 @@ namespace N2Engine::Editor
 
         nlohmann::json bounds = nlohmann::json::array();
         std::unordered_set<std::string> answered;
-        Picking::LayoutCache layouts; // one layout per canvas for the whole request, not one per id
+        // One layout per canvas for the whole request, not one per id; the game's UI where the editor view draws it
+        Picking::LayoutCache layouts(*scene, EditorUISize());
         for (const nlohmann::json &id : cmd.entityIds)
         {
             // An id that names no object (a stale one) is left out

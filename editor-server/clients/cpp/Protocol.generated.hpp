@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.46.0";
+inline constexpr const char *ProtocolVersion = "1.47.0";
 
 enum class CommandType : uint8_t
 {
@@ -26,6 +26,7 @@ enum class CommandType : uint8_t
     SetEditorCamera = 0x13,
     GetEditorCamera = 0x14,
     PickEntity = 0x15,
+    PickEntities = 0x4A,
     GetEntityBounds = 0x16,
     CreateScene = 0x20,
     LoadScene = 0x21,
@@ -187,6 +188,7 @@ enum class ResponseType : uint8_t
     BuildArtifact = 0x2C,
     Port = 0x2D,
     RemotePlay = 0x2E,
+    PickResults = 0x2F,
 };
 
 // Custom types
@@ -270,6 +272,14 @@ struct PickEntityCmd
     float x;
     float y;
     bool includeInactive;
+};
+
+struct PickEntitiesCmd
+{
+    float x;
+    float y;
+    bool includeInactive;
+    uint32_t maxHits;
 };
 
 struct GetEntityBoundsCmd
@@ -762,6 +772,11 @@ struct PickResultData
     Vec3 point;
     float distance;
     Vec3 normal; // optional trailing: the default (false, 0, empty or a zero vector) when the payload ends before it
+};
+
+struct PickResultsData
+{
+    std::string hits; // JSON: PickHitInfo[]
 };
 
 struct BoundsData

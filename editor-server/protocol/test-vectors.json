@@ -1,6 +1,6 @@
 {
   "description": "Golden vectors, generated from protocol.json by generators/generate_test_vectors.py - do not edit. payload is the hex of the payload (no frame header) that fields encode to. bytes fields are hex strings, mat4 16 numbers (column-major), json fields their parsed value (encoded as compact JSON with sorted keys only so this file is deterministic: compare json fields as parsed values, never as bytes); Error's payload is its message's raw UTF-8 bytes. shortPayloads are what a peer from before a message's optional trailing fields sends: the payload ends before the omitted fields (the last one to all of the message's optional ones) and fields holds what a reader decodes (the omitted ones at their zero defaults: false, 0, the empty string or a vec3 of zeros).",
-  "protocolVersion": "1.46.0",
+  "protocolVersion": "1.47.0",
   "requests": [
     {
       "command": "SetViewportSize",
@@ -84,6 +84,17 @@
         "includeInactive": true
       },
       "payload": "0000a03f0000c0bf01"
+    },
+    {
+      "command": "PickEntities",
+      "id": "0x4A",
+      "fields": {
+        "x": 1.25,
+        "y": -1.5,
+        "includeInactive": true,
+        "maxHits": 305419899
+      },
+      "payload": "0000a03f0000c0bf017b563412"
     },
     {
       "command": "GetEntityBounds",
@@ -1218,6 +1229,43 @@
         }
       },
       "payload": "11000000656e746974794964203020e29c9320c3a90000c0bf0000e03f000000c00000e03f000000c000001040000020c0"
+    },
+    {
+      "response": "PickResults",
+      "id": "0x2F",
+      "fields": {
+        "hits": [
+          {
+            "distance": 4.5,
+            "entityId": "entityId 0 ✓",
+            "normal": {
+              "x": 5.5,
+              "y": 6.5,
+              "z": 7.5
+            },
+            "point": {
+              "x": 3.5,
+              "y": 4.5,
+              "z": 5.5
+            }
+          },
+          {
+            "distance": 5.5,
+            "entityId": "entityId 1 ✓",
+            "normal": {
+              "x": 6.5,
+              "y": 7.5,
+              "z": 8.5
+            },
+            "point": {
+              "x": 4.5,
+              "y": 5.5,
+              "z": 6.5
+            }
+          }
+        ]
+      },
+      "payload": "e50000005b7b2264697374616e6365223a342e352c22656e746974794964223a22656e746974794964203020e29c93222c226e6f726d616c223a7b2278223a352e352c2279223a362e352c227a223a372e357d2c22706f696e74223a7b2278223a332e352c2279223a342e352c227a223a352e357d7d2c7b2264697374616e6365223a352e352c22656e746974794964223a22656e746974794964203120e29c93222c226e6f726d616c223a7b2278223a362e352c2279223a372e352c227a223a382e357d2c22706f696e74223a7b2278223a342e352c2279223a352e352c227a223a362e357d7d5d"
     },
     {
       "response": "Bounds",

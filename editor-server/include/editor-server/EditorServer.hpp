@@ -23,6 +23,7 @@
 #include <math/Vector2.hpp>
 
 #include "engine/input/KeySource.hpp"
+#include "engine/picking/ScenePicking.hpp" // PickOptions, Vector2i
 #include "engine/io/ProjectFile.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/ResourcePath.hpp"
@@ -1097,6 +1098,10 @@ namespace N2Engine::Editor
         void HandleCheckLuaSyntax(int clientSocket,const std::vector<uint8_t> &payload);
         void HandleGetAssetPreview(int clientSocket,const std::vector<uint8_t> &payload);
         void HandlePickEntity(int clientSocket, const std::vector<uint8_t> &payload);
+        void HandlePickEntities(int clientSocket, const std::vector<uint8_t> &payload);
+        /// PickEntity's and PickEntities' ray: through the viewport point (x, y), from the editor camera at the viewport
+        /// size, with `options` set for the editor view (its far plane, its UI). Nothing for a point outside the viewport.
+        [[nodiscard]] std::optional<Math::Ray> EditorViewRay(float x, float y, Picking::PickOptions &options) const;
         void HandleGetEntityBounds(int clientSocket, const std::vector<uint8_t> &payload);
         void HandleWritePlaySnapshot(int clientSocket, const std::vector<uint8_t> &payload);
         void HandleSetPaused(int clientSocket, const std::vector<uint8_t> &payload);
@@ -1696,6 +1701,9 @@ namespace N2Engine::Editor
         bool _editorUI = false;
         uint32_t _editorUIWidth = 0;
         uint32_t _editorUIHeight = 0;
+        /// The screen size the editor view lays its UI out for and draws it in the world at: (0, 0) when ui is off.
+        /// Picking (PickEntity, PickEntities) and GetEntityBounds use the same, so they match what is drawn (since 1.47.0).
+        [[nodiscard]] Vector2i EditorUISize() const;
 
         /// The open prefab stage (EditorServer.cpp), or null
         struct PrefabStage;
