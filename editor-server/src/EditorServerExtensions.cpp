@@ -149,6 +149,7 @@ namespace N2Engine::Editor
             {CommandType::SetNetworkSettings, false},
             {CommandType::GetNetworkValidation, false},
             {CommandType::PickEntity, false},
+            {CommandType::PickEntities, false},
             {CommandType::GetEntityBounds, false},
             // Entities and components beyond what Editor.Scene has: the older commands and the readers it does not use
             {CommandType::CreateEntity, false},

@@ -323,6 +323,29 @@ namespace N2Engine::Editor::Protocol
         }
     };
 
+    /// Since 1.47.0
+    struct PickEntitiesCmd
+    {
+        /// The most hits answered (PickEntities answers at most MaxHits, whatever this asks)
+        static constexpr uint32_t MaxHits = 64;
+
+        /// Pixels in the viewport, the origin at its top-left corner, y down (as PickEntity's)
+        float x;
+        float y;
+        bool includeInactive;
+        uint32_t maxHits;
+
+        static PickEntitiesCmd Deserialize(BufferReader &r)
+        {
+            PickEntitiesCmd cmd;
+            cmd.x = r.ReadF32();
+            cmd.y = r.ReadF32();
+            cmd.includeInactive = r.ReadBool();
+            cmd.maxHits = r.ReadU32();
+            return cmd;
+        }
+    };
+
     struct WritePlaySnapshotCmd
     {
         /// A res:// scene path, or empty for the open scene
@@ -1436,6 +1459,17 @@ namespace N2Engine::Editor::Protocol
         WriteVec3(payload, normal);
 
         w.WriteU8(static_cast<uint8_t>(ResponseType::PickResult));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// PickEntities's response (since 1.47.0): a JSON array of {entityId, point, distance, normal}, nearest first
+    inline void WritePickResults(BufferWriter &w, const nlohmann::json &hits)
+    {
+        BufferWriter payload;
+        WriteJson(payload, hits);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::PickResults));
         w.WriteU32(static_cast<uint32_t>(payload.Size()));
         w.WriteBytes(payload.Data());
     }

@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.46.0";
+export const PROTOCOL_VERSION = "1.47.0";
 
 // ==================== Types ====================
 
@@ -223,6 +223,13 @@ export interface EntityBounds {
   id: string;
   min: JsonVec3;
   max: JsonVec3;
+}
+
+export interface PickHitInfo {
+  entityId: string;
+  point: JsonVec3;
+  distance: number;
+  normal: JsonVec3;
 }
 
 export interface LocalTransform {
@@ -729,6 +736,7 @@ export const CommandType = {
   SetEditorCamera: 0x13,
   GetEditorCamera: 0x14,
   PickEntity: 0x15,
+  PickEntities: 0x4A,
   GetEntityBounds: 0x16,
   CreateScene: 0x20,
   LoadScene: 0x21,
@@ -891,6 +899,7 @@ export const ResponseType = {
   BuildArtifact: 0x2C,
   Port: 0x2D,
   RemotePlay: 0x2E,
+  PickResults: 0x2F,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -908,6 +917,7 @@ export const CommandResponse = {
   SetEditorCamera: "Ok",
   GetEditorCamera: "EditorCamera",
   PickEntity: "PickResult",
+  PickEntities: "PickResults",
   GetEntityBounds: "Bounds",
   CreateScene: "SceneData",
   LoadScene: "Ok",
@@ -1058,6 +1068,13 @@ export interface PickEntityRequest {
   x: number;
   y: number;
   includeInactive: boolean;
+}
+
+export interface PickEntitiesRequest {
+  x: number;
+  y: number;
+  includeInactive: boolean;
+  maxHits: number;
 }
 
 export interface GetEntityBoundsRequest {
@@ -1478,6 +1495,10 @@ export interface PickResultResponse {
   point: Vec3;
   distance: number;
   normal: Vec3;
+}
+
+export interface PickResultsResponse {
+  hits: PickHitInfo[];
 }
 
 export interface BoundsResponse {
@@ -2110,6 +2131,26 @@ export function decodePickEntityRequest(payload: Uint8Array): PickEntityRequest 
   const y = reader.f32();
   const includeInactive = reader.bool();
   return { x, y, includeInactive };
+}
+
+/** PickEntities's request payload (without the frame header) */
+export function encodePickEntitiesRequest(value: PickEntitiesRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.f32(value.x);
+  writer.f32(value.y);
+  writer.bool(value.includeInactive);
+  writer.u32(value.maxHits);
+  return writer.finish();
+}
+
+/** Reads PickEntities's request payload; bytes after the last field are ignored */
+export function decodePickEntitiesRequest(payload: Uint8Array): PickEntitiesRequest {
+  const reader = new ProtocolReader(payload);
+  const x = reader.f32();
+  const y = reader.f32();
+  const includeInactive = reader.bool();
+  const maxHits = reader.u32();
+  return { x, y, includeInactive, maxHits };
 }
 
 /** GetEntityBounds's request payload (without the frame header) */
@@ -3431,6 +3472,20 @@ export function decodePickResultResponse(payload: Uint8Array): PickResultRespons
   return { entityId, point, distance, normal };
 }
 
+/** PickResults's payload (without the frame header) */
+export function encodePickResultsResponse(value: PickResultsResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.hits);
+  return writer.finish();
+}
+
+/** Reads PickResults's payload; bytes after the last field are ignored */
+export function decodePickResultsResponse(payload: Uint8Array): PickResultsResponse {
+  const reader = new ProtocolReader(payload);
+  const hits = reader.json() as PickHitInfo[];
+  return { hits };
+}
+
 /** Bounds's payload (without the frame header) */
 export function encodeBoundsResponse(value: BoundsResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4134,6 +4189,7 @@ export const RequestCodecs = {
   SetCameraPosition: { encode: encodeSetCameraPositionRequest, decode: decodeSetCameraPositionRequest },
   SetEditorCamera: { encode: encodeSetEditorCameraRequest, decode: decodeSetEditorCameraRequest },
   PickEntity: { encode: encodePickEntityRequest, decode: decodePickEntityRequest },
+  PickEntities: { encode: encodePickEntitiesRequest, decode: decodePickEntitiesRequest },
   GetEntityBounds: { encode: encodeGetEntityBoundsRequest, decode: decodeGetEntityBoundsRequest },
   CreateScene: { encode: encodeCreateSceneRequest, decode: decodeCreateSceneRequest },
   LoadScene: { encode: encodeLoadSceneRequest, decode: decodeLoadSceneRequest },
@@ -4219,6 +4275,7 @@ export const ResponseCodecs = {
   CameraPosition: { encode: encodeCameraPositionResponse, decode: decodeCameraPositionResponse },
   EditorCamera: { encode: encodeEditorCameraResponse, decode: decodeEditorCameraResponse },
   PickResult: { encode: encodePickResultResponse, decode: decodePickResultResponse },
+  PickResults: { encode: encodePickResultsResponse, decode: decodePickResultsResponse },
   Bounds: { encode: encodeBoundsResponse, decode: decodeBoundsResponse },
   SceneData: { encode: encodeSceneDataResponse, decode: decodeSceneDataResponse },
   SceneInfo: { encode: encodeSceneInfoResponse, decode: decodeSceneInfoResponse },

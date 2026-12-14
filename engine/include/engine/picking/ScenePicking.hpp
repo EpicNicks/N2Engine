@@ -1,9 +1,11 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include <math/Matrix.hpp>
 #include <math/Ray.hpp>
@@ -40,7 +42,12 @@ namespace N2Engine::Picking
      *   so it can be selected. Not a UI object (a canvas, or anything with a RectTransform): it has its rect. An object without a transform has no place in the world and is never picked.
      * - Inactive objects, and renderables whose component is disabled, are skipped unless includeInactive is set.
      *   Graphics inside a canvas follow the canvas's layout, which skips inactive objects either way.
-     * - Overlay canvases are not part of the world: nothing of them is picked (the editor's view doesn't draw them).
+     * - Screen-space overlay canvases are not part of the world: nothing of them is picked, unless
+     *   PickOptions::overlayInWorld has a size. Then they are picked where the editor view draws them
+     *   (UI::UISystem::RenderOverlayInWorld): laid out together by UI::UISystem::CollectGraphics for a screen of that
+     *   size, one pixel to one world unit, the screen's bottom-left corner at the origin, in the z = 0 plane. They
+     *   follow the world canvas rule: the topmost graphic under the ray, in draw order across all of them (sortOrder
+     *   first), and an empty part lets the ray through. Their place in hierarchy order is the first overlay canvas's.
      * The nearest exact hit wins; on a tie, the object earlier in hierarchy order.
      */
     inline constexpr float PickSphereRadius = 0.25f;
@@ -51,6 +58,9 @@ namespace N2Engine::Picking
         bool includeInactive = false;
         /// Hits farther along the ray than this are ignored
         float maxDistance = std::numeric_limits<float>::infinity();
+        /// The editor view's UI (see above): the screen size the overlay canvases are laid out for and drawn in the
+        /// world at. None when either side is 0 or less, the default: overlay canvases are never picked.
+        Vector2i overlayInWorld{0, 0};
     };
 
     struct PickHit
@@ -71,11 +81,29 @@ namespace N2Engine::Picking
     /// The nearest object under `ray` in the scene's hierarchy (see above); gameObject is nullptr for none
     [[nodiscard]] PickHit PickGameObject(const Scene &scene, const Math::Ray &ray, const PickOptions &options = {});
 
+    /// The most hits PickGameObjects answers
+    inline constexpr std::size_t MaxPickHits = 64;
+
+    /**
+     * Every object under `ray`, nearest first, each object once with its nearest hit, at most min(maxHits,
+     * MaxPickHits) of them (none for 0). The rules of what is hit are PickGameObject's, and so is the order: by
+     * distance, then hierarchy order, and the graphics of one canvas under the ray (all at the same distance) topmost
+     * first. Where a canvas's topmost graphic covers others, those are listed too (behind it, in the order drawn
+     * from the top down), so the first hit is always PickGameObject's. Every candidate the ray reaches is tested
+     * exactly, so this costs more than PickGameObject on a large scene.
+     */
+    [[nodiscard]] std::vector<PickHit> PickGameObjects(const Scene &scene, const Math::Ray &ray, std::size_t maxHits,
+                                                       const PickOptions &options = {});
+
     /**
      * The layouts of world-space canvases, kept for the calls that are given the same cache. Laying a canvas out is
      * the costly part of asking about its bounds, and every UI element under a canvas needs the layout of its
      * canvas: share one LayoutCache between the GetGameObjectBounds calls of one request so each canvas is laid
      * out once, not once per object. PickGameObject uses one of its own for each pick.
+     *
+     * A cache made for the editor view's UI (the scene and an overlay size, as PickOptions::overlayInWorld) also lays
+     * out that scene's screen-space overlay canvases once, for that size, so GetGameObjectBounds measures their
+     * elements where the editor view draws them.
      *
      * A cache is only right while the scene does not change (no object added, moved, resized or switched, no
      * component changed): make one per request and drop it after. A new one is always empty.
@@ -84,6 +112,8 @@ namespace N2Engine::Picking
     {
     public:
         LayoutCache();
+        /// With the editor view's UI of `scene` at `overlayInWorld` (none when either side is 0 or less)
+        LayoutCache(const Scene &scene, const Vector2i &overlayInWorld);
         ~LayoutCache();
         LayoutCache(const LayoutCache &) = delete;
         LayoutCache &operator=(const LayoutCache &) = delete;
@@ -110,8 +140,10 @@ namespace N2Engine::Picking
     /**
      * The box, in world space, around an object for a selection box and "frame selected": the union of the
      * GetWorldBounds of the renderables on the object and on everything under it, plus the rect of each UI element
-     * of a world-space canvas. Inactive descendants (and their subtrees) don't count, and the object itself counts
-     * even when it is inactive, as it is the one asked about. With no such bounds, a box around the object's own
+     * of a world-space canvas, and, with a LayoutCache made for the editor view's UI, of each element of an overlay
+     * canvas where that view draws it (an overlay root canvas object: the whole screen rect). Inactive descendants
+     * (and their subtrees) don't count, and the object itself counts even when it is inactive, as it is the one
+     * asked about. With no such bounds, a box around the object's own
      * pick sphere; nullopt for an object without a transform and without bounds below it.
      */
     [[nodiscard]] std::optional<BoundingBox> GetGameObjectBounds(const GameObject &gameObject);
