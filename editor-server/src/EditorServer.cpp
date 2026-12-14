@@ -5698,6 +5698,16 @@ namespace N2Engine::Editor
             SendError(clientSocket, "Malformed payload: trailing bytes");
             return;
         }
+        if ((cmd.uiWidth == 0) != (cmd.uiHeight == 0))
+        {
+            SendError(clientSocket, "uiWidth and uiHeight must both be 0 or both be set");
+            return;
+        }
+        if (cmd.uiWidth > SetEditorViewOptionsCmd::MaxUISize || cmd.uiHeight > SetEditorViewOptionsCmd::MaxUISize)
+        {
+            SendError(clientSocket, "uiWidth and uiHeight must be at most 16384");
+            return;
+        }
         if (cmd.wireframe != _editorWireframe || cmd.ui != _editorUI || cmd.uiWidth != _editorUIWidth ||
             cmd.uiHeight != _editorUIHeight)
         {

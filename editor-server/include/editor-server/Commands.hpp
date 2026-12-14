@@ -177,10 +177,6 @@ namespace N2Engine::Editor::Protocol
                 cmd.ui = readFlag("ui");
                 cmd.uiWidth = r.ReadU32();
                 cmd.uiHeight = r.ReadU32();
-                if ((cmd.uiWidth == 0) != (cmd.uiHeight == 0))
-                    throw std::invalid_argument("uiWidth and uiHeight must both be 0 or both be set");
-                if (cmd.uiWidth > MaxUISize || cmd.uiHeight > MaxUISize)
-                    throw std::invalid_argument("uiWidth and uiHeight must be at most 16384");
             }
             return cmd;
         }
