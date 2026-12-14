@@ -16,6 +16,12 @@ A third, `n2sample.Counter`, counts the physics and pointer events its object ge
 2D, clicks, hovering). It is registered only by an engine whose `engine_features` say it calls those events. Reference:
 [`docs/scripting-lua.html#native-events`](../../docs/scripting-lua.html#native-events).
 
+A fourth, `n2sample.Dice`, rolls a die of `sides` faces every fixed step into `last`. Its random stream lives in its
+instance, not in a field, and its `save_instance` and `load_instance` callbacks (12 little-endian bytes, one write; no
+`hash_instance`, so the engine hashes those bytes) put it in rollback snapshots and the state hash, so a rollback rolls
+the same numbers again. It sets them only when `engine_features` has `N2_FEATURE_COMPONENT_STATE`. Reference:
+[`docs/netcode.html#component-state`](../../docs/netcode.html#component-state).
+
 Another plugin reaches these components' fields through its world table, and a script through
 `gameObject:GetComponent("n2sample.Spinner")` (`spinner.speed = 90`). Reference:
 [`docs/scripting-lua.html#native-fields`](../../docs/scripting-lua.html#native-fields).

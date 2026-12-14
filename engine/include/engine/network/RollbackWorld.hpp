@@ -8,6 +8,7 @@
 #include <string>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <math/DeterministicRandom.hpp>
@@ -32,6 +33,8 @@ namespace N2Engine::Physics
 namespace N2Engine::Plugins
 {
     struct Plugin;
+    struct PluginComponentType;
+    class PluginComponent;
 }
 
 namespace N2Engine::Network
@@ -94,6 +97,21 @@ namespace N2Engine::Network
             /// its own bodies of the same node the handle saved here (Physics2DWorld::RestoreStateForJoin), so the 2D part
             /// applies to the right bodies even when the two peers made them in another order
             std::vector<Body2D> bodies2d;
+
+            /// The own state of one native plugin component's instance (docs/netcode.html#component-state): its bytes are
+            /// WorldSnapshot::instanceBytes[offset, offset + size)
+            struct InstanceState
+            {
+                /// The component's position in the root's GetAllComponents()
+                std::uint32_t component = 0;
+                std::uint32_t offset = 0;
+                std::uint32_t size = 0;
+
+                friend bool operator==(const InstanceState &, const InstanceState &) = default;
+            };
+            /// One per plugin component on the root whose type has instance state callbacks and whose instance exists, in
+            /// component order (format 5)
+            std::vector<InstanceState> instanceStates;
         };
 
         /// The state BEFORE tick `tick` runs (so the world after tick - 1 ticks)
@@ -146,20 +164,32 @@ namespace N2Engine::Network
         };
         /// Ascending by name, one per plugin of RollbackWorld::StatePlugins (format 4)
         std::vector<PluginState> plugins;
+
+        /// The bytes of every Object::InstanceState, one after another in object and component order: one buffer, so a
+        /// ring slot reuses its capacity and a save allocates nothing per instance (format 5)
+        std::vector<std::byte> instanceBytes;
+
+        /// The bytes of one instance state
+        [[nodiscard]] std::span<const std::byte> InstanceBytes(const Object::InstanceState &state) const
+        {
+            return std::span<const std::byte>(instanceBytes).subspan(state.offset, state.size);
+        }
     };
 
     /// The bytes of a snapshot that travel to a late joiner or a spectator (netcode C6): "N2WS", a format version (2: the
     /// body handles were added; 3: the 2D part, each object's 2D bodies and the parked objects; 4: the native plugins'
-    /// state), the tick, the id counter,
+    /// state; 5: the plugin components' instance states), the tick, the id counter,
     /// the random streams, each object (id, owner, spawned and active flags, prefab, layout hash, its replicated fields as
     /// CBOR, the root body state, its bodies' handles, its 2D bodies), each parked object (id, owner, spawned flag, park
     /// reason and tick, prefab, its bodies' handles, its 2D bodies), the physics bytes, the 2D physics bytes, each native
-    /// plugin's state (name, version, bytes), and an FNV-1a 64-bit checksum of all of it.
+    /// plugin's state (name, version, bytes), each object's instance states (component index, bytes), and an FNV-1a
+    /// 64-bit checksum of all of it.
     /// Little-endian. The physics parts are still the backends' own bytes: they restore only on the same build, and only
     /// into a backend with the same bodies (see RestoreForJoin).
     [[nodiscard]] std::vector<std::uint8_t> SerializeWorldSnapshot(const WorldSnapshot &snapshot);
     /// The inverse. Every length is checked against the bytes present and against kMaxNetworkObjects,
-    /// kMaxSerializedSnapshotBytes and the plugin state limits (Plugins::MaxStateBytes and MaxTotalStateBytes) before
+    /// kMaxSerializedSnapshotBytes and the plugin state limits (Plugins::MaxStateBytes, MaxInstanceStateBytes and
+    /// MaxTotalStateBytes) before
     /// anything is taken; the error names the first thing wrong. Another format is refused.
     [[nodiscard]] std::expected<WorldSnapshot, std::string> DeserializeWorldSnapshot(std::span<const std::uint8_t> bytes);
     /// The largest serialised snapshot accepted (64 MiB)
@@ -212,7 +242,9 @@ namespace N2Engine::Network
      *
      * SIM STATE = what a snapshot holds: the net id set and each object's owner, spawn flag, prefab, active flag and every
      * replicated field (NetworkTransform included), the id counter, the global seeded RNG stream, the physics world
-     * (IPhysicsBackend::SaveState) and the state of every native plugin with state callbacks (StatePlugins). Lua script state is part of it only through the script's declared replicated fields
+     * (IPhysicsBackend::SaveState), the state of every native plugin with state callbacks (StatePlugins) and the own
+     * state of each plugin component instance with instance state callbacks on a net object's root
+     * (docs/netcode.html#component-state). Lua script state is part of it only through the script's declared replicated fields
      * (LuaComponent::SerializeReplicated), exactly as the design asks; locals, closures and coroutines are not captured.
      * Everything else (audio, particles, UI, a component's non-replicated fields) is presentation, rebuilt from sim state or
      * left alone.
@@ -243,14 +275,17 @@ namespace N2Engine::Network
         RollbackWorld &operator=(const RollbackWorld &) = delete;
 
         /// Writes the state before tick `tick` into `out` (replacing it). False, with the reason in LastError, when the
-        /// physics backend refuses to save, or a plugin's save fails or writes past its limit (also logged).
+        /// physics backend refuses to save, or a plugin's or a plugin component instance's save fails or writes past its
+        /// limit (also logged).
         [[nodiscard]] bool Save(std::uint32_t tick, WorldSnapshot &out);
 
         /// Puts a snapshot back. Everything that can be refused is checked first and nothing changes in that case: an
         /// object of the snapshot that is neither registered nor parked (released too early), a layout that changed, or
-        /// plugin states that are not of exactly StatePlugins, by name and version. A failure inside the physics restore
-        /// or a plugin's load (after the objects were rewound) is reported too, and the world is then not usable: the
-        /// session must stop. The plugins load last.
+        /// plugin states that are not of exactly StatePlugins, by name and version, or an instance state for a component
+        /// that is not a plugin component with instance state callbacks and an instance. A failure inside the physics
+        /// restore, a plugin's load or an instance's load (after the objects were rewound) is reported too, and the
+        /// world is then not usable: the session must stop. The instances load after the physics, the plugins last; an
+        /// instance the snapshot holds no state for (it did not exist yet) goes back to its state after on_attach.
         [[nodiscard]] std::expected<void, std::string> Restore(const WorldSnapshot &snapshot);
 
         /// A late joiner or spectator (netcode C6) takes a snapshot another peer made, into a world bound to the same
@@ -310,6 +345,10 @@ namespace N2Engine::Network
         /// keeps its own list. Call it before the first Save.
         void SetStatePlugins(std::span<const Plugins::Plugin *const> plugins);
 
+        /// What a Join or Spectate lists (Plugins::HandshakePlugins): StatePlugins and the loaded plugins with a component
+        /// type that has instance state callbacks, ordered by name
+        [[nodiscard]] std::vector<const Plugins::Plugin *> HandshakePlugins() const;
+
         [[nodiscard]] NetworkWorld &World() noexcept { return _world; }
         [[nodiscard]] const NetworkWorld &World() const noexcept { return _world; }
         [[nodiscard]] const RollbackWorldStats &Stats() const noexcept { return _stats; }
@@ -335,6 +374,20 @@ namespace N2Engine::Network
         /// A pooled object's Rigidbodies (the root's and its descendants') go back to their poses with zero velocities
         /// and awake
         void ResetBody(GameObject &gameObject) const;
+        /// The plugin components on `root` whose instance state a snapshot covers, with their component index
+        void InstanceComponents(GameObject &root,
+                                std::vector<std::pair<std::uint32_t, Plugins::PluginComponent *>> &out) const;
+        /// Writes each covered instance's state of `root` into `object` and `out.instanceBytes`; `used` counts the bytes
+        /// of all plugins and instances so far. False with _lastError set on a failure.
+        [[nodiscard]] bool SaveInstances(GameObject &root, WorldSnapshot::Object &object, WorldSnapshot &out,
+                                         std::size_t &used);
+        /// Whether the snapshot's instance states of `saved` fit `root` (each names a covered plugin component with an
+        /// instance)
+        [[nodiscard]] std::expected<void, std::string> CheckInstances(GameObject &root, const WorldSnapshot &snapshot,
+                                                                      const WorldSnapshot::Object &saved) const;
+        /// Loads each instance state of `saved` into `root`'s components, and resets those it holds none for
+        [[nodiscard]] std::expected<void, std::string> LoadInstances(GameObject &root, const WorldSnapshot &snapshot,
+                                                                     const WorldSnapshot::Object &saved);
         void ForgetStalePristine();
 
         NetworkWorld &_world;
@@ -344,6 +397,8 @@ namespace N2Engine::Network
         std::vector<const Plugins::Plugin *> _statePlugins;
         /// The plugin save failure logged last, so one that repeats (a spectator's request asked again) is logged once
         std::string _loggedPluginError;
+        /// Whether a snapshot's instance states passed Plugins::InstanceStateWarnBytes (warned once)
+        bool _warnedInstanceBytes = false;
         /// Pooled objects waiting for CommitSpawns
         std::vector<std::uint32_t> _uncommitted;
         /// By net id: the replicated fields of a spawned object right after it was instantiated

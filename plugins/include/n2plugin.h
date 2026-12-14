@@ -312,6 +312,39 @@ typedef struct n2_contact
 typedef int (*n2_contact_function)(void *instance, const n2_component_call *call, const n2_contact *contact,
                                    char *error, uint32_t error_capacity);
 
+/* The most bytes one save may write: a plugin's state (n2_state_hooks) or one component instance's. The saves of all
+ * plugins and all component instances in one snapshot are limited to twice this together. */
+#define N2_PLUGIN_MAX_STATE_BYTES (4u * 1024u * 1024u)
+#define N2_PLUGIN_MAX_INSTANCE_STATE_BYTES N2_PLUGIN_MAX_STATE_BYTES
+
+/* Given to a save callback: appends `size` bytes to what is saved. `writer` is the pointer the callback received, valid
+ * during that call only. Returns 0, or non-zero when refused (a null `data`, or more than the limit in all); the save has
+ * then failed whatever the callback returns. One write of the whole state is fine, and is the cheapest. */
+typedef int (*n2_state_write_function)(void *writer, const void *data, uint64_t size);
+
+/*
+ * A component instance's own simulation state (docs/netcode.html#component-state): what create_instance returned, put in
+ * rollback snapshots and the state hash of the objects with a NetworkObject, as the replicated fields are. The rules of
+ * n2_state_hooks below apply: the main thread, nothing thrown, no pointers or handles in the bytes (they may travel to a
+ * player who joins late, whose load must check them), and save and hash must not change the state. A save runs every
+ * simulation tick of a rollback session, so keep it cheap: one write of a plain struct is best.
+ */
+
+/* Writes the instance's whole state through `write` (none for an empty state) */
+typedef int (*n2_instance_save_function)(void *instance, void *user, n2_state_write_function write, void *writer,
+                                         char *error, uint32_t error_capacity);
+
+/* Replaces the instance's whole state with what a save wrote, here or on another peer. `data` may be null when `size` is
+ * 0. After a failure the session ends. */
+typedef int (*n2_instance_load_function)(void *instance, void *user, const void *data, uint64_t size, char *error,
+                                         uint32_t error_capacity);
+
+/* A hash of what of the instance's state the simulation depends on, equal on every platform for equal states. Optional:
+ * without it the engine hashes the bytes save writes, so those must then be equal for equal states (no uninitialised
+ * padding of a struct written whole: zero the struct when it is made). */
+typedef int (*n2_instance_hash_function)(void *instance, void *user, uint64_t *hash, char *error,
+                                         uint32_t error_capacity);
+
 /* A component type. Zero the struct and set what it uses; every function may be null. */
 typedef struct n2_component
 {
@@ -323,9 +356,9 @@ typedef struct n2_component
     uint32_t flags; /* N2_COMPONENT_* */
     void *user;     /* passed to create_instance, free_instance and in every call */
     /* Makes one component's instance, before its first callback. Null means the instance could not be made: the
-     * component then gets no callback. Without create_instance, `instance` is null. The instance's memory is in no
-     * rollback snapshot and no state hash (only the replicated fields are): keep state a rollback must restore in
-     * replicated fields. Hooks for the instance's own state are planned later. */
+     * component then gets no callback. Without create_instance, `instance` is null. The instance's memory is in rollback
+     * snapshots and the state hash only through save_instance, load_instance and hash_instance below
+     * (docs/netcode.html#component-state); without them only the replicated fields are. */
     void *(*create_instance)(void *user);
     /* Frees it, after on_destroy. A component the engine drops without destroying it, such as one still alive when the
      * process ends, is not freed. */
@@ -364,6 +397,15 @@ typedef struct n2_component
     n2_component_function on_mouse_down;
     n2_component_function on_mouse_up;
     n2_component_function on_mouse_up_as_button;
+
+    /* ----- The instance's own simulation state (docs/netcode.html#component-state), appended after the events. An
+     * engine whose header ends above ignores them without a word: a plugin that needs them checks
+     * n2_host.engine_features for N2_FEATURE_COMPONENT_STATE before it registers the component. save_instance and
+     * load_instance come together, and only with create_instance; hash_instance is optional and only with both. A
+     * struct_size that covers one of them only in part is refused. ----- */
+    n2_instance_save_function save_instance;
+    n2_instance_load_function load_instance;
+    n2_instance_hash_function hash_instance;
 } n2_component;
 
 /*
@@ -372,16 +414,9 @@ typedef struct n2_component
  * puts that state in its rollback snapshots and its state hash. Such state must change only inside the simulation's ticks.
  * The callbacks follow the rules above: the main thread, nothing thrown, pointers valid during the call only. Each
  * returns 0, or any other value with a message in `error` (zero-terminated, at most `error_capacity` bytes). A failed
- * load ends the session that asked for it, and so does a failed save of a rollback session's own snapshot.
+ * load ends the session that asked for it, and so does a failed save of a rollback session's own snapshot. The limit
+ * (N2_PLUGIN_MAX_STATE_BYTES) and the writer (n2_state_write_function) are above, before n2_component.
  */
-
-/* The most bytes one save may write. The saves of all plugins in one snapshot are limited to twice this together. */
-#define N2_PLUGIN_MAX_STATE_BYTES (4u * 1024u * 1024u)
-
-/* Given to a save callback: appends `size` bytes to what is saved. `writer` is the pointer the callback received, valid
- * during that call only. Returns 0, or non-zero when refused (a null `data`, or more than the limit in all); the save has
- * then failed whatever the callback returns. */
-typedef int (*n2_state_write_function)(void *writer, const void *data, uint64_t size);
 
 /* Writes the whole state through `write`, in as many pieces as suits it (none for an empty state). The bytes may travel to
  * a player who joins late, so they hold no pointers. It must not change the state. */
@@ -445,6 +480,7 @@ typedef struct n2_host
 #define N2_FEATURE_WORLD 1u  /* n2_component_call has self and world (docs/scripting-lua.html#native-world) */
 #define N2_FEATURE_EVENTS 2u /* n2_component's physics and pointer callbacks are called */
 #define N2_FEATURE_FIELDS 4u /* n2_world has find_component, get_field and set_field */
+#define N2_FEATURE_COMPONENT_STATE 8u /* n2_component's save_instance, load_instance and hash_instance are used */
 
 /* What the plugin says about itself. The host sets struct_size; the entry function fills in the rest. */
 typedef struct n2_plugin_info

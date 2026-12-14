@@ -344,6 +344,31 @@ namespace N2Engine::Plugins
             }
             type.fields.push_back(std::move(*field));
         }
+        // The instance state callbacks (docs/netcode.html#component-state): a struct_size that covers them only in part
+        // left the uncovered ones null above, so it is refused rather than taken for a type without some of them
+        constexpr std::size_t kStateEnd = offsetof(n2_component, hash_instance) + sizeof(n2_component::hash_instance);
+        if (component->struct_size > offsetof(n2_component, save_instance) && component->struct_size < kStateEnd)
+        {
+            return std::unexpected(std::format("component '{}': its struct_size covers the instance state callbacks "
+                                               "only in part",
+                                               type.name));
+        }
+        const bool saves = source.save_instance != nullptr;
+        const bool loads = source.load_instance != nullptr;
+        if (saves != loads)
+        {
+            return std::unexpected(std::format("component '{}': save_instance and load_instance come together", type.name));
+        }
+        if (source.hash_instance != nullptr && !saves)
+        {
+            return std::unexpected(
+                std::format("component '{}': hash_instance needs save_instance and load_instance", type.name));
+        }
+        if (saves && source.create_instance == nullptr)
+        {
+            return std::unexpected(
+                std::format("component '{}': the instance state callbacks need create_instance", type.name));
+        }
         // Everything described has been copied: only user and the functions are kept
         type.functions.name = nullptr;
         type.functions.fields = nullptr;

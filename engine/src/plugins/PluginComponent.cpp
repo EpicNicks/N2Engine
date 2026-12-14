@@ -20,6 +20,7 @@
 #include "engine/network/ReplicationCodec.hpp"
 #include "engine/physics2d/Physics2DTypes.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
+#include "engine/plugins/PluginState.hpp"
 #include "engine/plugins/PluginWorld.hpp"
 #include "engine/serialization/ComponentRegistry.hpp"
 #include "engine/serialization/JsonLimits.hpp"
@@ -403,6 +404,30 @@ namespace N2Engine::Plugins
         }
         _state = State::Running;
         Call(functions.on_attach, "on_attach", 0.0);
+        // The state a fresh instance has after on_attach, for ResetInstanceState
+        _initialState.clear();
+        _initialStateError.clear();
+        if (_type->HasInstanceState() && _instance != nullptr)
+        {
+            if (auto saved = SaveInstanceState(*_type, _instance, _initialState); !saved.has_value())
+            {
+                _initialStateError = std::move(saved.error());
+                ReportFailure("save_instance", _initialStateError);
+            }
+        }
+    }
+
+    std::expected<void, std::string> PluginComponent::ResetInstanceState()
+    {
+        if (!HasInstanceState())
+        {
+            return std::unexpected(std::format("Component '{}': no instance state to reset", _typeName));
+        }
+        if (!_initialStateError.empty())
+        {
+            return std::unexpected(_initialStateError);
+        }
+        return LoadInstanceState(*_type, _instance, _initialState);
     }
 
     void PluginComponent::OnEnable()

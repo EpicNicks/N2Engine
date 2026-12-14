@@ -1,8 +1,9 @@
 /*
  * A sample N2Engine native plugin (issue #480; ../README.md): a few kernels over the numeric buffers a script makes
- * with Buffer.New, and three components: Spinner, which works on its own fields; Mover, which moves its object and
- * finds a child through the world table; and Counter, which counts physics and pointer events. It needs only
- * n2plugin.h. Written so that it also compiles as C++.
+ * with Buffer.New, and four components: Spinner, which works on its own fields; Mover, which moves its object and
+ * finds a child through the world table; Counter, which counts physics and pointer events; and Dice, whose random
+ * stream lives in its instance and rides rollback snapshots (issue #546). It needs only n2plugin.h. Written so that it
+ * also compiles as C++. Every symbol but the entry function is static: the web and iOS players link it in.
  */
 #include <n2plugin.h>
 
@@ -537,6 +538,149 @@ static int register_counter(const n2_host *host)
     return host->register_component(host->context, &component);
 }
 
+/* ----- the component "<plugin name>.Dice": rolls a die every fixed step. Its random stream is in its instance, not in
+ * a field, and the instance state callbacks put it in rollback snapshots and the state hash
+ * (docs/netcode.html#component-state), so a rollback rolls the same numbers again ----- */
+
+enum
+{
+    DICE_SIDES,
+    DICE_LAST,
+    DICE_FIELD_COUNT
+};
+
+/* The instance: a xorshift32 stream and the number of rolls */
+typedef struct dice
+{
+    uint32_t stream;
+    uint32_t reserved; /* zero: the struct has no padding, but its bytes are written whole and hashed by the engine */
+    uint64_t rolls;
+} dice;
+
+#define DICE_STATE_BYTES 12u
+
+static void *dice_create(void *user)
+{
+    dice *self = (dice *)calloc(1, sizeof(dice));
+    (void)user;
+    if (self != NULL)
+    {
+        self->stream = 0x9E3779B9u;
+    }
+    return self;
+}
+
+static int dice_fixed_update(void *instance, const n2_component_call *call, char *error, uint32_t capacity)
+{
+    dice *self = (dice *)instance;
+    int64_t sides;
+    uint32_t x = self->stream;
+    if (call->field_count != DICE_FIELD_COUNT)
+    {
+        return fail(error, capacity, "unexpected fields");
+    }
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    self->stream = x;
+    ++self->rolls;
+    sides = call->fields[DICE_SIDES].integer;
+    call->fields[DICE_LAST].integer = (int64_t)(x % (uint32_t)(sides >= 2 ? sides : 2)) + 1;
+    return 0;
+}
+
+/* The state as 12 little-endian bytes (stream, rolls): the same on every platform. One write. */
+static int dice_save(void *instance, void *user, n2_state_write_function write, void *writer, char *error,
+                     uint32_t capacity)
+{
+    const dice *self = (const dice *)instance;
+    unsigned char bytes[DICE_STATE_BYTES];
+    int i;
+    (void)user;
+    for (i = 0; i < 4; ++i)
+    {
+        bytes[i] = (unsigned char)((self->stream >> (8 * i)) & 0xFFu);
+    }
+    for (i = 0; i < 8; ++i)
+    {
+        bytes[4 + i] = (unsigned char)((self->rolls >> (8 * i)) & 0xFFu);
+    }
+    if (write(writer, bytes, sizeof(bytes)) != 0)
+    {
+        return fail(error, capacity, "the engine refused the state");
+    }
+    return 0;
+}
+
+/* The bytes may come from another peer: checked before they are taken */
+static int dice_load(void *instance, void *user, const void *data, uint64_t size, char *error, uint32_t capacity)
+{
+    dice *self = (dice *)instance;
+    const unsigned char *bytes = (const unsigned char *)data;
+    uint32_t stream = 0;
+    uint64_t rolls = 0;
+    int i;
+    (void)user;
+    if (size != DICE_STATE_BYTES || data == NULL)
+    {
+        return fail(error, capacity, "the state is not 12 bytes");
+    }
+    for (i = 0; i < 4; ++i)
+    {
+        stream |= (uint32_t)bytes[i] << (8 * i);
+    }
+    for (i = 0; i < 8; ++i)
+    {
+        rolls |= (uint64_t)bytes[4 + i] << (8 * i);
+    }
+    if (stream == 0)
+    {
+        return fail(error, capacity, "a xorshift stream is never 0");
+    }
+    self->stream = stream;
+    self->rolls = rolls;
+    return 0;
+}
+
+/* No hash_instance: the engine hashes the 12 bytes the save writes */
+
+static int has_component_state(const n2_host *host)
+{
+    return host->struct_size >= offsetof(n2_host, engine_features) + sizeof(host->engine_features) &&
+           (host->engine_features & N2_FEATURE_COMPONENT_STATE) != 0;
+}
+
+static int register_dice(const n2_host *host)
+{
+    n2_field fields[DICE_FIELD_COUNT];
+    n2_component component;
+
+    describe(&fields[DICE_SIDES], "sides", N2_FIELD_INT, N2_FIELD_RANGE, "Faces of the die");
+    fields[DICE_SIDES].default_value.integer = 6;
+    fields[DICE_SIDES].minimum = 2.0;
+    fields[DICE_SIDES].maximum = 100.0;
+    describe(&fields[DICE_LAST], "last", N2_FIELD_INT, N2_FIELD_REPLICATED | N2_FIELD_READ_ONLY, "The last roll");
+
+    memset(&component, 0, sizeof(component));
+    component.struct_size = (uint32_t)sizeof(component);
+    component.field_size = (uint32_t)sizeof(n2_field);
+    component.name = "Dice";
+    component.fields = fields;
+    component.field_count = DICE_FIELD_COUNT;
+    component.create_instance = dice_create;
+    component.free_instance = spinner_free; /* free() as well */
+    component.on_fixed_update = dice_fixed_update;
+    /* An engine without the bit ignores these callbacks without a word. The die still rolls there, its stream outside
+     * that engine's snapshots as any instance's memory is, so the component is registered without them rather than
+     * refused */
+    if (has_component_state(host))
+    {
+        component.save_instance = dice_save;
+        component.load_instance = dice_load;
+    }
+    return host->register_component(host->context, &component);
+}
+
 N2_PLUGIN_ENTRY(n2sample)
 {
     /* register_component is not in every ABI 1 host's table */
@@ -563,6 +707,10 @@ N2_PLUGIN_ENTRY(n2sample)
     if (has_events(host) && register_counter(host) != 0)
     {
         return fail(error, error_capacity, "the Counter component could not be registered");
+    }
+    if (register_dice(host) != 0)
+    {
+        return fail(error, error_capacity, "the Dice component could not be registered");
     }
     host->log(host->context, N2_LOG_INFO, "ready");
     return 0;
