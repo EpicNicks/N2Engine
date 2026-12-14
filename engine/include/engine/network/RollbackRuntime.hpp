@@ -74,7 +74,8 @@ namespace N2Engine::Network
      *   - with driveApplication, Application::Tick calls Update with the frame's delta in place of its fixed steps;
      *   - at construction, the scene's Lua scripts are linted once (LuaStateWarnings): each script whose tick callbacks
      *     keep state outside its replicated fields is logged as a warning, in lockstep mode too (a late joiner and a
-     *     promoted spectator start from a snapshot, so such state differs there as after a rollback).
+     *     promoted spectator start from a snapshot, so such state differs there as after a rollback); so are the native
+     *     plugin component types on its net objects whose instances have no state callbacks (PluginInstanceWarnings).
      *
      * Rollback needs a backend that can snapshot: with a physics backend whose SupportsSnapshot is false the runtime
      * runs lockstep and logs why. A network preset's simulation mode must be on (Application::Init sets it from
@@ -118,6 +119,11 @@ namespace N2Engine::Network
         /// WorldSnapshot does not hold (LuaComponent::FindTickStateOutsideSnapshot, LintTickState). Empty when nothing is
         /// found. The constructor logs each as a warning, once per session.
         [[nodiscard]] static std::vector<std::string> LuaStateWarnings(const Scene &scene);
+
+        /// Native plugin component types whose instances are outside snapshots (docs/netcode.html#component-state): one
+        /// line per type that has create_instance and no instance state callbacks and is on the root of one of `world`'s
+        /// net objects. Empty when there is none. The constructor logs each as a warning, once per session.
+        [[nodiscard]] static std::vector<std::string> PluginInstanceWarnings(const NetworkWorld &world);
 
     private:
         bool RunTick(const N2Net::TickInputs &inputs, std::uint32_t slotCount);

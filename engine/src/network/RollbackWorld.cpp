@@ -21,6 +21,8 @@
 #include "engine/physics2d/Physics2DWorld.hpp"
 #include "engine/physics2d/Rigidbody2D.hpp"
 #include "engine/physics2d/SoftBody2D.hpp"
+#include "engine/plugins/PluginComponent.hpp"
+#include "engine/plugins/PluginRegistry.hpp"
 #include "engine/plugins/PluginState.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/serialization/ReferenceResolver.hpp"
@@ -218,8 +220,9 @@ namespace N2Engine::Network
 
         constexpr std::uint32_t kSnapshotMagic = 0x5357324Eu; // "N2WS" little-endian
         /// 2: each object carries its bodies' handles (a late joiner creates the same ones). 3: the 2D (Box2D) part and
-        /// each object's 2D bodies. 4: the state of the native plugins with state callbacks
-        constexpr std::uint32_t kSnapshotFormat = 4;
+        /// each object's 2D bodies. 4: the state of the native plugins with state callbacks. 5: each object's plugin
+        /// component instance states (docs/netcode.html#component-state)
+        constexpr std::uint32_t kSnapshotFormat = 5;
         /// The most body handles one object's record carries (a hierarchy with more Rigidbodies is cut there; the rest
         /// get handles as usual on a joiner)
         constexpr std::size_t kMaxBodyHandlesPerObject = 1024;
@@ -508,6 +511,133 @@ namespace N2Engine::Network
         _statePlugins = Plugins::StatefulPlugins(plugins);
     }
 
+    std::vector<const Plugins::Plugin *> RollbackWorld::HandshakePlugins() const
+    {
+        std::vector<const Plugins::Plugin *> plugins = _statePlugins;
+        for (const Plugins::Plugin *const plugin : Plugins::PluginRegistry::Instance().Loaded())
+        {
+            if (plugin->HasComponentState())
+            {
+                plugins.push_back(plugin);
+            }
+        }
+        return Plugins::HandshakePlugins(plugins);
+    }
+
+    void RollbackWorld::InstanceComponents(GameObject &root,
+                                           std::vector<std::pair<std::uint32_t, Plugins::PluginComponent *>> &out) const
+    {
+        out.clear();
+        const auto &components = root.GetAllComponents();
+        for (std::size_t index = 0; index < components.size(); ++index)
+        {
+            auto *const plugin = dynamic_cast<Plugins::PluginComponent *>(components[index].get());
+            if (plugin != nullptr && plugin->GetType() != nullptr && plugin->GetType()->HasInstanceState())
+            {
+                out.emplace_back(static_cast<std::uint32_t>(index), plugin);
+            }
+        }
+    }
+
+    bool RollbackWorld::SaveInstances(GameObject &root, WorldSnapshot::Object &object, WorldSnapshot &out,
+                                      std::size_t &used)
+    {
+        object.instanceStates.clear();
+        std::vector<std::pair<std::uint32_t, Plugins::PluginComponent *>> components;
+        InstanceComponents(root, components);
+        for (const auto &[index, component] : components)
+        {
+            if (component->GetInstance() == nullptr)
+            {
+                continue; // create_instance made none, or it has not started: nothing to save
+            }
+            const std::size_t offset = out.instanceBytes.size();
+            const std::size_t room = Plugins::MaxTotalStateBytes - used;
+            const auto saved = Plugins::SaveInstanceState(*component->GetType(), component->GetInstance(),
+                                                          out.instanceBytes, room);
+            if (!saved.has_value())
+            {
+                _lastError = std::format("net object {}: {}", object.id, saved.error());
+                if (_lastError != _loggedPluginError)
+                {
+                    Logger::Error("Rollback snapshot: " + _lastError);
+                    _loggedPluginError = _lastError;
+                }
+                return false;
+            }
+            used += *saved;
+            object.instanceStates.push_back(WorldSnapshot::Object::InstanceState{
+                index, static_cast<std::uint32_t>(offset), static_cast<std::uint32_t>(*saved)});
+        }
+        return true;
+    }
+
+    std::expected<void, std::string> RollbackWorld::CheckInstances(GameObject &root, const WorldSnapshot &snapshot,
+                                                                   const WorldSnapshot::Object &saved) const
+    {
+        const auto &components = root.GetAllComponents();
+        for (const WorldSnapshot::Object::InstanceState &state : saved.instanceStates)
+        {
+            if (static_cast<std::size_t>(state.offset) + state.size > snapshot.instanceBytes.size())
+            {
+                return std::unexpected(std::format("net object {}: an instance state lies outside the snapshot's bytes",
+                                                   saved.id));
+            }
+            auto *const plugin = state.component < components.size()
+                                     ? dynamic_cast<Plugins::PluginComponent *>(components[state.component].get())
+                                     : nullptr;
+            if (plugin == nullptr || plugin->GetType() == nullptr || !plugin->GetType()->HasInstanceState())
+            {
+                return std::unexpected(std::format("net object {}: the snapshot holds instance state for component {}, "
+                                                   "which is not a plugin component with instance state callbacks here",
+                                                   saved.id, state.component));
+            }
+            if (plugin->GetInstance() == nullptr)
+            {
+                return std::unexpected(std::format("net object {}: the snapshot holds instance state for '{}' (component "
+                                                   "{}), which has no instance here",
+                                                   saved.id, plugin->GetTypeName(), state.component));
+            }
+        }
+        return {};
+    }
+
+    std::expected<void, std::string> RollbackWorld::LoadInstances(GameObject &root, const WorldSnapshot &snapshot,
+                                                                  const WorldSnapshot::Object &saved)
+    {
+        std::vector<std::pair<std::uint32_t, Plugins::PluginComponent *>> components;
+        InstanceComponents(root, components);
+        std::size_t next = 0;
+        for (const auto &[index, component] : components)
+        {
+            while (next < saved.instanceStates.size() && saved.instanceStates[next].component < index)
+            {
+                ++next; // CheckInstances found each one's component: not reached here
+            }
+            if (component->GetInstance() == nullptr)
+            {
+                continue;
+            }
+            std::expected<void, std::string> loaded;
+            if (next < saved.instanceStates.size() && saved.instanceStates[next].component == index)
+            {
+                loaded = Plugins::LoadInstanceState(*component->GetType(), component->GetInstance(),
+                                                    snapshot.InstanceBytes(saved.instanceStates[next]));
+                ++next;
+            }
+            else
+            {
+                // It had no instance when the snapshot was saved: back to how a fresh one starts
+                loaded = component->ResetInstanceState();
+            }
+            if (!loaded.has_value())
+            {
+                return std::unexpected(std::format("net object {}: {}", saved.id, loaded.error()));
+            }
+        }
+        return {};
+    }
+
     std::expected<void, std::string> RollbackWorld::CheckPluginStates(const WorldSnapshot &snapshot) const
     {
         for (const WorldSnapshot::PluginState &saved : snapshot.plugins)
@@ -554,6 +684,11 @@ namespace N2Engine::Network
         out.nextId = _world.NextId();
         out.objects.clear();
         out.objects.reserve(_world.Count());
+        // Cleared, not released: a ring slot keeps the capacity of the save before
+        out.instanceBytes.clear();
+        std::size_t stateBytes = 0;
+        // Nothing per object when no loaded plugin has such a component type
+        const bool instances = Plugins::PluginRegistry::Instance().HasComponentState();
         const bool has2D = Live2DWorld(_world) != nullptr;
         for (const auto &entry : _world.Objects())
         {
@@ -583,7 +718,19 @@ namespace N2Engine::Network
             {
                 NoteBodies2D(gameObject, saved.bodies2d);
             }
+            if (instances && !SaveInstances(gameObject, saved, out, stateBytes))
+            {
+                return false;
+            }
             out.objects.push_back(std::move(saved));
+        }
+        if (stateBytes > Plugins::InstanceStateWarnBytes && !_warnedInstanceBytes)
+        {
+            _warnedInstanceBytes = true;
+            Logger::Warn(std::format("Rollback snapshot: the plugin components' instance states take {} bytes, more than "
+                                     "{}: they are copied every tick and sent to every late joiner "
+                                     "(docs/netcode.html#component-state). Said once.",
+                                     stateBytes, Plugins::InstanceStateWarnBytes));
         }
         out.parked.clear();
         for (const auto &entry : _world.Parked())
@@ -637,7 +784,7 @@ namespace N2Engine::Network
         }
         // Resized rather than cleared: a ring slot keeps its byte buffers from the save before
         out.plugins.resize(_statePlugins.size());
-        std::size_t pluginBytes = 0;
+        std::size_t pluginBytes = stateBytes;
         for (std::size_t i = 0; i < _statePlugins.size(); ++i)
         {
             const Plugins::Plugin &plugin = *_statePlugins[i];
@@ -721,6 +868,10 @@ namespace N2Engine::Network
             {
                 return std::unexpected(std::format("the replicated layout of net object {} changed since the snapshot", saved.id));
             }
+            if (auto checked = CheckInstances(gameObject, snapshot, saved); !checked.has_value())
+            {
+                return checked;
+            }
         }
 
         _uncommitted.clear();
@@ -800,6 +951,19 @@ namespace N2Engine::Network
                 return std::unexpected(std::string("the 2D physics world refused RestoreState (see the log)"));
             }
         }
+        // The instances' own state, after their fields (docs/netcode.html#component-state)
+        if (Plugins::PluginRegistry::Instance().HasComponentState())
+        {
+            for (const WorldSnapshot::Object &saved : snapshot.objects)
+            {
+                if (auto loaded = LoadInstances(_world.Find(NetworkId{saved.id})->GetGameObject(), snapshot, saved);
+                    !loaded.has_value())
+                {
+                    Logger::Error("Rollback restore: " + loaded.error());
+                    return loaded;
+                }
+            }
+        }
         // The plugins last: whatever the objects' callbacks above did to their state is replaced
         for (const Plugins::Plugin *const plugin : _statePlugins)
         {
@@ -868,7 +1032,26 @@ namespace N2Engine::Network
                 RegisterObjects(_world, resolver);
                 resolver.RegisterGameObject(gameObject.GetUUID(), &gameObject);
                 std::size_t refused = 0;
-                if (ApplyObjectValues(_layouts.Get(id, gameObject), gameObject, pristine->second.values, resolver, refused))
+                bool reset = ApplyObjectValues(_layouts.Get(id, gameObject), gameObject, pristine->second.values,
+                                               resolver, refused);
+                // Its plugin components' instances back to how fresh ones start, as on a peer that instantiates it
+                std::vector<std::pair<std::uint32_t, Plugins::PluginComponent *>> components;
+                InstanceComponents(gameObject, components);
+                for (const auto &entry : components)
+                {
+                    Plugins::PluginComponent *const component = entry.second;
+                    if (!reset || component->GetInstance() == nullptr)
+                    {
+                        continue;
+                    }
+                    if (const auto back = component->ResetInstanceState(); !back.has_value())
+                    {
+                        Logger::Warn(std::format("Rollback spawn of net object {}: {}; a fresh instance is made instead",
+                                                 id.value, back.error()));
+                        reset = false;
+                    }
+                }
+                if (reset)
                 {
                     // An object with a Rigidbody stays inactive (its body disabled) until CommitSpawns: the game sets its
                     // pose after Spawn returns, the way a fresh instance gets its body only when the attach queue runs
@@ -1436,6 +1619,20 @@ namespace N2Engine::Network
             writer.Bytes(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(plugin.bytes.data()),
                                                        plugin.bytes.size()));
         }
+        // Format 5: the instance states, object by object in the order above (each object's count, then each state's
+        // component index and bytes)
+        for (const WorldSnapshot::Object &object : snapshot.objects)
+        {
+            writer.U32(static_cast<std::uint32_t>(object.instanceStates.size()));
+            for (const WorldSnapshot::Object::InstanceState &state : object.instanceStates)
+            {
+                const std::span<const std::byte> bytes = snapshot.InstanceBytes(state);
+                writer.U32(state.component);
+                writer.U32(static_cast<std::uint32_t>(bytes.size()));
+                writer.Bytes(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(bytes.data()),
+                                                           bytes.size()));
+            }
+        }
         writer.U64(Fnv1a(out));
         return out;
     }
@@ -1602,9 +1799,54 @@ namespace N2Engine::Network
         {
             return std::unexpected(plugins.error());
         }
+        std::size_t stateBytes = 0;
+        for (const WorldSnapshot::PluginState &plugin : snapshot.plugins)
+        {
+            stateBytes += plugin.bytes.size();
+        }
+        for (WorldSnapshot::Object &object : snapshot.objects)
+        {
+            const std::uint32_t count = reader.U32();
+            // Each state takes at least its index and size
+            if (!reader.Ok() || count > reader.Remaining() / 8)
+            {
+                return std::unexpected(std::format("net object {}: its instance state count is impossible", object.id));
+            }
+            for (std::uint32_t k = 0; k < count; ++k)
+            {
+                const std::uint32_t component = reader.U32();
+                const std::uint32_t size = reader.U32();
+                if (!reader.Ok() || size > Plugins::MaxInstanceStateBytes || size > Plugins::MaxTotalStateBytes - stateBytes)
+                {
+                    return std::unexpected(std::format("net object {}: an instance state is larger than one may be, or "
+                                                       "than the room left for all of them",
+                                                       object.id));
+                }
+                if (k > 0 && component <= object.instanceStates.back().component)
+                {
+                    return std::unexpected(
+                        std::format("net object {}: its instance states are not in component order", object.id));
+                }
+                const std::span<const std::uint8_t> bytes = reader.Bytes(size);
+                if (!reader.Ok())
+                {
+                    return std::unexpected(std::format("the snapshot is cut short in net object {}'s instance states",
+                                                       object.id));
+                }
+                const std::size_t offset = snapshot.instanceBytes.size();
+                snapshot.instanceBytes.resize(offset + bytes.size());
+                if (!bytes.empty())
+                {
+                    std::memcpy(snapshot.instanceBytes.data() + offset, bytes.data(), bytes.size());
+                }
+                stateBytes += bytes.size();
+                object.instanceStates.push_back(
+                    WorldSnapshot::Object::InstanceState{component, static_cast<std::uint32_t>(offset), size});
+            }
+        }
         if (!reader.Ok() || reader.Remaining() != 0)
         {
-            return std::unexpected(std::string("the snapshot is cut short or has bytes after its plugin states"));
+            return std::unexpected(std::string("the snapshot is cut short or has bytes after its instance states"));
         }
         if (snapshot.hasPhysics2d == physics2d.empty())
         {

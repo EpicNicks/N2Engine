@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <span>
@@ -57,6 +59,23 @@ namespace N2Engine::Plugins
         /// True while one of the plugin's callbacks runs for this component: its fields are then the callback's, and
         /// written back when it returns, so nothing else may set them meanwhile
         [[nodiscard]] bool IsInCallback() const { return _inCallback; }
+
+        /// What create_instance made; null before OnAttach, after OnDestroy, or when it made none
+        [[nodiscard]] void *GetInstance() const { return _instance; }
+
+        /// Whether the instance's own state is in rollback snapshots and the state hash: the type has instance state
+        /// callbacks and the instance exists (docs/netcode.html#component-state)
+        [[nodiscard]] bool HasInstanceState() const
+        {
+            return _type != nullptr && _type->HasInstanceState() && _instance != nullptr;
+        }
+
+        /**
+         * Puts the instance back to its state right after on_attach (saved then): what a pooled object a rollback hands
+         * out again, or an instance a snapshot made before it existed, must hold to match a fresh one on another peer.
+         * An error when there is no instance, or that save or this load failed.
+         */
+        [[nodiscard]] std::expected<void, std::string> ResetInstanceState();
 
         [[nodiscard]] std::string GetTypeName() const override { return _typeName; }
 
@@ -144,6 +163,10 @@ namespace N2Engine::Plugins
         /// What a callback is given, kept between calls so that one allocates nothing
         std::vector<n2_field_value> _callValues;
         std::vector<std::vector<char>> _callText;
+        /// With instance state callbacks: the instance's state right after on_attach (ResetInstanceState)
+        std::vector<std::byte> _initialState;
+        /// Why that save failed (empty: it worked, or there is nothing to save)
+        std::string _initialStateError;
     };
 
     /// Registers the plugin's component types in the ComponentRegistry (the PluginRegistry, as a plugin loads)

@@ -239,12 +239,13 @@ TEST_F(PluginEventTest, TheSampleOffersItsCounterOnlyToAnEngineThatCallsEvents)
     info.struct_size = sizeof(n2_plugin_info);
     n2_host older = FakeHost(kTableBeforeFeatures, 0);
     ASSERT_EQ(n2_plugin_init_n2sample(&older, &info, error, sizeof(error)), 0) << error;
-    EXPECT_EQ(g_registered, (std::vector<std::string>{"Spinner", "Mover"})) << "it still loads, without the Counter";
+    EXPECT_EQ(g_registered, (std::vector<std::string>{"Spinner", "Mover", "Dice"}))
+        << "it still loads, without the Counter";
 
     g_registered.clear();
     n2_host current = FakeHost(sizeof(n2_host), N2_FEATURE_WORLD | N2_FEATURE_EVENTS);
     ASSERT_EQ(n2_plugin_init_n2sample(&current, &info, error, sizeof(error)), 0) << error;
-    EXPECT_EQ(g_registered, (std::vector<std::string>{"Spinner", "Mover", "Counter"}));
+    EXPECT_EQ(g_registered, (std::vector<std::string>{"Spinner", "Mover", "Counter", "Dice"}));
     EXPECT_TRUE(ComponentRegistry::Instance().IsRegistered("n2sample.Counter"));
 }
 

@@ -5,16 +5,20 @@
 #include <exception>
 #include <format>
 #include <string_view>
+#include <utility>
 
 namespace N2Engine::Plugins
 {
     namespace
     {
-        /// Where a save callback writes
+        /// Where a save callback writes: appended to `out` from `start`, at most `limit` bytes from there
         struct Writer
         {
             std::vector<std::byte> *out = nullptr;
+            std::size_t start = 0;
             std::size_t limit = 0;
+            /// What the limit is, for the refusal
+            const char *limitText = "";
             /// The first write that was refused (empty: none)
             std::string refusal;
         };
@@ -42,12 +46,12 @@ namespace N2Engine::Plugins
                     target.refusal = "it wrote from a null pointer";
                     return 1;
                 }
-                // out never grows past limit, so this cannot wrap
-                if (size > static_cast<std::uint64_t>(target.limit - target.out->size()))
+                // out never grows past start + limit, so this cannot wrap
+                const std::size_t written = target.out->size() - target.start;
+                if (size > static_cast<std::uint64_t>(target.limit - written))
                 {
-                    target.refusal = std::format("it wrote more than the {} bytes there is room for (at most {} for one "
-                                                 "plugin, {} for all of them together)",
-                                                 target.limit, MaxStateBytes, MaxTotalStateBytes);
+                    target.refusal = std::format("it wrote more than the {} bytes there is room for ({})", target.limit,
+                                                 target.limitText);
                     return 1;
                 }
                 const auto *const first = static_cast<const std::byte *>(data);
@@ -68,9 +72,28 @@ namespace N2Engine::Plugins
             return std::format("native plugin '{}' has no state callbacks", plugin.name);
         }
 
-        /// Runs one callback (`call` gets the error array); an error holds its message
-        template <typename Call>
-        std::expected<void, std::string> Invoke(const Plugin &plugin, const std::string_view what, Call &&call)
+        /// The limit text of one plugin's own state, made once: a save runs every tick
+        const std::string &PluginLimitText()
+        {
+            static const std::string text =
+                std::format("at most {} for one plugin, {} for all plugins and component instances together",
+                            MaxStateBytes, MaxTotalStateBytes);
+            return text;
+        }
+
+        /// The limit text of one component instance's state, made once
+        const std::string &InstanceLimitText()
+        {
+            static const std::string text = std::format("at most {} for one component instance, {} for all plugins and "
+                                                        "component instances together",
+                                                        MaxInstanceStateBytes, MaxTotalStateBytes);
+            return text;
+        }
+
+        /// Runs one callback (`call` gets the error array); an error holds its message. `who()` names what it belongs to
+        /// ("native plugin 'x'" or "plugin component 'x.y'"), made only for an error: a save runs every tick
+        template <typename Who, typename Call>
+        std::expected<void, std::string> InvokeFor(const Who &who, const std::string_view what, Call &&call)
         {
             ErrorText error{};
             int code = 0;
@@ -81,20 +104,42 @@ namespace N2Engine::Plugins
             catch (const std::exception &e)
             {
                 // Against the interface's rules, and not safe across every compiler; reported where it can be
-                return std::unexpected(
-                    std::format("native plugin '{}': its {} callback threw: {}", plugin.name, what, e.what()));
+                return std::unexpected(std::format("{}: its {} callback threw: {}", who(), what, e.what()));
             }
             catch (...)
             {
-                return std::unexpected(std::format("native plugin '{}': its {} callback threw", plugin.name, what));
+                return std::unexpected(std::format("{}: its {} callback threw", who(), what));
             }
             error.back() = '\0';
             if (code != 0)
             {
-                return std::unexpected(std::format("native plugin '{}': its {} callback failed: {}", plugin.name, what,
+                return std::unexpected(std::format("{}: its {} callback failed: {}", who(), what,
                                                    error.front() != '\0' ? error.data() : "no reason given"));
             }
             return {};
+        }
+
+        template <typename Call>
+        std::expected<void, std::string> Invoke(const Plugin &plugin, const std::string_view what, Call &&call)
+        {
+            return InvokeFor([&plugin] { return std::format("native plugin '{}'", plugin.name); }, what,
+                             std::forward<Call>(call));
+        }
+
+        std::string ComponentLabel(const PluginComponentType &type)
+        {
+            return std::format("plugin component '{}'", type.typeName.empty() ? type.name : type.typeName);
+        }
+
+        /// FNV-1a 64 of saved bytes: an instance's hash when its type has no hash_instance
+        std::uint64_t HashBytes(const std::span<const std::byte> bytes)
+        {
+            std::uint64_t hash = 14695981039346656037ull;
+            for (const std::byte byte : bytes)
+            {
+                hash = (hash ^ static_cast<std::uint64_t>(byte)) * 1099511628211ull;
+            }
+            return hash;
         }
     }
 
@@ -117,6 +162,27 @@ namespace N2Engine::Plugins
             stateful.resize(PluginRegistry::MaxStatePlugins);
         }
         return stateful;
+    }
+
+    std::vector<const Plugin *> HandshakePlugins(const std::span<const Plugin *const> plugins)
+    {
+        std::vector<const Plugin *> listed;
+        for (const Plugin *const plugin : plugins)
+        {
+            if (plugin != nullptr && plugin->IsStateful())
+            {
+                listed.push_back(plugin);
+            }
+        }
+        std::ranges::stable_sort(listed, [](const Plugin *a, const Plugin *b) { return a->name < b->name; });
+        const auto repeated =
+            std::ranges::unique(listed, [](const Plugin *a, const Plugin *b) { return a->name == b->name; });
+        listed.erase(repeated.begin(), repeated.end());
+        if (listed.size() > PluginRegistry::MaxStatePlugins)
+        {
+            listed.resize(PluginRegistry::MaxStatePlugins);
+        }
+        return listed;
     }
 
     std::vector<const Plugin *> LoadedStatefulPlugins()
@@ -149,7 +215,7 @@ namespace N2Engine::Plugins
         {
             return std::unexpected(NoCallbacks(plugin));
         }
-        Writer writer{&out, std::min(limit, MaxStateBytes), {}};
+        Writer writer{&out, 0, std::min(limit, MaxStateBytes), PluginLimitText().c_str(), {}};
         const n2_state_hooks &hooks = *plugin.state;
         auto saved = Invoke(plugin, "save", [&](char *error, const std::uint32_t capacity)
         { return hooks.save(hooks.user, &Write, &writer, error, capacity); });
@@ -182,6 +248,97 @@ namespace N2Engine::Plugins
         std::uint64_t hash = 0;
         auto hashed = Invoke(plugin, "hash", [&](char *error, const std::uint32_t capacity)
         { return hooks.hash(hooks.user, &hash, error, capacity); });
+        if (!hashed.has_value())
+        {
+            return std::unexpected(std::move(hashed.error()));
+        }
+        return hash;
+    }
+
+    std::expected<std::size_t, std::string> SaveInstanceState(const PluginComponentType &type, void *instance,
+                                                              std::vector<std::byte> &out, const std::size_t limit)
+    {
+        if (!type.HasInstanceState())
+        {
+            return std::unexpected(std::format("{} has no instance state callbacks", ComponentLabel(type)));
+        }
+        if (instance == nullptr)
+        {
+            return std::unexpected(std::format("{}: no instance to save", ComponentLabel(type)));
+        }
+        const std::size_t start = out.size();
+        Writer writer{&out, start, std::min(limit, MaxInstanceStateBytes), InstanceLimitText().c_str(), {}};
+        const n2_component &functions = type.functions;
+        const auto label = [&type] { return ComponentLabel(type); };
+        auto saved = InvokeFor(label, "save_instance", [&](char *error, const std::uint32_t capacity)
+        { return functions.save_instance(instance, functions.user, &Write, &writer, error, capacity); });
+        if (!writer.refusal.empty())
+        {
+            out.resize(start);
+            return std::unexpected(
+                std::format("{}: its save_instance failed: {}", ComponentLabel(type), writer.refusal));
+        }
+        if (!saved.has_value())
+        {
+            out.resize(start);
+            return std::unexpected(std::move(saved.error()));
+        }
+        return out.size() - start;
+    }
+
+    std::expected<void, std::string> LoadInstanceState(const PluginComponentType &type, void *instance,
+                                                       const std::span<const std::byte> bytes)
+    {
+        if (!type.HasInstanceState())
+        {
+            return std::unexpected(std::format("{} has no instance state callbacks", ComponentLabel(type)));
+        }
+        if (instance == nullptr)
+        {
+            return std::unexpected(std::format("{}: saved instance state for a component that has no instance (its "
+                                               "create_instance returned null, or it has not started)",
+                                               ComponentLabel(type)));
+        }
+        if (bytes.size() > MaxInstanceStateBytes)
+        {
+            return std::unexpected(std::format("{}: its saved instance state is larger than {} bytes",
+                                               ComponentLabel(type), MaxInstanceStateBytes));
+        }
+        const n2_component &functions = type.functions;
+        const auto label = [&type] { return ComponentLabel(type); };
+        return InvokeFor(label, "load_instance", [&](char *error, const std::uint32_t capacity)
+        {
+            return functions.load_instance(instance, functions.user, bytes.data(),
+                                           static_cast<std::uint64_t>(bytes.size()), error, capacity);
+        });
+    }
+
+    std::expected<std::uint64_t, std::string> HashInstanceState(const PluginComponentType &type, void *instance,
+                                                                std::vector<std::byte> &scratch)
+    {
+        if (!type.HasInstanceState())
+        {
+            return std::unexpected(std::format("{} has no instance state callbacks", ComponentLabel(type)));
+        }
+        if (instance == nullptr)
+        {
+            return std::unexpected(std::format("{}: no instance to hash", ComponentLabel(type)));
+        }
+        const n2_component &functions = type.functions;
+        if (functions.hash_instance == nullptr)
+        {
+            scratch.clear();
+            const auto saved = SaveInstanceState(type, instance, scratch);
+            if (!saved.has_value())
+            {
+                return std::unexpected(saved.error());
+            }
+            return HashBytes(scratch);
+        }
+        std::uint64_t hash = 0;
+        const auto label = [&type] { return ComponentLabel(type); };
+        auto hashed = InvokeFor(label, "hash_instance", [&](char *error, const std::uint32_t capacity)
+        { return functions.hash_instance(instance, functions.user, &hash, error, capacity); });
         if (!hashed.has_value())
         {
             return std::unexpected(std::move(hashed.error()));
