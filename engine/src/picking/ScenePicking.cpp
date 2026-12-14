@@ -147,7 +147,7 @@ namespace N2Engine::Picking
         /// the identity).
         const std::vector<UI::UIDrawItem> *OverlayLaidOut(LayoutCache &cache)
         {
-            LayoutCache::Impl &impl = LayoutCacheAccess::Of(cache);
+            auto &impl = LayoutCacheAccess::Of(cache);
             if (impl.overlayScene == nullptr)
             {
                 return nullptr;
@@ -750,7 +750,7 @@ namespace N2Engine::Picking
             // units), and an overlay root canvas the whole screen. Only for an object of the scene the cache laid out.
             if (rootActive && gameObject.IsActiveInHierarchy())
             {
-                const LayoutCache::Impl &impl = LayoutCacheAccess::Of(layouts);
+                const auto &impl = LayoutCacheAccess::Of(layouts);
                 if (impl.overlayScene != nullptr && gameObject.GetScene() == impl.overlayScene)
                 {
                     if (const GameObject *overlayRoot = OverlayRootOf(gameObject))
