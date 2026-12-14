@@ -9,12 +9,74 @@
 # nasm. Licences: libvpx BSD-3-Clause (+ WebM patent grant), OpenH264 BSD-2-Clause (its patent licence covers only
 # Cisco's prebuilt binaries: THIRD_PARTY_NOTICES.md says so), SVT-AV1 BSD-3-Clause-Clear (+ AOM patent licence), Opus
 # BSD-3-Clause.
+#
+# Windows (the editor's local Play stream, and a Windows host's Remote Play): H.264 only, through Media Foundation, the
+# system's own encoders (the GPU's hardware encoder when there is one, else Microsoft's software one): nothing is
+# downloaded for the picture. Opus is fetched the same way and built in this tree (add_subdirectory), so it gets the
+# engine's runtime library and every configuration of a multi-config generator. VP9 and AV1 are refused there.
 include(ExternalProject)
 include(${CMAKE_SOURCE_DIR}/cmake/N2Download.cmake)
 
+set(_n2_opus_url "https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz")
+set(_n2_opus_sha256 65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1)
+
+if(WIN32)
+    set(N2_REMOTE_PLAY_ROOT "${CMAKE_BINARY_DIR}/remote-play")
+    set(_n2_opus_tar "${N2_REMOTE_PLAY_ROOT}/downloads/opus.tar.gz")
+    set(_n2_opus_have "")
+    if(EXISTS "${_n2_opus_tar}")
+        file(SHA256 "${_n2_opus_tar}" _n2_opus_have)
+    endif()
+    if(NOT _n2_opus_have STREQUAL "${_n2_opus_sha256}")
+        n2_download(URL "${_n2_opus_url}" DEST "${_n2_opus_tar}" SHA256 "${_n2_opus_sha256}" RESULT _reason)
+        if(_reason)
+            message(FATAL_ERROR "Remote Play: couldn't download opus (${_n2_opus_url}): ${_reason}")
+        endif()
+    endif()
+    # Extracted again only when the pin changes (the stamp holds the hash it was extracted from)
+    set(_n2_opus_src "${N2_REMOTE_PLAY_ROOT}/opus-src")
+    set(_n2_opus_stamp "${_n2_opus_src}/.n2-extracted")
+    set(_n2_opus_stamped "")
+    if(EXISTS "${_n2_opus_stamp}")
+        file(READ "${_n2_opus_stamp}" _n2_opus_stamped)
+    endif()
+    if(NOT _n2_opus_stamped STREQUAL "${_n2_opus_sha256}")
+        file(REMOVE_RECURSE "${_n2_opus_src}")
+        file(ARCHIVE_EXTRACT INPUT "${_n2_opus_tar}" DESTINATION "${_n2_opus_src}")
+        file(WRITE "${_n2_opus_stamp}" "${_n2_opus_sha256}")
+    endif()
+    # Opus's own options (CMP0077: plain variables set them)
+    set(OPUS_BUILD_SHARED_LIBRARY OFF)
+    set(OPUS_BUILD_TESTING OFF)
+    set(OPUS_BUILD_PROGRAMS OFF)
+    set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF)
+    set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF)
+    # Opus picks the DLL runtime itself unless told otherwise; the engine links the static one
+    set(OPUS_STATIC_RUNTIME ON)
+    add_subdirectory("${_n2_opus_src}/opus-1.5.2" "${N2_REMOTE_PLAY_ROOT}/opus-build" EXCLUDE_FROM_ALL SYSTEM)
+    # The installed layout's <opus/opus.h>, as the Linux build includes it
+    file(GLOB _n2_opus_headers "${_n2_opus_src}/opus-1.5.2/include/*.h")
+    file(COPY ${_n2_opus_headers} DESTINATION "${N2_REMOTE_PLAY_ROOT}/include/opus")
+    add_library(n2_rp_opus INTERFACE)
+    target_link_libraries(n2_rp_opus INTERFACE opus)
+    target_include_directories(n2_rp_opus SYSTEM INTERFACE "${N2_REMOTE_PLAY_ROOT}/include")
+
+    add_library(n2_remote_play STATIC
+        ${CMAKE_SOURCE_DIR}/editor-server/remote-play/RemotePlayCodecs.cpp
+        ${CMAKE_SOURCE_DIR}/editor-server/remote-play/RemotePlayMediaFoundation.cpp
+    )
+    target_include_directories(n2_remote_play PUBLIC ${CMAKE_SOURCE_DIR}/editor-server/remote-play)
+    target_compile_features(n2_remote_play PUBLIC cxx_std_23)
+    target_link_libraries(n2_remote_play PRIVATE n2_rp_opus mfplat mfuuid ole32)
+    target_compile_definitions(n2_remote_play PUBLIC N2ENGINE_REMOTE_PLAY=1)
+    set_target_properties(n2_remote_play PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    message(STATUS "Remote Play: H.264 (Media Foundation), Opus 1.5.2 (fetched and pinned)")
+    return()
+endif()
+
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(FATAL_ERROR "N2ENGINE_REMOTE_PLAY is for Linux hosts for now: libvpx and OpenH264 are built with their own "
-                        "make-based builds, which this file runs only on Linux")
+    message(FATAL_ERROR "N2ENGINE_REMOTE_PLAY is for Linux and Windows hosts: libvpx and OpenH264 are built with their "
+                        "own make-based builds, which this file runs only on Linux")
 endif()
 find_program(N2_REMOTE_PLAY_NASM nasm)
 if(NOT N2_REMOTE_PLAY_NASM)
@@ -59,8 +121,7 @@ set(_n2_rp_cmake_args
 )
 
 # ---- Opus 1.5.2 (the official release tarball) ----
-n2_remote_play_tarball(opus "https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz"
-    65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1 _n2_opus_tar)
+n2_remote_play_tarball(opus "${_n2_opus_url}" ${_n2_opus_sha256} _n2_opus_tar)
 ExternalProject_Add(n2_opus_build
     URL "${_n2_opus_tar}"
     URL_HASH SHA256=65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
@@ -154,4 +215,6 @@ target_include_directories(n2_remote_play PUBLIC ${CMAKE_SOURCE_DIR}/editor-serv
 target_compile_features(n2_remote_play PUBLIC cxx_std_23)
 target_link_libraries(n2_remote_play PRIVATE n2_rp_vpx n2_rp_openh264 n2_rp_svtav1 n2_rp_opus)
 target_compile_definitions(n2_remote_play PUBLIC N2ENGINE_REMOTE_PLAY=1)
+# libvpx, OpenH264 and SVT-AV1 (RemotePlayCodecs.cpp); Windows has Media Foundation instead
+target_compile_definitions(n2_remote_play PRIVATE N2_REMOTE_PLAY_LIBRARY_CODECS=1)
 message(STATUS "Remote Play: VP9 (libvpx 1.17.0), H.264 (OpenH264 2.7.0), AV1 (SVT-AV1 4.3.1), Opus 1.5.2, fetched and pinned")

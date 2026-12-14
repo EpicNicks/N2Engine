@@ -66,6 +66,11 @@ if(TARGET n2_remote_play)
     message(STATUS "Editor host: remote play enabled (--stream-token-env)")
 endif()
 
+# A play host's 1 ms timer tick (timeBeginPeriod, Host.cpp)
+if(WIN32)
+    target_link_libraries(N2EditorServer PRIVATE winmm)
+endif()
+
 target_include_directories(N2EditorServer PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
