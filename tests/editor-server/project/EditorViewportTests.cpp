@@ -28,6 +28,9 @@
 #include <engine/GameObjectScene.hpp>
 #include <engine/sceneManagement/Scene.hpp>
 #include <engine/sceneManagement/SceneManager.hpp>
+#include <engine/ui/Image.hpp>
+#include <engine/ui/RectTransform.hpp>
+#include <engine/ui/UISystem.hpp>
 
 using namespace N2Engine;
 using namespace N2Engine::Editor;
@@ -576,6 +579,84 @@ TEST_F(EditorViewportTest, WireframeChangesOnlyTheViewAndRepeatedOptionsDoNotInv
     const Picture restored = FrameSince(wire.revision);
     EXPECT_TRUE(restored.modified);
     EXPECT_EQ(restored.pixels, solid.pixels);
+}
+
+// ==================== The screen-space UI in the editor view (protocol 1.46.0) ====================
+
+namespace
+{
+    std::vector<uint8_t> ViewOptions(const bool wireframe, const bool ui, const uint32_t width, const uint32_t height)
+    {
+        BufferWriter w;
+        w.WriteBool(wireframe);
+        w.WriteBool(ui);
+        w.WriteU32(width);
+        w.WriteU32(height);
+        return w.Release();
+    }
+}
+
+TEST_F(EditorViewportTest, TheScreenSpaceUIIsDrawnInTheWorldOnlyWhenAskedAtTheSizeGiven)
+{
+    if (!UI::UISystem::IsInBuild())
+    {
+        GTEST_SKIP() << "the UI module is not in this build (N2ENGINE_USE_UI is OFF)";
+    }
+    // A white 100 x 100 image at the middle of an overlay canvas (RectTransform's default)
+    Scene &scene = SceneManager::GetCurSceneRef();
+    const auto canvas = UI::UISystem::CreateCanvas("Canvas");
+    const auto element = UI::UISystem::CreateElement("Square");
+    element->AddComponent<UI::Image>()->SetColor(Common::Color::White);
+    canvas->AddChild(element, false);
+    scene.AddRootGameObject(canvas);
+    scene.ProcessAttachQueue();
+
+    // Laid out for a 400 x 200 screen, the image is (150..250, 50..150) in the world: look at its middle from z 200
+    CameraArgs camera;
+    camera.position = {200.0f, 100.0f, 200.0f};
+    camera.farPlane = 1000.0f;
+    SetCamera(camera);
+    const Picture off = Frame0();
+    EXPECT_TRUE(IsBlue(off.Centre())) << "no screen-space UI until it is asked for";
+
+    const auto sceneRevision = server.GetSceneRevision();
+    ASSERT_EQ(Execute(server, CommandType::SetEditorViewOptions, ViewOptions(false, true, 400, 200)).type, OkType);
+    const Picture on = FrameSince(off.revision);
+    ASSERT_TRUE(on.modified);
+    EXPECT_TRUE(IsCube(on.Centre())) << on.Centre().r << "," << on.Centre().g << "," << on.Centre().b;
+    EXPECT_TRUE(IsBlue(on.At(2, 2))) << "the image is 100 units wide, the view about 300";
+    EXPECT_TRUE(IsBlue(on.At(ViewWidth - 3, ViewHeight - 3)));
+    EXPECT_EQ(server.GetSceneRevision(), sceneRevision) << "a view option, not an edit";
+
+    // The same options again: no new frame
+    ASSERT_EQ(Execute(server, CommandType::SetEditorViewOptions, ViewOptions(false, true, 400, 200)).type, OkType);
+    EXPECT_FALSE(FrameSince(on.revision).modified);
+
+    // 0 x 0 is the viewport's size (64 x 48): the image is at (32, 24), away from where the camera looks
+    ASSERT_EQ(Execute(server, CommandType::SetEditorViewOptions, ViewOptions(false, true, 0, 0)).type, OkType);
+    const Picture viewportSized = FrameSince(on.revision);
+    ASSERT_TRUE(viewportSized.modified);
+    EXPECT_TRUE(IsBlue(viewportSized.Centre()));
+
+    // Off again, as an older client's one-byte request leaves it
+    ASSERT_EQ(Execute(server, CommandType::SetEditorViewOptions, ViewOptions(false, true, 400, 200)).type, OkType);
+    (void)FrameSince(viewportSized.revision);
+    ASSERT_EQ(Execute(server, CommandType::SetEditorViewOptions, {0}).type, OkType);
+    EXPECT_EQ(FrameSince(0).pixels, off.pixels);
+}
+
+TEST_F(EditorViewportTest, UIViewOptionsOutOfRangeAreRefused)
+{
+    EXPECT_EQ(Execute(server, CommandType::SetEditorViewOptions, ViewOptions(false, true, 0, 200)).type, ErrorType);
+    EXPECT_EQ(Execute(server, CommandType::SetEditorViewOptions, ViewOptions(false, true, 400, 0)).type, ErrorType);
+    EXPECT_EQ(Execute(server, CommandType::SetEditorViewOptions, ViewOptions(false, true, 16385, 200)).type, ErrorType);
+    std::vector<uint8_t> notABool = ViewOptions(false, true, 400, 200);
+    notABool[1] = 2;
+    EXPECT_EQ(Execute(server, CommandType::SetEditorViewOptions, notABool).type, ErrorType);
+    std::vector<uint8_t> cut = ViewOptions(false, true, 400, 200);
+    cut.pop_back();
+    EXPECT_EQ(Execute(server, CommandType::SetEditorViewOptions, cut).type, ErrorType);
+    EXPECT_EQ(Execute(server, CommandType::SetEditorViewOptions, ViewOptions(false, true, 16384, 16384)).type, OkType);
 }
 
 // ==================== The colour space ====================

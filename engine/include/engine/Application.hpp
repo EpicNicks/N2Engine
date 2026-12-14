@@ -44,6 +44,9 @@ namespace N2Engine
         float backdropDim = DefaultBackdropDim;
         /// Isolated mode: when the stage has no light of its own, its lighting gets one directional light (DefaultLight*)
         bool defaultLight = false;
+        /// The stage's screen-space canvases drawn in the world, laid out for a screen of this size
+        /// (UI::UISystem::RenderOverlayInWorld); none when either side is 0 or less
+        Vector2i overlayInWorld{0, 0};
 
         static constexpr float DefaultBackdropDim = 0.65f;
         /// The stage's default light: from above, slightly from the front left, neutral white
@@ -118,8 +121,10 @@ namespace N2Engine
         Application();
         void Render();
         /// Draws the current scene as seen by `camera`, and, when `screenSpaceUI` is set, the screen-space UI pass over it
-        /// (what Render does with the main camera). World-space canvases are part of the scene and always draw.
-        void Render(const Camera &camera, bool screenSpaceUI = true);
+        /// (what Render does with the main camera). World-space canvases are part of the scene and always draw. A non-empty
+        /// `overlayInWorld` draws the screen-space canvases in the world instead, laid out for a screen of that size
+        /// (UI::UISystem::RenderOverlayInWorld: the editor view's UI).
+        void Render(const Camera &camera, bool screenSpaceUI = true, const Vector2i &overlayInWorld = Vector2i{0, 0});
         void PhysicsUpdate(const Scene &scene);
         /// One fixed tick of `scene`: in None mode the physics step (FixedUpdate, the backend, the transform sync),
         /// unless the time scale is 0; in a network mode the same after the tick counter moves on and the attach queue is
@@ -211,11 +216,13 @@ namespace N2Engine
          * Draws one frame of the current scene as seen by `camera`, without simulating: the editor's viewport, which
          * has a camera of its own (the editor camera) and so needs neither a Camera component in the scene nor the
          * game's main camera. It differs from RenderEditorFrame() in the camera (the view and projection, and the
-         * position the lit shaders see) and in two ways that suit a scene view: it draws no screen-space UI (the game's
-         * HUD overlay; world-space canvases are scene objects and still draw), and it doesn't poll window events or
-         * read input. Does nothing without a window and a renderer.
+         * position the lit shaders see) and in two ways that suit a scene view: it draws no screen-space UI over the frame
+         * (the game's HUD overlay; world-space canvases are scene objects and still draw), and it doesn't poll window events
+         * or read input. With a non-empty `overlayInWorld` (both sides above 0) the screen-space canvases are drawn in the
+         * world instead, laid out for a screen of that size, after the scene and its post-processing
+         * (UI::UISystem::RenderOverlayInWorld). Does nothing without a window and a renderer.
          */
-        void RenderEditorFrame(const Camera &camera);
+        void RenderEditorFrame(const Camera &camera, const Vector2i &overlayInWorld = Vector2i{0, 0});
         /**
          * RenderEditorFrame(camera) for the editor's prefab stage: the loaded scene (the stage) as seen by `camera`, with
          * what `view` adds. In Isolated mode (no backdrop) the stage alone, lit by its own lights, or by one default
@@ -223,7 +230,8 @@ namespace N2Engine
          * backdrop first with the renderer's stage dim set to view.backdropDim (IRenderer::SetStageDim, so every draw of
          * it carries the dim) and view.hiddenBackdropObject's subtree left out, then the stage undimmed; the backdrop's
          * lights light both. The loaded scene is drawn even when SceneManager has no current index (the stage is never a
-         * stored scene). No screen-space UI. Does nothing without a window and a renderer.
+         * stored scene). No screen-space UI over the frame; with a non-empty view.overlayInWorld the stage's screen-space
+         * canvases in the world, after the stage. Does nothing without a window and a renderer.
          */
         void RenderEditorFrame(const Camera &camera, const EditorStageView &view);
 

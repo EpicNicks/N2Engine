@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.45.0";
+export const PROTOCOL_VERSION = "1.46.0";
 
 // ==================== Types ====================
 
@@ -1278,6 +1278,9 @@ export interface SendInputRequest {
 
 export interface SetEditorViewOptionsRequest {
   wireframe: boolean;
+  ui: boolean;
+  uiWidth: number;
+  uiHeight: number;
 }
 
 export interface CheckLuaSyntaxRequest {
@@ -2815,6 +2818,9 @@ export function decodeSendInputRequest(payload: Uint8Array): SendInputRequest {
 export function encodeSetEditorViewOptionsRequest(value: SetEditorViewOptionsRequest): Uint8Array {
   const writer = new ProtocolWriter();
   writer.bool(value.wireframe);
+  writer.bool(value.ui);
+  writer.u32(value.uiWidth);
+  writer.u32(value.uiHeight);
   return writer.finish();
 }
 
@@ -2822,7 +2828,10 @@ export function encodeSetEditorViewOptionsRequest(value: SetEditorViewOptionsReq
 export function decodeSetEditorViewOptionsRequest(payload: Uint8Array): SetEditorViewOptionsRequest {
   const reader = new ProtocolReader(payload);
   const wireframe = reader.bool();
-  return { wireframe };
+  const ui = reader.bool();
+  const uiWidth = reader.u32();
+  const uiHeight = reader.u32();
+  return { wireframe, ui, uiWidth, uiHeight };
 }
 
 /** CheckLuaSyntax's request payload (without the frame header) */

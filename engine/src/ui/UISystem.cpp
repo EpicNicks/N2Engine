@@ -429,6 +429,21 @@ namespace N2Engine::UI
         }
     }
 
+    void UISystem::RenderOverlayInWorld(const Scene &scene, Renderer::Common::IRenderer *renderer,
+                                        const Vector2i &screenSize)
+    {
+        if (!renderer)
+        {
+            return;
+        }
+        // Each item is in screen pixels already (a CanvasScaler's scale is in its transform): a pixel is a world unit
+        constexpr Renderer::Common::RenderState state = WorldCanvasState();
+        for (const UIDrawItem &item : CollectGraphics(scene, screenSize))
+        {
+            DrawItem(item, renderer, state, Math::Matrix<float, 4, 4>::identity());
+        }
+    }
+
     GameObject* UISystem::HitTest(const Scene &scene, const Math::Vector2 &canvasPoint, const Vector2i &viewport)
     {
         const std::vector<UIDrawItem> items = CollectGraphics(scene, viewport);
