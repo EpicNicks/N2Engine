@@ -480,6 +480,8 @@ namespace N2PhysicsTests
                 confirmed.push_back(inputs);
                 return true;
             };
+            // As a RollbackRuntime peer would: the plugins it lists (a process whose tests loaded the sample has one)
+            other.statePlugins = [&runtime] { return ToPluginVersions(runtime.World().HandshakePlugins()); };
             LockstepRuntime peerB(transportB, std::move(other));
 
             constexpr double kFrame = 1.0 / 60.0;

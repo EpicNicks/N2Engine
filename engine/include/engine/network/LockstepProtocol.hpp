@@ -210,8 +210,9 @@ namespace N2Engine::Network
     [[nodiscard]] std::optional<PluginMismatch> FindPluginMismatch(std::span<const PluginVersion> session,
                                                                    std::span<const PluginVersion> joiner);
 
-    /// Those of `plugins` that have state callbacks (Plugins::StatefulPlugins: ordered by name, one per name, at most
-    /// kMaxHandshakePlugins), as a Join lists them. What RollbackRuntime sends for its RollbackWorld::StatePlugins.
+    /// Those of `plugins` that have state callbacks or a component type with instance state callbacks
+    /// (Plugins::HandshakePlugins: ordered by name, one per name, at most kMaxHandshakePlugins), as a Join lists them.
+    /// What RollbackRuntime sends for its RollbackWorld::HandshakePlugins.
     [[nodiscard]] std::vector<PluginVersion> ToPluginVersions(std::span<const Plugins::Plugin *const> plugins);
 
     /// One line naming the plugin and both versions, for a log or an error: the stateful plugin 'x' is version "2" in

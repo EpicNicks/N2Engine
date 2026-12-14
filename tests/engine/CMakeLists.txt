@@ -129,6 +129,7 @@ set(N2ENGINE_NETWORK_TESTS
     network/NetworkTimeDilationTests.cpp
     network/PluginComponentReplicationTests.cpp
     network/Rollback2DTests.cpp
+    network/RollbackInstanceStateTests.cpp
     network/RollbackLuaTests.cpp
     network/RollbackPluginTests.cpp
     network/RollbackRuntimeTests.cpp

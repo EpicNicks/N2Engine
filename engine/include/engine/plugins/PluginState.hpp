@@ -20,12 +20,22 @@ namespace N2Engine::Plugins
 {
     /// The most bytes one plugin's save may write
     inline constexpr std::size_t MaxStateBytes = N2_PLUGIN_MAX_STATE_BYTES;
-    /// The most bytes the saves of all plugins in one snapshot may hold together
+    /// The most bytes one component instance's save may write (docs/netcode.html#component-state)
+    inline constexpr std::size_t MaxInstanceStateBytes = N2_PLUGIN_MAX_INSTANCE_STATE_BYTES;
+    /// The most bytes the saves of all plugins and all component instances in one snapshot may hold together
     inline constexpr std::size_t MaxTotalStateBytes = 2 * MaxStateBytes;
+    /// Component instance state in one snapshot past which a rollback session warns (once): it is copied every tick and
+    /// sent to every late joiner
+    inline constexpr std::size_t InstanceStateWarnBytes = 256u * 1024u;
 
     /// Those of `plugins` that have state callbacks, ordered by name, one per name, at most
-    /// PluginRegistry::MaxStatePlugins
+    /// PluginRegistry::MaxStatePlugins: the plugins whose own state is in snapshots and the state hash
     [[nodiscard]] std::vector<const Plugin *> StatefulPlugins(std::span<const Plugin *const> plugins);
+
+    /// Those of `plugins` a session's peers must run alike (Plugin::IsStateful: state callbacks, or a component type with
+    /// instance state callbacks), ordered by name, one per name, at most PluginRegistry::MaxStatePlugins: what a Join and
+    /// a Spectate list (ToPluginVersions)
+    [[nodiscard]] std::vector<const Plugin *> HandshakePlugins(std::span<const Plugin *const> plugins);
 
     /// StatefulPlugins of every plugin loaded in this process
     [[nodiscard]] std::vector<const Plugin *> LoadedStatefulPlugins();
@@ -47,4 +57,24 @@ namespace N2Engine::Plugins
 
     /// The plugin's own hash of its state; an error names the plugin and holds its message
     [[nodiscard]] std::expected<std::uint64_t, std::string> HashState(const Plugin &plugin);
+
+    /**
+     * Appends what the type's save_instance writes for `instance` to `out`, at most `limit` bytes (and at most
+     * MaxInstanceStateBytes), and returns how many. `out` keeps its earlier bytes, so one buffer can hold a whole
+     * snapshot's instances. An error names the plugin component: no instance state callbacks, a null instance, its
+     * callback failed (with its message), or it wrote a null pointer or past the limit; `out` is then as it was.
+     */
+    [[nodiscard]] std::expected<std::size_t, std::string> SaveInstanceState(const PluginComponentType &type,
+                                                                           void *instance, std::vector<std::byte> &out,
+                                                                           std::size_t limit = MaxInstanceStateBytes);
+
+    /// Hands saved bytes to the type's load_instance; a null instance (bytes for a component that has none) is refused.
+    /// An error names the plugin component and holds its message.
+    [[nodiscard]] std::expected<void, std::string> LoadInstanceState(const PluginComponentType &type, void *instance,
+                                                                     std::span<const std::byte> bytes);
+
+    /// The type's hash_instance, or without one FNV-1a 64 of what save_instance writes (into `scratch`, replaced)
+    [[nodiscard]] std::expected<std::uint64_t, std::string> HashInstanceState(const PluginComponentType &type,
+                                                                             void *instance,
+                                                                             std::vector<std::byte> &scratch);
 }

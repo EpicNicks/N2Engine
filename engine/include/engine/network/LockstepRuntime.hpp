@@ -127,7 +127,7 @@ namespace N2Engine::Network
         /// The plugins with state callbacks this peer's snapshots and state hash cover, by name and version (lockstep wire
         /// version 4): sent in the Join or Spectate, so the relay refuses a client whose set is not the session's before a
         /// snapshot goes over (PluginMismatch). Asked once, when the link to the relay is up, and sorted by name. Unset:
-        /// none. RollbackRuntime sets it to its RollbackWorld::StatePlugins (ToPluginVersions); a host that builds its
+        /// none. RollbackRuntime sets it to its RollbackWorld::HandshakePlugins (ToPluginVersions); a host that builds its
         /// own state hash over a RollbackWorld does the same. A list that cannot be sent (over kMaxHandshakePlugins, a
         /// name twice, a name or version no plugin may have) fails the runtime.
         std::function<std::vector<PluginVersion>()> statePlugins;

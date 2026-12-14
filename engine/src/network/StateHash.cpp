@@ -1,6 +1,9 @@
 #include "engine/network/StateHash.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
+#include <memory>
 #include <format>
 #include <map>
 #include <string>
@@ -13,6 +16,7 @@
 #include "engine/network/ReplicationLayout.hpp"
 #include "engine/physics/IPhysicsBackend.hpp"
 #include "engine/physics2d/Physics2DWorld.hpp"
+#include "engine/plugins/PluginComponent.hpp"
 #include "engine/plugins/PluginState.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 
@@ -29,6 +33,22 @@ namespace N2Engine::Network
         /// with another message. Keyed by the plugin, which outlives a session; main thread only, as every call into a
         /// plugin.
         std::map<const Plugins::Plugin *, std::string> g_loggedHashErrors;
+        /// The same for component types' instance hashes: one line per type, not per instance
+        std::map<const Plugins::PluginComponentType *, std::string> g_loggedInstanceHashErrors;
+
+        /// The plugin components on `root` whose instance state the hash covers, in component order
+        void InstanceComponents(const GameObject &root, std::vector<Plugins::PluginComponent *> &out)
+        {
+            out.clear();
+            for (const std::unique_ptr<Component> &component : root.GetAllComponents())
+            {
+                auto *const plugin = dynamic_cast<Plugins::PluginComponent *>(component.get());
+                if (plugin != nullptr && plugin->GetType() != nullptr && plugin->GetType()->HasInstanceState())
+                {
+                    out.push_back(plugin);
+                }
+            }
+        }
     }
 
     std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts, const std::uint32_t tick)
@@ -50,6 +70,9 @@ namespace N2Engine::Network
         // Whatever list the caller has (RollbackWorld::StatePlugins is already this): only those with callbacks, in name
         // order, one per name, at most MaxStatePlugins, so every peer gives each plugin the same leaf
         const std::vector<const Plugins::Plugin *> plugins = Plugins::StatefulPlugins(given);
+        const bool instances = Plugins::PluginRegistry::Instance().HasComponentState();
+        std::vector<Plugins::PluginComponent *> stateful;
+        std::vector<std::byte> scratch;
         N2Net::HashTreeBuilder builder(tick);
         const WorldReferences references(world);
 
@@ -145,6 +168,51 @@ namespace N2Engine::Network
                 return std::nullopt;
             }
 
+            if (instances)
+            {
+                InstanceComponents(gameObject, stateful);
+                std::vector<std::uint8_t> bytes;
+                for (std::size_t k = 0; k < stateful.size(); ++k)
+                {
+                    Plugins::PluginComponent &component = *stateful[k];
+                    const std::string &name = component.GetType()->typeName;
+                    bytes.insert(bytes.end(), name.begin(), name.end());
+                    bytes.push_back(0);
+                    if (component.GetInstance() == nullptr)
+                    {
+                        bytes.push_back(0);
+                    }
+                    else
+                    {
+                        bytes.push_back(1);
+                        const Plugins::PluginComponentType *const type = component.GetType();
+                        if (const auto hash = Plugins::HashInstanceState(*type, component.GetInstance(), scratch);
+                            hash.has_value())
+                        {
+                            const auto encoded = leaf(*hash);
+                            bytes.insert(bytes.end(), encoded.begin(), encoded.end());
+                            g_loggedInstanceHashErrors.erase(type);
+                        }
+                        else if (const auto logged = g_loggedInstanceHashErrors.find(type);
+                                 logged == g_loggedInstanceHashErrors.end() || logged->second != hash.error())
+                        {
+                            Logger::Error(std::format("State hash of tick {}: net object {}: {}", tick, id, hash.error()));
+                            g_loggedInstanceHashErrors[type] = hash.error();
+                        }
+                    }
+                    // The last leaf takes the components past the leaves there are
+                    if (k + 1 < kMaxInstanceStateLeaves || k + 1 == stateful.size())
+                    {
+                        const std::size_t place = std::min(k, kMaxInstanceStateLeaves - 1);
+                        if (!builder.AddField(id, static_cast<std::uint16_t>(kInstanceStateFieldId + place), bytes))
+                        {
+                            return std::nullopt;
+                        }
+                        bytes.clear();
+                    }
+                }
+            }
+
             if (!layout.usable)
             {
                 continue;
@@ -184,6 +252,28 @@ namespace N2Engine::Network
         if (objectId == kPhysicsObjectId && fieldId == kPhysicsFieldId)
         {
             return "<physics>";
+        }
+        if (objectId != kPhysicsObjectId && fieldId >= kInstanceStateFieldId &&
+            fieldId < kInstanceStateFieldId + kMaxInstanceStateLeaves)
+        {
+            NetworkObject *const networkObject = world.Find(NetworkId{objectId});
+            if (networkObject == nullptr)
+            {
+                return {};
+            }
+            std::vector<Plugins::PluginComponent *> stateful;
+            InstanceComponents(networkObject->GetGameObject(), stateful);
+            const std::size_t place = fieldId - kInstanceStateFieldId;
+            if (place >= stateful.size())
+            {
+                return {};
+            }
+            std::string name = "<instance " + stateful[place]->GetType()->typeName;
+            if (place + 1 == kMaxInstanceStateLeaves && stateful.size() > kMaxInstanceStateLeaves)
+            {
+                name += std::format(" and {} more", stateful.size() - kMaxInstanceStateLeaves);
+            }
+            return name + ">";
         }
         if (objectId == kPhysicsObjectId && fieldId == kPhysics2DFieldId)
         {
