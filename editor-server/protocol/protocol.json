@@ -1,5 +1,5 @@
 {
-  "version": "1.45.0",
+  "version": "1.46.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -987,9 +987,12 @@
     },
     "SetEditorViewOptions": {
       "id": "0x17",
-      "description": "Since 1.17.0. Read/view-only command; sets editor wireframe drawing without changing the scene, history or saved project. A changed value invalidates the editor frame; a no-op does not. Applied only around editor-frame rendering and restored afterwards. Refused by play hosts.",
+      "description": "Since 1.17.0. Read/view-only command; sets editor wireframe drawing without changing the scene, history or saved project. A changed value invalidates the editor frame; a no-op does not. Applied only around editor-frame rendering and restored afterwards. Refused by play hosts. Since 1.46.0 ui, uiWidth and uiHeight (trailing request fields, sent together; a client of an older minor version sends none, which is ui false): with ui true the editor view draws the open scene's (or the prefab stage's) screen-space overlay canvases in the world, laid out for a screen of uiWidth x uiHeight pixels (both 0: the viewport's size, SetViewportSize; else each 1 to 16384, and one 0 without the other is an Error), with their CanvasScalers, one screen pixel to one world unit, the screen's bottom-left corner at the world origin and its top-right at (uiWidth, uiHeight, 0), drawn after the scene, depth-tested without writing depth, as world-space canvases are. They are drawn only: PickEntity does not pick them. A 1.45 or older host answers the longer payload with an Error (trailing bytes), so a client sends the three only once Hello has shown 1.46.0.",
       "request": {
-        "wireframe": "bool"
+        "wireframe": "bool",
+        "ui": "bool",
+        "uiWidth": "uint32",
+        "uiHeight": "uint32"
       },
       "response": { "type": "Ok" }
     },

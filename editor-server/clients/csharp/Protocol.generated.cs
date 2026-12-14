@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.45.0";
+        public const string ProtocolVersion = "1.46.0";
     }
 
     public enum CommandType : byte
@@ -1766,6 +1766,9 @@ namespace N2Engine.Editor.Protocol
     public struct SetEditorViewOptionsRequest
     {
         public bool Wireframe;
+        public bool Ui;
+        public uint UiWidth;
+        public uint UiHeight;
     }
 
     public struct CheckLuaSyntaxRequest

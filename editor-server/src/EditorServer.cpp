@@ -5579,6 +5579,14 @@ namespace N2Engine::Editor
             ~RestoreWireframe() { renderer->SetWireframe(false); }
         } restoreWireframe{renderer};
         renderer->SetWireframe(_editorWireframe);
+        // The screen-space canvases, in the world, laid out for the size the client named, else the viewport's
+        Vector2i overlayInWorld{0, 0};
+        if (_editorUI)
+        {
+            overlayInWorld = _editorUIWidth > 0
+                                 ? Vector2i{static_cast<int>(_editorUIWidth), static_cast<int>(_editorUIHeight)}
+                                 : Vector2i{static_cast<int>(_viewportWidth), static_cast<int>(_viewportHeight)};
+        }
         if (_stage != nullptr)
         {
             // The prefab stage: alone with a default light (Isolated), or in front of the parked scene, dimmed, with the
@@ -5593,11 +5601,12 @@ namespace N2Engine::Editor
             {
                 view.defaultLight = true;
             }
+            view.overlayInWorld = overlayInWorld;
             app.RenderEditorFrame(camera, view);
         }
         else
         {
-            app.RenderEditorFrame(camera);
+            app.RenderEditorFrame(camera, overlayInWorld);
         }
         ReadFrame(*renderer, _viewportWidth, _viewportHeight, _frameBuffer);
 
@@ -5689,9 +5698,23 @@ namespace N2Engine::Editor
             SendError(clientSocket, "Malformed payload: trailing bytes");
             return;
         }
-        if (cmd.wireframe != _editorWireframe)
+        if ((cmd.uiWidth == 0) != (cmd.uiHeight == 0))
+        {
+            SendError(clientSocket, "uiWidth and uiHeight must both be 0 or both be set");
+            return;
+        }
+        if (cmd.uiWidth > SetEditorViewOptionsCmd::MaxUISize || cmd.uiHeight > SetEditorViewOptionsCmd::MaxUISize)
+        {
+            SendError(clientSocket, "uiWidth and uiHeight must be at most 16384");
+            return;
+        }
+        if (cmd.wireframe != _editorWireframe || cmd.ui != _editorUI || cmd.uiWidth != _editorUIWidth ||
+            cmd.uiHeight != _editorUIHeight)
         {
             _editorWireframe = cmd.wireframe;
+            _editorUI = cmd.ui;
+            _editorUIWidth = cmd.uiWidth;
+            _editorUIHeight = cmd.uiHeight;
             NoteViewChanged();
         }
         BufferWriter response;

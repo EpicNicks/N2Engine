@@ -106,7 +106,7 @@ namespace ProtocolVectors
     const std::map<std::string, RequestDecoder> &RequestDecoders()
     {
         static const std::map<std::string, RequestDecoder> decoders = {
-            {"SetEditorViewOptions",[](BufferReader &r){return json{{"wireframe",SetEditorViewOptionsCmd::Deserialize(r).wireframe}};}},
+            {"SetEditorViewOptions",[](BufferReader &r){const auto c=SetEditorViewOptionsCmd::Deserialize(r);return json{{"wireframe",c.wireframe},{"ui",c.ui},{"uiWidth",c.uiWidth},{"uiHeight",c.uiHeight}};}},
             {"CheckLuaSyntax",[](BufferReader &r){const auto cmd=CheckLuaSyntaxCmd::Deserialize(r);return json{{"text",cmd.text},{"chunkName",cmd.chunkName}};}},
             {"GetAssetPreview",[](BufferReader &r){const auto cmd=GetAssetPreviewCmd::Deserialize(r);return json{{"uuidOrPath",cmd.uuidOrPath},{"maxSize",cmd.maxSize}};}},
             {"SetViewportSize", [](BufferReader &r)
