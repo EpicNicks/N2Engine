@@ -243,7 +243,7 @@ namespace N2Engine::Network
     std::vector<PluginVersion> ToPluginVersions(const std::span<const Plugins::Plugin *const> plugins)
     {
         std::vector<PluginVersion> out;
-        for (const Plugins::Plugin *const plugin : Plugins::StatefulPlugins(plugins))
+        for (const Plugins::Plugin *const plugin : Plugins::HandshakePlugins(plugins))
         {
             out.push_back(PluginVersion{plugin->name, plugin->version});
         }

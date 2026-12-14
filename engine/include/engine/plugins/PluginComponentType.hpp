@@ -55,6 +55,10 @@ namespace N2Engine::Plugins
         std::vector<PluginField> fields;
         /// The plugin's `user` and functions. The pointers to the description (name, fields) are null.
         n2_component functions{};
+
+        /// Whether its instances' own state is in rollback snapshots and the state hash (save_instance and load_instance
+        /// set; docs/netcode.html#component-state)
+        [[nodiscard]] bool HasInstanceState() const noexcept { return functions.save_instance != nullptr; }
     };
 
     /**

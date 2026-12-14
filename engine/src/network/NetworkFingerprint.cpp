@@ -163,6 +163,8 @@ namespace N2Engine::Network
             for (const Plugins::PluginComponentType *component : components)
             {
                 hash.String(component->name);
+                // Whether its instances are in snapshots (#546): peers that disagree would restore different state
+                hash.U8(component->HasInstanceState() ? 1 : 0);
                 hash.U32(static_cast<std::uint32_t>(component->fields.size()));
                 for (const Plugins::PluginField &field : component->fields)
                 {

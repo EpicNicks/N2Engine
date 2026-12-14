@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -42,7 +43,9 @@ namespace N2Engine::Network
      * "unreadable" is state too. An object with no replicated fields is just its two bookkeeping leaves.
      *
      * Native plugins with state callbacks (Plugins::HashState) add one leaf each on kPhysicsObjectId, after the physics
-     * leaves; a session without such a plugin has none, and its tree is what it would be without plugins.
+     * leaves; a session without such a plugin has none, and its tree is what it would be without plugins. Each plugin
+     * component with instance state callbacks on a net object's root adds a leaf to its object,
+     * kInstanceStateFieldId + its place among them (docs/netcode.html#component-state).
      *
      * Not covered: anything not marked Replicated (local fields, unreplicated physics state), objects without a
      * NetworkObject, and the state of a plugin without state callbacks.
@@ -60,6 +63,12 @@ namespace N2Engine::Network
     /// kPluginFieldId + i, over its name, a zero byte, its version, a zero byte and its hash as a u64 LE (no hash when
     /// its callback failed, which is logged: a peer whose hash worked then differs)
     inline constexpr std::uint16_t kPluginFieldId = 0xFF00;
+    /// The instance state leaves of one object: the k-th plugin component on the root with instance state callbacks has
+    /// field kInstanceStateFieldId + k, over its type name, a zero byte, 1 and its hash as a u64 LE (0 and no hash when it
+    /// has no instance; 1 and no hash when the hash failed, which is logged). The components past kMaxInstanceStateLeaves
+    /// - 1 share the last leaf, their bytes one after another.
+    inline constexpr std::uint16_t kInstanceStateFieldId = 0xFE00;
+    inline constexpr std::size_t kMaxInstanceStateLeaves = 128;
 
     /// nullopt when a HashTree bound is exceeded (more than kMaxTreeObjects objects or kMaxFieldsPerObject leaves)
     [[nodiscard]] std::optional<N2Net::HashTree> BuildStateHashTree(const NetworkWorld &world, LayoutCache &layouts,
@@ -81,7 +90,8 @@ namespace N2Engine::Network
                                                                     std::span<const Plugins::Plugin *const> plugins);
 
     /// A readable name for a leaf the bisection reported: "Component.field" for a field index, "<layout>", "<meta>",
-    /// "<physics>", "<physics2d>" or "<plugin name>" (the plugin at that place in Plugins::LoadedStatefulPlugins).
+    /// "<physics>", "<physics2d>", "<plugin name>" (the plugin at that place in Plugins::LoadedStatefulPlugins) or
+    /// "<instance plugin.Component>" for an instance state leaf.
     /// Empty when the object or field is not in the world now.
     [[nodiscard]] std::string DescribeHashedField(const NetworkWorld &world, LayoutCache &layouts, std::uint32_t objectId,
                                                   std::uint16_t fieldId);

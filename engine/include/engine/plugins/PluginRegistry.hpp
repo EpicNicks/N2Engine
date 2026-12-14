@@ -37,6 +37,23 @@ namespace N2Engine::Plugins
         std::vector<PluginComponentType> components;
         /// The simulation state callbacks it registered (all three set), for rollback netcode (PluginState.hpp)
         std::optional<n2_state_hooks> state;
+
+        /// Whether one of its component types has instance state callbacks (PluginComponentType::HasInstanceState)
+        [[nodiscard]] bool HasComponentState() const noexcept
+        {
+            for (const PluginComponentType &component : components)
+            {
+                if (component.HasInstanceState())
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// Whether a session's peers must run it alike, so a Join and a Spectate list it: it has state callbacks, or a
+        /// component type with instance state callbacks (Plugins::HandshakePlugins)
+        [[nodiscard]] bool IsStateful() const noexcept { return state.has_value() || HasComponentState(); }
     };
 
     /**
@@ -96,6 +113,10 @@ namespace N2Engine::Plugins
 
         /// Every loaded plugin, in the order they were loaded
         [[nodiscard]] std::vector<const Plugin *> Loaded() const;
+
+        /// Whether a loaded plugin has a component type with instance state callbacks (Plugin::HasComponentState).
+        /// Allocates nothing: a rollback save asks it every tick.
+        [[nodiscard]] bool HasComponentState() const;
 
         /**
          * Takes a plugin out of Find and Loaded, and its component types out of the ComponentRegistry; false when there is

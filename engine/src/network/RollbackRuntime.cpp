@@ -11,6 +11,7 @@
 #include "engine/Logger.hpp"
 #include "engine/network/NetworkObject.hpp"
 #include "engine/network/NetworkWorld.hpp"
+#include "engine/plugins/PluginComponent.hpp"
 #include "engine/scripting/LuaComponent.hpp"
 #include "engine/network/StateHash.hpp"
 #include "engine/physics/IPhysicsBackend.hpp"
@@ -87,8 +88,9 @@ namespace N2Engine::Network
         { return BuildStateHashTree(_world, _rollback.Layouts(), tick, _physics, _rollback.StatePlugins()); };
         session.describeField = [this](const std::uint32_t objectId, const std::uint16_t fieldId)
         { return DescribeHashedField(_world, _rollback.Layouts(), objectId, fieldId, _rollback.StatePlugins()); };
-        // The plugins the snapshots and the hash cover, read when the join is sent (after a host's SetStatePlugins)
-        session.statePlugins = [this] { return ToPluginVersions(_rollback.StatePlugins()); };
+        // The plugins the snapshots and the hash cover, read when the join is sent (after a host's SetStatePlugins), and
+        // those with component instance state (#546)
+        session.statePlugins = [this] { return ToPluginVersions(_rollback.HandshakePlugins()); };
 
         _runtime = std::make_unique<LockstepRuntime>(transport, std::move(session));
 
@@ -106,6 +108,11 @@ namespace N2Engine::Network
                     _window > 0 ? "rollback, a late joiner or a promoted spectator" : "late joiner or a promoted spectator",
                     line));
             }
+        }
+
+        for (const std::string &line : PluginInstanceWarnings(_world))
+        {
+            Logger::Warn(std::format("network.deterministic.mode {}: {}", _window > 0 ? "rollback" : "lockstep", line));
         }
 
         if (options.driveApplication)
@@ -207,6 +214,36 @@ namespace N2Engine::Network
                     line += (i == 0 ? "" : "; ") + findings[i];
                 }
                 lines.push_back(std::move(line));
+            }
+        }
+        return lines;
+    }
+
+    std::vector<std::string> RollbackRuntime::PluginInstanceWarnings(const NetworkWorld &world)
+    {
+        std::vector<std::string> lines;
+        std::set<const Plugins::PluginComponentType *> done;
+        for (const auto &entry : world.Objects())
+        {
+            if (entry.second == nullptr)
+            {
+                continue;
+            }
+            for (const std::unique_ptr<Component> &component : entry.second->GetGameObject().GetAllComponents())
+            {
+                const auto *const plugin = dynamic_cast<const Plugins::PluginComponent *>(component.get());
+                const Plugins::PluginComponentType *const type = plugin != nullptr ? plugin->GetType() : nullptr;
+                if (type == nullptr || type->functions.create_instance == nullptr || type->HasInstanceState() ||
+                    !done.insert(type).second)
+                {
+                    continue;
+                }
+                lines.push_back(std::format(
+                    "plugin component '{}' is on net object {} and its instance memory (what create_instance made) is in "
+                    "no snapshot and no state hash: a rollback does not rewind it, a late joiner does not receive it and a "
+                    "difference between peers goes unnoticed. Give the type save_instance and load_instance, or keep "
+                    "the state in replicated fields (docs/netcode.html#component-state)",
+                    type->typeName, entry.first));
             }
         }
         return lines;
