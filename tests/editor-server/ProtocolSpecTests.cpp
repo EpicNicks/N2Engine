@@ -62,6 +62,7 @@ namespace
             {"GetPlayState", CommandType::GetPlayState},
             {"SendInput", CommandType::SendInput},
             {"PickEntity", CommandType::PickEntity},
+            {"PickEntities", CommandType::PickEntities},
             {"GetEntityBounds", CommandType::GetEntityBounds},
             {"CreateScene", CommandType::CreateScene},
             {"LoadScene", CommandType::LoadScene},
@@ -201,6 +202,7 @@ namespace
             {"NetworkValidation", ResponseType::NetworkValidation},
             {"AssetPreview",ResponseType::AssetPreview},
             {"PickResult", ResponseType::PickResult},
+            {"PickResults", ResponseType::PickResults},
             {"Bounds", ResponseType::Bounds},
             {"PlaySnapshot", ResponseType::PlaySnapshot},
             {"PlayState", ResponseType::PlayState},
@@ -243,6 +245,7 @@ namespace
             {"Step", [](BufferReader &r) { (void)StepCmd::Deserialize(r); }},
             {"SendInput", [](BufferReader &r) { (void)SendInputCmd::Deserialize(r); }},
             {"PickEntity", [](BufferReader &r) { (void)PickEntityCmd::Deserialize(r); }},
+            {"PickEntities", [](BufferReader &r) { (void)PickEntitiesCmd::Deserialize(r); }},
             {"GetEntityBounds", [](BufferReader &r) { (void)GetEntityBoundsCmd::Deserialize(r); }},
             {"ListAssets", [](BufferReader &r) { (void)ListAssetsCmd::Deserialize(r); }},
             {"GetAssetInfo", [](BufferReader &r) { (void)GetAssetInfoCmd::Deserialize(r); }},
@@ -632,6 +635,27 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_43_0AndHasThePortCommands)
     EXPECT_NE(std::ranges::find(capabilities, "luaFieldAnnotations"), capabilities.end());
 }
 
+TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_47_0AndHasPickEntities)
+{
+    const auto version = ParseProtocolVersion(ProtocolVersion);
+    ASSERT_TRUE(version.has_value());
+    EXPECT_TRUE(version->majorVersion > 1 || (version->majorVersion == 1 && version->minorVersion >= 47)) << ProtocolVersion;
+
+    const spec_json spec = LoadSpec();
+    const spec_json &command = spec.at("commands").at("PickEntities");
+    EXPECT_EQ(command.at("id").get<std::string>(), "0x4A");
+    EXPECT_EQ(spec.at("responses").at("PickResults").get<std::string>(), "0x2F");
+    const spec_json &request = command.at("request");
+    EXPECT_EQ(request.size(), 4u);
+    EXPECT_EQ(request.at("maxHits").get<std::string>(), "uint32");
+    EXPECT_EQ(command.at("response").at("type").get<std::string>(), "PickResults");
+    EXPECT_EQ(command.at("response").at("fields").at("hits").get<std::string>(), "json:PickHitInfo[]");
+    const spec_json &hit = spec.at("jsonTypes").at("PickHitInfo");
+    EXPECT_EQ(hit.at("entityId").get<std::string>(), "string");
+    EXPECT_EQ(hit.at("normal").get<std::string>(), "JsonVec3");
+    EXPECT_EQ(PickEntitiesCmd::MaxHits, 64u);
+}
+
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
 {
     const spec_json spec = LoadSpec();
@@ -914,7 +938,8 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         {"RenderFrame", false}, {"SetViewportSize", false}, {"GetAudio", false}, {"Hello", false},
         {"PollEvents", false}, {"RenderFrameIfChanged", false}, {"SetCameraPosition", false},
         {"GetCameraPosition", false}, {"SetEditorCamera", false}, {"GetEditorCamera", false},
-        {"PickEntity", false}, {"GetEntityBounds", false}, {"CreateScene", false}, {"SaveScene", false},
+        {"PickEntity", false}, {"PickEntities", false}, {"GetEntityBounds", false}, {"CreateScene", false},
+        {"SaveScene", false},
         {"GetCurrentScene", false}, {"GetHierarchy", false}, {"GetOpenScene", false}, {"CreateEntity", false},
         {"DestroyEntity", false}, {"SetEntityTransform", false}, {"GetEntityTransform", false},
         {"GetAllEntities", false}, {"CreateEntityEx", false}, {"SetEntityParent", false},

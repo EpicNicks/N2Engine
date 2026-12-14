@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.46.0";
+        public const string ProtocolVersion = "1.47.0";
     }
 
     public enum CommandType : byte
@@ -25,6 +25,7 @@ namespace N2Engine.Editor.Protocol
         SetEditorCamera = 0x13,
         GetEditorCamera = 0x14,
         PickEntity = 0x15,
+        PickEntities = 0x4A,
         GetEntityBounds = 0x16,
         CreateScene = 0x20,
         LoadScene = 0x21,
@@ -186,6 +187,7 @@ namespace N2Engine.Editor.Protocol
         BuildArtifact = 0x2C,
         Port = 0x2D,
         RemotePlay = 0x2E,
+        PickResults = 0x2F,
     }
 
     public struct Vec3
@@ -558,6 +560,18 @@ namespace N2Engine.Editor.Protocol
         public JsonVec3 Min { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("max")]
         public JsonVec3 Max { get; set; }
+    }
+
+    public class PickHitInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("entityId")]
+        public string EntityId { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("point")]
+        public JsonVec3 Point { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("distance")]
+        public double Distance { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("normal")]
+        public JsonVec3 Normal { get; set; }
     }
 
     public class LocalTransform
@@ -1488,6 +1502,14 @@ namespace N2Engine.Editor.Protocol
         public bool IncludeInactive;
     }
 
+    public struct PickEntitiesRequest
+    {
+        public float X;
+        public float Y;
+        public bool IncludeInactive;
+        public uint MaxHits;
+    }
+
     public struct GetEntityBoundsRequest
     {
         /// <summary>JSON text: string[]</summary>
@@ -2002,6 +2024,12 @@ namespace N2Engine.Editor.Protocol
         public float Distance;
         /// <summary>Optional trailing: the default (false, 0, empty or a zero vector) when the payload ends before it</summary>
         public Vec3 Normal;
+    }
+
+    public struct PickResultsResponse
+    {
+        /// <summary>JSON text: PickHitInfo[]</summary>
+        public string Hits;
     }
 
     public struct BoundsResponse
