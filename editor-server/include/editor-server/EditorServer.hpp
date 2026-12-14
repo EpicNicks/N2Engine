@@ -1691,6 +1691,11 @@ namespace N2Engine::Editor
 
         EditorCameraState _editorCamera;
         bool _editorWireframe = false;
+        /// SetEditorViewOptions' ui, uiWidth and uiHeight (since 1.46.0): the screen-space canvases in the editor view, laid
+        /// out for a screen of that size (0 x 0: the viewport's)
+        bool _editorUI = false;
+        uint32_t _editorUIWidth = 0;
+        uint32_t _editorUIHeight = 0;
 
         /// The open prefab stage (EditorServer.cpp), or null
         struct PrefabStage;

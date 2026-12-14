@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.45.0";
+inline constexpr const char *ProtocolVersion = "1.46.0";
 
 enum class CommandType : uint8_t
 {
@@ -536,6 +536,9 @@ struct SendInputCmd
 struct SetEditorViewOptionsCmd
 {
     bool wireframe;
+    bool ui;
+    uint32_t uiWidth;
+    uint32_t uiHeight;
 };
 
 struct CheckLuaSyntaxCmd

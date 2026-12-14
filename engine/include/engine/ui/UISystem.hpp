@@ -131,6 +131,16 @@ namespace N2Engine::UI
          */
         static void Render(const Scene &scene, Renderer::Common::IRenderer *renderer, const Vector2i &viewport);
 
+        /**
+         * The editor view's UI pass: the screen-space overlay canvases laid out for a screen of `screenSize` (CollectGraphics,
+         * so CanvasScalers apply), drawn flat in the world under the view and projection already set (the editor camera's),
+         * one screen pixel to one world unit, the screen's bottom-left corner at the world origin and its top-right at
+         * (width, height, 0), in the z = 0 plane, as Unity's scene view shows them. Drawn with WorldCanvasState, so scene geometry in
+         * front hides them. Sets no renderer state; does nothing for an empty size or no graphics.
+         */
+        static void RenderOverlayInWorld(const Scene &scene, Renderer::Common::IRenderer *renderer,
+                                         const Vector2i &screenSize);
+
         /// The topmost raycast-target graphic's object whose rect contains the point (canvas space: y up), or
         /// nullptr. Topmost is last in draw order; graphics with raycastTarget off are skipped, and so is a graphic
         /// whose RectMask clip (UIDrawItem::clip, issue #445) leaves the point out.

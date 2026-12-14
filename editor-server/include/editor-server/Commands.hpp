@@ -151,12 +151,34 @@ namespace N2Engine::Editor::Protocol
     struct SetEditorViewOptionsCmd
     {
         bool wireframe = false;
+        /// Since 1.46.0 (absent from an older client's request: false, 0, 0): draw the screen-space canvases in the world,
+        /// laid out for a screen of uiWidth x uiHeight (0 x 0: the viewport's size)
+        bool ui = false;
+        uint32_t uiWidth = 0;
+        uint32_t uiHeight = 0;
+
+        /// The largest uiWidth or uiHeight
+        static constexpr uint32_t MaxUISize = 16384;
+
         static SetEditorViewOptionsCmd Deserialize(BufferReader &r)
         {
-            const auto flag = r.ReadU8();
-            if (flag > 1)
-                throw std::invalid_argument("wireframe must be a boolean");
-            return {flag != 0};
+            const auto readFlag = [&r](const char *what)
+            {
+                const auto flag = r.ReadU8();
+                if (flag > 1)
+                    throw std::invalid_argument(std::string(what) + " must be a boolean");
+                return flag != 0;
+            };
+            SetEditorViewOptionsCmd cmd;
+            cmd.wireframe = readFlag("wireframe");
+            // Since 1.46.0: the three come together, or not at all
+            if (r.HasData())
+            {
+                cmd.ui = readFlag("ui");
+                cmd.uiWidth = r.ReadU32();
+                cmd.uiHeight = r.ReadU32();
+            }
+            return cmd;
         }
     };
     struct CheckLuaSyntaxCmd
