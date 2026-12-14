@@ -11,7 +11,7 @@ namespace N2Engine::Editor
 {
     /// The version of protocol.json this server implements (ProtocolSpecTest pins the two equal). Hello compares the
     /// client's with it: the same major version is compatible, whatever the minor and patch versions.
-    inline constexpr std::string_view ProtocolVersion = "1.46.0";
+    inline constexpr std::string_view ProtocolVersion = "1.47.0";
 
     struct ProtocolVersionNumber
     {
@@ -111,6 +111,8 @@ namespace N2Engine::Editor
         RemotePlayStart = 0x47,
         RemotePlayStop = 0x48,
         GetRemotePlay = 0x49,
+        // Since 1.47.0: every object under a point of the editor view, nearest first (click again to select what is behind)
+        PickEntities = 0x4A,
         ListAssets = 0xA0,
         GetAssetInfo = 0xA1,
         SetImportSettings = 0xA2,
@@ -234,6 +236,8 @@ namespace N2Engine::Editor
         Port = 0x2D,
         // Since 1.44.0: the answer of RemotePlayStart, RemotePlayStop and GetRemotePlay
         RemotePlay = 0x2E,
+        // Since 1.47.0: the answer of PickEntities
+        PickResults = 0x2F,
         AssetList = 0xA0,
         AssetDetail = 0xA1,
         TextData = 0xA2,

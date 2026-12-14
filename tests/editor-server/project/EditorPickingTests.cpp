@@ -22,6 +22,8 @@
 #include <engine/config/ApplicationOptions.hpp>
 #include <engine/sceneManagement/Scene.hpp>
 #include <engine/sceneManagement/SceneManager.hpp>
+#include <engine/ui/Image.hpp>
+#include <engine/ui/UISystem.hpp>
 
 using namespace N2Engine;
 using namespace N2Engine::Editor;
@@ -41,6 +43,7 @@ namespace
     constexpr uint8_t FrameUpdateType = static_cast<uint8_t>(ResponseType::FrameUpdate);
     constexpr uint8_t PickResultType = static_cast<uint8_t>(ResponseType::PickResult);
     constexpr uint8_t BoundsType = static_cast<uint8_t>(ResponseType::Bounds);
+    constexpr uint8_t PickResultsType = static_cast<uint8_t>(ResponseType::PickResults);
 
     constexpr int ViewWidth = 64;
     constexpr int ViewHeight = 48;
@@ -94,6 +97,7 @@ namespace
         float fovY = 60.0f;
         bool orthographic = false;
         float orthoSize = 5.0f;
+        float farPlane = 100.0f;
     };
 
     struct Rgb
@@ -150,7 +154,7 @@ namespace
             w.WriteBool(camera.orthographic);
             w.WriteF32(camera.orthoSize);
             w.WriteF32(0.1f);
-            w.WriteF32(100.0f);
+            w.WriteF32(camera.farPlane);
             const Frame response = Execute(server, CommandType::SetEditorCamera, w.Release());
             ASSERT_EQ(response.type, OkType) << response.Text();
         }
@@ -217,6 +221,59 @@ namespace
                 v = r.ReadF32();
             pick.extraBytes = r.Remaining();
             return pick;
+        }
+
+        /// PickEntities' answer: the response type, and the hits (an Error's text in `error`)
+        struct PickAll
+        {
+            uint8_t type = 0xEE;
+            json hits = json::array();
+            std::string error;
+
+            [[nodiscard]] std::vector<std::string> Ids() const
+            {
+                std::vector<std::string> ids;
+                for (const json &hit : hits)
+                    ids.push_back(hit.at("entityId").get<std::string>());
+                return ids;
+            }
+        };
+
+        PickAll PickAllAt(const float x, const float y, const uint32_t maxHits = 64, const bool includeInactive = false)
+        {
+            BufferWriter w;
+            w.WriteF32(x);
+            w.WriteF32(y);
+            w.WriteBool(includeInactive);
+            w.WriteU32(maxHits);
+            return PickAllFrom(w.Release());
+        }
+
+        PickAll PickAllFrom(const std::vector<uint8_t> &payload)
+        {
+            const Frame response = Execute(server, CommandType::PickEntities, payload);
+            PickAll pick;
+            pick.type = response.type;
+            if (response.type != PickResultsType)
+            {
+                pick.error = response.Text();
+                return pick;
+            }
+            BufferReader r(response.payload);
+            pick.hits = json::parse(r.ReadString());
+            EXPECT_EQ(r.Remaining(), 0u);
+            return pick;
+        }
+
+        void SetViewOptions(const bool ui, const uint32_t width, const uint32_t height)
+        {
+            BufferWriter w;
+            w.WriteBool(false);
+            w.WriteBool(ui);
+            w.WriteU32(width);
+            w.WriteU32(height);
+            const Frame response = Execute(server, CommandType::SetEditorViewOptions, w.Release());
+            ASSERT_EQ(response.type, OkType) << response.Text();
         }
 
         /// The pick at the middle of the viewport
@@ -667,4 +724,117 @@ TEST_F(EditorPickingTest, TheBoundsOfWhatWasPickedContainThePickedPoint)
         EXPECT_GE(hit.point[i] + Tolerance, bounds[0].at("min").at(axes[i]).get<float>()) << axes[i];
         EXPECT_LE(hit.point[i] - Tolerance, bounds[0].at("max").at(axes[i]).get<float>()) << axes[i];
     }
+}
+
+// ==================== PickEntities: everything under the point (protocol 1.47.0) ====================
+
+TEST_F(EditorPickingTest, PickEntitiesListsWhatIsUnderThePointNearestFirst)
+{
+    const std::string back = Create("Cube");
+    SetLocal(back, {0.0f, 0.0f, -2.0f});
+    const std::string front = Create("Cube");
+    SetLocal(front, {0.0f, 0.0f, 1.0f});
+    const std::string aside = Create("Cube");
+    SetLocal(aside, {0.0f, 1.0f, 0.0f});
+
+    const PickAll all = PickAllAt(32.0f, 24.0f);
+    ASSERT_EQ(all.type, PickResultsType) << all.error;
+    ASSERT_EQ(all.Ids(), (std::vector<std::string>{front, back}));
+    // Each hit is what PickEntity answers for it: the first is PickEntity's own
+    const Pick nearest = PickMiddle();
+    EXPECT_EQ(all.hits[0].at("entityId").get<std::string>(), nearest.entityId);
+    EXPECT_NEAR(all.hits[0].at("distance").get<float>(), nearest.distance, Tolerance);
+    EXPECT_NEAR(all.hits[0].at("point").at("z").get<float>(), 1.5f, Tolerance);
+    EXPECT_NEAR(all.hits[0].at("normal").at("z").get<float>(), 1.0f, Tolerance);
+    EXPECT_NEAR(all.hits[1].at("point").at("z").get<float>(), -1.5f, Tolerance);
+    EXPECT_LT(all.hits[0].at("distance").get<float>(), all.hits[1].at("distance").get<float>());
+
+    EXPECT_EQ(PickAllAt(32.0f, 24.0f, 1).Ids(), (std::vector<std::string>{front}));
+    EXPECT_EQ(PickAllAt(32.0f, 24.0f, 100000).Ids().size(), 2u) << "more than the cap asks for at most 64";
+    EXPECT_TRUE(PickAllAt(2.0f, 2.0f).hits.empty()) << "a miss";
+    EXPECT_TRUE(PickAllAt(-1.0f, 24.0f).hits.empty()) << "outside the viewport";
+}
+
+TEST_F(EditorPickingTest, PickEntitiesListsInactiveObjectsOnlyWhenAsked)
+{
+    const std::string back = Create("Cube");
+    SetLocal(back, {0.0f, 0.0f, -2.0f});
+    const std::string front = Create("Cube");
+    SetLocal(front, {0.0f, 0.0f, 1.0f});
+    SetActive(front, false);
+    EXPECT_EQ(PickAllAt(32.0f, 24.0f).Ids(), (std::vector<std::string>{back}));
+    EXPECT_EQ(PickAllAt(32.0f, 24.0f, 64, true).Ids(), (std::vector<std::string>{front, back}));
+}
+
+TEST_F(EditorPickingTest, PickEntitiesRefusesWhatIsMalformed)
+{
+    ASSERT_FALSE(Create("Cube").empty());
+    EXPECT_EQ(PickAllAt(32.0f, 24.0f, 0).type, ErrorType) << "maxHits 0";
+    EXPECT_EQ(PickAllAt(std::numeric_limits<float>::quiet_NaN(), 24.0f).type, ErrorType);
+    EXPECT_EQ(PickAllAt(32.0f, std::numeric_limits<float>::infinity()).type, ErrorType);
+
+    BufferWriter w;
+    w.WriteF32(32.0f);
+    w.WriteF32(24.0f);
+    w.WriteBool(false);
+    EXPECT_EQ(PickAllFrom(w.Release()).type, ErrorType) << "without maxHits (PickEntity's payload)";
+    BufferWriter longer;
+    longer.WriteF32(32.0f);
+    longer.WriteF32(24.0f);
+    longer.WriteBool(false);
+    longer.WriteU32(64);
+    longer.WriteU8(1);
+    EXPECT_EQ(PickAllFrom(longer.Release()).type, ErrorType) << "trailing bytes";
+}
+
+// ==================== The game's UI in the editor view (protocol 1.47.0) ====================
+
+TEST_F(EditorPickingTest, TheScreenSpaceUIIsPickedAndMeasuredWhileTheViewShowsIt)
+{
+    if (!UI::UISystem::IsInBuild())
+    {
+        GTEST_SKIP() << "the UI module is not in this build (N2ENGINE_USE_UI is OFF)";
+    }
+    // A 100 x 100 image at the middle of an overlay canvas (RectTransform's default), and a cube far behind it
+    Scene &scene = SceneManager::GetCurSceneRef();
+    const auto canvas = UI::UISystem::CreateCanvas("Canvas");
+    const auto element = UI::UISystem::CreateElement("Square");
+    element->AddComponent<UI::Image>();
+    canvas->AddChild(element, false);
+    scene.AddRootGameObject(canvas);
+    scene.ProcessAttachQueue();
+    const std::string elementId = element->GetUUID().ToString();
+    const std::string canvasId = canvas->GetUUID().ToString();
+    const std::string wall = Create("Cube");
+    SetLocal(wall, {200.0f, 100.0f, -50.0f}, {1000.0f, 1000.0f, 1.0f});
+
+    // Laid out for a 400 x 200 screen, the image is (150..250, 50..150) in the world: look at its middle from z 200
+    CameraArgs camera;
+    camera.position = {200.0f, 100.0f, 200.0f};
+    camera.farPlane = 1000.0f;
+    SetCamera(camera);
+    EXPECT_EQ(PickMiddle().entityId, wall) << "the UI is not picked until the view shows it";
+    EXPECT_EQ(BoundsOf({elementId}).size(), 0u) << "nor measured";
+
+    SetViewOptions(true, 400, 200);
+    const Pick onImage = PickMiddle();
+    EXPECT_EQ(onImage.entityId, elementId);
+    ExpectPoint(onImage.point, {200.0f, 100.0f, 0.0f}, "on the screen's plane");
+    EXPECT_EQ(PickAllAt(32.0f, 24.0f).Ids(), (std::vector<std::string>{elementId, wall}));
+    EXPECT_EQ(PickAt(2.0f, 2.0f).entityId, wall) << "beside the image the ray goes on to the wall";
+
+    const json bounds = BoundsOf({elementId, canvasId});
+    ASSERT_EQ(bounds.size(), 2u);
+    ExpectBoxJson(bounds[0], elementId, {150.0f, 50.0f, 0.0f}, {250.0f, 150.0f, 0.0f});
+    ExpectBoxJson(bounds[1], canvasId, {0.0f, 0.0f, 0.0f}, {400.0f, 200.0f, 0.0f});
+
+    // 0 x 0 is the viewport's size (64 x 48): the image is at (-18..82, -26..74), away from where the camera looks
+    SetViewOptions(true, 0, 0);
+    EXPECT_EQ(PickMiddle().entityId, wall);
+    const json small = BoundsOf({elementId});
+    ASSERT_EQ(small.size(), 1u);
+    ExpectBoxJson(small[0], elementId, {-18.0f, -26.0f, 0.0f}, {82.0f, 74.0f, 0.0f});
+
+    SetViewOptions(false, 0, 0);
+    EXPECT_EQ(PickMiddle().entityId, wall);
 }

@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <math/Matrix.hpp>
 #include <math/Quaternion.hpp>
@@ -28,6 +29,7 @@
 #include "engine/rendering/TextRenderer.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/ui/Canvas.hpp"
+#include "engine/ui/CanvasScaler.hpp"
 #include "engine/ui/Image.hpp"
 #include "engine/ui/Rect.hpp"
 #include "engine/ui/RectTransform.hpp"
@@ -531,6 +533,254 @@ TEST(PickingTest, AnOverlayCanvasIsNeverPicked)
     scene->AddRootGameObject(overlay);
     AddPanel(overlay, "Panel", UI::Rect{0.0f, 0.0f, 100.0f, 100.0f});
     EXPECT_EQ(Picking::PickGameObject(*scene, Down(0.0f, 0.0f)).gameObject, nullptr);
+}
+
+// ==================== The editor view's UI (issue #552) ====================
+// With PickOptions::overlayInWorld the overlay canvases are picked where UISystem::RenderOverlayInWorld draws them: one
+// screen pixel to one world unit, the bottom-left corner at the origin, in the z = 0 plane.
+
+namespace
+{
+    /// An overlay canvas, as the editor makes it
+    GameObject::Ptr AddOverlayCanvas(Scene &scene, const std::string &name = "Overlay")
+    {
+        auto overlay = UI::UISystem::CreateCanvas(name);
+        overlay->CreatePositionable();
+        scene.AddRootGameObject(overlay);
+        return overlay;
+    }
+
+    /// A 100 x 100 panel in the top-right corner of its parent, whatever the parent's size
+    GameObject::Ptr AddTopRightPanel(const GameObject::Ptr &parent, const std::string &name)
+    {
+        auto element = UI::UISystem::CreateElement(name);
+        auto *rectTransform = element->GetComponent<UI::RectTransform>();
+        rectTransform->SetAnchorMin(Vector2{1.0f, 1.0f});
+        rectTransform->SetAnchorMax(Vector2{1.0f, 1.0f});
+        rectTransform->SetPivot(Vector2{1.0f, 1.0f});
+        rectTransform->SetAnchoredPosition(Vector2{0.0f, 0.0f});
+        rectTransform->SetSizeDelta(Vector2{100.0f, 100.0f});
+        element->AddComponent<UI::Image>();
+        parent->AddChild(element, false);
+        return element;
+    }
+
+    Picking::PickOptions WithUI(const int width, const int height)
+    {
+        Picking::PickOptions options;
+        options.overlayInWorld = Vector2i{width, height};
+        return options;
+    }
+}
+
+TEST(PickingEditorUITest, AnOverlayCanvasIsPickedWhereTheEditorViewDrawsIt)
+{
+    N2_SKIP_WITHOUT_UI();
+    auto scene = EditScene("PickUI_Overlay");
+    auto overlay = AddOverlayCanvas(*scene);
+    const auto panel = AddPanel(overlay, "Panel", UI::Rect{0.0f, 0.0f, 100.0f, 100.0f});
+    const auto wall = AddCube(*scene, "Wall", Vector3(400.0f, 300.0f, -3.0f), Vector3(1000.0f, 1000.0f, 1.0f));
+
+    const Picking::PickHit hit = Picking::PickGameObject(*scene, Down(50.0f, 50.0f), WithUI(800, 600));
+    ASSERT_EQ(hit.gameObject, panel.get()) << "the graphic's object";
+    EXPECT_NEAR(hit.distance, 10.0f, Tolerance);
+    ExpectVector(hit.point, Vector3(50.0f, 50.0f, 0.0f), "point on the screen plane");
+    ExpectVector(hit.normal, Vector3(0.0f, 0.0f, 1.0f), "the plane's normal, facing the ray");
+
+    EXPECT_EQ(Picking::PickGameObject(*scene, Down(500.0f, 500.0f), WithUI(800, 600)).gameObject, wall.get())
+        << "an empty part of the canvas lets the ray through";
+    EXPECT_EQ(Picking::PickGameObject(*scene, Down(50.0f, 50.0f)).gameObject, wall.get())
+        << "without the editor view's UI, overlay canvases are never picked";
+    EXPECT_EQ(Picking::PickGameObject(*scene, Down(50.0f, 50.0f), WithUI(800, 0)).gameObject, wall.get())
+        << "a size with a zero side is none";
+}
+
+TEST(PickingEditorUITest, TheOverlayIsLaidOutForTheSizeGiven)
+{
+    N2_SKIP_WITHOUT_UI();
+    auto scene = EditScene("PickUI_Size");
+    auto overlay = AddOverlayCanvas(*scene);
+    const auto corner = AddTopRightPanel(overlay, "Corner");
+
+    EXPECT_EQ(Picking::PickGameObject(*scene, Down(750.0f, 550.0f), WithUI(800, 600)).gameObject, corner.get());
+    EXPECT_EQ(Picking::PickGameObject(*scene, Down(350.0f, 250.0f), WithUI(800, 600)).gameObject, nullptr);
+    EXPECT_EQ(Picking::PickGameObject(*scene, Down(350.0f, 250.0f), WithUI(400, 300)).gameObject, corner.get());
+    EXPECT_EQ(Picking::PickGameObject(*scene, Down(750.0f, 550.0f), WithUI(400, 300)).gameObject, nullptr);
+
+    Picking::LayoutCache layouts(*scene, Vector2i{400, 300});
+    ExpectBox(Picking::GetGameObjectBounds(*corner, layouts), Vector3(300.0f, 200.0f, 0.0f),
+              Vector3(400.0f, 300.0f, 0.0f), "the corner, laid out for 400 x 300");
+    ExpectBox(Picking::GetGameObjectBounds(*overlay, layouts), Vector3(0.0f, 0.0f, 0.0f),
+              Vector3(400.0f, 300.0f, 0.0f), "the canvas: the whole screen");
+}
+
+TEST(PickingEditorUITest, ACanvasScalerScalesWhatIsPicked)
+{
+    N2_SKIP_WITHOUT_UI();
+    auto scene = EditScene("PickUI_Scaler");
+    auto overlay = AddOverlayCanvas(*scene);
+    auto *scaler = overlay->AddComponent<UI::CanvasScaler>();
+    scaler->SetUIScaleMode(UI::CanvasScaleMode::ConstantPixelSize);
+    scaler->SetScaleFactor(2.0f);
+    const auto panel = AddPanel(overlay, "Panel", UI::Rect{0.0f, 0.0f, 100.0f, 100.0f});
+
+    // 100 canvas units are 200 pixels, so 200 world units
+    EXPECT_EQ(Picking::PickGameObject(*scene, Down(150.0f, 150.0f), WithUI(800, 600)).gameObject, panel.get());
+    EXPECT_EQ(Picking::PickGameObject(*scene, Down(250.0f, 150.0f), WithUI(800, 600)).gameObject, nullptr);
+    Picking::LayoutCache layouts(*scene, Vector2i{800, 600});
+    ExpectBox(Picking::GetGameObjectBounds(*panel, layouts), Vector3(0.0f, 0.0f, 0.0f), Vector3(200.0f, 200.0f, 0.0f),
+              "the panel as drawn");
+}
+
+TEST(PickingEditorUITest, OverlayCanvasesAreOneLayerInSortOrder)
+{
+    N2_SKIP_WITHOUT_UI();
+    auto scene = EditScene("PickUI_SortOrder");
+    // The first canvas in the hierarchy draws on top: its sortOrder is higher
+    auto top = AddOverlayCanvas(*scene, "Top");
+    top->GetComponent<UI::Canvas>()->SetSortOrder(5);
+    const auto upper = AddPanel(top, "Upper", UI::Rect{0.0f, 0.0f, 100.0f, 100.0f});
+    auto bottom = AddOverlayCanvas(*scene, "Bottom");
+    const auto lower = AddPanel(bottom, "Lower", UI::Rect{0.0f, 0.0f, 100.0f, 100.0f});
+
+    EXPECT_EQ(Picking::PickGameObject(*scene, Down(50.0f, 50.0f), WithUI(800, 600)).gameObject, upper.get());
+    const std::vector<Picking::PickHit> hits =
+        Picking::PickGameObjects(*scene, Down(50.0f, 50.0f), Picking::MaxPickHits, WithUI(800, 600));
+    ASSERT_EQ(hits.size(), 2u);
+    EXPECT_EQ(hits[0].gameObject, upper.get());
+    EXPECT_EQ(hits[1].gameObject, lower.get());
+}
+
+TEST(PickingEditorUITest, WithoutTheEditorViewsUIAnOverlayElementHasNoBounds)
+{
+    N2_SKIP_WITHOUT_UI();
+    auto scene = EditScene("PickUI_NoBounds");
+    auto overlay = AddOverlayCanvas(*scene);
+    const auto panel = AddPanel(overlay, "Panel", UI::Rect{0.0f, 0.0f, 100.0f, 100.0f});
+    EXPECT_FALSE(Picking::GetGameObjectBounds(*panel).has_value());
+    Picking::LayoutCache none(*scene, Vector2i{0, 0});
+    EXPECT_FALSE(Picking::GetGameObjectBounds(*panel, none).has_value());
+
+    // Inactive: not laid out, so no rect
+    Picking::LayoutCache layouts(*scene, Vector2i{800, 600});
+    ExpectBox(Picking::GetGameObjectBounds(*panel, layouts), Vector3(0.0f, 0.0f, 0.0f), Vector3(100.0f, 100.0f, 0.0f),
+              "panel");
+    panel->SetActive(false);
+    Picking::LayoutCache again(*scene, Vector2i{800, 600});
+    EXPECT_FALSE(Picking::GetGameObjectBounds(*panel, again).has_value());
+}
+
+// ==================== PickGameObjects: everything under the ray (issue #552) ====================
+
+TEST(PickGameObjectsTest, TwoCubesInALineAreListedNearestFirst)
+{
+    auto scene = EditScene("PickAll_Line");
+    const auto farCube = AddCube(*scene, "Far", Vector3(0.0f, 0.0f, -3.0f));
+    const auto nearCube = AddCube(*scene, "Near", Vector3(0.0f, 0.0f, 3.0f));
+    AddCube(*scene, "Aside", Vector3(5.0f, 0.0f, 0.0f));
+
+    const std::vector<Picking::PickHit> hits = Picking::PickGameObjects(*scene, Down(0.1f, 0.1f), 10);
+    ASSERT_EQ(hits.size(), 2u);
+    EXPECT_EQ(hits[0].gameObject, nearCube.get());
+    EXPECT_NEAR(hits[0].distance, 6.5f, Tolerance);
+    ExpectVector(hits[0].point, Vector3(0.1f, 0.1f, 3.5f), "near point");
+    ExpectVector(hits[0].normal, Vector3(0.0f, 0.0f, 1.0f), "near normal");
+    EXPECT_EQ(hits[1].gameObject, farCube.get());
+    EXPECT_NEAR(hits[1].distance, 12.5f, Tolerance);
+
+    const std::vector<Picking::PickHit> one = Picking::PickGameObjects(*scene, Down(0.1f, 0.1f), 1);
+    ASSERT_EQ(one.size(), 1u);
+    EXPECT_EQ(one[0].gameObject, nearCube.get());
+    EXPECT_TRUE(Picking::PickGameObjects(*scene, Down(0.1f, 0.1f), 0).empty());
+    EXPECT_TRUE(Picking::PickGameObjects(*scene, Down(20.0f, 0.0f), 10).empty()) << "a miss";
+}
+
+TEST(PickGameObjectsTest, AUiImageInFrontOfACubeAndTheGraphicsUnderIt)
+{
+    N2_SKIP_WITHOUT_UI();
+    auto scene = EditScene("PickAll_UI");
+    const auto wall = AddCube(*scene, "Wall", Vector3(400.0f, 300.0f, -3.0f), Vector3(1000.0f, 1000.0f, 1.0f));
+    auto overlay = AddOverlayCanvas(*scene);
+    const auto panel = AddPanel(overlay, "Panel", UI::Rect{0.0f, 0.0f, 100.0f, 100.0f});
+    const auto badge = AddPanel(panel, "Badge", UI::Rect{40.0f, 40.0f, 20.0f, 20.0f});
+
+    const std::vector<Picking::PickHit> hits =
+        Picking::PickGameObjects(*scene, Down(50.0f, 50.0f), Picking::MaxPickHits, WithUI(800, 600));
+    ASSERT_EQ(hits.size(), 3u);
+    EXPECT_EQ(hits[0].gameObject, badge.get()) << "the topmost graphic first";
+    EXPECT_EQ(hits[1].gameObject, panel.get()) << "then the one under it, at the same distance";
+    EXPECT_NEAR(hits[1].distance, hits[0].distance, Tolerance);
+    EXPECT_EQ(hits[2].gameObject, wall.get());
+    EXPECT_EQ(hits[0].gameObject, Picking::PickGameObject(*scene, Down(50.0f, 50.0f), WithUI(800, 600)).gameObject)
+        << "the first hit is PickGameObject's";
+
+    // A world canvas lists the graphics under the ray the same way
+    auto scene2 = EditScene("PickAll_WorldCanvas");
+    auto canvas = AddWorldCanvas(*scene2, Vector3(0.0f, 0.0f, 0.0f));
+    const auto back = AddPanel(canvas, "Back", UI::Rect{0.0f, 0.0f, 100.0f, 100.0f});
+    const auto front = AddPanel(canvas, "Front", UI::Rect{40.0f, 40.0f, 20.0f, 20.0f});
+    const std::vector<Picking::PickHit> world = Picking::PickGameObjects(*scene2, Down(0.0f, 0.0f), 10);
+    ASSERT_EQ(world.size(), 2u);
+    EXPECT_EQ(world[0].gameObject, front.get());
+    EXPECT_EQ(world[1].gameObject, back.get());
+}
+
+TEST(PickGameObjectsTest, InactiveObjectsAreListedOnlyWhenAsked)
+{
+    auto scene = EditScene("PickAll_Inactive");
+    const auto nearCube = AddCube(*scene, "Near", Vector3(0.0f, 0.0f, 3.0f));
+    const auto farCube = AddCube(*scene, "Far", Vector3(0.0f, 0.0f, -3.0f));
+    nearCube->SetActive(false);
+
+    const std::vector<Picking::PickHit> active = Picking::PickGameObjects(*scene, Down(0.0f, 0.0f), 10);
+    ASSERT_EQ(active.size(), 1u);
+    EXPECT_EQ(active[0].gameObject, farCube.get());
+
+    Picking::PickOptions options;
+    options.includeInactive = true;
+    const std::vector<Picking::PickHit> all = Picking::PickGameObjects(*scene, Down(0.0f, 0.0f), 10, options);
+    ASSERT_EQ(all.size(), 2u);
+    EXPECT_EQ(all[0].gameObject, nearCube.get());
+    EXPECT_EQ(all[1].gameObject, farCube.get());
+}
+
+TEST(PickGameObjectsTest, AtMostTheCapAreListedTheNearest)
+{
+    auto scene = EditScene("PickAll_Cap");
+    std::vector<GameObject::Ptr> cubes;
+    // 70 small cubes in a column under the ray, added farthest first
+    for (int i = 0; i < 70; ++i)
+    {
+        cubes.push_back(AddCube(*scene, "Cube" + std::to_string(i), Vector3(0.0f, 0.0f, -static_cast<float>(70 - i) * 2.0f),
+                                Vector3(0.5f, 0.5f, 0.5f)));
+    }
+    const std::vector<Picking::PickHit> hits = Picking::PickGameObjects(*scene, Down(0.0f, 0.0f), 1000);
+    ASSERT_EQ(hits.size(), Picking::MaxPickHits);
+    for (std::size_t i = 0; i < hits.size(); ++i)
+    {
+        EXPECT_EQ(hits[i].gameObject, cubes[69 - i].get()) << i;
+        if (i > 0)
+        {
+            EXPECT_LT(hits[i - 1].distance, hits[i].distance) << i;
+        }
+    }
+}
+
+TEST(PickGameObjectsTest, ATiedDistanceKeepsHierarchyOrderAndEachObjectIsListedOnce)
+{
+    auto scene = EditScene("PickAll_Tie");
+    const auto first = AddCube(*scene, "First", Vector3(0.0f, 0.0f, 0.0f));
+    const auto second = AddCube(*scene, "Second", Vector3(0.0f, 0.0f, 0.0f));
+    // A child cube inside its parent's: the parent and the child are each listed once
+    auto child = GameObject::Create("Child");
+    child->AddComponent<Example::CubeRenderer>()->SetSize(Vector3(0.5f, 0.5f, 0.5f));
+    first->AddChild(child, false);
+
+    const std::vector<Picking::PickHit> hits = Picking::PickGameObjects(*scene, Down(0.1f, 0.1f), 10);
+    ASSERT_EQ(hits.size(), 3u);
+    EXPECT_EQ(hits[0].gameObject, first.get());
+    EXPECT_EQ(hits[1].gameObject, second.get());
+    EXPECT_EQ(hits[2].gameObject, child.get());
 }
 
 // ==================== GetGameObjectBounds ====================

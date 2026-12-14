@@ -146,6 +146,11 @@ namespace ProtocolVectors
                 const auto cmd = PickEntityCmd::Deserialize(r);
                 return json{{"x", cmd.x}, {"y", cmd.y}, {"includeInactive", cmd.includeInactive}};
             }},
+            {"PickEntities", [](BufferReader &r)
+            {
+                const auto cmd = PickEntitiesCmd::Deserialize(r);
+                return json{{"x", cmd.x}, {"y", cmd.y}, {"includeInactive", cmd.includeInactive}, {"maxHits", cmd.maxHits}};
+            }},
             {"GetEntityBounds", [](BufferReader &r) { return json{{"entityIds", GetEntityBoundsCmd::Deserialize(r).entityIds}}; }},
             {"WritePlaySnapshot", [](BufferReader &r) { return json{{"scenePath", WritePlaySnapshotCmd::Deserialize(r).scenePath}}; }},
             {"SetPaused", [](BufferReader &r) { return json{{"paused", SetPausedCmd::Deserialize(r).paused}}; }},
@@ -431,6 +436,7 @@ namespace ProtocolVectors
                                 ToVec3(f.at("normal")));
             }},
             {"Bounds", [](BufferWriter &w, const json &f) { WriteBounds(w, f.at("bounds")); }},
+            {"PickResults", [](BufferWriter &w, const json &f) { WritePickResults(w, f.at("hits")); }},
             {"PlaySnapshot", [](BufferWriter &w, const json &f) { WritePlaySnapshot(w, StringField(f, "file")); }},
             {"PlayState", [](BufferWriter &w, const json &f)
             {

@@ -32,12 +32,18 @@ namespace N2Engine::Picking
     {
         // Node-based, so a reference to a layout stays valid as others are added
         std::unordered_map<const UI::Canvas *, std::vector<UI::UIDrawItem>> layouts;
+        /// The editor view's UI: the scene whose overlay canvases it draws and the screen size, or none
+        const Scene *overlayScene = nullptr;
+        Vector2i overlaySize{0, 0};
+        /// That scene's overlay layout (UISystem::CollectGraphics), made on first ask
+        std::optional<std::vector<UI::UIDrawItem>> overlay;
     };
 
     /// What the file's own helpers may reach of a LayoutCache
     struct LayoutCacheAccess
     {
         static auto &Layouts(LayoutCache &cache) { return cache._impl->layouts; }
+        static LayoutCache::Impl &Of(LayoutCache &cache) { return *cache._impl; }
     };
 
     PickStats &GetPickStats()
@@ -47,6 +53,15 @@ namespace N2Engine::Picking
     }
 
     LayoutCache::LayoutCache() : _impl(std::make_unique<Impl>()) {}
+
+    LayoutCache::LayoutCache(const Scene &scene, const Vector2i &overlayInWorld) : LayoutCache()
+    {
+        if (overlayInWorld[0] > 0 && overlayInWorld[1] > 0)
+        {
+            _impl->overlayScene = &scene;
+            _impl->overlaySize = overlayInWorld;
+        }
+    }
     LayoutCache::~LayoutCache() = default;
 
     namespace
@@ -125,6 +140,24 @@ namespace N2Engine::Picking
             }
             ++GetPickStats().canvasLayouts;
             return layouts.emplace(&canvas, UI::UISystem::CollectWorldCanvasGraphics(canvas)).first->second;
+        }
+
+        /// The overlay canvases as the editor view draws them, laid out once per cache: nullptr when the cache has no
+        /// overlay size. Their items are in screen pixels, which are world units there (the canvas-to-world matrix is
+        /// the identity).
+        const std::vector<UI::UIDrawItem> *OverlayLaidOut(LayoutCache &cache)
+        {
+            auto &impl = LayoutCacheAccess::Of(cache);
+            if (impl.overlayScene == nullptr)
+            {
+                return nullptr;
+            }
+            if (!impl.overlay)
+            {
+                ++GetPickStats().canvasLayouts;
+                impl.overlay = UI::UISystem::CollectGraphics(*impl.overlayScene, impl.overlaySize);
+            }
+            return &*impl.overlay;
         }
 
         /// IRenderable::GetWorldBounds, but a canvas takes its bounds from the shared layout
@@ -383,6 +416,8 @@ namespace N2Engine::Picking
             std::size_t order = 0;
             /// The exact test, within the distance given; nullopt for a miss
             std::function<std::optional<ExactHit>(float)> exact;
+            /// For a canvas: every graphic under the ray, topmost first (PickGameObjects); empty, use `exact`
+            std::function<std::vector<ExactHit>(float)> all;
         };
 
         /// The shape-specific test of one renderable
@@ -441,43 +476,131 @@ namespace N2Engine::Picking
             return [owner, box, ray](const float limit) { return HitOn(owner, BoxSurfaceHit(ray, box, limit)); };
         }
 
-        /// A world-space canvas: the topmost graphic under the ray (any graphic, raycast target or not: the editor
-        /// picks what it sees), or a miss
-        std::function<std::optional<ExactHit>(float)> CanvasTest(const UI::Canvas &canvas, const CanvasGraphics &graphics,
-                                                                 const Math::Ray &ray)
+        /// The plane of a canvas that `canvasToWorld` places, in the world: its x and y axes, whatever its z scale
+        Math::Vector3 CanvasPlaneNormal(const Matrix4 &canvasToWorld)
         {
-            // `graphics` lives in the pick's LayoutCache, which outlives the candidates
-            const Matrix4 canvasToWorld = canvas.GetCanvasToWorldMatrix();
-            // The canvas's plane, in the world: its x and y axes, whatever its z scale
             const Math::Vector3 origin = canvasToWorld.TransformPoint(Math::Vector3{0.0f, 0.0f, 0.0f});
-            const Math::Vector3 planeNormal =
-                (canvasToWorld.TransformPoint(Math::Vector3{1.0f, 0.0f, 0.0f}) - origin)
-                    .Cross(canvasToWorld.TransformPoint(Math::Vector3{0.0f, 1.0f, 0.0f}) - origin);
-            return [&items = graphics, canvasToWorld, normal = FacingRay(planeNormal, ray.direction),
-                    ray](const float limit) -> std::optional<ExactHit>
+            return (canvasToWorld.TransformPoint(Math::Vector3{1.0f, 0.0f, 0.0f}) - origin)
+                .Cross(canvasToWorld.TransformPoint(Math::Vector3{0.0f, 1.0f, 0.0f}) - origin);
+        }
+
+        /// Every graphic of `items` (in draw order) whose rect covers where the ray crosses the canvas plane, topmost
+        /// first, at most `most` of them (any graphic, raycast target or not: the editor picks what it sees)
+        std::vector<ExactHit> GraphicsUnder(const CanvasGraphics &items, const Matrix4 &canvasToWorld,
+                                            const Math::Vector3 &normal, const Math::Ray &ray, const float limit,
+                                            const std::size_t most)
+        {
+            std::vector<ExactHit> hits;
+            const std::optional<UI::CanvasRayHit> plane = UI::UISystem::RaycastCanvasPlane(canvasToWorld, ray, limit);
+            if (!plane)
             {
-                const std::optional<UI::CanvasRayHit> plane = UI::UISystem::RaycastCanvasPlane(canvasToWorld, ray, limit);
-                if (!plane)
+                return hits;
+            }
+            for (auto it = items.rbegin(); it != items.rend() && hits.size() < most; ++it)
+            {
+                if (it->Covers(plane->canvasPoint))
+                {
+                    hits.push_back(ExactHit{&it->graphic->GetGameObject(), plane->distance, normal});
+                }
+            }
+            return hits;
+        }
+
+        /// A canvas's candidate tests: the topmost graphic under the ray, or a miss (a ray through an empty part goes on
+        /// to what is behind), and every graphic there. `graphics` lives in the pick's LayoutCache, which outlives the
+        /// candidates.
+        void SetCanvasTests(Candidate &candidate, const CanvasGraphics &graphics, const Matrix4 &canvasToWorld,
+                            const Math::Ray &ray)
+        {
+            const Math::Vector3 normal = FacingRay(CanvasPlaneNormal(canvasToWorld), ray.direction);
+            candidate.exact = [&items = graphics, canvasToWorld, normal, ray](const float limit) -> std::optional<ExactHit>
+            {
+                std::vector<ExactHit> top = GraphicsUnder(items, canvasToWorld, normal, ray, limit, 1);
+                if (top.empty())
                 {
                     return std::nullopt;
                 }
-                for (auto it = items.rbegin(); it != items.rend(); ++it)
-                {
-                    if (it->Covers(plane->canvasPoint))
-                    {
-                        return ExactHit{&it->graphic->GetGameObject(), plane->distance, normal};
-                    }
-                }
-                return std::nullopt;
+                return top.front();
             };
+            candidate.all = [&items = graphics, canvasToWorld, normal, ray](const float limit)
+            { return GraphicsUnder(items, canvasToWorld, normal, ray, limit, items.size()); };
         }
 
-        void CollectCandidates(GameObject &gameObject, const Math::Ray &ray, const PickOptions &options,
-                               LayoutCache &layouts, std::vector<Candidate> &out)
+        /// Whether `gameObject` holds the root canvas of a screen-space overlay that the layout includes (an enabled,
+        /// first Canvas, not world space, with no canvas above it)
+        bool IsOverlayRootCanvas(const GameObject &gameObject)
         {
+            for (const UI::Canvas *canvas : gameObject.GetComponents<UI::Canvas>())
+            {
+                if (canvas != nullptr && canvas->IsActive())
+                {
+                    return !canvas->IsWorldSpace() && canvas->IsRootCanvas();
+                }
+            }
+            return false;
+        }
+
+        /// What a pick collects, besides the candidates
+        struct Collecting
+        {
+            const Math::Ray &ray;
+            const PickOptions &options;
+            LayoutCache &layouts;
+            std::vector<Candidate> &out;
+            /// The overlay canvases' one candidate is still to add (where the walk meets the first of them)
+            bool overlayPending = false;
+        };
+
+        /// The editor view's overlay canvases, one candidate for them all: they share the z = 0 plane, and the
+        /// topmost graphic among them (sortOrder, then hierarchy order) is what is seen
+        void AddOverlayCandidate(Collecting &collecting)
+        {
+            collecting.overlayPending = false;
+            const CanvasGraphics *graphics = OverlayLaidOut(collecting.layouts);
+            if (graphics == nullptr || graphics->empty())
+            {
+                return;
+            }
+            std::optional<BoundingBox> bounds;
+            for (const UI::UIDrawItem &item : *graphics)
+            {
+                const UI::Rect rect = UI::BoundsOf(UI::TransformedCorners(item.rect, item.transform));
+                const BoundingBox box{Math::Vector3{rect.XMin(), rect.YMin(), 0.0f},
+                                      Math::Vector3{rect.XMax(), rect.YMax(), 0.0f}};
+                if (Finite(box))
+                {
+                    Extend(bounds, box);
+                }
+            }
+            if (!bounds)
+            {
+                return;
+            }
+            const std::optional<float> entry = RaycastBox(collecting.ray, Padded(*bounds), collecting.options.maxDistance);
+            if (!entry)
+            {
+                return;
+            }
+            Candidate candidate{*entry, 0, {}, {}};
+            SetCanvasTests(candidate, *graphics, Matrix4::identity(), collecting.ray);
+            collecting.out.push_back(std::move(candidate));
+        }
+
+        void CollectCandidates(GameObject &gameObject, Collecting &collecting)
+        {
+            const Math::Ray &ray = collecting.ray;
+            const PickOptions &options = collecting.options;
+            LayoutCache &layouts = collecting.layouts;
+            std::vector<Candidate> &out = collecting.out;
             if (!options.includeInactive && !gameObject.IsActiveInHierarchy())
             {
                 return;
+            }
+            // The overlay canvases take the hierarchy place of the first one the layout includes (one active in the
+            // hierarchy: the layout skips the others, whatever includeInactive says)
+            if (collecting.overlayPending && gameObject.IsActiveInHierarchy() && IsOverlayRootCanvas(gameObject))
+            {
+                AddOverlayCandidate(collecting);
             }
 
             bool hasShape = false;
@@ -500,11 +623,16 @@ namespace N2Engine::Picking
                 {
                     continue;
                 }
-                const auto *canvas = dynamic_cast<const UI::Canvas *>(renderable);
-                out.push_back(Candidate{*entry, 0,
-                                        canvas != nullptr
-                                            ? CanvasTest(*canvas, LaidOut(layouts, *canvas), ray)
-                                            : ExactTestFor(*renderable, ray, *bounds)});
+                Candidate candidate{*entry, 0, {}, {}};
+                if (const auto *canvas = dynamic_cast<const UI::Canvas *>(renderable))
+                {
+                    SetCanvasTests(candidate, LaidOut(layouts, *canvas), canvas->GetCanvasToWorldMatrix(), ray);
+                }
+                else
+                {
+                    candidate.exact = ExactTestFor(*renderable, ray, *bounds);
+                }
+                out.push_back(std::move(candidate));
             }
 
             // No shape of its own (an empty object, a light, a camera): a sphere at its position. Not for a UI object.
@@ -517,7 +645,7 @@ namespace N2Engine::Picking
                     {
                         GameObject *owner = &gameObject;
                         out.push_back(Candidate{*entry, 0, [owner, center, ray](const float limit)
-                        { return HitOn(owner, SphereSurfaceHit(ray, center, PickSphereRadius, limit)); }});
+                        { return HitOn(owner, SphereSurfaceHit(ray, center, PickSphereRadius, limit)); }, {}});
                     }
                 }
             }
@@ -526,7 +654,7 @@ namespace N2Engine::Picking
             {
                 if (child)
                 {
-                    CollectCandidates(*child, ray, options, layouts, out);
+                    CollectCandidates(*child, collecting);
                 }
             }
         }
@@ -554,6 +682,21 @@ namespace N2Engine::Picking
                 }
             }
             return nullptr;
+        }
+
+        /// The topmost object with a Canvas at or above `gameObject` when its root canvas is a screen-space overlay, or
+        /// nullptr
+        const GameObject *OverlayRootOf(const GameObject &gameObject)
+        {
+            const GameObject *top = gameObject.HasComponent<UI::Canvas>() ? &gameObject : nullptr;
+            for (GameObject::Ptr parent = gameObject.GetParent(); parent; parent = parent->GetParent())
+            {
+                if (parent->HasComponent<UI::Canvas>())
+                {
+                    top = parent.get();
+                }
+            }
+            return top != nullptr && IsOverlayRootCanvas(*top) ? top : nullptr;
         }
 
         /// The bounds of the shapes on `gameObject` and under it. `isRoot` is the object asked about.
@@ -598,6 +741,40 @@ namespace N2Engine::Picking
                         if (Finite(world))
                         {
                             Extend(into, world);
+                        }
+                    }
+                }
+            }
+
+            // The editor view's UI: an element of an overlay canvas where that view draws it (screen pixels are world
+            // units), and an overlay root canvas the whole screen. Only for an object of the scene the cache laid out.
+            if (rootActive && gameObject.IsActiveInHierarchy())
+            {
+                const auto &impl = LayoutCacheAccess::Of(layouts);
+                if (impl.overlayScene != nullptr && gameObject.GetScene() == impl.overlayScene)
+                {
+                    if (const GameObject *overlayRoot = OverlayRootOf(gameObject))
+                    {
+                        (void)OverlayLaidOut(layouts); // resolves every rect under the overlay canvases, once
+                        UI::Rect rect{};
+                        if (overlayRoot == &gameObject)
+                        {
+                            rect = UI::Rect{0.0f, 0.0f, static_cast<float>(impl.overlaySize[0]),
+                                            static_cast<float>(impl.overlaySize[1])};
+                        }
+                        else if (const UI::RectTransform *element = gameObject.GetComponent<UI::RectTransform>();
+                                 element != nullptr && element->GetRect().HasArea())
+                        {
+                            rect = UI::BoundsOf(UI::TransformedCorners(element->GetRect(), element->GetLocalToCanvas()));
+                        }
+                        if (rect.HasArea())
+                        {
+                            const BoundingBox world{Math::Vector3{rect.XMin(), rect.YMin(), 0.0f},
+                                                    Math::Vector3{rect.XMax(), rect.YMax(), 0.0f}};
+                            if (Finite(world))
+                            {
+                                Extend(into, world);
+                            }
                         }
                     }
                 }
@@ -1024,24 +1201,38 @@ namespace N2Engine::Picking
         return std::nullopt;
     }
 
+    namespace
+    {
+        /// Every candidate under the ray, in hierarchy order (Candidate::order set), nearest box first.
+        /// `layouts` must outlive them: their canvas tests refer to its layouts.
+        std::vector<Candidate> CollectAll(const Scene &scene, const Math::Ray &ray, const PickOptions &options,
+                                          LayoutCache &layouts)
+        {
+            std::vector<Candidate> candidates;
+            Collecting collecting{ray, options, layouts, candidates,
+                                  options.overlayInWorld[0] > 0 && options.overlayInWorld[1] > 0};
+            for (const auto &root : scene.GetRootGameObjects())
+            {
+                if (root)
+                {
+                    CollectCandidates(*root, collecting);
+                }
+            }
+            // Nearest box first (ties keep hierarchy order)
+            for (std::size_t i = 0; i < candidates.size(); ++i)
+            {
+                candidates[i].order = i;
+            }
+            std::ranges::stable_sort(candidates, [](const Candidate &a, const Candidate &b) { return a.entry < b.entry; });
+            return candidates;
+        }
+    }
+
     PickHit PickGameObject(const Scene &scene, const Math::Ray &ray, const PickOptions &options)
     {
         // Declared first, so it outlives the candidates, whose canvas tests refer to its layouts
-        LayoutCache layouts; // each canvas laid out once for this pick
-        std::vector<Candidate> candidates;
-        for (const auto &root : scene.GetRootGameObjects())
-        {
-            if (root)
-            {
-                CollectCandidates(*root, ray, options, layouts, candidates);
-            }
-        }
-        // Nearest box first (ties keep hierarchy order)
-        for (std::size_t i = 0; i < candidates.size(); ++i)
-        {
-            candidates[i].order = i;
-        }
-        std::ranges::stable_sort(candidates, [](const Candidate &a, const Candidate &b) { return a.entry < b.entry; });
+        LayoutCache layouts(scene, options.overlayInWorld); // each canvas laid out once for this pick
+        const std::vector<Candidate> candidates = CollectAll(scene, ray, options, layouts);
 
         PickHit best;
         std::size_t bestOrder = 0;
@@ -1070,6 +1261,88 @@ namespace N2Engine::Picking
             best.point = ray.GetPoint(best.distance);
         }
         return best;
+    }
+
+    std::vector<PickHit> PickGameObjects(const Scene &scene, const Math::Ray &ray, const std::size_t maxHits,
+                                         const PickOptions &options)
+    {
+        const std::size_t most = std::min(maxHits, MaxPickHits);
+        if (most == 0)
+        {
+            return {};
+        }
+        LayoutCache layouts(scene, options.overlayInWorld);
+        const std::vector<Candidate> candidates = CollectAll(scene, ray, options, layouts);
+
+        // Each object's nearest hit, ordered as PickGameObject breaks ties: distance, then the candidate's hierarchy
+        // order, then (a canvas's graphics) topmost first
+        struct Ranked
+        {
+            ExactHit hit;
+            std::size_t order = 0;
+            std::size_t layer = 0;
+        };
+        const auto before = [](const Ranked &a, const Ranked &b)
+        {
+            if (a.hit.distance != b.hit.distance)
+            {
+                return a.hit.distance < b.hit.distance;
+            }
+            if (a.order != b.order)
+            {
+                return a.order < b.order;
+            }
+            return a.layer < b.layer;
+        };
+        std::unordered_map<const GameObject *, Ranked> nearest;
+        const auto offer = [&](const Ranked &ranked)
+        {
+            if (ranked.hit.gameObject == nullptr)
+            {
+                return;
+            }
+            const auto [found, added] = nearest.try_emplace(ranked.hit.gameObject, ranked);
+            if (!added && before(ranked, found->second))
+            {
+                found->second = ranked;
+            }
+        };
+        for (const Candidate &candidate : candidates)
+        {
+            if (candidate.all)
+            {
+                const std::vector<ExactHit> hits = candidate.all(options.maxDistance);
+                for (std::size_t layer = 0; layer < hits.size(); ++layer)
+                {
+                    offer(Ranked{hits[layer], candidate.order, layer});
+                }
+            }
+            else if (const std::optional<ExactHit> hit = candidate.exact(options.maxDistance))
+            {
+                offer(Ranked{*hit, candidate.order, 0});
+            }
+        }
+
+        std::vector<Ranked> ranked;
+        ranked.reserve(nearest.size());
+        for (const auto &entry : nearest)
+        {
+            ranked.push_back(entry.second);
+        }
+        std::ranges::sort(ranked, before);
+        if (ranked.size() > most)
+        {
+            ranked.resize(most);
+        }
+
+        std::vector<PickHit> hits;
+        hits.reserve(ranked.size());
+        for (const Ranked &entry : ranked)
+        {
+            hits.push_back(PickHit{entry.hit.gameObject, ray.GetPoint(entry.hit.distance), entry.hit.distance,
+                                   entry.hit.normal});
+        }
+        return hits;
     }
 
     std::optional<BoundingBox> GetGameObjectBounds(const GameObject &gameObject)
