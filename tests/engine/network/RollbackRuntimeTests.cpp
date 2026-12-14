@@ -186,7 +186,7 @@ namespace
             if (declarePlugins)
             {
                 // As RollbackRuntime does: the plugins the snapshots and the hash cover, read when the join is sent
-                options.statePlugins = [raw] { return ToPluginVersions(raw->arena.rollback.StatePlugins()); };
+                options.statePlugins = [raw] { return ToPluginVersions(raw->arena.rollback.HandshakePlugins()); };
             }
             peer.runtime = std::make_unique<LockstepRuntime>(transport, std::move(options));
             peers.push_back(std::move(created));
@@ -1690,6 +1690,8 @@ TEST(RollbackRuntimeApplicationTest, TheRuntimeDrivesApplicationsFixedLoopAndIts
             confirmed.push_back(inputs);
             return true;
         };
+        // As a RollbackRuntime peer would: the plugins it lists (a process whose tests loaded the sample has one)
+        other.statePlugins = [&runtime] { return ToPluginVersions(runtime.World().HandshakePlugins()); };
         LockstepRuntime peerB(transportB, std::move(other));
 
         constexpr double kFrame = 1.0 / 60.0;
@@ -1808,6 +1810,8 @@ TEST(RollbackRuntimeApplicationTest, A2DWorldCreatedAfterTheSessionStartedKeepsT
         other.layout = layout;
         other.sampleInput = [](const std::uint32_t) { return std::vector<float>{0.0f, 0.0f, 0.0f}; };
         other.applyTick = [](const TickInputs &, std::uint32_t) { return true; };
+        // As a RollbackRuntime peer would: the plugins it lists (a process whose tests loaded the sample has one)
+        other.statePlugins = [&runtime] { return ToPluginVersions(runtime.World().HandshakePlugins()); };
         LockstepRuntime peerB(transportB, std::move(other));
 
         constexpr double kFrame = 1.0 / 60.0;
