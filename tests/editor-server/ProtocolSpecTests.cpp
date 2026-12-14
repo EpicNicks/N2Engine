@@ -653,7 +653,7 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_47_0AndHasPickEntities)
     const spec_json &hit = spec.at("jsonTypes").at("PickHitInfo");
     EXPECT_EQ(hit.at("entityId").get<std::string>(), "string");
     EXPECT_EQ(hit.at("normal").get<std::string>(), "JsonVec3");
-    EXPECT_EQ(PickEntitiesCmd::MaxHits, 64u);
+    EXPECT_EQ(Protocol::PickEntitiesCmd::MaxHits, 64u);
 }
 
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
