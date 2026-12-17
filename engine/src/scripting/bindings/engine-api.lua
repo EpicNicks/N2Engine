@@ -4540,10 +4540,11 @@ Mouse = {}
 ---@return Mouse|nil
 function Mouse.Get() end
 
----Cursor position in window coordinates: origin at the top-left, y down
+---Cursor position in window coordinates: origin at the top-left, y down (the window's centre while Locked)
 ---@return Vector2
 function Mouse:GetPosition() end
 
+---Movement since the last frame; while Locked, the relative movement (zero in the frame after a mode change)
 ---@return Vector2
 function Mouse:GetPositionDelta() end
 
@@ -4563,6 +4564,39 @@ function Mouse:GetButtonDown(button) end
 ---@param button integer
 ---@return boolean
 function Mouse:GetButtonUp(button) end
+
+---@alias CursorMode "Normal"|"Hidden"|"Locked"
+
+---Ask for a cursor mode: Normal (visible, free), Hidden (hidden over the window, free) or Locked (hidden and held
+---in the window; GetPosition stays at the window's centre and GetPositionDelta is the relative movement, with no
+---limit). It stays across scene changes, and the first delta after a change is zero. Locked is released while the
+---window is not focused and comes back on refocus. Without a window it changes nothing. Any other name is an error.
+---@param mode CursorMode
+function Mouse:SetCursorMode(mode) end
+
+---The mode the game asked for (focus does not change it)
+---@return CursorMode
+function Mouse:GetCursorMode() end
+
+---Whether the cursor is locked right now: Locked was asked for, the window is focused and the system applied it
+---@return boolean
+function Mouse:IsCursorLocked() end
+
+---Shorthand for the mode: false hides the cursor (Hidden; a Locked cursor stays locked), true shows it (Normal,
+---which also releases a lock)
+---@param visible boolean
+function Mouse:SetCursorVisible(visible) end
+
+---Whether the game asked for a visible cursor (the mode is Normal)
+---@return boolean
+function Mouse:IsCursorVisible() end
+
+---Raw (unaccelerated) mouse motion while Locked, where the system has it. On by default.
+---@param on boolean
+function Mouse:SetRawMotion(on) end
+
+---@return boolean
+function Mouse:GetRawMotion() end
 
 ---@class Input
 Input = {}

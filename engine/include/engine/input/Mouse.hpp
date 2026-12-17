@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 #include <math/Vector2.hpp>
 
@@ -13,6 +14,7 @@ namespace N2Engine::Input
 namespace N2Engine::Input
 {
     enum class MouseButton; // InputTypes.hpp: Left = 0, Right = 1, Middle = 2, Button4..Button8 = 3..7
+    enum class CursorMode;  // InputTypes.hpp: Normal = 0, Hidden = 1, Locked = 2
 
     class Mouse
     {
@@ -50,6 +52,26 @@ namespace N2Engine::Input
             uint32_t buttons;
         };
         std::optional<InjectedPointer> _injected;
+        // Relative movement handed in by InjectPointerMotion, for the next Update
+        std::optional<InjectedPointer> _injectedMotion;
+
+        // The cursor mode (issue #556; docs/input.html#cursor-modes). The game's request is kept as asked; what the
+        // device has is the request, except that a lock is released while the window is not focused.
+        CursorMode _requestedMode{}; // Normal
+        CursorMode _appliedMode{};   // what the device has now
+        std::optional<CursorMode> _refusedMode; // a mode the device refused: not asked again until the game asks for another
+        bool _rawMotion = true;
+        bool _noDeviceLogged = false;
+        // The next Update's delta is zero (the cursor mode changed, so the position jumped)
+        bool _resync = false;
+        // The last precise device position: while Locked the delta is the difference of these, before float
+        std::optional<double> _lastPreciseX;
+        double _lastPreciseY = 0.0;
+
+        /// Brings the device's cursor in line with the request and the focus
+        void SyncCursorMode();
+        /// Where GetPosition stays while Locked: the window's centre
+        [[nodiscard]] Math::Vector2 LockedPosition() const;
 
     public:
         explicit Mouse(InputDevice *window);
@@ -64,8 +86,11 @@ namespace N2Engine::Input
 
         // Accessors
         [[nodiscard]] Math::Vector2 GetScrollDelta() const { return _scrollDelta; }
+        /// The movement since the last Update. While Locked: the relative movement, with no limit at the window's edge.
+        /// Zero in the Update after a mode change, and while Locked is asked for but released (window not focused).
         [[nodiscard]] Math::Vector2 GetPositionDelta() const { return _positionDelta; }
-        /// Window coordinates: origin at the top-left, y down (the space Camera::ScreenPointToRay takes)
+        /// Window coordinates: origin at the top-left, y down (the space Camera::ScreenPointToRay takes). While Locked
+        /// it stays at the window's centre.
         [[nodiscard]] Math::Vector2 GetPosition() const { return _currentPosition; }
 
         /// Whether the button is held, as of the last Update. False for a button outside 0..7.
@@ -85,5 +110,33 @@ namespace N2Engine::Input
         /// instead of the device, so tests can drive the pointer without a window. One call covers one Update;
         /// later Updates sample the device again, or, without a window, keep the injected state.
         void InjectPointer(const Math::Vector2 &position, uint32_t buttons);
+        /// Test seam: the next Update reports this relative movement as GetPositionDelta (and the button mask), as a
+        /// locked cursor's movement arrives. While the lock is active the position stays at the window's centre;
+        /// otherwise it moves by the delta.
+        void InjectPointerMotion(const Math::Vector2 &delta, uint32_t buttons);
+
+        // ===== Cursor mode (issue #556; docs/input.html#cursor-modes) =====
+
+        /// Asks for a cursor mode. It applies at once and stays across scene changes; the delta of the next Update is
+        /// zero, so changing mode never jumps. Locked is released while the window is not focused and comes back when
+        /// it is focused again. Without a window, or on a device that cannot, nothing changes (one log line).
+        void SetCursorMode(CursorMode mode);
+        /// The mode the game asked for (not changed by focus or by a device that refused it)
+        [[nodiscard]] CursorMode GetCursorMode() const { return _requestedMode; }
+        /// Whether the cursor is locked right now: Locked was asked for, the window is focused and the device applied it
+        [[nodiscard]] bool IsCursorLocked() const;
+        /// Shorthand for the mode: false asks for Hidden (or keeps Locked, which is hidden too), true asks for Normal
+        /// (so it also releases a lock: showing the cursor is for a menu)
+        void SetCursorVisible(bool visible);
+        /// Whether the game asked for a visible cursor (GetCursorMode() is Normal)
+        [[nodiscard]] bool IsCursorVisible() const;
+        /// Raw (unscaled, unaccelerated) motion while Locked, where the system has it. On by default.
+        void SetRawMotion(bool on);
+        [[nodiscard]] bool GetRawMotion() const { return _rawMotion; }
+
+        /// "Normal", "Hidden", "Locked"
+        [[nodiscard]] static const char *CursorModeName(CursorMode mode);
+        /// The mode with that exact name, or nullopt
+        [[nodiscard]] static std::optional<CursorMode> ParseCursorMode(std::string_view name);
     };
 }

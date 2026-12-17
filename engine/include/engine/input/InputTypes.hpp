@@ -301,6 +301,17 @@ namespace N2Engine::Input
         {MouseButton::Button8, "Button8"}
     })
 
+    /// What the mouse cursor does over the game's window (issue #556; docs/input.html#cursor-modes)
+    enum class CursorMode
+    {
+        /// Visible and free, as the system shows it
+        Normal,
+        /// Hidden while over the window, and free
+        Hidden,
+        /// Hidden and held in the window: Mouse reports relative movement with no limit (first-person look)
+        Locked
+    };
+
     enum class BindingType
     {
         KeyboardButton,
