@@ -534,6 +534,7 @@ TEST_F(LuaUITest, ScalesACanvasForTheWindow)
         assert(scaler:GetPhysicalUnit() == "Inches")
         assert(scaler:GetFallbackScreenDpi() == 100)
         assert(UI.GetScreenDpi() == 0)
+        assert(UI.GetPlatformScreenDpi() == 0)
     )");
     EXPECT_EQ(Eval<std::string>("lua_ui_scaled:GetComponent('CanvasScaler'):GetUIScaleMode()"), "ConstantPhysicalSize");
     static_cast<void>(UI::UISystem::CollectGraphics(*scene, Vector2i{800, 900}));
@@ -543,6 +544,11 @@ TEST_F(LuaUITest, ScalesACanvasForTheWindow)
     static_cast<void>(UI::UISystem::CollectGraphics(*scene, Vector2i{800, 900}));
     EXPECT_FLOAT_EQ(Eval<float>("lua_ui_scaled:GetComponent('CanvasScaler'):GetAppliedScale()"), 160.0f);
     Run("UI.SetScreenDpi(0)");
+    // The platform's (issue #478), used once the game's is 0
+    UI::UISystem::SetPlatformScreenDpi(120.0f);
+    EXPECT_FLOAT_EQ(Eval<float>("UI.GetPlatformScreenDpi()"), 120.0f);
+    EXPECT_FLOAT_EQ(Eval<float>("UI.GetScreenDpi()"), 120.0f);
+    UI::UISystem::SetPlatformScreenDpi(0.0f);
 
     Run("lua_ui_scaled = nil; lua_ui_scaled_panel = nil");
 }

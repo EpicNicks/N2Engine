@@ -104,7 +104,7 @@
 <!--/gen:trail-->
 <h1>Logging, health &amp; editor</h1>
 <!--gen:meta-->
-<p class="page-meta">244 min read</p>
+<p class="page-meta">245 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>Logger</code> is the engine's single log channel: messages go to whoever subscribes, optionally queued until someone does. <code>EngineHealth</code> reports which subsystems started. The editor server (<code>N2EditorHost</code>) is a headless engine process that an external editor drives over a small binary TCP protocol. Projects, scene files and the project commands are on <a href="editor.html">Editor projects</a>.</p>
 
@@ -179,7 +179,7 @@ N2Engine::Logger::logEvent -= id;
 </div>
 
 <h2 id="console">Debug console and stream redirection</h2>
-<p><code>Logger::InitializeDebugConsoleHelper()</code> is called by <code>Application::Init</code> only when <code>N2ENGINE_DEBUG</code> is defined. The engine target defines <code>N2ENGINE_DEBUG=1</code> (PUBLIC) for the Debug configuration only, so Release builds have no console output unless the program subscribes itself. <code>N2EditorHost</code> does not use this console: in every build type it installs its own subscriber, a <a href="#host-log">log sink</a> that writes timestamped lines to stderr <span class="badge">PR #134</span>, and its editor server subscribes to keep every line for <a href="#events"><code>PollEvents</code></a> <span class="badge">PR #88</span>. In a Debug build the host therefore prints each line twice, as <code>[INFO] ...</code> on stdout (this console) and as <code>&lt;time&gt; INFO ...</code> on stderr (the sink).</p>
+<p><code>Logger::InitializeDebugConsoleHelper()</code> is called by <code>Application::Init</code> only when <code>N2ENGINE_DEBUG</code> is defined. The engine target defines <code>N2ENGINE_DEBUG=1</code> (PUBLIC) for the Debug configuration only, so Release builds have no console output unless the program subscribes itself. The web player does, in every build type: it writes warnings and errors to the browser&rsquo;s console <span class="badge">issue #478</span> (<a href="web-build.html#log">Web build</a>). <code>N2EditorHost</code> does not use this console: in every build type it installs its own subscriber, a <a href="#host-log">log sink</a> that writes timestamped lines to stderr <span class="badge">PR #134</span>, and its editor server subscribes to keep every line for <a href="#events"><code>PollEvents</code></a> <span class="badge">PR #88</span>. In a Debug build the host therefore prints each line twice, as <code>[INFO] ...</code> on stdout (this console) and as <code>&lt;time&gt; INFO ...</code> on stderr (the sink).</p>
 <p>The helper:</p>
 <ol class="steps">
 <li>Runs <strong>once per process</strong>; later calls return immediately. Before PR #24 a second <code>Application::Init</code> added a second console subscriber and every line was printed twice.</li>
