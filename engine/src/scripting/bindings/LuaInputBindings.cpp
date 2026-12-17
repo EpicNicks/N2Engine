@@ -94,7 +94,27 @@ namespace N2Engine::Scripting::Bindings
             // Buttons 0..7 (0 left, 1 right, 2 middle), as sampled at the start of the frame
             "GetButton", [](const Input::Mouse &mouse, const int button) { return mouse.GetButton(button); },
             "GetButtonDown", [](const Input::Mouse &mouse, const int button) { return mouse.GetButtonDown(button); },
-            "GetButtonUp", [](const Input::Mouse &mouse, const int button) { return mouse.GetButtonUp(button); }
+            "GetButtonUp", [](const Input::Mouse &mouse, const int button) { return mouse.GetButtonUp(button); },
+            // Cursor modes (issue #556; docs/input.html#cursor-modes): "Normal", "Hidden" or "Locked"
+            "SetCursorMode", [](Input::Mouse &mouse, const std::string &name)
+            {
+                const auto mode = Input::Mouse::ParseCursorMode(name);
+                if (!mode)
+                {
+                    throw std::runtime_error(std::format(
+                        "Mouse:SetCursorMode: '{}' is not a cursor mode (Normal, Hidden or Locked)", name));
+                }
+                mouse.SetCursorMode(*mode);
+            },
+            "GetCursorMode", [](const Input::Mouse &mouse)
+            {
+                return std::string(Input::Mouse::CursorModeName(mouse.GetCursorMode()));
+            },
+            "IsCursorLocked", &Input::Mouse::IsCursorLocked,
+            "SetCursorVisible", &Input::Mouse::SetCursorVisible,
+            "IsCursorVisible", &Input::Mouse::IsCursorVisible,
+            "SetRawMotion", &Input::Mouse::SetRawMotion,
+            "GetRawMotion", &Input::Mouse::GetRawMotion
         );
 
         lua["Mouse"] = lua.create_table_with(

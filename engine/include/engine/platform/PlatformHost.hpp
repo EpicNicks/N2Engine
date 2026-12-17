@@ -181,7 +181,7 @@ namespace N2Engine::Platform
         virtual void SetIcon(std::span<const IconImage> images) { (void)images; }
         virtual void SetWindowMode(WindowMode mode) = 0;
         [[nodiscard]] virtual WindowMode GetWindowMode() const = 0;
-        virtual void SetCursorVisible(bool visible) { (void)visible; }
+        // The cursor's visibility and lock are the input device's (InputDevice::ApplyCursorMode, Mouse::SetCursorMode)
         [[nodiscard]] virtual std::optional<std::string> ClipboardText() const { return std::nullopt; }
         virtual void SetClipboardText(const std::string &text) { (void)text; }
         /// The soft keyboard on mobile (text fields); nothing on desktop

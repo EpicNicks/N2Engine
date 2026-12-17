@@ -33,6 +33,8 @@ namespace N2Engine::Input
                 glfwSetScrollCallback(_window, nullptr);
                 glfwSetCharCallback(_window, nullptr);
                 SetStickyInput(false);
+                // The system's cursor comes back whatever the game left it as
+                glfwSetInputMode(_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                 Devices().erase(_window);
             }
 
@@ -104,6 +106,50 @@ namespace N2Engine::Input
             {
                 glfwSetInputMode(_window, GLFW_STICKY_KEYS, sticky ? GLFW_TRUE : GLFW_FALSE);
                 glfwSetInputMode(_window, GLFW_STICKY_MOUSE_BUTTONS, sticky ? GLFW_TRUE : GLFW_FALSE);
+            }
+
+            bool ApplyCursorMode(const CursorMode mode) override
+            {
+                int value = GLFW_CURSOR_NORMAL;
+                switch (mode)
+                {
+                case CursorMode::Normal: value = GLFW_CURSOR_NORMAL; break;
+                case CursorMode::Hidden: value = GLFW_CURSOR_HIDDEN; break;
+                case CursorMode::Locked: value = GLFW_CURSOR_DISABLED; break;
+                }
+                glfwSetInputMode(_window, GLFW_CURSOR, value);
+                return glfwGetInputMode(_window, GLFW_CURSOR) == value;
+            }
+
+            std::optional<CursorPoint> PreciseCursorPosition() const override
+            {
+                CursorPoint point;
+                glfwGetCursorPos(_window, &point.x, &point.y);
+                return point;
+            }
+
+            std::optional<Math::Vector2> CursorAreaSize() const override
+            {
+                int width = 0, height = 0;
+                glfwGetWindowSize(_window, &width, &height);
+                if (width <= 0 || height <= 0)
+                {
+                    return std::nullopt; // minimised
+                }
+                return Math::Vector2(static_cast<float>(width), static_cast<float>(height));
+            }
+
+            bool IsFocused() const override { return glfwGetWindowAttrib(_window, GLFW_FOCUSED) == GLFW_TRUE; }
+
+            bool SetRawMotion(const bool on) override
+            {
+                const bool supported = glfwRawMouseMotionSupported() == GLFW_TRUE;
+                if (supported)
+                {
+                    // GLFW uses it only while the cursor is disabled (Locked)
+                    glfwSetInputMode(_window, GLFW_RAW_MOUSE_MOTION, on ? GLFW_TRUE : GLFW_FALSE);
+                }
+                return supported && on;
             }
 
             void SetScrollHandler(std::function<void(Math::Vector2)> handler) override { _scroll = std::move(handler); }
