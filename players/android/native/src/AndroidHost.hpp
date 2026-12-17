@@ -74,6 +74,7 @@ namespace N2Engine::Android
         int SurfaceWidth() const override;
         int SurfaceHeight() const override;
         float ContentScale() const override;
+        float ScreenDpi() const override;
         Platform::SafeAreaInsets Insets() const override;
         void SetResizeHandler(std::function<void(int, int)> handler) override { _resize = std::move(handler); }
         void SetTitle(const std::string &) override {}

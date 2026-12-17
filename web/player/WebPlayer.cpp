@@ -58,6 +58,7 @@
 #include "engine/io/ResourcePath.hpp"
 #include "engine/io/ResourceUUID.hpp"
 #include "engine/io/Vfs.hpp"
+#include "engine/platform/PlatformHost.hpp"
 #include "engine/plugins/LinkedPlugins.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
@@ -412,14 +413,21 @@ namespace
         }
         const Web::RenderSize wanted = Web::FitRenderSize(rect[2], rect[3], emscripten_get_device_pixel_ratio(),
                                                         g_player.webgpu ? 2560 : MaxRenderWidth);
-        if (wanted.width == 0 || wanted == g_player.size)
+        if (wanted.width == 0)
         {
             return true;
         }
-        if (Application::GetInstance().GetWindow().SetRenderSize(wanted.width, wanted.height))
+        Window &window = Application::GetInstance().GetWindow();
+        if (wanted != g_player.size && window.SetRenderSize(wanted.width, wanted.height))
         {
             g_player.size = wanted;
             emscripten_set_canvas_element_size("#canvas", wanted.width, wanted.height);
+        }
+        // The DPI a ConstantPhysicalSize canvas uses (issue #478), in CSS inches: every frame, as the CSS size can change
+        // without the render size (past the cap)
+        if (Platform::IPlatformHost *host = window.GetPlatformHost())
+        {
+            Platform::SetReportedScreenDpi(*host, Web::RenderDpi(g_player.size.width, rect[2]));
         }
         return true;
     }

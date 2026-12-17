@@ -275,8 +275,15 @@ namespace N2Engine::UI
         bool g_leftOutWarned = false;
 #endif
 
-        /// UISystem::SetScreenDpi's value (0: unknown)
+        /// UISystem::SetScreenDpi's value, the game's (0: none)
         float g_screenDpi = 0.0f;
+        /// UISystem::SetPlatformScreenDpi's value, the platform host's (0: none)
+        float g_platformScreenDpi = 0.0f;
+
+        float UsableDpi(const float dpi)
+        {
+            return std::isfinite(dpi) && dpi > 0.0f ? dpi : 0.0f;
+        }
     }
 
     // The UI module (N2ENGINE_USE_UI, defined on this file, Image.cpp and UIText.cpp only by engine/CMakeLists.txt). Without
@@ -352,12 +359,22 @@ namespace N2Engine::UI
 
     void UISystem::SetScreenDpi(const float dpi)
     {
-        g_screenDpi = std::isfinite(dpi) && dpi > 0.0f ? dpi : 0.0f;
+        g_screenDpi = UsableDpi(dpi);
     }
 
     float UISystem::GetScreenDpi()
     {
-        return g_screenDpi;
+        return g_screenDpi > 0.0f ? g_screenDpi : g_platformScreenDpi;
+    }
+
+    void UISystem::SetPlatformScreenDpi(const float dpi)
+    {
+        g_platformScreenDpi = UsableDpi(dpi);
+    }
+
+    float UISystem::GetPlatformScreenDpi()
+    {
+        return g_platformScreenDpi;
     }
 
     std::vector<UIDrawItem> UISystem::CollectGraphics(const Scene &scene, const Vector2i &viewport)
@@ -392,7 +409,7 @@ namespace N2Engine::UI
             float scale = 1.0f;
             if (CanvasScaler *scaler = canvas.gameObject->GetComponent<CanvasScaler>(); scaler && scaler->IsActive())
             {
-                scale = scaler->ComputeScale(viewport, g_screenDpi);
+                scale = scaler->ComputeScale(viewport, GetScreenDpi());
                 scaler->SetAppliedScale(scale);
             }
             const Rect canvasRect{0.0f, 0.0f, static_cast<float>(viewport[0]) / scale,
