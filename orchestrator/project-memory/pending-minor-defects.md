@@ -482,3 +482,15 @@ All defect work is merged (#39). Final decisions are posted as comments on #1 an
 2026-12-14 (Remote Play on Windows, #105 item 6): the owner's local branch `local-play-stream` (four commits of 2026-12-13, written on the owner's machine) put in a PR at the owner's go ("get them in"), rebased onto master bb915272 with no conflicts. `N2ENGINE_REMOTE_PLAY` configures on Windows: H.264 through Media Foundation (hardware encoder first, then Microsoft's software one; `N2_PLAY_STREAM_ENCODER=software` skips the hardware), Opus built in-tree with the engine's static runtime, VP9 and AV1 refused on Windows; the editor's local Play uses the stream; a play host on Windows asks for a 1 ms timer tick (frames were rounded to two 15.6 ms ticks, 30 fps). NOT VERIFIED BY CI: the `remote-play` job builds only on Linux, so `RemotePlayMediaFoundation.cpp` and its tests compile and run only where the owner built them.
 
 2026-12-14 (issue #552, the rest): engine #554 merged (6d76e48e; picking the game's UI where the editor view draws it, `PickEntities`, protocol 1.47.0), CI green. Remaining parts at the owner's go: engine branch `docs-552-pick-notes` qualifies the PR #100 design notes in `docs/editor.html` that still said an overlay canvas is never picked or measured; frontend branch `editor-view-pick-cycle` pins 6d76e48e and builds part 2: a plain click on the spot of the last one (click slop), with no camera move, scene change, resize or game-UI change between, selects the next object of `PickEntities`' list and wraps; Ctrl/Shift clicks and gizmo presses don't cycle; a host before 1.47 keeps `PickEntity`; a "2 of 4 under the pointer" hint. Found on the way: toggling or resizing the game UI left the marquee's cached boxes and the selection boxes from before (the host measures overlay elements only while it draws them): now re-read. Frontend tests pass locally except the known Node 26 `engine-ipc.test.ts` "posted without a copy" failure (fails on master too). NOT VERIFIED: in a running Electron window against a real host.
+
+2026-12-17 (issue #478, the last items): three PRs opened, none merged (the owner's rule: do not merge).
+- #557: the web player's Release log goes to the browser Console.
+- #558: platform hosts report the screen DPI.
+- #559: the features-445 HUD uses Expand; docs record the verification.
+
+Item 1 (white specks) is not an engine bug: GDI+ capture turns RGB(13,11,12) transparent. Items 2 and 6 were verified as listed in CONTINUE.md and web-checklist.html section 10.
+
+Lessons:
+- A docs edit that changes a page's length changes its generated reading time. Run `node docs/tools/build-docs.mjs`, not only the search index, or the Vercel docs check fails (it did on #557 and on #558's first push).
+- Close the native player windows a capture script starts. Six were left open after scripts were interrupted.
+
