@@ -104,7 +104,7 @@
 <!--/gen:trail-->
 <h1>Web player checklist <span class="badge">PR #170</span> <span class="badge">PR #181</span></h1>
 <!--gen:meta-->
-<p class="page-meta">21 min read</p>
+<p class="page-meta">23 min read</p>
 <!--/gen:meta-->
 <p class="lead">What to check by hand in a real browser for the web player, which CI cannot do: the CI job builds the package and runs it headless under node with a mocked canvas, so nothing about a browser (the canvas, the events, the page, hosting, speed) has been seen. Report which steps pass, the browser and its version, and the text of anything in the page's error box or the DevTools console.</p>
 
@@ -232,9 +232,23 @@ Build the package with <code>-DN2_WEB_PROJECT_DIR=/path/to/the/copy</code> (the 
 <p>Report: browser and version, the results above, the frame rates per N, and any <code>PhysX</code> lines from the Console.</p>
 
 <h2 id="issue-445">10. Drawing and input since issue #445 <span class="badge">issue #478</span></h2>
-<p><strong>Everything in this section is unverified</strong> on a GPU and in a real browser. The test project is <code>samples/features-445</code>. The web player runs <code>assets/scene.lua</code>, so copy the folder, rename the copy&rsquo;s <code>assets/main.lua</code> to <code>assets/scene.lua</code> and build the package with <code>-DN2_WEB_PROJECT_DIR=/path/to/the/copy</code> (this route has not been tried). Run it once with the WebGPU renderer and once with <code>?renderer=software</code>.</p>
+<p>The test project is <code>samples/features-445</code>. The web player runs <code>assets/scene.lua</code>, so copy the folder, rename the copy&rsquo;s <code>assets/main.lua</code> to <code>assets/scene.lua</code> and build the package with <code>-DN2_WEB_PROJECT_DIR=/path/to/the/copy</code> (this route has not been tried; the results below repacked CI&rsquo;s package with the copy instead). Run it once with the WebGPU renderer and once with <code>?renderer=software</code>. The desktop player runs the same copy: <code>n2player &lt;copy&gt; --renderer opengl</code> (or <code>vulkan</code>) <code>--console-log</code>.</p>
+<h3 id="issue-445-results">What was verified, December 2026</h3>
+<p>Master 1c54cc98 (2026-12-14), checked again 2026-12-17. Each run reported <code>14 checks passed, 0 failed</code> and logged no error.</p>
+<table>
+<tr><th>Renderer</th><th>How</th><th>Result</th></tr>
+<tr><td>WebGPU</td><td>Headless Chromium 153 (Playwright) on an NVIDIA Ampere adapter, not the fallback adapter; CI&rsquo;s <code>webgpu-browser-inputs-package</code> of workflow run 49432228692, repacked with the copy</td><td>Everything in the list below that a screenshot shows. With the shader cooked for WebGPU the lamp pulses (green 224, 157, 229, 153, 231, 150 over six shots).</td></tr>
+<tr><td>Software (web)</td><td>The same, with <code>?renderer=software</code></td><td>The same, with the steady green stand-in. Its warning did not reach the Console: every web package is a Release build, which had no log sink. Fixed in PR #557 (warnings and errors go to the Console); the node smoke checks it, a browser has not.</td></tr>
+<tr><td>OpenGL, Vulkan</td><td><code>n2player.exe</code>, a Release build of 2026-12-11, older than master 1c54cc98, on Windows 10 with an NVIDIA GPU</td><td>The same. The cooked shader pulses on both; uncooked, Vulkan draws the steady stand-in and logs that the build has no runtime shader compiler.</td></tr>
+</table>
 <ul>
-<li>After about two seconds the status line reads <code>14 checks passed, 0 failed</code> and the Console shows no error. The software renderer logs one warning that it draws the lamp&rsquo;s shader with its stand-in.</li>
+<li><strong>HUD at 16:9 and 4:3.</strong> The sample&rsquo;s scaler uses <code>Expand</code> since issue #478, so the whole 400 &times; 300 HUD fits in a 1280 &times; 720 window as well as 800 &times; 600 (OpenGL, the desktop build). Before, at 16:9 its top and bottom were cut off.</li>
+<li><strong>White specks in screenshots are not in the frame.</strong> A few pixels on the blurred edge of the pink ball against the white floor came out white in screenshots of the desktop player. They are pixels of exactly RGB(13,&nbsp;11,&nbsp;12), which the blur&rsquo;s gradient passes through: Windows&rsquo; GDI+ turns that colour transparent when it copies a 32-bit bitmap through a device context (<code>Graphics.GetHdc</code>), and a viewer shows transparency as white. On screen they are ordinary dark pixels; a plain window painted that colour captures the same way. Take screenshots another way (the engine&rsquo;s own capture, or a tool that does not go through GDI+) when judging the blur.</li>
+<li><strong>Not verified:</strong> anything a human must do. Navigation was the sample&rsquo;s own script calling <code>UI.MoveSelection</code> and <code>UI.Submit</code>, not a keyboard, gamepad or touch screen; no real gamepad, touch device, Safari, Firefox or macOS (Metal) was tried; the &ldquo;wave moves smoothly&rdquo; check was judged from still frames only. Those steps below are still open (tracked in issue #422 for browsers and devices, #149 for Apple and Android hardware).</li>
+</ul>
+<h3 id="issue-445-steps">Steps</h3>
+<ul>
+<li>After about two seconds the status line reads <code>14 checks passed, 0 failed</code> and the Console shows no error. The software renderer logs one warning that it draws the lamp&rsquo;s shader with its stand-in (in the Console since PR #557).</li>
 <li><strong>Turned and masked UI:</strong> the panel is turned and its stripe is cut along the turned outline, not along an upright rectangle.</li>
 <li><strong>Text:</strong> the long title ends in an ellipsis; the synthetic bold and italic, the orange and the large run are readable.</li>
 <li><strong>Blur and warp:</strong> the scene is blurred, distorted and waving; the HUD is sharp and still. The wave moves smoothly.</li>
@@ -278,7 +292,12 @@ Build the package with <code>-DN2_WEB_PROJECT_DIR=/path/to/the/copy</code> (the 
 <li><a href="#performance">7. Performance (a note, not a pass or fail)</a></li>
 <li><a href="#audio">8. Audio (stage 4)</a></li>
 <li><a href="#physics">9. Physics (stage 5)</a></li>
-<li><a href="#issue-445">10. Drawing and input since issue #445</a></li>
+<li><a href="#issue-445">10. Drawing and input since issue #445</a>
+<ol>
+<li class="outline-sub"><a href="#issue-445-results">What was verified, December 2026</a></li>
+<li class="outline-sub"><a href="#issue-445-steps">Steps</a></li>
+</ol>
+</li>
 <li><a href="#report">What to report</a></li>
 </ol>
 </details>
