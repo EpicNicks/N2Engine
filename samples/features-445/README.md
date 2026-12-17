@@ -5,7 +5,7 @@ A small Lua project that uses the features of issue #445 together in one scene:
 | Feature | Where in `assets/scripts/Director.lua` |
 |---|---|
 | RectTransform rotation and scale, a turned mask | the turned panel |
-| Canvas scaler (laid out for 400 x 300) | the HUD canvas |
+| Canvas scaler (laid out for 400 x 300, match mode Expand so it fits 4:3 and 16:9) | the HUD canvas |
 | Text overflow (ellipsis) and rich text | the title and the line under the menu |
 | Keyboard and gamepad UI navigation | the three buttons |
 | Post-processing: blur, lens distortion, wave | the `Effects` object |
