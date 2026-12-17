@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -28,6 +29,14 @@ namespace N2Engine::Platform
     {
         // Process-wide, as GLFW's own state is: set by a successful glfwInit, cleared by glfwTerminate
         std::atomic<bool> g_glfwInitialized{false};
+        // Counts monitor connections and disconnections (glfwSetMonitorCallback is process-wide): a host whose cached DPI
+        // was measured at another count measures again
+        std::atomic<unsigned> g_monitorChanges{0};
+
+        /// A display whose reported size gives fewer or more pixels per inch than this is taken to report no size (a
+        /// projector, a TV or a virtual display reporting 0 or a nonsense size): the DPI is unknown there
+        constexpr float MinPlausibleDpi = 40.0f;
+        constexpr float MaxPlausibleDpi = 1200.0f;
 
         class DesktopGlfwHost final : public IPlatformHost
         {
@@ -101,6 +110,11 @@ namespace N2Engine::Platform
                 // coordinates, which differ on HiDPI displays)
                 glfwSetWindowUserPointer(_window, this);
                 glfwSetFramebufferSizeCallback(_window, FramebufferSizeCallback);
+                // The DPI is measured again after a move, a change of the monitor's scale or of the monitors (ScreenDpi)
+                glfwSetWindowPosCallback(_window, WindowPosCallback);
+                glfwSetWindowContentScaleCallback(_window, ContentScaleCallback);
+                glfwSetMonitorCallback(MonitorCallback);
+                _dpiStale = true;
                 _input = Input::MakeGlfwInputDevice(_window);
                 return true;
             }
@@ -191,6 +205,30 @@ namespace N2Engine::Platform
                 int width = 0, height = 0;
                 glfwGetWindowSize(_window, &width, &height);
                 return {width, height};
+            }
+
+            /**
+             * The pixels per inch of the framebuffer on the monitor the window overlaps most (issue #478): the monitor's
+             * video mode width over its physical width (glfwGetMonitorPhysicalSize, the display's EDID on Windows 8.1 and
+             * later, X11 and macOS), times the framebuffer's pixels per window unit (2 on a Retina Mac, whose modes and
+             * window sizes are in points; 1 on Windows and X11). Wayland's modes are in pixels already. 0 when there is no
+             * window, the monitor reports no size or a size giving an implausible DPI. Measured again only after the window
+             * moved, was resized or changed scale, or a monitor was connected or disconnected.
+             */
+            float ScreenDpi() const override
+            {
+                if (!_window)
+                {
+                    return 0.0f;
+                }
+                const unsigned monitorChanges = g_monitorChanges.load();
+                if (_dpiStale || monitorChanges != _dpiMonitorChanges)
+                {
+                    _dpi = MeasureScreenDpi();
+                    _dpiStale = false;
+                    _dpiMonitorChanges = monitorChanges;
+                }
+                return _dpi;
             }
 
             void SetResizeHandler(std::function<void(int, int)> handler) override { _resize = std::move(handler); }
@@ -303,10 +341,64 @@ namespace N2Engine::Platform
             static void FramebufferSizeCallback(GLFWwindow *window, const int width, const int height)
             {
                 auto *host = static_cast<DesktopGlfwHost *>(glfwGetWindowUserPointer(window));
+                if (host)
+                {
+                    host->_dpiStale = true;
+                }
                 if (host && host->_resize)
                 {
                     host->_resize(width, height);
                 }
+            }
+
+            static void WindowPosCallback(GLFWwindow *window, int, int)
+            {
+                if (auto *host = static_cast<DesktopGlfwHost *>(glfwGetWindowUserPointer(window)))
+                {
+                    host->_dpiStale = true;
+                }
+            }
+
+            static void ContentScaleCallback(GLFWwindow *window, float, float)
+            {
+                if (auto *host = static_cast<DesktopGlfwHost *>(glfwGetWindowUserPointer(window)))
+                {
+                    host->_dpiStale = true;
+                }
+            }
+
+            static void MonitorCallback(GLFWmonitor *, int)
+            {
+                ++g_monitorChanges;
+            }
+
+            float MeasureScreenDpi() const
+            {
+                GLFWmonitor *monitor = CurrentMonitor();
+                const GLFWvidmode *mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+                int widthMm = 0;
+                int heightMm = 0;
+                if (monitor)
+                {
+                    glfwGetMonitorPhysicalSize(monitor, &widthMm, &heightMm);
+                }
+                if (!mode || mode->width <= 0 || widthMm <= 0)
+                {
+                    return 0.0f;
+                }
+                float dpi = static_cast<float>(mode->width) * 25.4f / static_cast<float>(widthMm);
+                if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)
+                {
+                    // The mode is in window units (points on macOS): the framebuffer's pixels per window unit
+                    int windowWidth = 0, windowHeight = 0, framebufferWidth = 0, framebufferHeight = 0;
+                    glfwGetWindowSize(_window, &windowWidth, &windowHeight);
+                    glfwGetFramebufferSize(_window, &framebufferWidth, &framebufferHeight);
+                    if (windowWidth > 0 && framebufferWidth > 0)
+                    {
+                        dpi *= static_cast<float>(framebufferWidth) / static_cast<float>(windowWidth);
+                    }
+                }
+                return std::isfinite(dpi) && dpi >= MinPlausibleDpi && dpi <= MaxPlausibleDpi ? dpi : 0.0f;
             }
 
             /// The monitor the window overlaps most, else the primary one
@@ -351,6 +443,10 @@ namespace N2Engine::Platform
             WindowMode _mode = WindowMode::Windowed;
             Windowed _windowed;
             std::string _error;
+            // ScreenDpi's cache: measured on the main thread when asked, after a callback marked it stale
+            mutable float _dpi = 0.0f;
+            mutable bool _dpiStale = true;
+            mutable unsigned _dpiMonitorChanges = 0;
         };
     }
 

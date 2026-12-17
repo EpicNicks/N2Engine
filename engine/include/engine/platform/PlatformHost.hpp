@@ -166,6 +166,10 @@ namespace N2Engine::Platform
         /// of its own (Android, iOS, a private target's): the surface in pixels, as touches there are reported
         [[nodiscard]] virtual std::pair<int, int> WindowSize() const { return {SurfaceWidth(), SurfaceHeight()}; }
         [[nodiscard]] virtual float ContentScale() const { return 1.0f; }
+        /// The surface's pixels per inch, as the platform reports it (issue #478; docs/ui.html#scaler-physical), or 0 when
+        /// it reports none. Asked once a frame (Application::Tick hands it to UI::UISystem), so a window moved to another
+        /// monitor reports that monitor's. The default: none.
+        [[nodiscard]] virtual float ScreenDpi() const { return 0.0f; }
         [[nodiscard]] virtual SafeAreaInsets Insets() const { return {}; }
         /// Called with the new size in pixels whenever the surface's size changes
         virtual void SetResizeHandler(std::function<void(int, int)> handler) = 0;
@@ -217,4 +221,11 @@ namespace N2Engine::Platform
      * other backend, whose events come from its platform.
      */
     bool PostLifecycleEvent(IPlatformHost &host, LifecycleEvent event);
+
+    /**
+     * Sets what a headless host's ScreenDpi reports (0, or anything that is not a positive finite number: none), for a
+     * program that knows the DPI from elsewhere: the web player, from the page's devicePixelRatio. False for any other
+     * backend, which asks its platform.
+     */
+    bool SetReportedScreenDpi(IPlatformHost &host, float dpi);
 }

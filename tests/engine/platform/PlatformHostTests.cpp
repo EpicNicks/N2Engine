@@ -87,6 +87,23 @@ TEST(PlatformHostTest, TheHeadlessBackendHasNoWindowNoInputAndNeverCloses)
     EXPECT_EQ(host->SurfaceWidth(), 0);
 }
 
+TEST(PlatformHostTest, AHeadlessHostReportsTheDpiItIsGiven)
+{
+    // Issue #478: a headless host reports no DPI until a program that knows one (the web player) hands it in; any other
+    // backend asks its platform and refuses it
+    auto host = MakeHeadlessHost();
+    ASSERT_NE(host, nullptr);
+    EXPECT_FLOAT_EQ(host->ScreenDpi(), 0.0f);
+    EXPECT_TRUE(SetReportedScreenDpi(*host, 192.0f));
+    EXPECT_FLOAT_EQ(host->ScreenDpi(), 192.0f);
+    EXPECT_TRUE(SetReportedScreenDpi(*host, -1.0f));
+    EXPECT_FLOAT_EQ(host->ScreenDpi(), 0.0f) << "not a positive number: none";
+
+    FakeMobileHost mobile;
+    EXPECT_FALSE(SetReportedScreenDpi(mobile, 192.0f));
+    EXPECT_FLOAT_EQ(mobile.ScreenDpi(), 0.0f) << "the default: none";
+}
+
 TEST(PlatformHostTest, EveryLifecycleEventHasAName)
 {
     for (const auto event : {LifecycleEvent::Paused, LifecycleEvent::Resumed, LifecycleEvent::SurfaceLost,
