@@ -179,6 +179,26 @@ TEST_F(LuaPickingTest, MouseUsertypeReadsButtons)
     Lua()["picking_mouse"] = sol::lua_nil;
 }
 
+TEST_F(LuaPickingTest, MouseCursorModeByName)
+{
+    // Issue #556: no window here, so the mode is kept as asked and the lock stays inactive
+    Lua()["picking_mouse"] = &_mouse;
+    EXPECT_EQ(Eval<std::string>("picking_mouse:GetCursorMode()"), "Normal");
+    Run("picking_mouse:SetCursorMode('Locked')");
+    EXPECT_EQ(Eval<std::string>("picking_mouse:GetCursorMode()"), "Locked");
+    EXPECT_FALSE(Eval<bool>("picking_mouse:IsCursorLocked()"));
+    Run("picking_mouse:SetRawMotion(false)");
+    EXPECT_FALSE(Eval<bool>("picking_mouse:GetRawMotion()"));
+
+    const sol::protected_function_result bad =
+        Lua().safe_script("picking_mouse:SetCursorMode('Confined')", sol::script_pass_on_error);
+    ASSERT_FALSE(bad.valid()) << "an unknown mode name is an error";
+    const sol::error err = bad;
+    EXPECT_NE(std::string(err.what()).find("'Confined' is not a cursor mode"), std::string::npos) << err.what();
+    EXPECT_EQ(Eval<std::string>("picking_mouse:GetCursorMode()"), "Locked") << "unchanged by the refused call";
+    Lua()["picking_mouse"] = sol::lua_nil;
+}
+
 TEST_F(LuaPickingTest, RayAndScreenPointToRay)
 {
     EXPECT_FLOAT_EQ(Eval<float>("Ray(Vector3(1, 2, 3), Vector3(0, 0, -1)):GetPoint(2).z"), 1.0f);

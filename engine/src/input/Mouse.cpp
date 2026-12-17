@@ -1,6 +1,10 @@
 #include "engine/input/Mouse.hpp"
 
+#include <format>
+#include <utility>
+
 #include "engine/Application.hpp"
+#include "engine/Logger.hpp"
 #include "engine/Window.hpp"
 #include "engine/input/InputDevice.hpp"
 #include "engine/input/InputSystem.hpp"
@@ -37,7 +41,102 @@ namespace N2Engine::Input
         if (_window)
         {
             _window->SetScrollHandler({});
+            if (_appliedMode != CursorMode::Normal)
+            {
+                // Shutdown gives the system's cursor back
+                (void)_window->ApplyCursorMode(CursorMode::Normal);
+            }
         }
+    }
+
+    const char *Mouse::CursorModeName(const CursorMode mode)
+    {
+        switch (mode)
+        {
+        case CursorMode::Normal: return "Normal";
+        case CursorMode::Hidden: return "Hidden";
+        case CursorMode::Locked: return "Locked";
+        }
+        return "Normal";
+    }
+
+    std::optional<CursorMode> Mouse::ParseCursorMode(const std::string_view name)
+    {
+        for (const CursorMode mode : {CursorMode::Normal, CursorMode::Hidden, CursorMode::Locked})
+        {
+            if (name == CursorModeName(mode))
+            {
+                return mode;
+            }
+        }
+        return std::nullopt;
+    }
+
+    void Mouse::SetCursorMode(const CursorMode mode)
+    {
+        _requestedMode = mode;
+        _refusedMode.reset(); // asked again: the device gets another try
+        if (!_window)
+        {
+            if (mode != CursorMode::Normal && !_noDeviceLogged)
+            {
+                _noDeviceLogged = true;
+                Logger::Info(std::format("Mouse: no window, so cursor mode {} changes nothing (the lock stays inactive)",
+                                         CursorModeName(mode)));
+            }
+            return;
+        }
+        SyncCursorMode();
+    }
+
+    bool Mouse::IsCursorLocked() const
+    {
+        return _window != nullptr && _appliedMode == CursorMode::Locked;
+    }
+
+    void Mouse::SetRawMotion(const bool on)
+    {
+        _rawMotion = on;
+        if (_window && _appliedMode == CursorMode::Locked)
+        {
+            (void)_window->SetRawMotion(on);
+        }
+    }
+
+    void Mouse::SyncCursorMode()
+    {
+        // A lock is released while another window has the focus, so the person can use it; it comes back on refocus
+        CursorMode wanted = _requestedMode;
+        if (wanted == CursorMode::Locked && !_window->IsFocused())
+        {
+            wanted = CursorMode::Normal;
+        }
+        if (wanted == _appliedMode || wanted == _refusedMode)
+        {
+            return;
+        }
+        if (wanted == CursorMode::Locked)
+        {
+            (void)_window->SetRawMotion(_rawMotion);
+        }
+        if (_window->ApplyCursorMode(wanted))
+        {
+            _appliedMode = wanted;
+            _resync = true; // the position jumps (to the virtual position, or back to the real one): no delta for it
+            return;
+        }
+        _refusedMode = wanted;
+        Logger::Warn(std::format("Mouse: this window cannot set cursor mode {}; it stays {}", CursorModeName(wanted),
+                                 CursorModeName(_appliedMode)));
+    }
+
+    Math::Vector2 Mouse::LockedPosition() const
+    {
+        if (const auto size = _window->CursorAreaSize())
+        {
+            return Math::Vector2(size->x * 0.5f, size->y * 0.5f);
+        }
+        return _currentPosition; // minimised: stays where it was
     }
 
     Mouse* Mouse::Get()
@@ -59,6 +158,11 @@ namespace N2Engine::Input
         _injected = InjectedPointer{position, buttons};
     }
 
+    void Mouse::InjectPointerMotion(const Math::Vector2 &delta, const uint32_t buttons)
+    {
+        _injectedMotion = InjectedPointer{delta, buttons};
+    }
+
     void Mouse::Update()
     {
         // This frame's scroll is what arrived since the last Update
@@ -67,8 +171,25 @@ namespace N2Engine::Input
 
         // Buttons are sampled here, once per frame, so every reader in the frame sees the same edges
         _previousButtons = _buttons;
+
+        // The focus may have changed since the last frame: release or restore a lock first
+        if (_window)
+        {
+            SyncCursorMode();
+        }
+        const bool resync = std::exchange(_resync, false);
+        const bool locked = IsCursorLocked();
+
         Math::Vector2 position = _currentPosition;
-        if (_injected)
+        std::optional<Math::Vector2> delta; // set when the delta is not the difference of positions
+        if (_injectedMotion)
+        {
+            delta = _injectedMotion->position;
+            _buttons = _injectedMotion->buttons;
+            position = locked ? LockedPosition() : _currentPosition + *delta;
+            _injectedMotion.reset();
+        }
+        else if (_injected)
         {
             position = _injected->position;
             _buttons = _injected->buttons;
@@ -76,9 +197,33 @@ namespace N2Engine::Input
         }
         else if (_window)
         {
-            if (const auto cursor = _window->CursorPosition())
+            if (const auto cursor = _window->PreciseCursorPosition())
             {
-                position = *cursor;
+                if (locked)
+                {
+                    // The virtual position keeps growing: its difference is taken in double, then converted. The
+                    // position the game sees stays at the centre, inside the window, so picking and UI act as a
+                    // crosshair instead of treating the far-off virtual position as outside the window.
+                    delta = Math::Vector2(0.0f, 0.0f);
+                    if (_lastPreciseX && !resync)
+                    {
+                        delta = Math::Vector2(static_cast<float>(cursor->x - *_lastPreciseX),
+                                              static_cast<float>(cursor->y - _lastPreciseY));
+                    }
+                    position = LockedPosition();
+                }
+                else
+                {
+                    position = Math::Vector2(static_cast<float>(cursor->x), static_cast<float>(cursor->y));
+                    if (_requestedMode == CursorMode::Locked)
+                    {
+                        // The lock is released (another window has the focus, or the device refused it): the free
+                        // cursor's movement over other windows must not turn a first-person camera
+                        delta = Math::Vector2(0.0f, 0.0f);
+                    }
+                }
+                _lastPreciseX = cursor->x;
+                _lastPreciseY = cursor->y;
             }
 
             uint32_t buttons = 0;
@@ -94,7 +239,15 @@ namespace N2Engine::Input
         // else: no window and nothing injected; position and buttons are held
 
         _currentPosition = position;
-        _positionDelta = _currentPosition - _lastPosition;
+        if (delta)
+        {
+            _positionDelta = *delta;
+        }
+        else
+        {
+            // After a mode change the position jumped: that is not movement
+            _positionDelta = resync ? Math::Vector2(0.0f, 0.0f) : _currentPosition - _lastPosition;
+        }
         _lastPosition = _currentPosition;
     }
 

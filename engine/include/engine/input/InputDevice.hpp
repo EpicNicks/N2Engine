@@ -29,6 +29,13 @@ namespace N2Engine::Input
         [[nodiscard]] float Axis(GamepadAxis axis) const { return axes[static_cast<std::size_t>(axis)]; }
     };
 
+    /// A cursor position in double precision (InputDevice::PreciseCursorPosition)
+    struct CursorPoint
+    {
+        double x = 0.0;
+        double y = 0.0;
+    };
+
     /**
      * Where the input system reads the devices from (build targets stage 5; docs/input.html#devices): keys, mouse buttons,
      * the cursor, scroll, typed text and gamepads, all in engine codes. The desktop's is GLFW's (GlfwInputDevice, the only
@@ -61,5 +68,30 @@ namespace N2Engine::Input
         virtual void SetScrollHandler(std::function<void(Math::Vector2)> handler) = 0;
         /// Called with each typed Unicode code point, as it arrives; an empty function stops it
         virtual void SetTextHandler(std::function<void(unsigned int)> handler) = 0;
+
+        // The cursor's mode (issue #556; docs/input.html#cursor-modes). Mouse decides what is asked for (the game's mode,
+        // released while the window is not focused); a device only applies it. The defaults are a device without a
+        // cursor to change: only Normal applies.
+
+        /// Applies the mode to the system cursor; false when the device cannot (nothing changed then)
+        virtual bool ApplyCursorMode(const CursorMode mode) { return mode == CursorMode::Normal; }
+        /// The cursor with full precision, in window coordinates. While Locked it is a virtual position that keeps
+        /// growing with movement and can be far outside the window, so Mouse takes differences of it before
+        /// converting to float.
+        [[nodiscard]] virtual std::optional<CursorPoint> PreciseCursorPosition() const
+        {
+            const auto position = CursorPosition();
+            if (!position)
+            {
+                return std::nullopt;
+            }
+            return CursorPoint{position->x, position->y};
+        }
+        /// The window's size in the cursor's coordinates (not the framebuffer's pixels), or nullopt when unknown
+        [[nodiscard]] virtual std::optional<Math::Vector2> CursorAreaSize() const { return std::nullopt; }
+        /// Whether the window has the keyboard focus (true for a device that cannot tell)
+        [[nodiscard]] virtual bool IsFocused() const { return true; }
+        /// Unscaled, unaccelerated motion while Locked, where the system has it; returns whether it is now on
+        virtual bool SetRawMotion(const bool on) { (void)on; return false; }
     };
 }
