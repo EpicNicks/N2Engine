@@ -286,6 +286,17 @@ namespace N2Engine::Android
         return density > 0 ? static_cast<float>(density) / 160.0f : 1.0f;
     }
 
+    float AndroidHost::ScreenDpi() const
+    {
+        // The configuration's density (issue #478): the display's density bucket in dots per inch (120, 160, 213, 240,
+        // 320, 480, 640, ...), which is what Android offers without Java; DisplayMetrics.xdpi, the panel's measured value,
+        // would need JNI. ANY and NONE are not densities
+        const int density = AConfiguration_getDensity(_app->config);
+        return density > 0 && density != ACONFIGURATION_DENSITY_ANY && density != ACONFIGURATION_DENSITY_NONE
+                   ? static_cast<float>(density)
+                   : 0.0f;
+    }
+
     Platform::SafeAreaInsets AndroidHost::Insets() const
     {
         ARect rect{};

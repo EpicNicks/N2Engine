@@ -114,7 +114,7 @@
 <table>
 <thead><tr><th>Part</th><th>What a backend provides</th></tr></thead>
 <tbody>
-<tr><td>The surface</td><td><code>CreateSurface</code> (title, size, an OpenGL context or not, sRGB, visible), <code>DestroySurface</code>, <code>Surface()</code> (a <code>NativeSurface</code>: its kind and handle, for the renderer), its size in pixels, the content scale, the safe-area insets, and a resize handler</td></tr>
+<tr><td>The surface</td><td><code>CreateSurface</code> (title, size, an OpenGL context or not, sRGB, visible), <code>DestroySurface</code>, <code>Surface()</code> (a <code>NativeSurface</code>: its kind and handle, for the renderer), its size in pixels, the content scale, the screen&rsquo;s pixels per inch (<code>ScreenDpi</code>, 0 for none: <a href="ui.html#scaler-physical">which platforms report one</a>), the safe-area insets, and a resize handler</td></tr>
 <tr><td>The window</td><td>Title, window mode (windowed, fullscreen, borderless), cursor, clipboard, the soft keyboard (text input on and off), keeping the screen on; no-ops where there is no window</td></tr>
 <tr><td>Events and the lifecycle</td><td><code>PollEvents</code> once a frame; <code>ShouldClose</code>; a handler for <code>LifecycleEvent</code>s: Paused, Resumed, SurfaceLost, SurfaceRecreated, LowMemory, QuitRequested, BackRequested</td></tr>
 <tr><td>The loop</td><td><code>OwnsLoop()</code>: false where the engine runs its own loop (desktop, headless); true where the OS calls the engine once a frame (the web, Android, iOS)</td></tr>
@@ -131,7 +131,7 @@
 <thead><tr><th>Backend</th><th>Where</th><th>What it is</th></tr></thead>
 <tbody>
 <tr><td><code>desktop-glfw</code></td><td>Windows, Linux, macOS</td><td>A GLFW window (<code>engine/src/platform/DesktopGlfwHost.cpp</code>), its events, window modes and monitors, and the GLFW input device. Moved from <code>Window.cpp</code> as it was: the window's size (half the primary monitor, else 1280 x 720), its hints and its modes behave exactly as before.</td></tr>
-<tr><td><code>headless</code></td><td>Everywhere</td><td>No window, no surface, no input device (<code>engine/src/platform/HeadlessHost.cpp</code>). The editor host (Docker included), <code>n2server</code>, the test suites, the replay legs and the web player run on it. A program can hand it lifecycle events with <code>PostLifecycleEvent</code> (tests, or a host that relays a browser tab's visibility).</td></tr>
+<tr><td><code>headless</code></td><td>Everywhere</td><td>No window, no surface, no input device (<code>engine/src/platform/HeadlessHost.cpp</code>). The editor host (Docker included), <code>n2server</code>, the test suites, the replay legs and the web player run on it. A program can hand it lifecycle events with <code>PostLifecycleEvent</code> (tests, or a host that relays a browser tab's visibility), and the screen's DPI with <code>SetReportedScreenDpi</code> (the web player).</td></tr>
 <tr><td><code>android</code>, <code>ios</code></td><td>Stages 8 and 10</td><td>Their own surfaces, lifecycle and input behind the same interface; the OS owns the loop</td></tr>
 </tbody>
 </table>

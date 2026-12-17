@@ -192,6 +192,16 @@ namespace N2Engine::Web
                 std::max(1, static_cast<int>(std::lround(deviceHeight * scale)))};
     }
 
+    float RenderDpi(const int renderWidth, const double cssWidth)
+    {
+        constexpr double CssPixelsPerInch = 96.0;
+        if (renderWidth <= 0 || !std::isfinite(cssWidth) || cssWidth <= 0.0)
+        {
+            return 0.0f;
+        }
+        return static_cast<float>(CssPixelsPerInch * renderWidth / cssWidth);
+    }
+
     bool IsStandardGamepadMapping(const std::string_view mapping)
     {
         return mapping == "standard";

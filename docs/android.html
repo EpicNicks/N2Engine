@@ -104,7 +104,7 @@
 <!--/gen:trail-->
 <h1>Android</h1>
 <!--gen:meta-->
-<p class="page-meta">16 min read</p>
+<p class="page-meta">17 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>android</code> target builds a game into an APK: the engine and the game's module list compiled with the NDK into <code>libn2game.so</code>, the game's pack in the APK's assets, and a small <code>GameActivity</code> around them. n2build drives Gradle; the editor's Build Settings panel drives n2build. This is stage 8 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #343</span>.</p>
 
@@ -211,6 +211,7 @@ node tools/n2build/n2build.mjs build  --target android --project path/to/game [-
 <li><strong>Drawing:</strong> the software renderer draws each frame, and the backend copies it into the window's buffer (<code>ANativeWindow_lock</code>), so no EGL context is needed. The window can go away (the app goes to the background, or the screen turns off) and come back: the engine gets <code>SurfaceLost</code> and <code>SurfaceRecreated</code>, and frames are dropped while there is no window.</li>
 <li><strong>Lifecycle:</strong> <code>Paused</code>, <code>Resumed</code>, <code>LowMemory</code> and <code>QuitRequested</code> reach the engine as lifecycle events. The loop blocks while the app is paused.</li>
 <li><strong>Input:</strong> touches go to the Touchscreen (the first finger also moves the mouse, as on the web; a mouse or stylus hovering moves it without pressing). Keys and gamepad buttons arrive in engine codes; sticks and triggers come from joystick motion events. Back is Escape and also raises <code>BackRequested</code>. The volume, mute, media, headset, camera and power keys stay with the system (the player's GameActivity key filter hands them back), so the volume buttons work while a game runs; the game never sees them. A tap or key pressed and released between two frames reads as held for one, so it is not lost at a low frame rate.</li>
+<li><strong>Screen DPI:</strong> <code>ScreenDpi()</code> is the configuration&rsquo;s density bucket (<code>AConfiguration_getDensity</code>), which <code>ConstantPhysicalSize</code> canvases use (<a href="ui.html#scaler-physical">how exact</a>).</li>
 <li><strong>Safe area:</strong> <code>Insets()</code> combines the system bars and the display cutout. The activity is immersive: the bars hide until the player swipes them in.</li>
 <li><strong>Files:</strong> the game's pack is copied out of the APK into the app's files folder the first time the game starts, because an APK asset cannot be read at random positions. It is copied again when the APK's pack differs from the copy: a different size, or a different index at the pack's end, where a zip lists every file's CRC. The APK stores the pack uncompressed, so this check is a cheap seek. The pack is mounted where the game's folder would be. <code>user://</code> is the project's own folder under <code>files/user</code> (<a href="editor.html#user-data">per-project <code>user://</code></a>).</li>
 </ul>

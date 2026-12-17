@@ -14,8 +14,10 @@
 #include "engine/Window.hpp"
 #include "engine/common/Color.hpp"
 #include "engine/config/ApplicationOptions.hpp"
+#include "engine/platform/PlatformHost.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
+#include "engine/ui/UISystem.hpp"
 
 // Application::Tick (#82, E9): the body of Run()'s loop, extracted so a host with a loop of its own (the editor's play
 // child) can run game frames between the requests of its client. A headless software application: no display or GPU.
@@ -126,6 +128,41 @@ TEST_F(ApplicationTickTest, AFrameOfSeveralTimestepsCatchesUpWithFixedUpdatesBut
 
     EXPECT_EQ(TickProbe::fixedUpdates, 3);
     EXPECT_EQ(TickProbe::updates, 1);
+}
+
+TEST_F(ApplicationTickTest, AFrameHandsThePlatformsScreenDpiToTheUI)
+{
+    // Issue #478: Tick asks the platform host for its DPI every frame it polls the platform, so a window moved to another
+    // monitor follows it; the game's own UI.SetScreenDpi still wins
+    Platform::IPlatformHost *host = Application::GetInstance().GetWindow().GetPlatformHost();
+    ASSERT_NE(host, nullptr);
+    UI::UISystem::SetScreenDpi(0.0f);
+    ASSERT_TRUE(Platform::SetReportedScreenDpi(*host, 150.0f));
+    EXPECT_FLOAT_EQ(host->ScreenDpi(), 150.0f);
+    TickSteps(1);
+    EXPECT_FLOAT_EQ(UI::UISystem::GetPlatformScreenDpi(), 150.0f);
+    EXPECT_FLOAT_EQ(UI::UISystem::GetScreenDpi(), 150.0f);
+
+    UI::UISystem::SetScreenDpi(200.0f);
+    ASSERT_TRUE(Platform::SetReportedScreenDpi(*host, 110.0f));
+    TickSteps(1);
+    EXPECT_FLOAT_EQ(UI::UISystem::GetPlatformScreenDpi(), 110.0f) << "the new monitor's";
+    EXPECT_FLOAT_EQ(UI::UISystem::GetScreenDpi(), 200.0f) << "the game's wins";
+    UI::UISystem::SetScreenDpi(0.0f);
+    EXPECT_FLOAT_EQ(UI::UISystem::GetScreenDpi(), 110.0f);
+
+    // A frame that does not poll the platform (a host with a loop of its own) leaves the value as it was
+    ASSERT_TRUE(Platform::SetReportedScreenDpi(*host, 0.0f));
+    TickOptions quiet;
+    quiet.render = false;
+    quiet.pollEvents = false;
+    quiet.deltaSeconds = Time::GetFixedTimestep();
+    Application::GetInstance().Tick(quiet);
+    EXPECT_FLOAT_EQ(UI::UISystem::GetPlatformScreenDpi(), 110.0f);
+    // A monitor that reports none: unknown again
+    TickSteps(1);
+    EXPECT_FLOAT_EQ(UI::UISystem::GetPlatformScreenDpi(), 0.0f);
+    EXPECT_FLOAT_EQ(UI::UISystem::GetScreenDpi(), 0.0f);
 }
 
 TEST_F(ApplicationTickTest, TimeAdvancesByTheDeltaGivenNotByTheClock)
