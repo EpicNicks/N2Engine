@@ -74,4 +74,10 @@ namespace N2Engine::Web
     /// canvas up). A devicePixelRatio that is not a positive number counts as 1, and one above 16 as 16.
     /// {0, 0} when the canvas has no size (hidden, or not laid out yet).
     [[nodiscard]] RenderSize FitRenderSize(double cssWidth, double cssHeight, double devicePixelRatio, int maxWidth);
+
+    /// The pixels per inch of a frame renderWidth pixels wide shown cssWidth CSS pixels wide, in CSS inches (96 CSS pixels
+    /// each): what the player reports as the screen's DPI (issue #478; docs/ui.html#scaler-physical). Browsers expose no
+    /// physical size, so this follows the CSS inch, which the browser's zoom and devicePixelRatio already scale. 0 when
+    /// either is not a positive number.
+    [[nodiscard]] float RenderDpi(int renderWidth, double cssWidth);
 }

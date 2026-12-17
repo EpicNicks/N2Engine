@@ -1073,10 +1073,12 @@ namespace N2Engine::Scripting::Bindings
 
         // ===== UI (global) =====
         lua["UI"] = lua.create_table_with(
-            // The screen's pixels per inch for CanvasScaler's ConstantPhysicalSize; 0 (or anything not a positive number)
-            // is unknown, and each scaler uses its fallback DPI
+            // The screen's pixels per inch for CanvasScaler's ConstantPhysicalSize: the game's own value, which wins over
+            // the platform's until it sets 0 (or anything not a positive number); GetScreenDpi is the value in use (the
+            // game's, else the platform's, else 0: each scaler uses its fallback DPI), GetPlatformScreenDpi the platform's
             "SetScreenDpi", [](const float dpi) { UI::UISystem::SetScreenDpi(dpi); },
             "GetScreenDpi", []() { return UI::UISystem::GetScreenDpi(); },
+            "GetPlatformScreenDpi", []() { return UI::UISystem::GetPlatformScreenDpi(); },
             // A new root object on the UI layer with a Canvas; mode "WorldSpace" also gives it a Positionable
             // scaled to 0.01 and a 100 x 100 RectTransform. An unknown mode raises an error.
             "CreateCanvas", sol::overload(

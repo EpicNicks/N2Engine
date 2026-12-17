@@ -168,6 +168,18 @@ TEST(WebInputMap, RenderSizeKeepsTheShapeAndCapsTheWidth)
     EXPECT_EQ(FitRenderSize(-5.0, 450.0, 1.0, 1280), (RenderSize{}));
 }
 
+TEST(WebInputMap, RenderDpiIsInCssInches)
+{
+    // A CSS inch is 96 CSS pixels: at a devicePixelRatio of 1 a render pixel is one of them, at 2 half of one
+    EXPECT_FLOAT_EQ(RenderDpi(800, 800.0), 96.0f);
+    EXPECT_FLOAT_EQ(RenderDpi(1200, 600.0), 192.0f);
+    // Past the render cap the browser scales the frame up: fewer pixels to the inch
+    EXPECT_FLOAT_EQ(RenderDpi(1280, 2560.0), 48.0f);
+    EXPECT_FLOAT_EQ(RenderDpi(0, 800.0), 0.0f);
+    EXPECT_FLOAT_EQ(RenderDpi(800, 0.0), 0.0f);
+    EXPECT_FLOAT_EQ(RenderDpi(800, -1.0), 0.0f);
+}
+
 TEST(WebInputMap, RenderSizeFollowsTheDevicePixelRatioUpToTheCap)
 {
     // HiDPI: device resolution, so the browser does not stretch the frame

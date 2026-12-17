@@ -147,6 +147,43 @@ TEST(CanvasScalerTest, PhysicalSizeUsesTheSystemsScreenDpiInTheLayout)
     UISystem::SetScreenDpi(0.0f);
 }
 
+TEST(CanvasScalerTest, PhysicalSizeUsesThePlatformsDpiUnlessTheGameSetsOne)
+{
+    // Issue #478: the platform host's DPI (Application::Tick hands it over) is used when the game set none; the game's own
+    // value wins, and setting 0 hands the choice back to the platform
+    const auto scene = Scene::Create("PhysicalScaler_Platform");
+    const auto canvas = UISystem::CreateCanvas("Canvas");
+    scene->AddRootGameObject(canvas);
+    auto *scaler = canvas->AddComponent<CanvasScaler>();
+    scaler->SetUIScaleMode(CanvasScaleMode::ConstantPhysicalSize);
+    scaler->SetPhysicalUnit(PhysicalUnit::Points);
+    const Vector2i viewport{960, 720};
+
+    UISystem::SetScreenDpi(0.0f);
+    UISystem::SetPlatformScreenDpi(144.0f);
+    EXPECT_FLOAT_EQ(UISystem::GetPlatformScreenDpi(), 144.0f);
+    EXPECT_FLOAT_EQ(UISystem::GetScreenDpi(), 144.0f);
+    static_cast<void>(UISystem::CollectGraphics(*scene, viewport));
+    EXPECT_FLOAT_EQ(scaler->GetAppliedScale(), 2.0f) << "the platform's";
+
+    UISystem::SetScreenDpi(216.0f);
+    static_cast<void>(UISystem::CollectGraphics(*scene, viewport));
+    EXPECT_FLOAT_EQ(scaler->GetAppliedScale(), 3.0f) << "the game's wins";
+    EXPECT_FLOAT_EQ(UISystem::GetPlatformScreenDpi(), 144.0f) << "and the platform's is kept";
+    UISystem::SetPlatformScreenDpi(72.0f); // a move to another monitor
+    static_cast<void>(UISystem::CollectGraphics(*scene, viewport));
+    EXPECT_FLOAT_EQ(scaler->GetAppliedScale(), 3.0f) << "still the game's";
+
+    UISystem::SetScreenDpi(0.0f);
+    static_cast<void>(UISystem::CollectGraphics(*scene, viewport));
+    EXPECT_FLOAT_EQ(scaler->GetAppliedScale(), 1.0f) << "0 hands it back to the platform";
+
+    UISystem::SetPlatformScreenDpi(std::numeric_limits<float>::quiet_NaN());
+    EXPECT_FLOAT_EQ(UISystem::GetPlatformScreenDpi(), 0.0f) << "not a positive number: none";
+    static_cast<void>(UISystem::CollectGraphics(*scene, viewport));
+    EXPECT_FLOAT_EQ(scaler->GetAppliedScale(), 96.0f / 72.0f) << "neither: the fallback";
+}
+
 TEST(CanvasScalerTest, BadValuesScaleNothing)
 {
     const auto object = UISystem::CreateCanvas("Canvas");
