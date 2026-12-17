@@ -4,6 +4,8 @@
 // Mouse::InjectPointer, Touchscreen); a lifecycle event is whatever the program hands in (Post, for tests).
 #include "engine/platform/PlatformHost.hpp"
 
+#include <cmath>
+
 // IRenderer complete for CreateRenderer's default (before anything that may include GLFW: glad comes first)
 #include <renderer/common/Renderer.hpp>
 
@@ -49,6 +51,7 @@ namespace N2Engine::Platform
             std::string LastError() const override { return {}; }
             int SurfaceWidth() const override { return _width; }
             int SurfaceHeight() const override { return _height; }
+            float ScreenDpi() const override { return _screenDpi; }
             void SetResizeHandler(std::function<void(int, int)> handler) override { _resize = std::move(handler); }
             void SetTitle(const std::string &) override {}
             void SetWindowMode(WindowMode) override {}
@@ -59,6 +62,8 @@ namespace N2Engine::Platform
             bool OwnsLoop() const override { return false; }
             Input::InputDevice *Input() override { return nullptr; }
             HostPaths Paths() const override { return _paths; }
+
+            void SetScreenDpi(const float dpi) { _screenDpi = std::isfinite(dpi) && dpi > 0.0f ? dpi : 0.0f; }
 
             void Post(const LifecycleEvent event) const
             {
@@ -72,6 +77,7 @@ namespace N2Engine::Platform
             HostPaths _paths;
             int _width = 0;
             int _height = 0;
+            float _screenDpi = 0.0f;
             std::function<void(int, int)> _resize;
             std::function<void(LifecycleEvent)> _lifecycle;
         };
@@ -95,6 +101,17 @@ namespace N2Engine::Platform
             return false;
         }
         headless->Post(event);
+        return true;
+    }
+
+    bool SetReportedScreenDpi(IPlatformHost &host, const float dpi)
+    {
+        auto *headless = dynamic_cast<HeadlessHost *>(&host);
+        if (headless == nullptr)
+        {
+            return false;
+        }
+        headless->SetScreenDpi(dpi);
         return true;
     }
 

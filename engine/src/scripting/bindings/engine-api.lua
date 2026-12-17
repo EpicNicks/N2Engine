@@ -2488,13 +2488,17 @@ function ContentSizeFitter:SetVerticalFit(mode) end
 ---@class UI
 UI = {}
 
----Sets the screen's pixels per inch, which a CanvasScaler in ConstantPhysicalSize mode uses. The engine reads none from
----the platform; 0 or anything that is not a positive number means unknown (each scaler then uses its fallback DPI).
+---Sets the screen's pixels per inch, which a CanvasScaler in ConstantPhysicalSize mode uses. It wins over the DPI the
+---platform reports (UI.GetPlatformScreenDpi); 0 or anything that is not a positive number hands the choice back to the
+---platform (and where it reports none, each scaler uses its fallback DPI).
 ---@param dpi number
 function UI.SetScreenDpi(dpi) end
----The DPI set by UI.SetScreenDpi, 0 when unknown
+---The DPI in use: the game's (UI.SetScreenDpi), else the platform's, else 0 (unknown)
 ---@return number
 function UI.GetScreenDpi() end
+---The DPI the platform reports for the screen the window is on, 0 when it reports none (docs/ui.html#scaler-physical)
+---@return number
+function UI.GetPlatformScreenDpi() end
 
 ---A new root GameObject on the UI layer with a Canvas (add it to the scene with AddRootGameObject). With mode
 ---"WorldSpace" it also gets a transform scaled to 0.01 and a 100 x 100 RectTransform (1 x 1 world units).

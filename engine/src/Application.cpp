@@ -718,6 +718,10 @@ void Application::Tick(const TickOptions &options)
     if (options.pollEvents)
     {
         _window.PollEvents();
+        // The platform's pixels per inch for ConstantPhysicalSize canvases (issue #478), asked every frame so a window
+        // moved to another monitor follows it. A game's own UI.SetScreenDpi still wins (UISystem::GetScreenDpi)
+        const Platform::IPlatformHost *host = _window.GetPlatformHost();
+        UI::UISystem::SetPlatformScreenDpi(host != nullptr ? host->ScreenDpi() : 0.0f);
     }
 
     if (options.deltaSeconds)
@@ -934,6 +938,8 @@ void Application::Shutdown()
     ReleaseScreenTintBackdrop();
     _pendingCaptures.clear();
     _postProcessWarned = false;
+    // The host is gone with the window: the next project's starts unknown until its host reports one
+    UI::UISystem::SetPlatformScreenDpi(0.0f);
     _initialized = false;
 }
 
