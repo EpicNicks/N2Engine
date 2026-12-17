@@ -125,6 +125,11 @@ namespace N2Engine::Input
         [[nodiscard]] CursorMode GetCursorMode() const { return _requestedMode; }
         /// Whether the cursor is locked right now: Locked was asked for, the window is focused and the device applied it
         [[nodiscard]] bool IsCursorLocked() const;
+        /// Shorthand for the mode: false asks for Hidden (or keeps Locked, which is hidden too), true asks for Normal
+        /// (so it also releases a lock: showing the cursor is for a menu)
+        void SetCursorVisible(bool visible);
+        /// Whether the game asked for a visible cursor (GetCursorMode() is Normal)
+        [[nodiscard]] bool IsCursorVisible() const;
         /// Raw (unscaled, unaccelerated) motion while Locked, where the system has it. On by default.
         void SetRawMotion(bool on);
         [[nodiscard]] bool GetRawMotion() const { return _rawMotion; }

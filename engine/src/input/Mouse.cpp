@@ -89,6 +89,23 @@ namespace N2Engine::Input
         SyncCursorMode();
     }
 
+    void Mouse::SetCursorVisible(const bool visible)
+    {
+        if (visible)
+        {
+            SetCursorMode(CursorMode::Normal);
+        }
+        else if (_requestedMode == CursorMode::Normal)
+        {
+            SetCursorMode(CursorMode::Hidden); // a Locked cursor is hidden already: left locked
+        }
+    }
+
+    bool Mouse::IsCursorVisible() const
+    {
+        return _requestedMode == CursorMode::Normal;
+    }
+
     bool Mouse::IsCursorLocked() const
     {
         return _window != nullptr && _appliedMode == CursorMode::Locked;

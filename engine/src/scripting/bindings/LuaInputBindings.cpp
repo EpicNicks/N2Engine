@@ -111,6 +111,8 @@ namespace N2Engine::Scripting::Bindings
                 return std::string(Input::Mouse::CursorModeName(mouse.GetCursorMode()));
             },
             "IsCursorLocked", &Input::Mouse::IsCursorLocked,
+            "SetCursorVisible", &Input::Mouse::SetCursorVisible,
+            "IsCursorVisible", &Input::Mouse::IsCursorVisible,
             "SetRawMotion", &Input::Mouse::SetRawMotion,
             "GetRawMotion", &Input::Mouse::GetRawMotion
         );
