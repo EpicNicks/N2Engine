@@ -897,7 +897,7 @@ open:GetComponent("Button"):AddOnClick(function() print("opening") end)
 <h2 id="not-yet">Not yet</h2>
 <ul>
 <li>For <strong>Button</strong>: sprite-swap and animation transitions, persistent (saved) listeners, and pointer events bubbling to a parent.</li>
-<li>For <strong>UI text</strong>: best-fit sizing, real bold and italic faces, underline and strikethrough, inline sprites, and tags in world text (<code>TextRenderer</code>).</li>
+<li>For <strong>UI text</strong>: best-fit sizing, real bold and italic faces, underline and strikethrough, and inline sprites and link tags. (World text, <code>TextRenderer</code>, reads the same tags since issue #478: <a href="#text-rich">rich text</a>.)</li>
 <li>For <strong>world-space canvases</strong>: Unity's Screen Space - Camera mode, a per-canvas event camera (the main camera is used), clipping a transparent object that crosses the canvas's plane, and blending on the software renderer (<a href="#world-sw-text">text writes depth there</a>).</li>
 <li>Flexible layout sizes and Unity's <code>MinSize</code> fit, soft (feathered) mask edges and masks of any shape (<span class="badge">issue #445</span> rectangular masks and scroll views are done), and events for buttons other than the left.</li>
 <li>For <strong>Image</strong>: sprite sub-rects and atlases, tiled (repeating) slices, and preserving the aspect ratio (a sprite is stretched over the whole rect).</li>

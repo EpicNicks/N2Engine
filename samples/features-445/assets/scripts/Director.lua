@@ -33,10 +33,12 @@ local function place(parent, element, x, y, width, height)
 end
 
 function Director:BuildHud()
-    -- Laid out for 400 x 300 and scaled with the window
+    -- Laid out for 400 x 300 and scaled with the window. Expand: the scale fits the whole 400 x 300 in the window,
+    -- so the HUD stays on screen at 16:9 as well as 4:3 (at 4:3 it is the same scale as the default match mode)
     local canvas = root(UI.CreateCanvas("Hud"))
     self.scaler = canvas:AddComponent("CanvasScaler")
     self.scaler:SetReferenceResolution(Vector2.new(400, 300))
+    self.scaler:SetScreenMatchMode("Expand")
 
     -- A turned panel that masks a larger child, so the child is cut to the turned outline
     local panel = UI.CreateElement("Turned Panel")

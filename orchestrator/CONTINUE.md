@@ -2,6 +2,36 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2026-12-17): issue #478 (leftovers of #445) finished in three open PRs, none merged
+
+Owner's rule for this run: separate PRs, checks green, **do not merge**; close #478 once they are merged and nothing is left without a home.
+
+- **#557** (branch `web-console-log`): the web player's Release builds had no log sink, so warnings and errors (the software renderer's stand-in warning among them) went nowhere. `ForwardLogToConsole()` in `web/player/WebPlayer.cpp` sends them to `console.warn`/`console.error`; `scripts/web-package-smoke.mjs` expects exactly one `Subsystem Audio failed` warning when audio fails. Docs: web-build.html `#log`, logging-and-editor.html, web-checklist.html steps 8 and 9.
+- **#558** (branch `platform-screen-dpi`): `IPlatformHost::ScreenDpi()` (0: none). `Application::Tick` hands it to `UISystem::SetPlatformScreenDpi` each polled frame. `GetScreenDpi` is the game's value, else the platform's; Lua gets `UI.GetPlatformScreenDpi`. Sources:
+  - GLFW: mode width over physical width, times framebuffer/window width; cached; 40 to 1200 DPI accepted;
+  - Android: the density bucket;
+  - web: 96 × render width / CSS width, through `Platform::SetReportedScreenDpi` on the headless host;
+  - iOS: none.
+
+  Docs: ui.html `#scaler-physical`, platform.html, android.html. Not run on real hardware.
+- **#559** (branch `features-445-sample-docs`): the sample's HUD scaler uses `Expand` (fits 16:9 and 4:3; same scale at 4:3, so `Features445SampleTest` holds). ui.html's "Not yet" no longer lists world-text tags. web-checklist.html section 10 records what was verified, how, and what was not.
+- **No engine fix for the white specks** (item 1): they are GDI+ (`Graphics.GetHdc`) turning exact RGB(13,11,12) transparent in screenshots, not a rendering fault. When judging blur from Windows captures, do not trust pixels that come out 00000000.
+- **Verified** (on master 1c54cc98 unless said):
+  - WebGPU and software: headless Chromium 153, a repacked CI package.
+  - OpenGL and Vulkan: the 2026-12-11 native build.
+  - The cooked `pulse.n2shader` pulses on Vulkan, OpenGL and WebGPU.
+  - The Electron editor (frontend 76abc7c) against CI's `editor-host-windows-x86_64` of run 49432228692: every #445 component and field in the inspector, `u_Time` hidden in the shader section, 14/14 in the play child.
+
+  How: a DevTools-protocol driver like the frontend's `scripts/screenshots.js`. A scene with two `PostProcessStack`s uses the first one found, so a test scene must not add one with every effect off.
+- **Left for the owner:**
+  - Merge #557, #558 and #559 (both #558 and #559 touch docs/ui.html's generated reading time; re-run `node docs/tools/build-docs.mjs` and the search index after the first merge).
+  - Close #478 once they are merged.
+- **Posted 2026-12-17:**
+  - #478's boxes ticked, each naming its PR or "not planned until a game needs them";
+  - the verification comment on #478, with its limits;
+  - section 10 handed to #422;
+  - macOS, iOS, a physical Android device and the editor's hand edits handed to #149.
+
 ## Current state (2026-12-14): issue #546 (plugin component instance state) MERGED (#549, 9cfc8077)
 
 Merged at the owner's go with CI green (23 pass, apple skipped), not reviewed by anyone but its author. The owner decided (comment on #546): save and load together, hash optional (the engine hashes the saved bytes; the hash tree is built every `hashInterval` ticks, not every tick); 4 MiB per instance sharing the snapshot's 8 MiB; a warning past 256 KiB; the existing handshake list; one PR. Built: `save_instance`/`load_instance`/`hash_instance` appended to `n2_component`, `N2_FEATURE_COMPONENT_STATE` 8, **snapshot format 5** (taken: next free is 6), `WorldSnapshot::instanceBytes` (one buffer per snapshot), per-object hash leaves `kInstanceStateFieldId` 0xFE00, `RollbackWorld::HandshakePlugins` (P6 plugins plus plugins with stateful component types; the P6 list itself is unchanged so a loaded sample does not add leaves to other tests' trees), `RollbackRuntime::PluginInstanceWarnings`, the fingerprint bit, the sample's `n2sample.Dice`, `RollbackInstanceStateTests.cpp`, docs (`netcode.html#component-state`). A pooled spawn resets each instance to its state saved right after `on_attach` (the issue did not cover pool reuse). NOT VERIFIED: the Apple legs (no manual dispatch of `tests.yml` was run; the header changed), two processes or platforms, the cost per tick of the saves, a real game. Lesson: the sample is loaded once per test process, so giving it component state put `n2sample` in every later `RollbackRuntime`'s Join; tests that pair one with a plain `LockstepRuntime` peer now give that peer `runtime.World().HandshakePlugins()`.
