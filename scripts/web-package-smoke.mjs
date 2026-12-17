@@ -121,6 +121,10 @@ let frameCount = 0;
 let lastFrame = null;
 let badFrame = null;
 const output = [];
+// The engine's warnings: the player writes them with emscripten_console_warn, which is console.warn (still printed)
+const engineWarnings = [];
+const consoleWarn = console.warn.bind(console);
+console.warn = (...args) => { engineWarnings.push(args.map(String).join(' ')); consoleWarn(...args); };
 
 function finish(code) {
   for (const problem of problems) console.error(`FAIL: ${problem}`);
@@ -227,13 +231,18 @@ expect(output.some((line) => line.startsWith('N2_WEB_SMOKE_DONE')), 'the player 
 const savesWarnings = output.filter((line) => line.startsWith('saves: '));
 expect(savesWarnings.length === 1, `expected one 'saves: ...' fallback warning under node (no IndexedDB), got ${JSON.stringify(savesWarnings)}`);
 // Audio (stage 4): node has no WebAudio, so the player must start without sound (the frames above prove it ran, did not
-// crash and did not hang) and its health must report the audio subsystem as failed, not running or missing. The engine's log
-// does not reach this output, so the one warning itself is not counted here. A player built without the audio module
-// (docs/project-modules.html) never tries: its row is disabled, and the player says so with module=off.
+// crash and did not hang) and its health must report the audio subsystem as failed, not running or missing. A player built
+// without the audio module (docs/project-modules.html) never tries: its row is disabled, and the player says so with
+// module=off.
 const audioLines = output.filter((line) => line.startsWith('N2_WEB_AUDIO'));
 const audioOk = audioLines.length === 1
   && (audioLines[0] === 'N2_WEB_AUDIO state=failed' || audioLines[0] === 'N2_WEB_AUDIO state=disabled module=off');
 expect(audioOk, `expected 'N2_WEB_AUDIO state=failed' under node (no WebAudio), or 'state=disabled module=off' without the audio module, got ${JSON.stringify(audioLines)}`);
+// The engine's log reaches the console (issue #478): the player forwards its warnings to console.warn, so the failed
+// audio's one warning is there, once
+const audioWarnings = engineWarnings.filter((line) => line.startsWith('Subsystem Audio failed'));
+const wantAudioWarnings = audioLines[0] === 'N2_WEB_AUDIO state=failed' ? 1 : 0;
+expect(audioWarnings.length === wantAudioWarnings, `expected ${wantAudioWarnings} 'Subsystem Audio failed' warning(s) on console.warn, got ${JSON.stringify(audioWarnings)} (all warnings: ${JSON.stringify(engineWarnings)})`);
 if (lastFrame) {
   const colours = new Set();
   let notBlack = 0;
