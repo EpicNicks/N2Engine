@@ -187,6 +187,12 @@ TEST_F(LuaPickingTest, MouseCursorModeByName)
     Run("picking_mouse:SetCursorMode('Locked')");
     EXPECT_EQ(Eval<std::string>("picking_mouse:GetCursorMode()"), "Locked");
     EXPECT_FALSE(Eval<bool>("picking_mouse:IsCursorLocked()"));
+    EXPECT_FALSE(Eval<bool>("picking_mouse:IsCursorVisible()"));
+    Run("picking_mouse:SetCursorVisible(true)");
+    EXPECT_EQ(Eval<std::string>("picking_mouse:GetCursorMode()"), "Normal");
+    Run("picking_mouse:SetCursorVisible(false)");
+    EXPECT_EQ(Eval<std::string>("picking_mouse:GetCursorMode()"), "Hidden");
+    Run("picking_mouse:SetCursorMode('Locked')");
     Run("picking_mouse:SetRawMotion(false)");
     EXPECT_FALSE(Eval<bool>("picking_mouse:GetRawMotion()"));
 

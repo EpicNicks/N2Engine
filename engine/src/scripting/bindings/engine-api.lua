@@ -4578,6 +4578,15 @@ function Mouse:GetCursorMode() end
 ---@return boolean
 function Mouse:IsCursorLocked() end
 
+---Shorthand for the mode: false hides the cursor (Hidden; a Locked cursor stays locked), true shows it (Normal,
+---which also releases a lock)
+---@param visible boolean
+function Mouse:SetCursorVisible(visible) end
+
+---Whether the game asked for a visible cursor (the mode is Normal)
+---@return boolean
+function Mouse:IsCursorVisible() end
+
 ---Raw (unaccelerated) mouse motion while Locked, where the system has it. On by default.
 ---@param on boolean
 function Mouse:SetRawMotion(on) end

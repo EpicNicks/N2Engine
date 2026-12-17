@@ -217,6 +217,33 @@ TEST(CursorModeTest, ADeviceThatCannotLockIsAskedOnce)
     EXPECT_EQ(device.mode, CursorMode::Hidden);
 }
 
+TEST(CursorModeTest, VisibleIsShorthandForTheMode)
+{
+    CursorDevice device;
+    Mouse mouse(&device);
+    EXPECT_TRUE(mouse.IsCursorVisible());
+
+    mouse.SetCursorVisible(false);
+    EXPECT_EQ(mouse.GetCursorMode(), CursorMode::Hidden);
+    EXPECT_EQ(device.mode, CursorMode::Hidden);
+    EXPECT_FALSE(mouse.IsCursorVisible());
+
+    mouse.SetCursorVisible(true);
+    EXPECT_EQ(mouse.GetCursorMode(), CursorMode::Normal);
+    EXPECT_EQ(device.mode, CursorMode::Normal);
+
+    // Hiding a locked cursor keeps the lock; showing it releases the lock
+    mouse.SetCursorMode(CursorMode::Locked);
+    mouse.SetCursorVisible(false);
+    EXPECT_EQ(mouse.GetCursorMode(), CursorMode::Locked);
+    EXPECT_TRUE(mouse.IsCursorLocked());
+    EXPECT_FALSE(mouse.IsCursorVisible());
+    mouse.SetCursorVisible(true);
+    EXPECT_EQ(mouse.GetCursorMode(), CursorMode::Normal);
+    EXPECT_FALSE(mouse.IsCursorLocked());
+    EXPECT_EQ(device.mode, CursorMode::Normal);
+}
+
 TEST(CursorModeTest, RawMotionCanBeTurnedOff)
 {
     CursorDevice device;
