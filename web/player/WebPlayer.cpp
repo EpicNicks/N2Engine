@@ -20,10 +20,12 @@
 // parsed by WebRendererOption.hpp). The shell probes WebGPU before Start and passes
 // the selected renderer and device; direct callers default to software.
 #include <emscripten.h>
+#include <emscripten/console.h>
 #include <emscripten/html5.h>
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -551,10 +553,34 @@ namespace
         n2_notify_failed(message.c_str());
         return 1;
     }
+
+    /// The engine's warnings and errors on the browser's console, as console.warn and console.error (issue #478). A Release
+    /// build has no other log output: Application::Init installs the debug console only in a Debug build, which already
+    /// prints every line (to Module.print), so this is left out there. Info lines are not forwarded.
+    void ForwardLogToConsole()
+    {
+#ifndef N2ENGINE_DEBUG
+        static const std::size_t subscription =
+            Logger::logEvent += [](const std::string_view message, const Logger::LogLevel level)
+        {
+            if (level == Logger::LogLevel::Error)
+            {
+                emscripten_console_error(std::string(message).c_str());
+            }
+            else if (level == Logger::LogLevel::Warn)
+            {
+                emscripten_console_warn(std::string(message).c_str());
+            }
+        };
+        (void)subscription;
+#endif
+    }
 }
 
 int main(int argc, char *argv[])
 {
+    // First, so no line logged while the player starts is lost
+    ForwardLogToConsole();
     std::filesystem::path projectDir = "/project";
     Web::RenderSize startSize{1280, 720};
     auto renderBackend = Config::ApplicationOptions::RenderBackend::SOFTWARE;
@@ -682,15 +708,9 @@ int main(int argc, char *argv[])
             Logger::Warn("Project settings: " + problem);
         }
         // The project's native plugins (build.plugins), before any script runs: linked into this player when the
-        // package was built (docs/scripting-lua.html#native-plugins-static)
-        const Plugins::PluginLoadReport plugins =
-            Plugins::LoadGamePlugins(*project, {.linked = Plugins::LinkedProjectPlugins()});
-        // The engine's log reaches no console here: a plugin that is not there is said on stderr too
-        for (const Plugins::PluginFailure &failure : plugins.failed)
-        {
-            std::fprintf(stderr, "The native plugin '%s' is not loaded: %s\n", failure.name.c_str(),
-                         failure.reason.c_str());
-        }
+        // package was built (docs/scripting-lua.html#native-plugins-static). A plugin that is not there is logged as an
+        // error, which ForwardLogToConsole puts on the browser's console
+        (void)Plugins::LoadGamePlugins(*project, {.linked = Plugins::LinkedProjectPlugins()});
     }
     else
     {
