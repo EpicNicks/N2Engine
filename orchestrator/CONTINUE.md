@@ -25,10 +25,12 @@ Owner's rule for this run: separate PRs, checks green, **do not merge**; close #
   How: a DevTools-protocol driver like the frontend's `scripts/screenshots.js`. A scene with two `PostProcessStack`s uses the first one found, so a test scene must not add one with every effect off.
 - **Left for the owner:**
   - Merge #557, #558 and #559 (both #558 and #559 touch docs/ui.html's generated reading time; re-run `node docs/tools/build-docs.mjs` and the search index after the first merge).
-  - Post the #478 close-out. The body with ticked boxes and the verification comment were drafted but posting was blocked, so it was not done.
-  - Comment on #422 (section 10 on Safari, Firefox, a phone, a real gamepad and touch).
-  - Comment on #149 (macOS and Metal, iOS, a physical Android device, hand edits and undo in the editor's inspector).
-  - Close #478.
+  - Close #478 once they are merged.
+- **Posted 2026-12-17:**
+  - #478's boxes ticked, each naming its PR or "not planned until a game needs them";
+  - the verification comment on #478, with its limits;
+  - section 10 handed to #422;
+  - macOS, iOS, a physical Android device and the editor's hand edits handed to #149.
 
 ## Current state (2026-12-14): issue #546 (plugin component instance state) MERGED (#549, 9cfc8077)
 
