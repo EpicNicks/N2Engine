@@ -1,6 +1,6 @@
 {
   "description": "Golden vectors, generated from protocol.json by generators/generate_test_vectors.py - do not edit. payload is the hex of the payload (no frame header) that fields encode to. bytes fields are hex strings, mat4 16 numbers (column-major), json fields their parsed value (encoded as compact JSON with sorted keys only so this file is deterministic: compare json fields as parsed values, never as bytes); Error's payload is its message's raw UTF-8 bytes. shortPayloads are what a peer from before a message's optional trailing fields sends: the payload ends before the omitted fields (the last one to all of the message's optional ones) and fields holds what a reader decodes (the omitted ones at their zero defaults: false, 0, the empty string or a vec3 of zeros).",
-  "protocolVersion": "1.48.0",
+  "protocolVersion": "1.49.0",
   "requests": [
     {
       "command": "SetViewportSize",
@@ -519,6 +519,27 @@
         }
       },
       "payload": "0f000000656e74697479203020e29c9320c3a912000000636f6d706f6e656e74203120e29c9320c3a9370000007b226c697374223a5b322c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d"
+    },
+    {
+      "command": "BakeNavMesh",
+      "id": "0x6A",
+      "fields": {
+        "entityId": "entityId 0 ✓ é",
+        "componentId": "componentId 1 ✓ é",
+        "path": "path 2 ✓ é",
+        "overwrite": false
+      },
+      "payload": "11000000656e746974794964203020e29c9320c3a914000000636f6d706f6e656e744964203120e29c9320c3a90d00000070617468203220e29c9320c3a900"
+    },
+    {
+      "command": "GetNavMesh",
+      "id": "0x6B",
+      "fields": {
+        "entityId": "entityId 0 ✓ é",
+        "componentId": "componentId 1 ✓ é",
+        "maxTriangles": 305419898
+      },
+      "payload": "11000000656e746974794964203020e29c9320c3a914000000636f6d706f6e656e744964203120e29c9320c3a97a563412"
     },
     {
       "command": "GetLuaFields",
@@ -2546,6 +2567,20 @@
         ]
       },
       "payload": "bf0000005b7b22636f6d706f6e656e7473223a7b226c697374223a5b312c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c22656e74697479223a22656e74697479203020e29c93227d2c7b22636f6d706f6e656e7473223a7b226c697374223a5b322c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c22656e74697479223a22656e74697479203120e29c93227d5d"
+    },
+    {
+      "response": "NavMesh",
+      "id": "0x33",
+      "fields": {
+        "info": {
+          "path": "path 0 ✓",
+          "polygons": 4.5,
+          "tiles": 3.5,
+          "triangles": 5.5
+        },
+        "triangles": "01264b7095badf04"
+      },
+      "payload": "400000007b2270617468223a2270617468203020e29c93222c22706f6c79676f6e73223a342e352c2274696c6573223a332e352c22747269616e676c6573223a352e357d01264b7095badf04"
     },
     {
       "response": "LuaFields",

@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.48.0";
+inline constexpr const char *ProtocolVersion = "1.49.0";
 
 enum class CommandType : uint8_t
 {
@@ -72,6 +72,8 @@ enum class CommandType : uint8_t
     ListStoreEntities = 0x67,
     GetStoreEntities = 0x68,
     SetStoreEntityComponent = 0x69,
+    BakeNavMesh = 0x6A,
+    GetNavMesh = 0x6B,
     GetLuaFields = 0x65,
     GetProjectInfo = 0x70,
     SetProjectSettings = 0x71,
@@ -196,6 +198,7 @@ enum class ResponseType : uint8_t
     EntityComponentTypes = 0x30,
     StoreEntityList = 0x31,
     StoreEntities = 0x32,
+    NavMesh = 0x33,
 };
 
 // Custom types
@@ -499,6 +502,21 @@ struct SetStoreEntityComponentCmd
     std::string entity;
     std::string component;
     std::string value; // JSON: any
+};
+
+struct BakeNavMeshCmd
+{
+    std::string entityId;
+    std::string componentId;
+    std::string path;
+    bool overwrite;
+};
+
+struct GetNavMeshCmd
+{
+    std::string entityId;
+    std::string componentId;
+    uint32_t maxTriangles;
 };
 
 struct GetLuaFieldsCmd
@@ -926,6 +944,12 @@ struct StoreEntityListData
 struct StoreEntitiesData
 {
     std::string entities; // JSON: StoreEntityInfo[]
+};
+
+struct NavMeshData
+{
+    std::string info; // JSON: NavMeshInfo
+    std::vector<uint8_t> triangles;
 };
 
 struct LuaFieldsData

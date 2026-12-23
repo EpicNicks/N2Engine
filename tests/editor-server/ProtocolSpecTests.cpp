@@ -67,6 +67,8 @@ namespace
             {"ListStoreEntities", CommandType::ListStoreEntities},
             {"GetStoreEntities", CommandType::GetStoreEntities},
             {"SetStoreEntityComponent", CommandType::SetStoreEntityComponent},
+            {"BakeNavMesh", CommandType::BakeNavMesh},
+            {"GetNavMesh", CommandType::GetNavMesh},
             {"GetEntityBounds", CommandType::GetEntityBounds},
             {"CreateScene", CommandType::CreateScene},
             {"LoadScene", CommandType::LoadScene},
@@ -210,6 +212,7 @@ namespace
             {"EntityComponentTypes", ResponseType::EntityComponentTypes},
             {"StoreEntityList", ResponseType::StoreEntityList},
             {"StoreEntities", ResponseType::StoreEntities},
+            {"NavMesh", ResponseType::NavMesh},
             {"Bounds", ResponseType::Bounds},
             {"PlaySnapshot", ResponseType::PlaySnapshot},
             {"PlayState", ResponseType::PlayState},
@@ -256,6 +259,8 @@ namespace
             {"ListStoreEntities", [](BufferReader &r) { (void)ListStoreEntitiesCmd::Deserialize(r); }},
             {"GetStoreEntities", [](BufferReader &r) { (void)GetStoreEntitiesCmd::Deserialize(r); }},
             {"SetStoreEntityComponent", [](BufferReader &r) { (void)SetStoreEntityComponentCmd::Deserialize(r); }},
+            {"BakeNavMesh", [](BufferReader &r) { (void)BakeNavMeshCmd::Deserialize(r); }},
+            {"GetNavMesh", [](BufferReader &r) { (void)GetNavMeshCmd::Deserialize(r); }},
             {"GetEntityBounds", [](BufferReader &r) { (void)GetEntityBoundsCmd::Deserialize(r); }},
             {"ListAssets", [](BufferReader &r) { (void)ListAssetsCmd::Deserialize(r); }},
             {"GetAssetInfo", [](BufferReader &r) { (void)GetAssetInfoCmd::Deserialize(r); }},
@@ -681,6 +686,19 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_48_0AndHasTheStoreEntityCommands)
     EXPECT_EQ(Protocol::GetStoreEntitiesCmd::MaxEntities, 256u);
 }
 
+TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_49_0AndHasTheNavMeshCommands)
+{
+    const auto version = ParseProtocolVersion(ProtocolVersion);
+    ASSERT_TRUE(version.has_value());
+    EXPECT_TRUE(version->majorVersion > 1 || (version->majorVersion == 1 && version->minorVersion >= 49)) << ProtocolVersion;
+
+    const spec_json spec = LoadSpec();
+    EXPECT_EQ(spec.at("commands").at("BakeNavMesh").at("id").get<std::string>(), "0x6A");
+    EXPECT_EQ(spec.at("commands").at("BakeNavMesh").at("response"), spec.at("commands").at("CreatePrefab").at("response"));
+    EXPECT_EQ(spec.at("commands").at("GetNavMesh").at("id").get<std::string>(), "0x6B");
+    EXPECT_EQ(Protocol::GetNavMeshCmd::MaxTriangles, 200000u);
+}
+
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
 {
     const spec_json spec = LoadSpec();
@@ -987,6 +1005,8 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         // 1.48.0: the entities of the running game; the one that sets a value changes only that game
         {"GetEntityComponentTypes", false}, {"ListStoreEntities", false}, {"GetStoreEntities", false},
         {"SetStoreEntityComponent", false},
+        // 1.49.0: a bake writes a .navmesh file
+        {"BakeNavMesh", true}, {"GetNavMesh", false},
         // 1.32.0: one shader's header and cook state, a read
         {"GetShaderInfo", false},
         // 1.37.0: what the host did about the project's native plugins, a read that both kinds of host answer

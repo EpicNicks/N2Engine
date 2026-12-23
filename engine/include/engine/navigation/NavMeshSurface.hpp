@@ -60,6 +60,8 @@ namespace N2Engine::AI
 
         /// The triangles a bake would take now. Works in a scene opened for editing too.
         [[nodiscard]] NavMeshGeometry CollectGeometry() const;
+        /// Bakes what stands in the scene now and gives the mesh back; this surface goes on with the one it has
+        [[nodiscard]] std::expected<std::shared_ptr<NavMesh>, std::string> BakeMesh() const;
         /// Bakes what stands in the scene now and uses it from here on. An error, and the mesh stays what it was, when there
         /// is nothing to walk on. The file in `navMesh` is not written.
         std::expected<void, std::string> Bake();

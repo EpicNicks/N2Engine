@@ -106,7 +106,7 @@
 <!--/gen:trail-->
 <h1>Navigation</h1>
 <!--gen:meta-->
-<p class="page-meta">6 min read</p>
+<p class="page-meta">7 min read</p>
 <!--/gen:meta-->
 <p class="lead">Characters find their way with a <em>navigation mesh</em>: the ground that an agent of one size can walk on, worked out from the scene. This page covers how it is baked, how an agent walks on it, what scripts can ask, and what it costs.</p>
 
@@ -180,12 +180,20 @@ end</code></pre>
 </ul>
 
 <h2 id="file">The .navmesh file</h2>
-<p>A <code>.navmesh</code> asset holds the settings and the polygons, in tiles of 128 by 128 cells, in a format of the engine&rsquo;s own (version 1) with a checksum. In C++ <code>NavMesh::ToBytes()</code> makes the bytes. There is no command in the editor for it yet.</p>
+<p>A <code>.navmesh</code> asset holds the settings and the polygons, in tiles of 128 by 128 cells, in a format of the engine&rsquo;s own (version 1) with a checksum. The editor bakes one (below), and in C++ <code>NavMesh::ToBytes()</code> makes the bytes.</p>
 <div class="callout guarantee">
 <p class="callout-title">Guarantee: a damaged file is refused</p>
 <p>All that the search relies on is checked when a file is loaded. A file that someone altered, checksum included, is refused, or gives a wrong mesh; it does not make the engine read outside of its memory or hang.</p>
 <p class="src">Tests: <code>NavMeshTest.AFileGivesTheSameMeshAndADamagedOneIsRefused</code> (20,000 altered files on every run; ten million were tried once)</p>
 </div>
+
+<h2 id="editor">In the editor</h2>
+<p>The host bakes a surface to a file with <code>BakeNavMesh</code> <span class="badge">protocol 1.49.0</span>. The surface keeps the file it has; the first time it gets <code>res://navigation/&lt;scene&gt;.navmesh</code>, and its <code>navMesh</code> field is set, which Undo takes back. The file is a file like any other: undo leaves it.</p>
+<ul>
+<li>A file does not follow the scene. Bake again after you move a wall. A surface <em>without</em> a file bakes when the game starts and is never out of date, but the game then starts later by the time a bake takes.</li>
+<li>The host answers nothing else while it bakes.</li>
+<li><code>GetNavMesh</code> gives the triangles to draw. On a host that plays, it gives the mesh in use.</li>
+</ul>
 
 <h2 id="cost">What it costs</h2>
 <p>On the desktop machine this was written on, for a ground of 400 by 400 units with 2,000 boxes, at the default cell size (361 tiles, 12,513 polygons, a file of 1.3 MB):</p>
@@ -206,7 +214,6 @@ end</code></pre>
 
 <h2 id="not-yet">Not there yet</h2>
 <ul>
-<li>Baking to a file in the editor, and showing the mesh there.</li>
 <li>Avoidance between agents, and entities that find their way.</li>
 <li>Kinds of ground with a cost of their own, links for jumps and ladders, and obstacles that move and cut the mesh.</li>
 <li>A function table for native plugins. They can add the components and set their fields.</li>
@@ -238,6 +245,7 @@ end</code></pre>
 <li><a href="#lua">Questions from scripts</a></li>
 <li><a href="#network">In network games</a></li>
 <li><a href="#file">The .navmesh file</a></li>
+<li><a href="#editor">In the editor</a></li>
 <li><a href="#cost">What it costs</a></li>
 <li><a href="#module">Leaving it out of a game</a></li>
 <li><a href="#not-yet">Not there yet</a></li>

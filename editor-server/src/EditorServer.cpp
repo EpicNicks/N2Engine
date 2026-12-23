@@ -40,6 +40,8 @@
 #include "engine/example/renderers/QuadRenderer.hpp"
 #include "engine/example/renderers/SphereRenderer.hpp"
 #include "engine/io/BuildTargets.hpp"
+#include "engine/navigation/NavMesh.hpp"
+#include "engine/navigation/NavMeshSurface.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/ResourceUUID.hpp"
 #include "engine/network/NetworkObject.hpp"
@@ -4603,6 +4605,7 @@ namespace N2Engine::Editor
         {CommandType::GetEntityComponentTypes, "GetEntityComponentTypes", EditorServer::CommandClass::Read},
         {CommandType::ListStoreEntities, "ListStoreEntities", EditorServer::CommandClass::Read},
         {CommandType::GetStoreEntities, "GetStoreEntities", EditorServer::CommandClass::Read},
+        {CommandType::GetNavMesh, "GetNavMesh", EditorServer::CommandClass::Read},
         {CommandType::GetProjectInfo, "GetProjectInfo", EditorServer::CommandClass::Read},
         {CommandType::GetHistory, "GetHistory", EditorServer::CommandClass::Read},
         {CommandType::GetPhysicsBackends, "GetPhysicsBackends", EditorServer::CommandClass::Read},
@@ -4685,6 +4688,7 @@ namespace N2Engine::Editor
         {CommandType::RemoveComponent, "RemoveComponent", EditorServer::CommandClass::Write},
         {CommandType::SetComponentFields, "SetComponentFields", EditorServer::CommandClass::Write},
         {CommandType::SetStoreEntityComponent, "SetStoreEntityComponent", EditorServer::CommandClass::Write},
+        {CommandType::BakeNavMesh, "BakeNavMesh", EditorServer::CommandClass::Write},
         {CommandType::SetProjectSettings, "SetProjectSettings", EditorServer::CommandClass::Write},
         {CommandType::SetStartupScene, "SetStartupScene", EditorServer::CommandClass::Write},
         {CommandType::SetBuildTargets, "SetBuildTargets", EditorServer::CommandClass::Write},
@@ -5143,6 +5147,12 @@ namespace N2Engine::Editor
             break;
         case CommandType::SetStoreEntityComponent:
             HandleSetStoreEntityComponent(clientSocket, payload);
+            break;
+        case CommandType::BakeNavMesh:
+            HandleBakeNavMesh(clientSocket, payload);
+            break;
+        case CommandType::GetNavMesh:
+            HandleGetNavMesh(clientSocket, payload);
             break;
         case CommandType::GetLuaFields:
             HandleGetLuaFields(clientSocket, payload);
@@ -6652,6 +6662,8 @@ namespace N2Engine::Editor
         // EN3's: they write a .prefab file (InstantiatePrefab only reads one, and UnpackPrefab touches the scene alone)
         case CommandType::CreatePrefab:
         case CommandType::ApplyPrefab:
+        // 1.49.0's: it writes a .navmesh file (GetNavMesh only reads)
+        case CommandType::BakeNavMesh:
         // 1.34.0's: it writes .prefab files, as ApplyPrefab
         case CommandType::ApplyPrefabOverrides:
         // J9's: it saves project.n2proj, as SetProjectSettings does (GetPhysicsBackends only reads)
@@ -7358,6 +7370,195 @@ namespace N2Engine::Editor
         entities.push_back(ECS::DescribeEntity(*store, *entity));
         BufferWriter response;
         WriteStoreEntities(response, entities);
+        SendResponse(clientSocket, response.Release());
+    }
+
+    namespace
+    {
+        /// Where a surface that has no file yet is baked to: named after the scene, and numbered when that is taken
+        std::string NewNavMeshPath(const Scene &scene, const std::filesystem::path &assets)
+        {
+            std::string name;
+            for (const char c : scene.sceneName)
+            {
+                const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+                name += plain ? c : '_';
+            }
+            name = name.empty() ? "Scene" : name.substr(0, 64);
+            std::string path;
+            std::error_code error;
+            for (int number = 1;; ++number)
+            {
+                path = std::format("navigation/{}{}{}", name, number == 1 ? "" : std::format("_{}", number), AI::NavMesh::Extension);
+                if (!std::filesystem::exists(assets / path, error))
+                {
+                    return "res://" + path;
+                }
+            }
+        }
+    }
+
+    void EditorServer::HandleBakeNavMesh(const int clientSocket, const std::vector<uint8_t> &payload)
+    {
+        BufferReader reader(payload);
+        const BakeNavMeshCmd cmd = BakeNavMeshCmd::Deserialize(reader);
+        const auto target = FindComponentTarget(cmd.entityId, cmd.componentId);
+        if (!target)
+        {
+            SendError(clientSocket, target.error());
+            return;
+        }
+        auto *const surface = dynamic_cast<AI::NavMeshSurface *>(target->component);
+        if (surface == nullptr)
+        {
+            SendError(clientSocket, std::format("Component {} is a {}, not a NavMeshSurface", SanitizeForLog(cmd.componentId),
+                                                SanitizeForLog(target->component->GetTypeName())));
+            return;
+        }
+        if (!_project)
+        {
+            SendNoProject(clientSocket);
+            return;
+        }
+        auto &loader = IO::ResourceLoader::Instance();
+        std::string own;
+        if (surface->GetNavMesh() != nullptr)
+        {
+            const IO::AssetMetadata *const meta = loader.GetMetadata(surface->GetNavMesh()->GetUUID());
+            own = meta != nullptr ? meta->resourcePath.ToString() : "";
+        }
+        const std::string wanted = !cmd.path.empty() ? cmd.path
+                                   : !own.empty()    ? own
+                                                     : NewNavMeshPath(*SceneManager::GetCurScene(), _project->root / "assets");
+        const auto resolved = ResolveAssetPath(_project->root / "assets", wanted);
+        if (!resolved)
+        {
+            SendError(clientSocket, resolved.error());
+            return;
+        }
+        const std::string shown = SanitizeForLog(resolved->resourcePath.ToString());
+        std::string extension = resolved->resourcePath.GetExtension();
+        std::ranges::transform(extension, extension.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (extension != AI::NavMesh::Extension)
+        {
+            SendError(clientSocket, "A navigation mesh's path must end in .navmesh: " + shown);
+            return;
+        }
+        std::error_code error;
+        if (std::filesystem::exists(resolved->file, error))
+        {
+            if (!std::filesystem::is_regular_file(resolved->file, error))
+            {
+                SendError(clientSocket, shown + " isn't a file");
+                return;
+            }
+            if (!cmd.overwrite && resolved->resourcePath.ToString() != own)
+            {
+                SendError(clientSocket, shown + " already exists");
+                return;
+            }
+        }
+
+        const auto baked = surface->BakeMesh();
+        if (!baked)
+        {
+            SendError(clientSocket, SanitizeForLog(baked.error(), 500));
+            return;
+        }
+        const std::vector<std::byte> bytes = (*baked)->ToBytes();
+        std::filesystem::create_directories(resolved->file.parent_path(), error);
+        if (error)
+        {
+            SendError(clientSocket, ClientText::Failure("Couldn't create the folder of " + shown, ClientText::Reason(error), error.message()));
+            return;
+        }
+        // Written as it is: the name is about its first use
+        if (auto written = IO::WriteTextFileAtomically(
+                resolved->file, std::string_view(reinterpret_cast<const char *>(bytes.data()), bytes.size()));
+            !written)
+        {
+            SendError(clientSocket, ClientText::Failure("Couldn't write " + shown, "the file could not be written", written.error()));
+            return;
+        }
+        NoteAssetWritten(resolved->resourcePath, true);
+        ServerLog::Info(std::format("Baked {}: {} polygons, {} bytes", shown, (*baked)->GetPolygonCount(), bytes.size()));
+
+        // The field is the scene edit, one undo step. Undoing it leaves the file, as undoing CreatePrefab does.
+        const Math::UUID uuid = loader.GetOrMintUUID(resolved->resourcePath);
+        const nlohmann::json before = target->component->Serialize();
+        std::vector<std::string> changed;
+        const auto stored = SetComponentValues(*SceneManager::GetCurScene(), *target->component,
+                                               nlohmann::json{{"navMesh", uuid.ToString()}}, changed);
+        if (!stored)
+        {
+            SendError(clientSocket, stored.error());
+            return;
+        }
+        if (!changed.empty())
+        {
+            target->component->OnEditorFieldsChanged(changed);
+            MarkSceneChanged({target->entity->GetUUID().ToString()});
+            RecordEdit("Bake Navigation", ComponentFieldsOp(target->entity->GetUUID().ToString(), target->component->GetUUID().ToString(),
+                                                            before, stored.value(), {"navMesh"}, "navMesh,"));
+        }
+        BufferWriter response;
+        WriteAssetCreated(response, resolved->resourcePath.ToString(), uuid.ToString());
+        SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::HandleGetNavMesh(const int clientSocket, const std::vector<uint8_t> &payload)
+    {
+        BufferReader reader(payload);
+        const GetNavMeshCmd cmd = GetNavMeshCmd::Deserialize(reader);
+        const auto target = FindComponentTarget(cmd.entityId, cmd.componentId);
+        if (!target)
+        {
+            SendError(clientSocket, target.error());
+            return;
+        }
+        auto *const surface = dynamic_cast<AI::NavMeshSurface *>(target->component);
+        if (surface == nullptr)
+        {
+            SendError(clientSocket, std::format("Component {} is a {}, not a NavMeshSurface", SanitizeForLog(cmd.componentId),
+                                                SanitizeForLog(target->component->GetTypeName())));
+            return;
+        }
+        // A game's surface may have baked its own. In a scene that is edited it has a file or nothing, and the file may have
+        // been baked again since the surface took it.
+        std::shared_ptr<const AI::NavMesh> mesh;
+        nlohmann::json info{{"path", ""}, {"tiles", 0}, {"polygons", 0}, {"triangles", 0}};
+        auto &loader = IO::ResourceLoader::Instance();
+        if (!SceneManager::GetCurScene()->IsEditMode())
+        {
+            mesh = surface->GetMesh();
+        }
+        else if (surface->GetNavMesh() != nullptr)
+        {
+            mesh = loader.LoadByUUID<AI::NavMesh>(surface->GetNavMesh()->GetUUID());
+        }
+        std::vector<std::uint8_t> bytes;
+        if (mesh != nullptr)
+        {
+            if (const IO::AssetMetadata *const meta = loader.GetMetadata(mesh->GetUUID()))
+            {
+                info["path"] = meta->resourcePath.ToString();
+            }
+            const std::vector<Math::Vector3> points = mesh->GetTriangles();
+            info["tiles"] = mesh->GetTileCount();
+            info["polygons"] = mesh->GetPolygonCount();
+            info["triangles"] = points.size() / 3;
+            const std::size_t count = std::min<std::size_t>(points.size() / 3, std::min(cmd.maxTriangles, GetNavMeshCmd::MaxTriangles));
+            BufferWriter triangles;
+            for (std::size_t i = 0; i < count * 3; ++i)
+            {
+                triangles.WriteF32(points[i].x);
+                triangles.WriteF32(points[i].y);
+                triangles.WriteF32(points[i].z);
+            }
+            bytes = triangles.Release();
+        }
+        BufferWriter response;
+        WriteNavMesh(response, info, bytes);
         SendResponse(clientSocket, response.Release());
     }
 

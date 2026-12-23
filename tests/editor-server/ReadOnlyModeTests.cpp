@@ -43,6 +43,7 @@ namespace
             {"GetCameraPosition", Class::Read}, {"SetEditorCamera", Class::Read}, {"GetEditorCamera", Class::Read},
             {"PickEntity", Class::Read}, {"PickEntities", Class::Read}, {"GetEntityComponentTypes", Class::Read},
             {"ListStoreEntities", Class::Read}, {"GetStoreEntities", Class::Read}, {"SetStoreEntityComponent", Class::Write},
+            {"BakeNavMesh", Class::Write}, {"GetNavMesh", Class::Read},
             {"GetEntityBounds", Class::Read}, {"GetCurrentScene", Class::Read},
             {"GetHierarchy", Class::Read}, {"GetOpenScene", Class::Read}, {"GetEntityTransform", Class::Read},
             {"GetAllEntities", Class::Read}, {"GetEntity", Class::Read}, {"SerializeEntities", Class::Read}, {"GetEngineHealth", Class::Read},
