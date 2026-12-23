@@ -216,6 +216,11 @@ namespace N2Engine
         template <DerivedFromComponent T>
         std::vector<T*> GetComponents() const;
 
+        /// GetComponents without the vector: calls visit(T &) for each, in order. The visitor must not add or remove
+        /// components of this object.
+        template <DerivedFromComponent T, typename Visit>
+        void ForEachComponent(const Visit &visit) const;
+
         template <DerivedFromComponent T>
         bool HasComponent() const;
 

@@ -104,7 +104,7 @@
 <!--/gen:trail-->
 <h1>Testing &amp; CI</h1>
 <!--gen:meta-->
-<p class="page-meta">310 min read</p>
+<p class="page-meta">311 min read</p>
 <!--/gen:meta-->
 <p class="lead">N2Engine's tests are GoogleTest executables, one per module, run headless through CTest. CI builds and runs them on Windows in Debug with and without PhysX and in Release with PhysX, then starts the editor host and talks to it over TCP. This page covers the layout, how to run the tests, the CI workflow, the conventions headless tests follow, and how to add one.</p>
 
@@ -244,6 +244,8 @@
 <tr><td><code>tests/engine/prefabs/PrefabInstantiationTests.cpp</code> <span class="badge">PR #39</span></td><td><code>PrefabInstantiateTest</code>, <code>PrefabRegistryTest</code>, <code>PrefabDeserializeErrorTest</code></td></tr>
 <tr><td><code>tests/engine/prefabs/PrefabTests.cpp</code></td><td><code>UUIDSerializationTest</code>, <code>GameObjectSerializationTest</code>, <code>PrefabSerializationTest</code>, <code>PrefabParseErrorTest</code>, <code>PrefabDepthTest</code> <span class="badge">PR #152</span> (a prefab of 511 and 512 levels parses and instantiates, 513 is <code>InvalidRootObject</code> and a null instance, a 256-level model fits under 200 scene parents)</td></tr>
 <tr><td><code>tests/engine/sceneManagement/HierarchyLifetimeTests.cpp</code> <span class="badge">PR #34</span></td><td><code>HierarchyLifetimeTest</code> (RemoveChild re-rooting, objects moving between scenes, SetParent to a descendant, components removing themselves from teardown callbacks)</td></tr>
+<tr><td><code>tests/engine/sceneManagement/SceneBookkeepingTests.cpp</code> <span class="badge">issue #563</span></td><td><code>SceneBookkeepingTest</code>: which per-frame callbacks a type is known to override, that every component still gets the ones it has (and <code>OnApplicationQuit</code>), the update order across removals during and between passes, an <code>OnAttach</code> that removes a pending component and drains the queue, moving between scenes, destroying many roots at once, refilling a cleared scene.</td></tr>
+<tr><td><code>tests/engine/sceneManagement/SceneBenchTests.cpp</code> <span class="badge">issue #563</span></td><td><code>SceneBenchTest</code>: what attaching, updating, collecting for render, moving and destroying 1,000 and 10,000 objects costs. Asserts only that the work was done and prints <code>[BENCH]</code> lines, which the step <code>Physics bench numbers</code> puts into the job summary (<a href="scenes.html#scene-bench">scenes</a>); skipped in a build with assertions.</td></tr>
 <tr><td><code>tests/engine/sceneManagement/LifecycleTests.cpp</code></td><td><code>LifecycleTest</code>, <code>ActiveHierarchyTest</code>, <code>SceneManagerTest</code></td></tr>
 <tr><td><code>tests/engine/sceneManagement/SceneDropTagLightTests.cpp</code> <span class="badge">PR #39</span></td><td><code>DroppedSceneTeardownTest</code>, <code>LightCallbacksTest</code>, <code>GameObjectTagTest</code></td></tr>
 <tr><td><code>tests/engine/sceneManagement/SceneStorageTests.cpp</code> <span class="badge">PR #28</span></td><td><code>SceneStorageTest</code> (and <span class="badge">PR #152</span> <code>SceneFile::Load</code> keeping a scene file of 511 levels and refusing nesting past 1088 and a 100&nbsp;000-level chain before parsing)</td></tr>
