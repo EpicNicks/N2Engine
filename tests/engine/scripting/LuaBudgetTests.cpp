@@ -411,6 +411,45 @@ TEST_F(LuaBudgetTest, NormalScriptsAreUnaffectedByTheDefaults)
     ASSERT_TRUE(strings.valid()) << ErrorOf(strings);
 }
 
+// lvm.c counts down by itself while no hook is due (a local patch): it must count what Lua's own code counts
+TEST_F(LuaBudgetTest, TheCountHookFiresAfterExactlyItsCountOfInstructions)
+{
+    static std::uint64_t calls;
+    const auto run = [](const int step)
+    {
+        const std::unique_ptr<lua_State, decltype(&lua_close)> state(luaL_newstate(), &lua_close);
+        lua_State *const L = state.get();
+        luaL_openlibs(L);
+        lua_gc(L, LUA_GCSTOP);
+        EXPECT_EQ(luaL_loadstring(L, R"(
+            local t, n = {}, 0
+            local function f(a, ...)
+                n = n + 1
+                if a > 0 then return f(a - 1, n, ...) end
+                return select('#', ...)
+            end
+            for i = 1, 50 do
+                f(i)
+                t[#t + 1] = tostring(i)
+                pcall(error, i)
+                table.sort({ 3, 1, 2, i }, function(a, b) return a < b end)
+            end
+        )"), LUA_OK);
+        calls = 0;
+        lua_sethook(L, [](lua_State *, lua_Debug *) { ++calls; }, LUA_MASKCOUNT, step);
+        EXPECT_EQ(lua_pcall(L, 0, 0, 0), LUA_OK);
+        return calls;
+    };
+    const std::uint64_t instructions = run(1); // Lua's own code: a hook is due at each
+    ASSERT_GT(instructions, 5000u);
+    for (const int step : {2, 3, 7, 100, 1000})
+    {
+        EXPECT_EQ(run(step), instructions / static_cast<std::uint64_t>(step)) << step;
+    }
+    EXPECT_EQ(run(static_cast<int>(instructions)), 1u);
+    EXPECT_EQ(run(static_cast<int>(instructions) + 1), 0u);
+}
+
 TEST_F(LuaBudgetTest, ZeroMeansUnlimited)
 {
     Runtime().SetLimits({0, 0});
