@@ -233,7 +233,7 @@ namespace N2Engine::Network
         }
         NotifyLeft(found->second, "disconnected");
         RetireInput(found->second);
-        _replicator.RemoveClient(found->second.id);
+        _replicator.RemoveClient(found->second.id);
         _entities.RemoveClient(found->second.id);
         _clients.erase(found);
     }
