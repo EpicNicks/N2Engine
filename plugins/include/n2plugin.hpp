@@ -2134,7 +2134,7 @@ namespace n2
         };
 
         /// Every struct above: the engine's own components. One that is not here has no number, so nothing can use it.
-        using EngineTypes = TypeList<Position, Rotation, Scale, Velocity, Lifetime, Tint, Parent, Look, Sprite>;
+        using EngineTypes = TypeList<Position, Rotation, Scale, Velocity, Lifetime, Tint, Parent, Look, Sprite, Networked>;
     }
 
     /**
