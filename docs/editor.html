@@ -28,6 +28,7 @@
 <li><a href="transforms.html">Transforms</a></li>
 <li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
 <li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html">Entities &amp; jobs</a></li>
 </ul>
 </details>
 <details class="nav-section">
@@ -104,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Editor projects</h1>
 <!--gen:meta-->
-<p class="page-meta">272 min read</p>
+<p class="page-meta">273 min read</p>
 <!--/gen:meta-->
 <p class="lead">A project is a folder with a <code>project.n2proj</code> file at its root. This page covers the file, creating a project (<code>N2EditorHost --create</code>), what the editor host does when it opens one (<code>--project</code>), scenes as <code>.scene</code> files the host opens and saves, unsaved-change tracking, the hierarchy and entity commands, the component and inspector commands <span class="badge">PR #93</span>, undo, redo and autosave <span class="badge">PR #95</span>, the editor camera and render on demand <span class="badge">PR #98</span>, picking and bounds <span class="badge">PR #100</span>, play mode <span class="badge">PR #102</span>, assets (listing, text files, import settings) and the file watcher <span class="badge">PR #103</span>, the project commands, and each project's own <code>user://</code> folder. The host process, the wire format and every other command are on <a href="logging-and-editor.html">Logging, health &amp; editor</a>. Part of the editor plan <a href="https://github.com/EpicNicks/N2Engine/issues/6">#6</a>, phase E3 (<a href="https://github.com/EpicNicks/N2Engine/issues/75">#75</a>) <span class="badge">PR #90</span>.</p>
 
@@ -117,6 +118,7 @@
   .import/              one .meta per asset (UUID, type, import settings): commit it
   .n2/                  per-machine state: autosave/, asset-state.json (not committed)
   .gitignore            ".n2/": the editor's per-machine folder
+  AGENTS.md             notes for AI coding agents (yours to edit or delete)
 </code></pre>
 <p><code>.import/</code> is written by <code>ResourceLoader</code> (see <a href="resources.html">Resources</a>). Since <span class="badge">PR #103</span> a <code>.meta</code> holds only what is worth committing (the UUID, the type, the import settings), so <strong>commit <code>.import/</code></strong>: editing an asset no longer changes its <code>.meta</code>, because the file's size and time moved to <code>.n2/asset-state.json</code> (<a href="resources.html#asset-state">why</a>). <code>.n2/</code> is per-machine editor state: the <a href="#autosave">autosave</a> <span class="badge">PR #95</span> goes to <code>.n2/autosave/</code>, and later phases of #6 add caches and play-mode scenes. <code>&lt;project&gt;/scenes/*.json</code>, the folder the deprecated <a href="logging-and-editor.html#delete-scene"><code>DeleteScene</code></a> works in, is not part of this layout.</p>
 
@@ -197,7 +199,7 @@
 </tbody>
 </table>
 </div>
-<p><strong>What it writes.</strong> <code>IO::CreateProject</code>: <code>assets/scenes/Main.scene</code> (an empty scene named <code>Main</code>), <code>assets/scripts/Example.lua</code> (a behaviour script in the <a href="scripting-lua.html">engine's script model</a>, the same template <code>CreateScript</code> returns, class <code>Example</code>), <code>.gitignore</code> (<code>.n2/</code>), then <code>project.n2proj</code> last, with <code>startupScene</code> <code>res://scenes/Main.scene</code>, <code>scenes</code> <code>["res://scenes/Main.scene"]</code>, <code>settings</code> <code>{}</code> and <code>engineVersion</code> the running engine's. A file that already exists (adopting a folder) is kept, never overwritten, even <code>Main.scene</code>. Options are checked before anything is created, and the project file is written last, so a failure never leaves a folder that looks like a project.</p>
+<p><strong>What it writes.</strong> <code>IO::CreateProject</code>: <code>assets/scenes/Main.scene</code> (an empty scene named <code>Main</code>), <code>assets/scripts/Example.lua</code> (a behaviour script in the <a href="scripting-lua.html">engine's script model</a>, the same template <code>CreateScript</code> returns, class <code>Example</code>), <code>.gitignore</code> (<code>.n2/</code>), <code>AGENTS.md</code> <span class="badge">issue #563</span> (notes for AI coding agents: the layout, the rules of a script, and links to the script API and to the documentation&rsquo;s <a href="llms.txt"><code>llms.txt</code></a>; the engine never reads it), then <code>project.n2proj</code> last, with <code>startupScene</code> <code>res://scenes/Main.scene</code>, <code>scenes</code> <code>["res://scenes/Main.scene"]</code>, <code>settings</code> <code>{}</code> and <code>engineVersion</code> the running engine's. A file that already exists (adopting a folder) is kept, never overwritten, even <code>Main.scene</code>. Options are checked before anything is created, and the project file is written last, so a failure never leaves a folder that looks like a project.</p>
 <p><strong>The contract</strong> a launcher relies on (the Electron editor's F2 launcher; tested by <code>HostOptionsTest.TheCreatedLineHasTheDocumentedFormat</code>, <code>EditorCreateTest.RunCreateMakesAProjectAndRefusesToMakeItTwice</code> and the <a href="testing.html#smoke-test">CI smoke test</a>):</p>
 <div class="table-wrap">
 <table>

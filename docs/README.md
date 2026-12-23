@@ -16,6 +16,8 @@ node docs/tools/build-docs.mjs           # rewrites the generated parts of every
 node docs/tools/build-docs.mjs --check   # exits 1 and names the pages that are stale
 ```
 
+It also writes `docs/llms.txt`, the same contents for AI agents ([llmstxt.org](https://llmstxt.org)): one line per page of `nav.json` with its address and the first sentence of its lead, after a link to the script API's declarations. So a lead's first sentence should say what the page is about.
+
 What it makes, in every page:
 
 | Part | Where | From |
@@ -60,6 +62,7 @@ The pages describe `master`. `PR #nn` badges stay as history, pointing readers a
 | `transforms.html` | `Positionable` local/world transforms, dirty propagation, physics notification |
 | `scenes.html` | `Scene` and `SceneManager`: storage, loading, switching, teardown |
 | `coroutines.html` | Coroutine scheduling, waits, stop rules, re-entrancy |
+| `entities.html` | The entity store beside a scene's GameObjects: components, systems, chunks, commands, when systems run, determinism, the worker pool, what is not there yet, the bench |
 | `physics.html` | Backends, bodies, colliders, events, raycasts, mass properties, the vendored Jolt Physics (option, build flags) and the Jolt backend (core: what exists, the mapping, the differences from PhysX, determinism declarations) |
 | `input.html` | Input system, action maps, bindings, value combination |
 | `audio.html` | Audio system, sources, one-shots, mixer groups, shutdown |
