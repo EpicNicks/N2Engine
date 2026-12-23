@@ -320,6 +320,24 @@ TEST_F(NavComponentTest, ManyAtOneGoalStandAroundIt)
     }
 }
 
+TEST_F(NavComponentTest, AgentsThatSetOutPackedWalkAllTheWay)
+{
+    // Nobody has a speed in the first tick: that is not a crowd which has arrived
+    Level level;
+    std::vector<NavAgent *> all;
+    for (int i = 0; i < 16; ++i)
+    {
+        all.push_back(level.Agent({-12 + 1.02f * static_cast<float>(i % 4), 0, -14 + 1.02f * static_cast<float>(i / 4)}));
+        ASSERT_TRUE(all.back()->SetDestination({-2, 0, -8}));
+    }
+    Tick(level, 1500);
+    for (const NavAgent *const agent : all)
+    {
+        EXPECT_FALSE(agent->IsMoving());
+        EXPECT_LT(FlatBetween(At(*agent), {-2, 0, -8}), 5.0f);
+    }
+}
+
 // Each looks at where the others were when the tick began
 TEST_F(NavComponentTest, TheOrderTheyAttachedInMakesNoDifference)
 {

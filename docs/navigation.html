@@ -107,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Navigation</h1>
 <!--gen:meta-->
-<p class="page-meta">7 min read</p>
+<p class="page-meta">8 min read</p>
 <!--/gen:meta-->
 <p class="lead">Characters find their way with a <em>navigation mesh</em>: the ground that an agent of one size can walk on, worked out from the scene. This page covers how it is baked, how an agent walks on it, what scripts can ask, and what it costs.</p>
 
@@ -162,7 +162,7 @@ end</code></pre>
 <li>A goal that cannot be reached is no error: it walks to the nearest place that can, and <code>GetPathStatus()</code> says <code>"Partial"</code>. <code>SetDestination</code> is false when the goal or the agent is more than 2 units from the mesh.</li>
 <li>Pushed aside by more than its radius, it finds a new way from there. A new <code>Bake</code> counts from the next <code>SetDestination</code>.</li>
 <li><strong>Agents go round each other</strong>, and round every entity with a <a href="entities.html#steering"><code>Body</code></a>, by where they all are when the tick begins. Two that meet each go half of the way round. One that stands does not make room. In a passage that is too narrow for two that come from both ends, they wait for each other for ever.</li>
-<li>When somebody stands at its goal already, an agent that touches them there counts as arrived. This is meant for a handful: give a larger group a goal each, or a larger <code>stoppingDistance</code>.</li>
+<li><strong>Many with one goal</strong> stand around it: an agent that no longer gets nearer has arrived when it touches one who stands nearer to the goal, or after a second of waiting, at the edge of those who stand there. The more agents stand there, the farther from the goal that is; entities do not count. A <code>stoppingDistance</code> as large as the group, or a goal for each, gets them there sooner.</li>
 </ul>
 
 <p>When to go where is for the script to decide: <a href="decisions.html">State machines and behaviour trees</a>.</p>
