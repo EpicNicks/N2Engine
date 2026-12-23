@@ -171,7 +171,9 @@ namespace N2Engine
                 typeName,
                 [](GameObject &go) -> std::unique_ptr<Component>
                 {
-                    return std::make_unique<T>(go);
+                    auto component = std::make_unique<T>(go);
+                    Component::NoteType(*component);
+                    return component;
                 },
                 T::IsSingleton);
         }
