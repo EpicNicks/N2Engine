@@ -103,7 +103,7 @@ namespace
             ASSERT_TRUE(made.Is(ResponseType::SceneInfo)) << made.Text();
             _floor = Create("Floor");
             _box = Add(_floor, "BoxCollider");
-            Set(_floor, _box, {{"size", {{"x", 10}, {"y", 1}, {"z", 10}}}});
+            Set(_floor, _box, {{"_halfExtents", {{"x", 5}, {"y", 0.5}, {"z", 5}}}});
             _object = Create("Ground");
             _surface = Add(_object, "NavMeshSurface");
         }
@@ -249,7 +249,7 @@ TEST_F(EditorNavMeshTest, BakingAgainTakesTheSceneAsItIsNowIntoTheSameFile)
         return ground.numbers.empty() ? 0.0f : *std::ranges::max_element(ground.numbers);
     };
     EXPECT_LT(widest(), 5);
-    Set(_floor, _box, {{"size", {{"x", 40}, {"y", 1}, {"z", 10}}}});
+    Set(_floor, _box, {{"_halfExtents", {{"x", 20}, {"y", 0.5}, {"z", 5}}}});
     EXPECT_LT(widest(), 5) << "a file does not follow the scene by itself";
     EXPECT_EQ(Baked(), file);
     EXPECT_GT(widest(), 19);
