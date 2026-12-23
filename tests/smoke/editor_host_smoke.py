@@ -837,8 +837,8 @@ def docs_tool_lists():
         for cell in re.findall(r"<tr><td>(.*?)</td>", section, re.S):
             names += re.findall(r"<code>(n2_[a-z_]+)</code>", cell)
         lists[key] = names
-    check(len(lists["read-tools"]) == 11 and len(lists["write-tools"]) == 24 and len(lists["play-tools"]) == 7,
-          "docs/mcp.html lists %d read, %d write, %d play tools, expected 11, 24 and 7" % (
+    check(len(lists["read-tools"]) == 13 and len(lists["write-tools"]) == 28 and len(lists["play-tools"]) == 8,
+          "docs/mcp.html lists %d read, %d write, %d play tools, expected 13, 28 and 8" % (
               len(lists["read-tools"]), len(lists["write-tools"]), len(lists["play-tools"])))
     return lists
 
@@ -942,7 +942,7 @@ def scenario_mcp(hosts, work, version, bridge_path, node, with_launch):
         stop_bridge(wrong)
 
         # ---- A viewer sees the read tools only ----
-        mcp.step("a viewer token lists the 11 read tools")
+        mcp.step("a viewer token lists the 13 read tools")
         viewer = start_bridge("viewer", "watcher")
         names = viewer.list_tools()
         check(sorted(names) == sorted(read_names), "Viewer tools/list: %s, docs/mcp.html lists %s" % (sorted(names), sorted(read_names)))
