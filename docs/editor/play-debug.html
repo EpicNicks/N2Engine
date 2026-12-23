@@ -152,9 +152,23 @@
 </ul>
 <h3 id="profiler">The Profiler</h3>
 <p>The <strong>Profiler</strong> (a tab beside the console; it needs a host with the <code>engineStats</code> capability, <span class="badge">1.28.0</span>) asks the host for frame timings, only while the panel is shown. It shows the host line (edit or play host, state, renderer, time scale, frames per second) and a stacked bar for each of the newest 240 frames, split into fixed steps, physics, update, audio, render and the rest, with 60 and 30 fps guide lines. An <em>edit</em> host runs no game frames, so its list is empty: press Play. A host without the capability is never asked, and the panel says so.</p>
+<h3 id="entities">The Entities panel <span class="badge">1.48.0</span></h3>
+<p><a href="../entities.html">Entities</a> are not in the hierarchy. The <strong>Entities</strong> panel (in the <strong>Window</strong> menu; closed at first) shows those of the running game, twice a second while it is shown:</p>
+<ul>
+<li>How many entities have which components. Click a set to show only the entities that have those components.</li>
+<li>The first 100 of them. Click one to see its values.</li>
+<li>The systems, in the order they run.</li>
+</ul>
+<p>A value you change there changes the running game only. It is not saved, it cannot be undone, and a system that writes it writes it again. In a network session the values can only be read.</p>
+<h3 id="decisions">What a script is deciding <span class="badge">1.50.0</span></h3>
+<p>While a game plays, select an object whose script has a <a href="../decisions.html">state machine or a behaviour tree</a>. Under the script the Inspector shows, four times a second:</p>
+<ul>
+<li>for a state machine, the state it is in and for how long, and where each state leads;</li>
+<li>for a behaviour tree, what each node said last: running, success or failure.</li>
+</ul>
 <div class="callout open-question">
 <p class="callout-title">Not verified</p>
-<p>Play mode, Remote Play, fullscreen, mouse capture and the Profiler have been tested with stand-in hosts, not in a real Electron window against a live host.</p>
+<p>Play mode, Remote Play, fullscreen, mouse capture, the Profiler, the Entities panel and the view of a script's decisions have been tested with stand-in hosts, not in a real Electron window against a live host.</p>
 </div>
 
 <div class="page-footer">
@@ -188,6 +202,8 @@
 <li><a href="#debugging">Finding out what is happening</a>
 <ol>
 <li class="outline-sub"><a href="#profiler">The Profiler</a></li>
+<li class="outline-sub"><a href="#entities">The Entities panel</a></li>
+<li class="outline-sub"><a href="#decisions">What a script is deciding</a></li>
 </ol>
 </li>
 </ol>
