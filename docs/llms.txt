@@ -1,0 +1,79 @@
+# N2Engine
+
+> A C++23 game engine with a GameObject and component model, Lua scripting, physics, netcode and an editor. These pages describe how it behaves: guarantees, order, limits and errors.
+
+Scripts are Lua 5.4 files. The whole script API, as annotated declarations, is one file: see the first link.
+
+## Script API
+
+- [engine-api.lua](https://raw.githubusercontent.com/EpicNicks/N2Engine/master/engine/src/scripting/bindings/engine-api.lua): Every class, function and constant a game script can use, with types and comments.
+
+## Start
+
+- [Overview](https://n2engine-docs.vercel.app/): N2Engine is a C++23 game engine with a GameObject/Component model, PhysX physics, OpenAL audio, an action-based input system, Lua scripting and a headless editor host.
+- [Design decisions](https://n2engine-docs.vercel.app/design-decisions): Why the engine is built the way it is: the product and architecture choices, and the low-level mechanisms and trade-offs, each with the reasoning the repository records and the alternatives it rejected.
+
+## Core
+
+- [Application & frame loop](https://n2engine-docs.vercel.app/application): Application is the engine singleton.
+- [GameObjects & components](https://n2engine-docs.vercel.app/gameobjects-components): A GameObject is a named container of components, children and an optional Positionable.
+- [Transforms](https://n2engine-docs.vercel.app/transforms): A GameObject's spatial state lives in an optional Positionable, which stores the local transform and computes the world transform lazily from its parent.
+- [Scenes & SceneManager](https://n2engine-docs.vercel.app/scenes): A Scene owns a hierarchy of root GameObjects and drives their components through the frame.
+- [Coroutines](https://n2engine-docs.vercel.app/coroutines): Coroutines are C++23 std::generator functions that yield wait objects.
+- [Entities & jobs](https://n2engine-docs.vercel.app/entities): A scene can hold thousands of simple things as entities: plain data in arrays, worked on by systems that share several threads.
+
+## Systems
+
+- [Physics](https://n2engine-docs.vercel.app/physics): 3D rigid-body physics: the backend abstraction and its PhysX and Jolt implementations, how Rigidbody and collider components map onto physics bodies and shapes, the fixed-step order, collision and trigger events, scene queries and mass properties.
+- [2D physics](https://n2engine-docs.vercel.app/physics2d): 2D rigid bodies, colliders, triggers, events and queries on Box2D v3.
+- [Input](https://n2engine-docs.vercel.app/input): The input system polls GLFW once per frame and turns keyboard, mouse and gamepad state into named actions grouped in action maps.
+- [Audio](https://n2engine-docs.vercel.app/audio): Audio is built on OpenAL (OpenAL Soft).
+- [Text & fonts](https://n2engine-docs.vercel.app/text): The text library loads fonts, builds single-channel SDF glyph atlases and lays out UTF-8 text into glyph quads, all on the CPU.
+- [UI](https://n2engine-docs.vercel.app/ui): UI built from ordinary GameObjects and components as in Unity's uGUI: a Canvas at the root, RectTransform layout instead of a Positionable, and Image and UIText graphics.
+- [Meshes, models & textures](https://n2engine-docs.vercel.app/meshes): How the engine imports and draws content made outside it: images, meshes and materials today, and glTF models in the next phases of issue #3.
+- [Sprites & 2D shapes](https://n2engine-docs.vercel.app/sprite2d): Sprite2D draws a flat shape in its object's x, y plane: a rectangle, triangle, circle, regular polygon or convex polygon, filled or outlined, in a colour, optionally textured.
+- [Post-processing & render textures](https://n2engine-docs.vercel.app/post-processing): A PostProcessStack component gives a scene full-screen effects: a blur, a screen warp, bloom, colour inversion, chromatic aberration and a vignette.
+- [User shaders](https://n2engine-docs.vercel.app/user-shaders): A .n2shader file is a fragment shader you write once and use on a Material, a Sprite2D, a UI Image or a particle system, on Vulkan, WebGPU (the browser) and OpenGL, with the editor cooking it when you save.
+- [Particles](https://n2engine-docs.vercel.app/particles): The ParticleSystem component emits small camera-facing quads that start at its object, fly under gravity and fade away.
+- [Soft bodies](https://n2engine-docs.vercel.app/soft-bodies): The SoftBody component makes the MeshRenderer on its object squash and wobble under gravity.
+- [Resources & paths](https://n2engine-docs.vercel.app/resources): How the engine names files (res://, user://), indexes a project's assets with stable UUIDs in .meta files, loads and caches them, and looks them up through one API.
+- [Serialization](https://n2engine-docs.vercel.app/serialization): Scenes, GameObjects and components serialize to JSON (nlohmann::json).
+- [Math & SIMD](https://n2engine-docs.vercel.app/math): The math static library: vector, quaternion and matrix types, scalar helpers, random numbers and UUIDs, plus the runtime SIMD dispatch that picks scalar or SSE/AVX implementations on x86_64, or scalar or NEON on aarch64 .
+- [Netcode (n2net)](https://n2engine-docs.vercel.app/netcode): n2net is the netcode's lowest layer: a transport interface, an in-memory network simulator, and a packet layer on top of datagrams (acknowledgements, a reliable-ordered channel, an unreliable-sequenced channel, fragmentation of large reliable messages).
+
+## Scripting
+
+- [Lua scripting](https://n2engine-docs.vercel.app/scripting-lua): N2Engine embeds Lua 5.4 through sol2.
+- [Lua editor extensions](https://n2engine-docs.vercel.app/editor-extensions): An editor extension is a Lua file in a project's editor/ folder that adds menu items, inspector sections and hooks to the editor.
+
+## Editor
+
+- [Editor manual](https://n2engine-docs.vercel.app/editor/manual): The N2Engine editor is an Electron application that edits a project by talking to the engine's editor host (N2EditorHost).
+- [Get started](https://n2engine-docs.vercel.app/editor/get-started): How to tell the editor where the engine's host program is, open or create a project, and read what the toolbar says about the host.
+- [The editor window](https://n2engine-docs.vercel.app/editor/window): The panels of the editor, how to arrange them, and the viewport (the editor's view of the scene, with its camera and gizmos), the console and audio.
+- [Projects and scenes](https://n2engine-docs.vercel.app/editor/projects-scenes): Scenes, the hierarchy, prefabs, undo and redo, autosave, and the Assets panel.
+- [Inspector and components](https://n2engine-docs.vercel.app/editor/inspector): The Inspector shows the selected object: its name, active flag, tag, layer and local transform, and its components as collapsible cards.
+- [Scripting in the editor](https://n2engine-docs.vercel.app/editor/scripting): Writing Lua in the editor's script editor, how a script's saved fields appear in the Inspector, and the two things a project can ask the editor to trust: Lua editor extensions and native plugins.
+- [Play mode and debugging](https://n2engine-docs.vercel.app/editor/play-debug): Running the open scene as a game from the editor, controlling it, and finding out what it is doing: the console, the History and the Profiler.
+- [Remote hosts](https://n2engine-docs.vercel.app/editor/remote-hosts): Editing a project on another machine: over an SSH tunnel the editor opens itself, or at a direct TLS address.
+- [Building and packaging](https://n2engine-docs.vercel.app/editor/building): The Build Settings panel builds the open project for a target with the engine's n2build and edits the project's per-target settings.
+- [Remote builds](https://n2engine-docs.vercel.app/editor/remote-builds): Building the project on the remote host's own machine, getting the archive back, managing the host's build files, who may start a build, and playing the built web game from your own browser.
+- [AI agents and the MCP tools](https://n2engine-docs.vercel.app/editor/agents-mcp): How an AI agent (Claude Code, Claude Desktop, any MCP client) can inspect and change a project through the editor's host with n2-mcp, what stops it doing more than you intend, and the owner's say over builds.
+- [Settings and shortcuts](https://n2engine-docs.vercel.app/editor/settings-shortcuts): Where the editor's settings live (Preferences, Project Settings, the layer collision matrix) and every default keyboard shortcut.
+- [Troubleshooting](https://n2engine-docs.vercel.app/editor/troubleshooting): Messages and situations you may meet, with the usual cause and what to do.
+- [Glossary](https://n2engine-docs.vercel.app/editor/glossary): The terms the editor manual uses.
+
+## Tooling
+
+- [Logging, health & editor](https://n2engine-docs.vercel.app/logging-and-editor): The Logger is the engine's single log channel: messages go to whoever subscribes, optionally queued until someone does.
+- [Editor projects](https://n2engine-docs.vercel.app/editor): A project is a folder with a project.n2proj file at its root.
+- [MCP bridge (n2-mcp)](https://n2engine-docs.vercel.app/mcp): n2-mcp is a program, kept in the frontend repository (N2Engine-Electron-Frontend, folder mcp/), that lets an AI agent such as Claude Code inspect and change an N2Engine project.
+- [Testing & CI](https://n2engine-docs.vercel.app/testing): N2Engine's tests are GoogleTest executables, one per module, run headless through CTest.
+- [Web build](https://n2engine-docs.vercel.app/web-build): N2Engine can be configured with Emscripten to build for WebAssembly.
+- [Project modules](https://n2engine-docs.vercel.app/project-modules): A game can leave out the engine modules it does not use, so its build is smaller.
+- [Build targets](https://n2engine-docs.vercel.app/build-targets): n2build builds a game for a target (Windows, Linux or the web so far) and packages it, from a project folder, with one command.
+- [The platform layer](https://n2engine-docs.vercel.app/platform): Everything the engine asks of the platform it runs on (a window or surface, its events, the lifecycle, who owns the frame loop, the input devices and the folders) goes through one interface, Platform::IPlatformHost, with one backend per platform.
+- [Packs & the virtual filesystem](https://n2engine-docs.vercel.app/packs): A packaged game is one file, game.n2pack: the project folder's project.n2proj, assets/ and .import/ in a zip or 7z pack.
+- [Android](https://n2engine-docs.vercel.app/android): The android target builds a game into an APK: the engine and the game's module list compiled with the NDK into libn2game.so, the game's pack in the APK's assets, and a small GameActivity around them. n2build drives Gradle; the editor's Build Settings panel drives n2build.
+- [iOS & macOS](https://n2engine-docs.vercel.app/apple): The ios target builds a game into an app for the iOS simulator; the macos target builds the desktop player for Apple-silicon Macs.
+- [Private targets](https://n2engine-docs.vercel.app/private-targets): A private target is a target folder kept outside this repository, such as a console whose SDK cannot be public.
