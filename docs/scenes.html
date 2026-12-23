@@ -28,6 +28,7 @@
 <li><a href="transforms.html">Transforms</a></li>
 <li><a href="scenes.html" aria-current="page">Scenes &amp; SceneManager</a></li>
 <li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html">Entities &amp; jobs</a></li>
 </ul>
 </details>
 <details class="nav-section">
@@ -104,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Scenes &amp; SceneManager</h1>
 <!--gen:meta-->
-<p class="page-meta">27 min read</p>
+<p class="page-meta">28 min read</p>
 <!--/gen:meta-->
 <p class="lead">A <code>Scene</code> owns a hierarchy of root GameObjects and drives their components through the frame. <code>SceneManager</code> stores scenes as JSON snapshots, loads one at a time, and switches scenes at the end of a frame. This page covers what each operation guarantees, in what order things happen, and what happens to objects that outlive their scene.</p>
 
@@ -217,6 +218,8 @@ player-&gt;Destroy();                  // queued; OnDisable/OnDestroy run in Pro
 <p>Removing a component (or destroying its object) during <code>Update</code> never leaves the running loop with a dangling pointer, and the removed component is not called again that pass. A component removed before its first <code>ProcessAttachQueue</code> never gets <code>OnAttach</code>, and one that removes itself in <code>OnAttach</code> is never registered <span class="badge">PR #34</span>. Re-parenting within the same scene does not attach or update a component twice.</p>
 <p>Tests: <code>LifecycleTest.RemoveComponentDuringUpdateSkipsIt</code>, <code>LifecycleTest.RemoveComponentBeforeAttachLeavesNothingQueued</code>, <code>HierarchyLifetimeTest.ComponentRemovingItselfFromOnAttach</code>, <code>LifecycleTest.ReparentingWithinSceneDoesNotAttachTwice</code>.</p>
 </div>
+
+<p id="scene-bench"><strong>The bench in CI</strong> <span class="badge">issue #563</span>. <code>SceneBenchTest</code> (<code>tests/engine/sceneManagement/SceneBenchTests.cpp</code>) times the scene's own bookkeeping with no physics, scripts or drawing in it, at 1,000 and 10,000 root objects of three components each: <code>attach</code> (adding the objects and one <code>ProcessAttachQueue</code>), <code>frame</code> (one <code>FixedUpdate</code>, <code>Update</code> and <code>LateUpdate</code>, with one object in ten having an <code>OnUpdate</code>), <code>render</code> (<code>Scene::Render</code> of renderables that draw nothing), <code>move</code> (<code>SetPosition</code> on every object) and <code>destroy</code> (every object, with one <code>ProcessDestroyed</code>). It asserts only that the work was done, and skips in a build with assertions. The <code>Physics bench numbers</code> steps print the table into the job summary; a shared runner's timings are an order of magnitude, nothing judges them.</p>
 
 <h2 id="destruction">Deferred destruction (ProcessDestroyed)</h2>
 <p><code>ProcessDestroyed</code> runs once per frame, after render. It works in three phases, so every <code>OnDestroy</code> can still use the other objects being destroyed in the same batch:</p>

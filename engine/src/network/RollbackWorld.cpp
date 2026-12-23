@@ -14,6 +14,7 @@
 #include "engine/GameObjectScene.hpp"
 #include "engine/Logger.hpp"
 #include "engine/Positionable.hpp"
+#include "engine/ecs/Entities.hpp"
 #include "engine/physics/BodyState.hpp"
 #include "engine/physics/IPhysicsBackend.hpp"
 #include "engine/physics/Rigidbody.hpp"
@@ -731,6 +732,13 @@ namespace N2Engine::Network
                                      "{}: they are copied every tick and sent to every late joiner "
                                      "(docs/netcode.html#component-state). Said once.",
                                      stateBytes, Plugins::InstanceStateWarnBytes));
+        }
+        if (const Scene *const scene = _world.GetScene(); !_warnedEntities && scene != nullptr &&
+                                                          scene->GetEntities() != nullptr && scene->GetEntities()->Count() > 0)
+        {
+            _warnedEntities = true;
+            Logger::Warn("Rollback snapshot: the scene has entities, which are not in snapshots yet: a rollback leaves them as "
+                         "they are, and a late joiner has none (docs/entities.html#rollback). Said once.");
         }
         out.parked.clear();
         for (const auto &entry : _world.Parked())
