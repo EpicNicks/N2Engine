@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <utility>
 #include <format>
@@ -188,10 +189,10 @@ void Scene::CollectRenderablesRecursive(const std::shared_ptr<GameObject> &gameO
         return;
     }
 
-    for (const auto renderableComponents = gameObject->GetComponents<IRenderable>(); const auto renderable :
-         renderableComponents)
+    for (const auto &component : gameObject->GetAllComponents())
     {
-        if (renderable && renderable->IsActive())
+        // The object is active in the hierarchy (above), so the component's own flag decides
+        if (IRenderable *renderable = component->AsRenderable(); renderable && renderable->IsActiveSelf())
         {
             out.push_back(renderable);
         }
@@ -211,13 +212,14 @@ void Scene::AddRootGameObject(std::shared_ptr<GameObject> gameObject)
     }
 
     // Moving a root here from another scene: it used to stay in that scene's roots as well
-    if (Scene *oldScene = gameObject->GetScene(); oldScene && oldScene != this)
+    Scene *oldScene = gameObject->GetScene();
+    if (oldScene && oldScene != this)
     {
         std::erase(oldScene->_rootGameObjects, gameObject);
     }
 
-    auto it = std::ranges::find(_rootGameObjects, gameObject);
-    if (it == _rootGameObjects.end())
+    // Only an object already in this scene can be one of its roots: a new one is not searched for
+    if (oldScene != this || std::ranges::find(_rootGameObjects, gameObject) == _rootGameObjects.end())
     {
         _rootGameObjects.push_back(gameObject);
         gameObject->SetScene(this);
@@ -288,8 +290,8 @@ void Scene::TraverseAllActive(std::function<void(std::shared_ptr<GameObject>)> c
 }
 
 void Scene::TraverseGameObjectRecursive(std::shared_ptr<GameObject> gameObject,
-                                        std::function<void(std::shared_ptr<GameObject>)> callback,
-                                        const bool onlyActive) const
+                                        const std::function<void(std::shared_ptr<GameObject>)> &callback,
+                                        const bool onlyActive)
 {
     if (!gameObject || (onlyActive && !gameObject->IsActiveInHierarchy()))
     {
@@ -310,12 +312,14 @@ std::shared_ptr<GameObject> Scene::FindGameObject(const std::string &name) const
 {
     std::shared_ptr<GameObject> result = nullptr;
 
-    TraverseAll([&](std::shared_ptr<GameObject> gameObject)
+    TraverseUntil([&](const std::shared_ptr<GameObject> &gameObject)
     {
-        if (!result && gameObject->GetName() == name)
+        if (gameObject->GetName() == name)
         {
             result = gameObject;
+            return true;
         }
+        return false;
     });
 
     return result;
@@ -362,12 +366,14 @@ std::shared_ptr<GameObject> Scene::FindGameObjectByUUID(const Math::UUID uuid)
 {
     std::shared_ptr<GameObject> result = nullptr;
 
-    TraverseAll([&](std::shared_ptr<GameObject> gameObject)
+    TraverseUntil([&](const std::shared_ptr<GameObject> &gameObject)
     {
-        if (!result && gameObject->GetUUID() == uuid)
+        if (gameObject->GetUUID() == uuid)
         {
             result = gameObject;
+            return true;
         }
+        return false;
     });
 
     return result;
@@ -398,7 +404,7 @@ bool Scene::TraverseUntil(std::function<bool(std::shared_ptr<GameObject>)> callb
 }
 
 bool Scene::TraverseGameObjectUntil(std::shared_ptr<GameObject> gameObject,
-                                    std::function<bool(std::shared_ptr<GameObject>)> callback) const
+                                    const std::function<bool(std::shared_ptr<GameObject>)> &callback)
 {
     if (callback(gameObject))
     {
@@ -416,7 +422,34 @@ bool Scene::TraverseGameObjectUntil(std::shared_ptr<GameObject> gameObject,
     return false;
 }
 
-void Scene::OnAllActiveComponents(const std::function<void(Component *)> &callback) const
+bool Scene::IsAttachedHere(const Component *component) const
+{
+    return component->_sceneSlot < _components.size() && _components[component->_sceneSlot] == component;
+}
+
+void Scene::CompactComponents() const
+{
+    if (!_componentsHaveGaps || _componentIterationDepth > 0)
+    {
+        return;
+    }
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < _components.size(); ++i)
+    {
+        if (Component *component = _components[i])
+        {
+            _components[kept] = component;
+            _componentCallbacks[kept] = _componentCallbacks[i];
+            component->_sceneSlot = kept;
+            ++kept;
+        }
+    }
+    _components.resize(kept);
+    _componentCallbacks.resize(kept);
+    _componentsHaveGaps = false;
+}
+
+void Scene::OnAllActiveComponents(const FrameCallbacks callbacks, void (Component::*const method)()) const
 {
     // By index: callbacks can add components (appended, picked up this pass) or remove them
     // (nulled by DetachComponent while iterating), both of which would invalidate iterators
@@ -427,10 +460,8 @@ void Scene::OnAllActiveComponents(const std::function<void(Component *)> &callba
         explicit IterationScope(const Scene &s) : scene(s) { ++scene._componentIterationDepth; }
         ~IterationScope()
         {
-            if (--scene._componentIterationDepth == 0)
-            {
-                std::erase(scene._components, nullptr);
-            }
+            --scene._componentIterationDepth;
+            scene.CompactComponents();
         }
         IterationScope(const IterationScope &) = delete;
         IterationScope &operator=(const IterationScope &) = delete;
@@ -438,35 +469,43 @@ void Scene::OnAllActiveComponents(const std::function<void(Component *)> &callba
 
     for (std::size_t i = 0; i < _components.size(); ++i)
     {
-        Component *c = _components[i];
-        if (c && c->GetGameObject().IsActiveInHierarchy() && c->IsActive())
+        // A nulled entry has no callbacks
+        if ((_componentCallbacks[i] & callbacks) == 0)
         {
-            callback(c);
+            continue;
+        }
+        if (Component *c = _components[i]; c->IsActive())
+        {
+            (c->*method)();
         }
     }
 }
 
 void Scene::AddComponentToAttachQueue(Component *component)
 {
-    if (std::ranges::find(_attachQueue, component) == _attachQueue.end())
+    if (component->_attachSlot == Component::kNoSlot)
     {
+        component->_attachSlot = _attachQueue.size();
         _attachQueue.push_back(component);
     }
 }
 
 void Scene::DetachComponent(Component *component)
 {
-    if (_componentIterationDepth > 0)
+    // Nulled, not erased: a running pass (a component's update removed a component) skips the entry, and removing many
+    // components moves the rest once, in CompactComponents
+    if (component->_sceneSlot != Component::kNoSlot)
     {
-        // A component's update removed a component: null the entry so the running loop skips it,
-        // and let the loop compact the vector once it finishes
-        std::ranges::replace(_components, component, static_cast<Component *>(nullptr));
+        _components[component->_sceneSlot] = nullptr;
+        _componentCallbacks[component->_sceneSlot] = 0;
+        component->_sceneSlot = Component::kNoSlot;
+        _componentsHaveGaps = true;
     }
-    else
+    if (component->_attachSlot != Component::kNoSlot)
     {
-        std::erase(_components, component);
+        _attachQueue[component->_attachSlot] = nullptr;
+        component->_attachSlot = Component::kNoSlot;
     }
-    std::erase(_attachQueue, component);
     // Tells ProcessAttachQueue that OnAttach removed it (or moved its object away)
     std::ranges::replace(_attaching, component, static_cast<Component *>(nullptr));
     std::erase_if(_sceneLights, [component](const Rendering::Light *light)
@@ -477,12 +516,19 @@ void Scene::DetachComponent(Component *component)
 
 void Scene::ProcessAttachQueue()
 {
+    CompactComponents();
     // Take one entry at a time from the live queue: OnAttach can queue more components, or remove
-    // pending ones (DetachComponent erases them from _attachQueue), and neither may leave a stale pointer
-    while (!_attachQueue.empty())
+    // pending ones (DetachComponent nulls them in _attachQueue), and neither may leave a stale pointer. An OnAttach that
+    // processes the queue again empties it, which ends this loop too.
+    while (_attachHead < _attachQueue.size())
     {
-        Component *c = _attachQueue.front();
-        _attachQueue.erase(_attachQueue.begin());
+        Component *c = std::exchange(_attachQueue[_attachHead], nullptr);
+        ++_attachHead;
+        if (c == nullptr)
+        {
+            continue;
+        }
+        c->_attachSlot = Component::kNoSlot;
 
         // OnAttach can remove (free) this component or move its object to another scene; either way
         // DetachComponent nulls its _attaching entry, and c must not be registered or touched again.
@@ -502,9 +548,11 @@ void Scene::ProcessAttachQueue()
         // Registration is idempotent: a component re-queued after re-parenting isn't updated twice.
         // Lights get the per-frame callbacks like any component, and are also kept in the light list
         // that rendering reads.
-        if (std::ranges::find(_components, c) == _components.end())
+        if (c->_sceneSlot == Component::kNoSlot)
         {
+            c->_sceneSlot = _components.size();
             _components.push_back(c);
+            _componentCallbacks.push_back(c->_frameCallbacks);
         }
         if (auto *light = dynamic_cast<Rendering::Light*>(c))
         {
@@ -514,30 +562,23 @@ void Scene::ProcessAttachQueue()
             }
         }
     }
+    _attachQueue.clear();
+    _attachHead = 0;
 }
 
 void Scene::Update() const
 {
-    OnAllActiveComponents([](Component *component)
-    {
-        component->OnUpdate();
-    });
+    OnAllActiveComponents(kUpdateCallback, &Component::OnUpdate);
 }
 
 void Scene::FixedUpdate() const
 {
-    OnAllActiveComponents([](Component *component)
-    {
-        component->OnFixedUpdate();
-    });
+    OnAllActiveComponents(kFixedUpdateCallback, &Component::OnFixedUpdate);
 }
 
 void Scene::LateUpdate() const
 {
-    OnAllActiveComponents([](Component *component)
-    {
-        component->OnLateUpdate();
-    });
+    OnAllActiveComponents(kLateUpdateCallback, &Component::OnLateUpdate);
 }
 
 void Scene::AdvanceCoroutines() const
@@ -547,10 +588,7 @@ void Scene::AdvanceCoroutines() const
 
 void Scene::OnApplicationQuit() const
 {
-    OnAllActiveComponents([](Component *component)
-    {
-        component->OnApplicationQuit();
-    });
+    OnAllActiveComponents(kQuitCallback, &Component::OnApplicationQuit);
 }
 
 void Scene::Clear()
@@ -622,8 +660,26 @@ void Scene::ClearImpl(const bool attachedOnly)
         }
     }
     _rootGameObjects.clear();
+    // What is left belongs to objects that are under no root: they are forgotten, so their slots mean nothing any more
+    for (Component *component : _components)
+    {
+        if (component)
+        {
+            component->_sceneSlot = Component::kNoSlot;
+        }
+    }
+    for (Component *component : _attachQueue)
+    {
+        if (component)
+        {
+            component->_attachSlot = Component::kNoSlot;
+        }
+    }
     _components.clear();
+    _componentCallbacks.clear();
+    _componentsHaveGaps = false;
     _attachQueue.clear();
+    _attachHead = 0;
     _sceneLights.clear();
     _markedForDestructionQueue = {};
     _physics2DWorld.reset(); // after every component let go of its body
@@ -666,10 +722,28 @@ void Scene::ProcessDestroyed()
     {
         CallOnDestroyForGameObject(obj);
     }
-    for (auto &obj : markedObjects)
+    // The destroyed roots leave the root list in one pass, whatever their number (markedObjects keeps them alive)
+    std::vector<const GameObject *> destroyedRoots;
+    for (const auto &obj : markedObjects)
+    {
+        if (!obj->GetParent())
+        {
+            destroyedRoots.push_back(obj.get());
+        }
+    }
+    if (!destroyedRoots.empty())
+    {
+        std::ranges::sort(destroyedRoots, std::less<>{});
+        std::erase_if(_rootGameObjects, [&destroyedRoots](const std::shared_ptr<GameObject> &root)
+        {
+            return std::ranges::binary_search(destroyedRoots, root.get(), std::less<>{});
+        });
+    }
+    for (const auto &obj : markedObjects)
     {
         PurgeMarkedGameObject(obj);
     }
+    CompactComponents();
 }
 
 void Scene::MarkHierarchyForDestruction(std::shared_ptr<GameObject> gameObject,
@@ -702,11 +776,8 @@ void Scene::CallOnDestroyForGameObject(std::shared_ptr<GameObject> gameObject, c
     {
         // Runs OnDisable/OnDestroy exactly once, whichever teardown path gets here first.
         // attachedOnly (a dropped scene): a component that never attached here has nothing to undo
-        if (attachedOnly && std::ranges::find(_components, component) == _components.end())
-        {
-            continue;
-        }
-        if (gameObject->OwnsComponent(component))
+        // (asked once it is known to exist still)
+        if (gameObject->OwnsComponent(component) && (!attachedOnly || IsAttachedHere(component)))
         {
             component->RunDestroyCallbacks(wasActive);
         }
@@ -715,9 +786,9 @@ void Scene::CallOnDestroyForGameObject(std::shared_ptr<GameObject> gameObject, c
     _coroutineScheduler->StopAllCoroutines(gameObject.get());
 }
 
-void Scene::PurgeMarkedGameObject(std::shared_ptr<GameObject> gameObject)
+void Scene::PurgeMarkedGameObject(const std::shared_ptr<GameObject> &gameObject)
 {
-    // Remove from parent or scene root
+    // Remove from the parent (a root has left the scene's list already, see ProcessDestroyed)
     if (const auto parent = gameObject->GetParent())
     {
         // Only remove if parent isn't also being destroyed
@@ -725,10 +796,6 @@ void Scene::PurgeMarkedGameObject(std::shared_ptr<GameObject> gameObject)
         {
             parent->RemoveChild(gameObject, false);
         }
-    }
-    else
-    {
-        std::erase(_rootGameObjects, gameObject);
     }
 
     // Detach from this scene (components out of _components, _sceneLights and the attach queue),

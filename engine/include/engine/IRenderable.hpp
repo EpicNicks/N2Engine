@@ -40,6 +40,8 @@ namespace N2Engine
         using SerializableComponent::SerializableComponent;
 
     public:
+        [[nodiscard]] IRenderable *AsRenderable() final { return this; }
+
         /**
          * Draws this component. Scene::Render collects every renderable before drawing any, so Render and
          * RenderInQueue must not add, remove or destroy components or GameObjects immediately (that could

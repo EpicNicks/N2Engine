@@ -32,6 +32,42 @@ namespace N2Engine::IO
         constexpr std::string_view ScriptsFolder = "scripts";
         constexpr std::string_view ExampleScript = "Example.lua";
 
+        /// AGENTS.md of a new project: what an AI coding agent needs to know before it edits one. Kept short, with nothing
+        /// that changes from version to version: the documentation it links holds that.
+        constexpr std::string_view AgentsText = R"(# Notes for AI coding agents
+
+This folder is a game made with N2Engine. Scripts are Lua 5.4.
+
+## Where things are
+
+- `project.n2proj`: the project (name, id, startup scene, settings). JSON. Never change `projectId`.
+- `assets/`: the game's files. `res://` in a script or scene is this folder.
+- `assets/scripts/`: Lua scripts. `assets/scenes/`: scenes, as JSON.
+- `.import/`: one `.meta` file per asset, holding its id. The engine writes them; commit them, do not edit them.
+- `.n2/`: this machine's caches. Not committed.
+
+## Writing scripts
+
+- A script makes a class table, sets `Class.__index = Class`, and returns it. `assets/scripts/Example.lua` shows the form.
+- `Class.SerializableFields` declares the values the editor shows and scenes save.
+- The engine calls these methods when they exist: `OnAttach`, `OnUpdate`, `OnFixedUpdate` (physics), `OnLateUpdate`,
+  `OnEnable`, `OnDisable`, `OnDestroy`, and collision, trigger and mouse events. `self.gameObject` is the object.
+- `require("util.helpers")` loads `res://util/helpers.lua`.
+- There is no `io`, `os`, `debug`, `package`, `dofile` or `loadfile`. Use the engine's API for saves and input.
+- Do not guess function names: look them up in the API file below.
+
+## Changing scenes
+
+Scenes refer to objects and assets by UUID, so editing their JSON by hand breaks references easily. Prefer the editor, or
+its MCP server (`n2-mcp`), which checks each change and can undo it.
+
+## Documentation
+
+- Contents: https://n2engine-docs.vercel.app/llms.txt
+- Script API: https://raw.githubusercontent.com/EpicNicks/N2Engine/master/engine/src/scripting/bindings/engine-api.lua
+- MCP server: https://n2engine-docs.vercel.app/mcp
+)";
+
         bool IsKnownKey(const std::string &key)
         {
             return std::ranges::find(KnownKeys, key) != KnownKeys.end();
@@ -606,6 +642,7 @@ namespace N2Engine::IO
             {sceneFile, EmptySceneText(sceneFile.stem().string())},
             {scriptsFolder / ExampleScript, Scripting::MakeLuaScriptTemplate(ExampleScript)},
             {projectDir / ".gitignore", "# The editor's per-machine state (caches, logs, play-mode scenes)\n.n2/\n"},
+            {projectDir / "AGENTS.md", std::string(AgentsText)},
         };
         for (const NewFile &file : files)
         {

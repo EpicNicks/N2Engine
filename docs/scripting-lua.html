@@ -104,7 +104,7 @@
 <!--/gen:trail-->
 <h1>Lua scripting</h1>
 <!--gen:meta-->
-<p class="page-meta">176 min read</p>
+<p class="page-meta">178 min read</p>
 <!--/gen:meta-->
 <p class="lead">N2Engine embeds Lua 5.4 through sol2. One process-wide <code>LuaRuntime</code> owns a single Lua state with the engine bindings; <code>LuaComponent</code> runs a behaviour script on a GameObject. This page covers the runtime, the script shape and lifecycle, serializable fields, the checked handles scripts receive instead of raw engine pointers, subscriptions, and the <code>engine-api.lua</code> annotation file.</p>
 
@@ -604,7 +604,7 @@ end
 <p class="src">Source: <code>engine/src/scripting/bindings/LuaSaveDataBindings.cpp</code> (<code>BindSaveData</code>, <code>JsonToLua</code>); <code>engine/src/scripting/LuaJson.cpp</code> (<code>LuaToJson</code>); limits <code>SaveDataMaxNameLength</code>, <code>SaveDataMaxBytes</code>, <code>JsonMaxDepth</code> in <code>LuaBindings.hpp</code>; tests: <code>LuaSaveDataTest.*</code> (<code>tests/engine/scripting/LuaSaveDataTests.cpp</code>)</p>
 
 <h2 id="native-plugins">Native plugins and <code>Buffer</code> <span class="badge">issue #480</span></h2>
-<p>A native plugin is a library of kernels that a script calls, built without the engine: it needs one C header, <code>plugins/include/n2plugin.h</code>, and links nothing of the engine. It is a shared library on the desktop and Android, and is linked into the player on the web and iOS. Of the design (<code>orchestrator/proposals/native-plugins-480.md</code>), stages 1 to 6 are built: the header, the loader, the Lua functions, a sample (<code>samples/native-plugin</code>), a project&rsquo;s list of plugins, and their loading and packaging for desktop, Android, web and iOS games, a plugin&rsquo;s <a href="#native-components">component types</a>, and its <a href="netcode.html#plugin-state">simulation state under rollback</a>. <strong>Who loads one:</strong> the desktop, Android, web and iOS players load the plugins their project <a href="#native-plugins-project">lists</a>. The <strong>editor host</strong> loads them only when it is started with <code>--allow-plugins</code>, and never a <code>--read-only</code> one; a host that edits loads them but runs no script, so only a play host calls them (<a href="logging-and-editor.html#host-plugins">Native plugins: <code>--allow-plugins</code></a>). C++ in a program of your own can call <code>Plugins::PluginRegistry::Instance().Load(absolutePath)</code> (or <code>Register</code> for an entry function linked into the program).</p>
+<p>A native plugin is a library of kernels that a script calls, built without the engine: it needs one C header, <code>plugins/include/n2plugin.h</code> (or the <a href="#native-cpp">C++ one</a> over it), and links nothing of the engine. It is a shared library on the desktop and Android, and is linked into the player on the web and iOS. Of the design (<code>orchestrator/proposals/native-plugins-480.md</code>), stages 1 to 6 are built: the header, the loader, the Lua functions, a sample (<code>samples/native-plugin</code>), a project&rsquo;s list of plugins, and their loading and packaging for desktop, Android, web and iOS games, a plugin&rsquo;s <a href="#native-components">component types</a>, and its <a href="netcode.html#plugin-state">simulation state under rollback</a>. <strong>Who loads one:</strong> the desktop, Android, web and iOS players load the plugins their project <a href="#native-plugins-project">lists</a>. The <strong>editor host</strong> loads them only when it is started with <code>--allow-plugins</code>, and never a <code>--read-only</code> one; a host that edits loads them but runs no script, so only a play host calls them (<a href="logging-and-editor.html#host-plugins">Native plugins: <code>--allow-plugins</code></a>). C++ in a program of your own can call <code>Plugins::PluginRegistry::Instance().Load(absolutePath)</code> (or <code>Register</code> for an entry function linked into the program).</p>
 <div class="callout warning"><p class="callout-title">A plugin is native code</p><p>It runs with the process&rsquo;s full rights, outside the Lua sandbox, and a call into it costs one instruction of the script&rsquo;s budget however long it runs, so a plugin can hang a frame. Load only libraries you trust. Its state is part of rollback snapshots and state hashes only when it registers <a href="netcode.html#plugin-state">state callbacks</a>; of a <a href="#native-components">plugin component</a>, the engine itself includes only the declared replicated fields (<a href="#native-components-rollback">Rollback and state hashes</a>).</p></div>
 <h3 id="native-plugins-lua">From Lua</h3>
 <pre class="lang-lua"><code>local sample = Plugins.Get("n2sample")     -- nil when it is not loaded
@@ -799,6 +799,45 @@ end</code></pre>
 <h4 id="native-components-fingerprint">Network games</h4>
 <p>Each plugin with components adds its name, its version and every component&rsquo;s fields (name, kind, replication and step, range, options, string capacity and default) to the <a href="netcode.html#world-fingerprint">registry hash</a> of the join fingerprint, so peers that differ in them refuse each other. A plugin with only functions adds nothing, and so do tooltips and the inspector&rsquo;s flags.</p>
 <p class="src">Source: <code>plugins/include/n2plugin.h</code>; <code>engine/src/plugins/PluginComponentType.cpp</code> (<code>ReadPluginComponentType</code>, the value checks); <code>engine/src/plugins/PluginComponent.cpp</code>; <code>engine/src/plugins/PluginWorld.cpp</code> (the world table, handles); <code>engine/src/plugins/PluginRegistry.cpp</code> (<code>engine_features</code>); <code>engine/src/scripting/bindings/LuaPluginComponentBindings.cpp</code> (<code>PluginComponent</code> in Lua); <code>engine/src/serialization/ComponentRegistry.cpp</code> (<code>CreateForData</code>); <code>engine/src/network/NetworkFingerprint.cpp</code> (<code>HashPluginComponents</code>); tests: <code>PluginComponentTest.*</code> (<code>tests/engine/plugins/PluginComponentTests.cpp</code>), <code>PluginWorldTest.*</code> (<code>tests/engine/plugins/PluginWorldTests.cpp</code>), <code>PluginEventTest.*</code>, <code>PluginPhysicsEventTest/*</code> and <code>PluginPhysics2DEventTest.*</code> (<code>tests/engine/plugins/PluginEventTests.cpp</code>), <code>PluginFieldTest.*</code> (<code>tests/engine/plugins/PluginFieldTests.cpp</code>), <code>LuaPluginComponentTest.*</code> (<code>tests/engine/scripting/LuaPluginComponentTests.cpp</code>), <code>PluginComponentReplicationTest.*</code>, <code>EditorPluginComponentTest.*</code>.</p>
+<h3 id="native-cpp">Components as C++ classes <span class="badge">issue #563</span></h3>
+<p><code>plugins/include/n2plugin.hpp</code> is a header-only C++20 layer over <code>n2plugin.h</code>: a component type is a class, its fields are members, and its callbacks are member functions found by name. It adds nothing to the engine and nothing C++ crosses the boundary, so plugin and engine may still be built by different compilers. Everything above holds for its components; this section is what it adds. The sample is <code>samples/native-plugin-cpp</code>.</p>
+<pre class="lang-cpp"><code>#include &lt;n2plugin.hpp&gt;
+
+namespace mine
+{
+    struct Turner final : n2::Component
+    {
+        static constexpr const char *Name = "Turner";   // the component type "mine.Turner"
+
+        double speed = 90.0;                            // initial values are the fields' defaults
+        double angle = 0.0;
+
+        static void Describe(n2::Fields&lt;Turner&gt; &amp;fields)
+        {
+            fields.Add("speed", &amp;Turner::speed).Range(0.0, 3600.0).Tooltip("Degrees a second");
+            fields.Add("angle", &amp;Turner::angle).Replicated();
+        }
+
+        void OnUpdate(double deltaTime) { angle += speed * deltaTime; }
+    };
+}
+
+N2_PLUGIN_ENTRY(mine)
+{
+    return n2::RegisterPlugin(host, info, error, error_capacity, "mine", "1.0",
+                              [](n2::Plugin &amp;plugin) { plugin.Add&lt;mine::Turner&gt;(); });
+}</code></pre>
+<ul>
+<li><strong>Fields.</strong> A member&rsquo;s type gives the kind: <code>bool</code>, any integer, <code>float</code> or <code>double</code>, <code>std::string</code>, an enum (values 0, 1, 2, ..., named by <code>Options</code>), <code>n2::Vector2</code>, <code>Vector3</code>, <code>Vector4</code>, <code>Quaternion</code> and <code>Color</code>, or a type of your own through <code>n2::FieldTraits</code>. <code>Add</code> returns the field, to chain <code>Range</code>, <code>Replicated</code>, <code>ReadOnly</code>, <code>Hidden</code>, <code>Tooltip</code>, <code>Options</code> and <code>Capacity</code>.</li>
+<li><strong>When a member is current.</strong> The engine owns the values. They are copied into the members before each callback, and those that changed are copied back after it. So a field&rsquo;s member is not set yet in the constructor (use <code>OnAttach</code>). A member the callback left alone writes nothing, so a <code>float</code> or a small integer does not round or cut a field it only read.</li>
+<li><strong>Callbacks</strong>, all optional and public: <code>OnAttach</code>, <code>OnEnable</code>, <code>OnDisable</code>, <code>OnDestroy</code>; <code>OnUpdate</code>, <code>OnFixedUpdate</code>, <code>OnLateUpdate</code> (<code>double</code> seconds); <code>OnCollisionEnter</code>, <code>Stay</code>, <code>Exit</code> and <code>OnTriggerEnter</code>, <code>Stay</code>, <code>Exit</code>, and those six ending in <code>2D</code> (<code>const n2::Contact &amp;</code>); <code>OnMouseEnter</code>, <code>OnMouseExit</code>, <code>OnMouseDown</code>, <code>OnMouseUp</code>, <code>OnMouseUpAsButton</code>. A public one with another signature does not compile; a private or misspelled one is never called.</li>
+<li><strong>Exceptions</strong> stop at the header: one that leaves a callback is that callback&rsquo;s failure, with its message logged and its field writes dropped (changes to other members stay). One that leaves the entry function refuses the plugin.</li>
+<li><strong>The world.</strong> <code>Self()</code> is the component&rsquo;s <code>n2::Object</code>: <code>Name</code>, <code>Position</code>, <code>SetPosition</code>, <code>FindChild</code>, <code>FindInScene</code>, <code>Destroy</code> and the rest of <a href="#native-world">the world table</a>. Transforms are in world space unless <code>n2::Space::Local</code> is given. <code>FindComponent("plugin.Component")</code> gives an <code>n2::ComponentRef</code> with <code>Get&lt;T&gt;(field)</code> and <code>Set(field, value)</code> (<a href="#native-fields">fields</a>). A code other than <code>N2_OK</code> is an <code>n2::Error</code>; ask <code>IsAlive</code> of a handle kept across frames.</li>
+<li><strong>Rollback.</strong> <code>SaveState(n2::StateWriter &amp;) const</code> with <code>LoadState(n2::StateReader &amp;)</code>, and optionally <code>std::uint64_t HashState() const</code>, are the <a href="netcode.html#component-state">instance state callbacks</a>. Numbers are written little-endian. Reading past the end, or leaving bytes unread, is an error.</li>
+<li><strong>An older engine.</strong> <code>Add</code> refuses the plugin when the engine lacks a feature the class uses (events, instance state). To go on without that component, ask <code>plugin.Offers(N2_FEATURE_...)</code> first. <code>plugin.Host()</code> is the C table, for functions Lua calls and <code>register_state</code>.</li>
+</ul>
+<p>The plugin&rsquo;s <code>CMakeLists.txt</code> is the one <a href="#native-plugins-cmake">below</a> with <code>LANGUAGES CXX</code>, <code>target_compile_features(mine PRIVATE cxx_std_20)</code> and <code>CXX_VISIBILITY_PRESET hidden</code>. Keep the classes in a namespace of the plugin&rsquo;s own (<a href="#native-plugins-static">why</a>).</p>
+<p class="src">Source: <code>plugins/include/n2plugin.hpp</code>; <code>samples/native-plugin-cpp</code>; tests: <code>CppPluginTest.*</code> (<code>tests/engine/plugins/CppPluginTests.cpp</code>)</p>
 <h3 id="native-plugins-project">In a project <span class="badge">stage 2</span></h3>
 <p>A plugin lives in the project&rsquo;s <code>plugins/&lt;name&gt;/</code> folder, and <code>project.n2proj</code> lists the ones the game uses:</p>
 <pre class="lang-json"><code>"build": {
@@ -1826,6 +1865,7 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <li class="outline-sub"><a href="#native-plugins-lua">From Lua</a></li>
 <li class="outline-sub"><a href="#native-plugins-writing">Writing one</a></li>
 <li class="outline-sub"><a href="#native-components">Components</a></li>
+<li class="outline-sub"><a href="#native-cpp">Components as C++ classes</a></li>
 <li class="outline-sub"><a href="#native-plugins-project">In a project</a></li>
 <li class="outline-sub"><a href="#native-plugins-folders">Where the player looks</a></li>
 <li class="outline-sub"><a href="#native-plugins-packaging">Building and packaging</a></li>
