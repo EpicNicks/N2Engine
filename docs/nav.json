@@ -58,6 +58,10 @@
           "title": "Navigation"
         },
         {
+          "file": "decisions.html",
+          "title": "State machines and trees"
+        },
+        {
           "file": "input.html",
           "title": "Input"
         },

@@ -78,11 +78,11 @@ def json_text(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
-def sample_shape(shape: str, protocol: dict, label: str, index: int):
+def sample_shape(shape: str, protocol: dict, label: str, index: int, within: tuple[str, ...] = ()):
     element, depth = protocol_spec.split_json_shape(shape)
     if depth > 0:
         inner = element + "[]" * (depth - 1)
-        return [sample_shape(inner, protocol, label, index + i) for i in range(ARRAY_LENGTH)]
+        return [sample_shape(inner, protocol, label, index + i, within) for i in range(ARRAY_LENGTH)]
     if element == "string":
         return f"{label} {index} ✓"
     if element == "number":
@@ -94,8 +94,11 @@ def sample_shape(shape: str, protocol: dict, label: str, index: int):
     shape_fields = protocol["jsonTypes"][element]
     value = {}
     for offset, (key, inner) in enumerate(shape_fields.items()):
-        name, _ = protocol_spec.json_key(key)
-        value[name] = sample_shape(inner, protocol, name, index + offset)
+        name, optional = protocol_spec.json_key(key)
+        # A shape that can hold itself (DecisionInfo) does so in an optional key: the sample ends there
+        if optional and protocol_spec.split_json_shape(inner)[0] in (*within, element):
+            continue
+        value[name] = sample_shape(inner, protocol, name, index + offset, (*within, element))
     return dict(sorted(value.items()))
 
 

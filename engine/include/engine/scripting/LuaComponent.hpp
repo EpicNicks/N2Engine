@@ -38,6 +38,9 @@ namespace N2Engine::Scripting
     public:
         explicit LuaComponent(GameObject &gameObject);
 
+        /// No script runs in this build, so there are none
+        [[nodiscard]] nlohmann::json DescribeDecisions();
+
         void SetScript(const IO::ResourcePath &path)
         {
             _scriptPath = path;
@@ -243,6 +246,11 @@ namespace N2Engine::Scripting
         /// The running script's instance table (the script's `self`): invalid when no script runs (none set, a load
         /// that failed, DeclarationsOnly). Lua's LuaComponent:GetScript and GameObject:GetScript return it.
         [[nodiscard]] const sol::table& GetScriptInstance() const { return _scriptInstance; }
+
+        /// The state machines and behaviour trees the running script made (docs/decisions.html), each with its definition's
+        /// shape and what runs in it now, for the editor: a JSON array of the protocol's DecisionInfo objects. Empty when
+        /// there are none, and when no script runs.
+        [[nodiscard]] nlohmann::json DescribeDecisions();
 
         // Script coroutines (LuaScriptCoroutines.cpp): Lua coroutines the GameObject's scheduler resumes once per frame
         /// True while a call into the script ran out of instructions or memory and the script is switched off

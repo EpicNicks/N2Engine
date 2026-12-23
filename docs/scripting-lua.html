@@ -37,6 +37,7 @@
 <li><a href="physics.html">Physics</a></li>
 <li><a href="physics2d.html">2D physics</a></li>
 <li><a href="navigation.html">Navigation</a></li>
+<li><a href="decisions.html">State machines and trees</a></li>
 <li><a href="input.html">Input</a></li>
 <li><a href="audio.html">Audio</a></li>
 <li><a href="text.html">Text &amp; fonts</a></li>
@@ -1269,6 +1270,7 @@ return Spawner</code></pre>
 <li><strong>The live value is what is sent.</strong> The server reads the field from the script instance (<code>self.hp</code> as the script has it now), not from the saved <code>scriptData</code>, which holds the declaration's default until something saves. A client sets only the replicated fields on its instance and in its <code>scriptData</code>: its other fields, declared or not, keep the script's live values (<code>SetEditorFields</code> would write every saved field back to the instance).</li>
 <li><strong>Where it is read.</strong> <code>DescribeFields</code> of a running instance reads <code>replicated</code>; the declarations-only reader (<code>DeclarationEvaluator</code>, used where scripts do not run, such as the editor host) does not, so an editor does not see the flag. A script's replicated fields are not part of the registry hash (they belong to an object, not a type); the layout hash every state entry carries covers them.</li>
 </ul>
+<p>A state machine or behaviour tree keeps all of its state in one such field: <a href="decisions.html#state">Keeping the state</a>.</p>
 <p class="src">Source: <code>engine/src/scripting/LuaComponent.cpp</code> &mdash; <code>DescribeFields</code>, <code>SerializeReplicated</code>, <code>ApplyReplicated</code>, <code>InjectField</code>; <code>engine/src/scripting/LuaFieldDeclaration.cpp</code> &mdash; <code>MakeLuaFieldInfo</code>; tests: <code>LuaReplicationTest.*</code></p>
 
 <h3 id="field-comments">Field comments for the inspector <span class="badge">protocol 1.45.0</span></h3>

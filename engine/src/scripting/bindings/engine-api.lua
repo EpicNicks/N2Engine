@@ -3604,6 +3604,98 @@ function LineRenderer:SetSortingOrder(order) end
 ---@return integer
 function LineRenderer:GetSortingOrder() end
 
+-- ===== STATE MACHINES AND BEHAVIOUR TREES (docs/decisions.html) =====
+
+---A function that gets the script first, or the name of one of the script's own functions
+---@alias DecisionCall string|function
+
+---A way out of a state. All that it has must hold: `when` says yes, `after` seconds have passed in the state, and what runs
+---inside the state has just ended so.
+---@class StateMachineWay
+---@field to string
+---@field when? DecisionCall fun(self): boolean
+---@field after? number
+---@field on? "success"|"failure"|"end"
+
+---@class StateMachineState
+---@field enter? DecisionCall fun(self, from: string|nil)
+---@field update? DecisionCall fun(self, dt: number): string|nil the state to go to
+---@field exit? DecisionCall fun(self, to: string|nil)
+---@field go? StateMachineWay[] the first that holds is taken
+---@field tree? BehaviourTreeNode runs inside the state
+---@field machine? StateMachineDefinition runs inside the state
+---@field ends? "success"|"failure" being in this state ends the machine
+
+---@class StateMachineDefinition
+---@field initial string
+---@field states table<string, StateMachineState>
+---@field always? StateMachineWay[] ways out of every state, looked at first
+
+---@class StateMachine
+StateMachine = {}
+---@param self table the script
+---@param definition StateMachineDefinition
+---@param field string|nil a string field of the script that holds all of its state; replicated, it is in rollback snapshots
+---@return StateMachine
+function StateMachine.New(self, definition, field) end
+---One step; the first one enters `initial`
+---@param dt number seconds
+---@return "running"|"success"|"failure"
+function StateMachine:Update(dt) end
+---To another state now, or when the function of the machine that calls this has returned
+---@param state string
+function StateMachine:Go(state) end
+---Leaves the state; the next Update begins again
+function StateMachine:Stop() end
+---@return string|nil
+function StateMachine:GetState() end
+---With the states of the machines inside: "fight/reload"
+---@return string|nil
+function StateMachine:GetPath() end
+---@return number seconds
+function StateMachine:GetTimeInState() end
+---@return string
+function StateMachine:Save() end
+---@param text string what Save gave
+---@return boolean taken false for a text that cannot be of this definition; nothing changes then
+function StateMachine:Load(text) end
+
+---A node: a function, the name of one of the script's own, or a table. The nodes under it are the table's list.
+---@class BehaviourTreeNodeTable
+---@field type? "sequence"|"selector"|"parallel"|"invert"|"succeed"|"repeat"|"cooldown"|"limit"|"wait" not with run or check
+---@field name? string for the inspector
+---@field run? DecisionCall fun(self, dt: number, node: table): boolean|"running"|"success"|"failure"|nil nil is a failure
+---@field check? DecisionCall fun(self, dt: number, node: table): any anything but false and nil succeeds
+---@field enter? DecisionCall fun(self, node: table) before the first call of run
+---@field exit? DecisionCall fun(self, how: "success"|"failure"|"aborted")
+---@field reactive? boolean a sequence or selector that asks from its first node every time
+---@field need? integer how many of a parallel's nodes must succeed; all of them unless you say
+---@field times? integer of a repeat; for ever unless you say
+---@field seconds? number of a wait, cooldown or limit
+---@field [integer] BehaviourTreeNode
+
+---@alias BehaviourTreeNode BehaviourTreeNodeTable|DecisionCall
+
+---@class BehaviourTree
+BehaviourTree = {}
+---@param self table the script
+---@param definition BehaviourTreeNode
+---@param field string|nil a string field of the script that holds all of its state; replicated, it is in rollback snapshots
+---@return BehaviourTree
+function BehaviourTree.New(self, definition, field) end
+---@param dt number seconds
+---@return "running"|"success"|"failure"
+function BehaviourTree:Update(dt) end
+---Aborts what runs. Cooldowns go on.
+function BehaviourTree:Stop() end
+---@return boolean
+function BehaviourTree:IsRunning() end
+---@return string
+function BehaviourTree:Save() end
+---@param text string what Save gave
+---@return boolean taken false for a text that cannot be of this definition; nothing changes then
+function BehaviourTree:Load(text) end
+
 ---The ground of the current scene's NavMeshSurfaces (docs/navigation.html). A point counts as on it when it is within `reach`,
 ---2 units unless you say otherwise. With several surfaces the one nearest to the first point answers.
 NavMesh = {}

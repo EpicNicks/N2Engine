@@ -1,5 +1,5 @@
 {
-  "version": "1.49.0",
+  "version": "1.50.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -779,6 +779,20 @@
         "fields": {
           "info": "json:NavMeshInfo",
           "triangles": "bytes"
+        }
+      }
+    },
+    "GetDecisions": {
+      "id": "0x6C",
+      "description": "Since 1.50.0. What the running script of one LuaComponent decides with: each StateMachine and BehaviourTree it made, in the order it made them, with the shape of its definition and what runs in it now. kind is stateMachine or behaviourTree, and field the script's string field that holds its state, left out when it has none. A machine has state (left out before its first Update and after Stop), seconds (how long it has been in that state) and states, sorted by name: active is the one it is in, go the states its go list leads to, ends success or failure for one that ends the machine, inner the tree or machine that runs inside it. A tree has nodes, its nodes in the order they are written, a node before those under it: parent counts from 1 and is 0 for the first, type is the node's type (run and check for a function), name its name or that of its function, and status what it gave in the last Update: running, success, failure, or idle when it was not asked. An empty list in a scene that is edited, where no script runs, and for a script without any. Error for a component that is no LuaComponent. Never logs (a client polls it).",
+      "request": {
+        "entityId": "string",
+        "componentId": "string"
+      },
+      "response": {
+        "type": "Decisions",
+        "fields": {
+          "decisions": "json:DecisionInfo[]"
         }
       }
     },
@@ -1822,6 +1836,27 @@
       "polygons": "number",
       "triangles": "number"
     },
+    "DecisionInfo": {
+      "kind": "string",
+      "field?": "string",
+      "state?": "string",
+      "seconds?": "number",
+      "states?": "DecisionState[]",
+      "nodes?": "DecisionNode[]"
+    },
+    "DecisionState": {
+      "name": "string",
+      "active": "bool",
+      "go?": "string[]",
+      "ends?": "string",
+      "inner?": "DecisionInfo"
+    },
+    "DecisionNode": {
+      "type": "string",
+      "name?": "string",
+      "parent": "number",
+      "status": "string"
+    },
     "StoreEntityListInfo": {
       "total": "number",
       "matching": "number",
@@ -2289,7 +2324,8 @@
     "EntityComponentTypes": "0x30",
     "StoreEntityList": "0x31",
     "StoreEntities": "0x32",
-    "NavMesh": "0x33"
+    "NavMesh": "0x33",
+    "Decisions": "0x34"
   },
   "extraResponses": {
     "ErrorCoded": {

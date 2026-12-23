@@ -4606,6 +4606,7 @@ namespace N2Engine::Editor
         {CommandType::ListStoreEntities, "ListStoreEntities", EditorServer::CommandClass::Read},
         {CommandType::GetStoreEntities, "GetStoreEntities", EditorServer::CommandClass::Read},
         {CommandType::GetNavMesh, "GetNavMesh", EditorServer::CommandClass::Read},
+        {CommandType::GetDecisions, "GetDecisions", EditorServer::CommandClass::Read},
         {CommandType::GetProjectInfo, "GetProjectInfo", EditorServer::CommandClass::Read},
         {CommandType::GetHistory, "GetHistory", EditorServer::CommandClass::Read},
         {CommandType::GetPhysicsBackends, "GetPhysicsBackends", EditorServer::CommandClass::Read},
@@ -4813,6 +4814,7 @@ namespace N2Engine::Editor
         case CommandType::GetEntityComponentTypes: // the inspector, for an EntityObject it shows
         case CommandType::ListStoreEntities:  // the Entities panel, every ~500 ms while a game plays
         case CommandType::GetStoreEntities:   // the same, for the entity it shows
+        case CommandType::GetDecisions:       // the inspector, for a script it shows while a game plays
         case CommandType::GetHistory:         // the Edit menu, whenever historyChanged arrives
         case CommandType::GetAutosave:        // after opening a scene
             return true;
@@ -5153,6 +5155,9 @@ namespace N2Engine::Editor
             break;
         case CommandType::GetNavMesh:
             HandleGetNavMesh(clientSocket, payload);
+            break;
+        case CommandType::GetDecisions:
+            HandleGetDecisions(clientSocket, payload);
             break;
         case CommandType::GetLuaFields:
             HandleGetLuaFields(clientSocket, payload);
@@ -8573,6 +8578,29 @@ namespace N2Engine::Editor
 
         BufferWriter response;
         WriteLuaFields(response, schema.ToJson());
+        SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::HandleGetDecisions(const int clientSocket, const std::vector<uint8_t> &payload)
+    {
+        BufferReader reader(payload);
+        const GetDecisionsCmd cmd = GetDecisionsCmd::Deserialize(reader);
+        const auto target = FindComponentTarget(cmd.entityId, cmd.componentId);
+        if (!target)
+        {
+            SendError(clientSocket, target.error());
+            return;
+        }
+        auto *const script = dynamic_cast<Scripting::LuaComponent *>(target->component);
+        if (script == nullptr)
+        {
+            SendError(clientSocket, std::format("Component {} is a {}, not a LuaComponent", SanitizeForLog(cmd.componentId),
+                                                SanitizeForLog(target->component->GetTypeName())));
+            return;
+        }
+        // Polled: nothing here logs (IsPolledCommand)
+        BufferWriter response;
+        WriteDecisions(response, script->DescribeDecisions());
         SendResponse(clientSocket, response.Release());
     }
 

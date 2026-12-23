@@ -63,6 +63,7 @@ The pages describe `master`. `PR #nn` badges stay as history, pointing readers a
 | `scenes.html` | `Scene` and `SceneManager`: storage, loading, switching, teardown |
 | `coroutines.html` | Coroutine scheduling, waits, stop rules, re-entrancy |
 | `navigation.html` | Navigation meshes: `NavMeshSurface`, `NavAgent`, the `NavMesh` table for Lua, network games, the `.navmesh` file, what it costs |
+| `decisions.html` | `StateMachine` and `BehaviourTree` for Lua scripts: definitions, the replicated state field, the inspector, what it costs |
 | `entities.html` | The entity store beside a scene's GameObjects: components, systems in C++, plugins and Lua, chunks, commands, when systems run, determinism, the worker pool, what is not there yet, the bench |
 | `physics.html` | Backends, bodies, colliders, events, raycasts, mass properties, the vendored Jolt Physics (option, build flags) and the Jolt backend (core: what exists, the mapping, the differences from PhysX, determinism declarations) |
 | `input.html` | Input system, action maps, bindings, value combination |

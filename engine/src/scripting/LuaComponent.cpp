@@ -1,4 +1,6 @@
 #include "engine/scripting/LuaComponent.hpp"
+#include "engine/scripting/LuaDecisions.hpp"
+#include "engine/scripting/LuaJson.hpp"
 #include "engine/scripting/LuaPrefab.hpp"
 #include "engine/scripting/LuaFieldDeclaration.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
@@ -2061,6 +2063,31 @@ namespace N2Engine::Scripting
             else if (value.is_object())
                 InjectVectorValue(_scriptInstance, key, value, fieldsTable);
         });
+    }
+
+    nlohmann::json LuaComponent::DescribeDecisions()
+    {
+        nlohmann::json described = nlohmann::json::array();
+        if (!_scriptInstance.valid() || !LuaRuntime::RunsScripts())
+        {
+            return described;
+        }
+        const EntryScope budget;
+        GuardedAccess([&]
+        {
+            const sol::protected_function describe =
+                sol::state_view(_scriptInstance.lua_state()).registry()[kDescribeDecisions];
+            const sol::protected_function_result result = describe(_scriptInstance);
+            if (result.valid())
+            {
+                // An empty table is an object to LuaToJson
+                if (nlohmann::json list = LuaToJson(result.get<sol::object>()); list.is_array())
+                {
+                    described = std::move(list);
+                }
+            }
+        });
+        return described;
     }
 
     nlohmann::json LuaComponent::SerializeReplicated(const std::span<const FieldInfo> replicated)

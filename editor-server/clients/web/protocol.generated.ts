@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.49.0";
+export const PROTOCOL_VERSION = "1.50.0";
 
 // ==================== Types ====================
 
@@ -308,6 +308,30 @@ export interface NavMeshInfo {
   tiles: number;
   polygons: number;
   triangles: number;
+}
+
+export interface DecisionInfo {
+  kind: string;
+  field?: string;
+  state?: string;
+  seconds?: number;
+  states?: DecisionState[];
+  nodes?: DecisionNode[];
+}
+
+export interface DecisionState {
+  name: string;
+  active: boolean;
+  go?: string[];
+  ends?: string;
+  inner?: DecisionInfo;
+}
+
+export interface DecisionNode {
+  type: string;
+  name?: string;
+  parent: number;
+  status: string;
 }
 
 export interface StoreEntityListInfo {
@@ -828,6 +852,7 @@ export const CommandType = {
   SetStoreEntityComponent: 0x69,
   BakeNavMesh: 0x6A,
   GetNavMesh: 0x6B,
+  GetDecisions: 0x6C,
   GetLuaFields: 0x65,
   GetProjectInfo: 0x70,
   SetProjectSettings: 0x71,
@@ -954,6 +979,7 @@ export const ResponseType = {
   StoreEntityList: 0x31,
   StoreEntities: 0x32,
   NavMesh: 0x33,
+  Decisions: 0x34,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -1019,6 +1045,7 @@ export const CommandResponse = {
   SetStoreEntityComponent: "StoreEntities",
   BakeNavMesh: "AssetCreated",
   GetNavMesh: "NavMesh",
+  GetDecisions: "Decisions",
   GetLuaFields: "LuaFields",
   GetProjectInfo: "ProjectInfo",
   SetProjectSettings: "ProjectInfo",
@@ -1324,6 +1351,11 @@ export interface GetNavMeshRequest {
   entityId: string;
   componentId: string;
   maxTriangles: number;
+}
+
+export interface GetDecisionsRequest {
+  entityId: string;
+  componentId: string;
 }
 
 export interface GetLuaFieldsRequest {
@@ -1694,6 +1726,10 @@ export interface StoreEntitiesResponse {
 export interface NavMeshResponse {
   info: NavMeshInfo;
   triangles: Uint8Array;
+}
+
+export interface DecisionsResponse {
+  decisions: DecisionInfo[];
 }
 
 export interface LuaFieldsResponse {
@@ -2864,6 +2900,22 @@ export function decodeGetNavMeshRequest(payload: Uint8Array): GetNavMeshRequest 
   return { entityId, componentId, maxTriangles };
 }
 
+/** GetDecisions's request payload (without the frame header) */
+export function encodeGetDecisionsRequest(value: GetDecisionsRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.entityId);
+  writer.string(value.componentId);
+  return writer.finish();
+}
+
+/** Reads GetDecisions's request payload; bytes after the last field are ignored */
+export function decodeGetDecisionsRequest(payload: Uint8Array): GetDecisionsRequest {
+  const reader = new ProtocolReader(payload);
+  const entityId = reader.string();
+  const componentId = reader.string();
+  return { entityId, componentId };
+}
+
 /** GetLuaFields's request payload (without the frame header) */
 export function encodeGetLuaFieldsRequest(value: GetLuaFieldsRequest): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4029,6 +4081,20 @@ export function decodeNavMeshResponse(payload: Uint8Array): NavMeshResponse {
   return { info, triangles };
 }
 
+/** Decisions's payload (without the frame header) */
+export function encodeDecisionsResponse(value: DecisionsResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.decisions);
+  return writer.finish();
+}
+
+/** Reads Decisions's payload; bytes after the last field are ignored */
+export function decodeDecisionsResponse(payload: Uint8Array): DecisionsResponse {
+  const reader = new ProtocolReader(payload);
+  const decisions = reader.json() as DecisionInfo[];
+  return { decisions };
+}
+
 /** LuaFields's payload (without the frame header) */
 export function encodeLuaFieldsResponse(value: LuaFieldsResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4477,6 +4543,7 @@ export const RequestCodecs = {
   SetStoreEntityComponent: { encode: encodeSetStoreEntityComponentRequest, decode: decodeSetStoreEntityComponentRequest },
   BakeNavMesh: { encode: encodeBakeNavMeshRequest, decode: decodeBakeNavMeshRequest },
   GetNavMesh: { encode: encodeGetNavMeshRequest, decode: decodeGetNavMeshRequest },
+  GetDecisions: { encode: encodeGetDecisionsRequest, decode: decodeGetDecisionsRequest },
   GetLuaFields: { encode: encodeGetLuaFieldsRequest, decode: decodeGetLuaFieldsRequest },
   SetProjectSettings: { encode: encodeSetProjectSettingsRequest, decode: decodeSetProjectSettingsRequest },
   SetStartupScene: { encode: encodeSetStartupSceneRequest, decode: decodeSetStartupSceneRequest },
@@ -4553,6 +4620,7 @@ export const ResponseCodecs = {
   StoreEntityList: { encode: encodeStoreEntityListResponse, decode: decodeStoreEntityListResponse },
   StoreEntities: { encode: encodeStoreEntitiesResponse, decode: decodeStoreEntitiesResponse },
   NavMesh: { encode: encodeNavMeshResponse, decode: decodeNavMeshResponse },
+  Decisions: { encode: encodeDecisionsResponse, decode: decodeDecisionsResponse },
   LuaFields: { encode: encodeLuaFieldsResponse, decode: decodeLuaFieldsResponse },
   ProjectInfo: { encode: encodeProjectInfoResponse, decode: decodeProjectInfoResponse },
   EditorExtensions: { encode: encodeEditorExtensionsResponse, decode: decodeEditorExtensionsResponse },
