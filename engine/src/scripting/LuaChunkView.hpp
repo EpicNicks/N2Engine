@@ -77,9 +77,10 @@ namespace N2Engine::Scripting
         std::vector<const std::byte *> _columns;
 
         [[nodiscard]] const std::byte *At(const Array &array) const;
-        void PushTable(std::size_t index) const; // of _tables
+        // With an `L`: the state that asks, which is a coroutine's when the system uses the chunk in one
+        void PushTable(lua_State *L, std::size_t index) const; // of _tables
         [[nodiscard]] Array *Find(std::uint32_t node, const char *key);
-        void Fill(Array &array);
+        void Fill(lua_State *L, Array &array);
         void WriteBack(const Array &array);
         void CheckUnchanged(const Array &array);
 

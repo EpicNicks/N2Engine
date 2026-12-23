@@ -161,6 +161,35 @@ TEST_F(LuaSystemsTest, ASystemOfTheProjectRunsOnItsEntities)
     EXPECT_TRUE(errors.empty()) << errors.front();
 }
 
+TEST_F(LuaSystemsTest, ASystemMayUseItsChunkInACoroutine)
+{
+    Write("warm", R"(
+        return {
+            writes = { "Heat" },
+            reads = { "Position" },
+            components = { Heat = { degrees = 20.0 } },
+            update = function(chunk, dt)
+                local warm = coroutine.wrap(function()
+                    local degrees = chunk.Heat.degrees
+                    coroutine.yield()
+                    local x = chunk.Position.x
+                    for i = 1, chunk.count do
+                        degrees[i] = degrees[i] + x[i] * dt
+                    end
+                end)
+                warm()
+                warm()
+            end
+        }
+    )");
+    Scene &scene = Start();
+    EXPECT_EQ(Run("one = Entities.Create({ Position = { x = 4 }, Heat = true })"), "");
+    scene.RunEntitySystems(SystemStage::Fixed, 0.5f);
+    scene.RunEntitySystems(SystemStage::Fixed, 0.5f);
+    EXPECT_EQ(Run("assert(Entities.Get(one, 'Heat').degrees == 24)"), "");
+    EXPECT_TRUE(errors.empty()) << errors.front();
+}
+
 TEST_F(LuaSystemsTest, TheEntitiesTable)
 {
     Start();
