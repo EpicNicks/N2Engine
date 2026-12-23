@@ -91,6 +91,9 @@ namespace N2Engine::Scripting
         /// One of the four commands: `work` returns an error's text or nothing
         template <typename Work>
         static int Command(lua_State *L, const char *name, const Work &work);
+        /// Does it; false with the reason in _error
+        template <typename Work>
+        bool Try(const Work &work);
         static int Create(lua_State *L);
         static int Destroy(lua_State *L);
         static int Set(lua_State *L);
