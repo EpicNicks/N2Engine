@@ -130,13 +130,13 @@ TEST(SceneBookkeepingTest, ATypesOverriddenFrameCallbacksAreKnown)
 
 TEST(SceneBookkeepingTest, EveryKindOfComponentGetsTheCallbacksItHas)
 {
+    Log log; // before the scene, whose end still writes to it
     const auto scene = Scene::Create("Bookkeeping_Kinds");
     const auto object = GameObject::Create("Object");
     auto *silent = object->AddComponent<SilentComponent>();
     auto *late = object->AddComponent<LateOnlyComponent>();
     auto *hidden = object->AddComponent<PrivateOverrideComponent>();
     // Added as a component whose type the caller did not note: every callback is called, as before
-    Log log;
     auto unnoted = std::make_unique<LoggingComponent>(*object);
     unnoted->log = &log;
     ASSERT_NE(object->AddComponent(std::move(unnoted)), nullptr);
@@ -158,8 +158,8 @@ TEST(SceneBookkeepingTest, EveryKindOfComponentGetsTheCallbacksItHas)
 
 TEST(SceneBookkeepingTest, UpdatesRunInAttachOrderAcrossRemovals)
 {
+    Log log; // before the scene, whose end still writes to it
     const auto scene = Scene::Create("Bookkeeping_Order");
-    Log log;
     std::vector<LoggingComponent *> components;
     for (const char *name : {"A", "B", "C", "D", "E"})
     {
@@ -179,8 +179,8 @@ TEST(SceneBookkeepingTest, UpdatesRunInAttachOrderAcrossRemovals)
 
 TEST(SceneBookkeepingTest, ARemovalDuringAPassIsNotCalledAndKeepsTheOrder)
 {
+    Log log; // before the scene, whose end still writes to it
     const auto scene = Scene::Create("Bookkeeping_DuringPass");
-    Log log;
     auto *a = AddLogging(*scene, "A", log);
     auto *b = AddLogging(*scene, "B", log);
     AddLogging(*scene, "C", log);
@@ -202,8 +202,8 @@ TEST(SceneBookkeepingTest, ARemovalDuringAPassIsNotCalledAndKeepsTheOrder)
 
 TEST(SceneBookkeepingTest, AnOnAttachMayRemoveAPendingComponentAndDrainTheQueue)
 {
+    Log log; // before the scene, whose end still writes to it
     const auto scene = Scene::Create("Bookkeeping_Nested");
-    Log log;
     auto *a = AddLogging(*scene, "A", log);
     auto *b = AddLogging(*scene, "B", log);
     AddLogging(*scene, "C", log);
@@ -221,9 +221,9 @@ TEST(SceneBookkeepingTest, AnOnAttachMayRemoveAPendingComponentAndDrainTheQueue)
 
 TEST(SceneBookkeepingTest, AnObjectCanLeaveOneSceneForAnother)
 {
+    Log log; // before the scene, whose end still writes to it
     const auto first = Scene::Create("Bookkeeping_First");
     const auto second = Scene::Create("Bookkeeping_Second");
-    Log log;
     AddLogging(*first, "Stays", log);
     auto *moves = AddLogging(*first, "Moves", log);
     first->ProcessAttachQueue();
@@ -256,8 +256,8 @@ TEST(SceneBookkeepingTest, AddingARootTwiceKeepsOne)
 
 TEST(SceneBookkeepingTest, DestroyingManyRootsKeepsTheOthersInOrder)
 {
+    Log log; // before the scene, whose end still writes to it
     const auto scene = Scene::Create("Bookkeeping_Destroy");
-    Log log;
     std::vector<GameObject::Ptr> objects;
     for (int i = 0; i < 20; ++i)
     {
@@ -291,8 +291,8 @@ TEST(SceneBookkeepingTest, DestroyingManyRootsKeepsTheOthersInOrder)
 
 TEST(SceneBookkeepingTest, AClearedSceneCanBeFilledAgain)
 {
+    Log log; // before the scene, whose end still writes to it
     const auto scene = Scene::Create("Bookkeeping_Clear");
-    Log log;
     AddLogging(*scene, "Old", log);
     scene->ProcessAttachQueue();
     AddLogging(*scene, "Pending", log);
