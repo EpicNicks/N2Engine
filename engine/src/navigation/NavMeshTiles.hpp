@@ -23,6 +23,10 @@ namespace N2Engine::AI
     inline constexpr int kTileCells = 128;
     /// Cells are half as high as they are wide
     inline constexpr float kCellHeightRatio = 0.5f;
+    /// An agent's height and step together, and its radius, in cells at most. Recast keeps the room above a cell and twice the
+    /// distance to a wall in a byte each: with more, no cell would join the next, or walls would be kept off by too little.
+    inline constexpr float kMostCellsUp = 250.0f;
+    inline constexpr float kMostCellsAside = 125.0f;
     /// Corners of a polygon at most
     inline constexpr int kPolygonCorners = 6;
     /// A corner a polygon does not have; its neighbour across an edge without one

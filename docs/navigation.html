@@ -130,7 +130,7 @@ end</code></pre>
 <tr><td><code>agentHeight</code></td><td>2</td><td>where there is less room above, they do not go</td></tr>
 <tr><td><code>maxSlope</code></td><td>45</td><td>the steepest ground, in degrees</td></tr>
 <tr><td><code>maxStep</code></td><td>0.4</td><td>the tallest step</td></tr>
-<tr><td><code>cellSize</code></td><td>0</td><td>how finely the ground is measured. 0 is a third of the radius. Narrow doors may need less; half of it takes about four times as long</td></tr>
+<tr><td><code>cellSize</code></td><td>0</td><td>how finely the ground is measured. 0 is a third of the radius, but at least 0.05 and at least the height and the step together divided by 125. Narrow doors may need less; half of it takes about four times as long. <code>Bake</code> refuses one under the height and the step divided by 125, or under the radius divided by 125</td></tr>
 <tr><td><code>minArea</code></td><td>2</td><td>smaller pieces of ground are left out, in square units: table tops</td></tr>
 <tr><td><code>source</code></td><td><code>Both</code></td><td><code>Meshes</code>: what <code>MeshRenderer</code>s draw. <code>Colliders</code>: boxes, spheres and capsules that are not triggers</td></tr>
 <tr><td><code>layerMask</code></td><td>-1</td><td>the layers it takes, a bit for each</td></tr>
