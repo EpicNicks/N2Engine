@@ -29,7 +29,8 @@ namespace N2Engine::AI
         float agentHeight = 2.0f;
         float maxSlope = 45.0f; ///< degrees
         float maxStep = 0.4f;   ///< the highest edge it walks up
-        /// The grid the ground is measured with; 0 is a third of the radius. Half of it takes about four times as long.
+        /// The grid the ground is measured with; 0 is a third of the radius, or more for an agent that is tall for its radius.
+        /// Half of it takes about four times as long.
         float cellSize = 0.0f;
         /// Pieces of ground smaller than this, in square units, are left out: table tops, ledges
         float minArea = 2.0f;

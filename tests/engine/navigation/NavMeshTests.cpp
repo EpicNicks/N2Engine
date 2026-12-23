@@ -282,6 +282,37 @@ TEST_F(NavMeshTest, AFileGivesTheSameMeshAndADamagedOneIsRefused)
     EXPECT_GT(accepted, 0u);
 }
 
+TEST_F(NavMeshTest, ACellSizeFitsTheAgentOrIsRefused)
+{
+    Ground floor;
+    floor.Floor(0, 0, 10, 10);
+    WorkerPool pool(0);
+    const auto keptOff = [&](const NavMeshSettings &settings) -> float
+    {
+        const auto mesh = NavMesh::Bake(floor.vertices, floor.indices, settings, pool);
+        EXPECT_TRUE(mesh.has_value()) << mesh.error();
+        const auto edge = mesh ? (*mesh)->NearestPoint({0, 0, 5}, 10) : std::nullopt;
+        return edge ? edge->x : -1.0f;
+    };
+    // Tall for its radius: a third of that would be too fine to measure the room above
+    const NavMeshSettings tall{.agentRadius = 0.1f, .agentHeight = 10};
+    EXPECT_GT(tall.GetCellSize(), 0.05f);
+    EXPECT_GE(keptOff(tall), 0.1f);
+    EXPECT_FLOAT_EQ(NavMeshSettings{}.GetCellSize(), 0.5f / 3.0f) << "an ordinary agent's is as it was";
+    // The finest there is for this radius still keeps all of it
+    const float kept = keptOff({.agentRadius = 1.5f, .agentHeight = 1, .maxStep = 0.1f, .cellSize = 0.012f});
+    EXPECT_GE(kept, 1.5f);
+    EXPECT_LT(kept, 1.6f);
+
+    for (const NavMeshSettings &fine : {NavMeshSettings{.agentRadius = 1.5f, .agentHeight = 1, .maxStep = 0.1f, .cellSize = 0.01f},
+                                        NavMeshSettings{.agentRadius = 0.2f, .agentHeight = 2, .cellSize = 0.01f}})
+    {
+        const auto mesh = NavMesh::Bake(floor.vertices, floor.indices, fine, pool);
+        ASSERT_FALSE(mesh.has_value());
+        EXPECT_NE(mesh.error().find("too small for an agent of this size"), std::string::npos) << mesh.error();
+    }
+}
+
 TEST_F(NavMeshTest, WhatCannotBeBakedSaysWhy)
 {
     WorkerPool pool(0);
