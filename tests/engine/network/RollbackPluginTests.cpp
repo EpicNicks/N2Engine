@@ -329,7 +329,7 @@ TEST(RollbackPluginTest, TheSerialisedSnapshotCarriesTheStateAndALateJoinerRunsO
     WorldSnapshot snapshot;
     ASSERT_TRUE(first.arena.rollback.Save(47, snapshot));
     const std::vector<std::uint8_t> bytes = SerializeWorldSnapshot(snapshot);
-    EXPECT_EQ(bytes[4], 5u) << "the format";
+    EXPECT_EQ(bytes[4], 6u) << "the format";
     const auto decoded = DeserializeWorldSnapshot(bytes);
     ASSERT_TRUE(decoded.has_value()) << decoded.error();
     EXPECT_EQ(decoded->plugins, snapshot.plugins);
