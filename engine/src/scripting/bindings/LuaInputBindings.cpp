@@ -139,6 +139,7 @@ namespace N2Engine::Scripting::Bindings
             "WasStarted", Forward<InputActionRef, &Input::InputAction::WasStarted>(),
             "WasPerformed", Forward<InputActionRef, &Input::InputAction::WasPerformed>(),
             "WasCancelled", Forward<InputActionRef, &Input::InputAction::WasCancelled>(),
+            "WasReleased", Forward<InputActionRef, &Input::InputAction::WasReleased>(),
             "IsActive", Forward<InputActionRef, &Input::InputAction::IsActive>(),
 
             // Value queries

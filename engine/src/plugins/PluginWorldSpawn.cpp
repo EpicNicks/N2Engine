@@ -116,7 +116,14 @@ namespace N2Engine::Plugins
                 {
                     return code;
                 }
-                if (parent == object || !parent->CanAddChild(object))
+                for (GameObject::Ptr above = parent; above; above = above->GetParent())
+                {
+                    if (above == object)
+                    {
+                        return N2_BAD_VALUE; // under itself or its own child
+                    }
+                }
+                if (!parent->CanAddChild(object))
                 {
                     return N2_BAD_VALUE;
                 }

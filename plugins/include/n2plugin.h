@@ -269,7 +269,7 @@ typedef struct n2_hit
 /* n2_action.flags */
 #define N2_ACTION_STARTED 1u   /* it began this frame (a button went down) */
 #define N2_ACTION_PERFORMED 2u /* it is in effect after its first frame */
-#define N2_ACTION_CANCELLED 4u /* it ended this frame (a button went up) */
+#define N2_ACTION_ENDED 4u     /* it ended this frame (a button went up); not when its map was disabled or switched */
 #define N2_ACTION_ACTIVE 8u    /* it is in effect: STARTED or PERFORMED (a button is held) */
 
 /* A named action's state this frame. The caller sets struct_size to sizeof(n2_action). */
@@ -517,7 +517,8 @@ typedef struct n2_world
     int (*get_component_type)(void *context, n2_component_handle component, char *buffer, uint32_t capacity,
                               uint32_t *length);
     int (*get_component_object)(void *context, n2_component_handle component, n2_object *object);
-    /* The component's own active flag (its "enabled"); setting it takes effect as set_active does */
+    /* The component's own active flag (its "enabled"); setting it takes effect as set_active does, but calls no
+     * on_enable or on_disable: those follow the object */
     int (*get_component_active)(void *context, n2_component_handle component, int32_t *active);
     int (*set_component_active)(void *context, n2_component_handle component, int32_t active);
     /* The name of an ENUM field's option, copied as get_name copies: N2_BAD_VALUE for an index past the last option or a
