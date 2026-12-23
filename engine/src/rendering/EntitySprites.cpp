@@ -11,6 +11,8 @@
 
 #include <renderer/common/BlendCutOut.hpp>
 
+#include <math/DeterministicMath.hpp>
+
 #include "engine/Logger.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/io/AssetIds.hpp"
@@ -48,7 +50,7 @@ namespace N2Engine::Rendering
                 for (std::size_t i = 0; i < kCorners; ++i)
                 {
                     const float angle = 2.0f * 3.14159265358979f * static_cast<float>(i) / static_cast<float>(kCorners);
-                    made[i] = {0.5f + 0.5f * std::cos(angle), 0.5f + 0.5f * std::sin(angle)};
+                    made[i] = {0.5f + 0.5f * static_cast<float>(Math::Cos(angle)), 0.5f + 0.5f * static_cast<float>(Math::Sin(angle))};
                 }
                 return made;
             }();
