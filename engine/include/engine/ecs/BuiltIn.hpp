@@ -39,6 +39,16 @@ namespace N2Engine::ECS
         static ComponentDesc Describe();
     };
 
+    /// What a Crowd multiplies its colour by for this entity. (A Crowd multiplies its size by Scale's x and y.)
+    struct Tint
+    {
+        float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
+        static ComponentDesc Describe();
+    };
+
+    /// Registers the component types above by name, which otherwise happens when each is first used
+    void RegisterBuiltInTypes();
+
     /// Adds MoveSystem and LifetimeSystem, both at SystemStage::Fixed and EntitySystem::kEngineOrder
     void AddBuiltInSystems(Entities &entities);
 }

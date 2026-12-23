@@ -4,12 +4,15 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -472,4 +475,183 @@ TEST(EntitySystemTest, AnyNumberOfWorkersGivesTheSameStore)
     {
         EXPECT_EQ(simulate(workers), alone) << workers << " workers";
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Groups, views without a system, and errors that stay with their system
+
+TEST(EntityGroupTest, AGroupIsCountedClearedAndFreedAlone)
+{
+    Entities entities;
+    const Entity loose = entities.Create(EntityTemplate().With<Position>({1, 0, 0}));
+    EntityGroup birds;
+    EntityGroup fish;
+    birds.MoveTo(entities);
+    fish.MoveTo(entities);
+    EXPECT_NE(birds.Number(), fish.Number());
+    std::vector<Entity> made;
+    entities.Create(EntityTemplate().With<Position>({2, 0, 0}), 3000, &made, birds.Number());
+    entities.Create(EntityTemplate().With<Position>({3, 0, 0}), 5, nullptr, fish.Number());
+    EXPECT_EQ(birds.Count(), 3000u);
+    EXPECT_EQ(fish.Count(), 5u);
+    EXPECT_EQ(entities.CountIn(Entities::kNoGroup), 1u);
+    EXPECT_EQ(entities.GroupOf(made[7]), birds.Number());
+    EXPECT_EQ(entities.GroupOf(loose), Entities::kNoGroup);
+
+    // An entity keeps its group when its components change
+    entities.Set<Velocity>(made[7], {1, 2, 3});
+    EXPECT_EQ(entities.GroupOf(made[7]), birds.Number());
+    EXPECT_EQ(birds.Count(), 3000u);
+    entities.Remove<Velocity>(made[7]);
+    EXPECT_EQ(entities.GroupOf(made[7]), birds.Number());
+
+    const std::uint32_t number = birds.Number();
+    entities.ClearGroup(number);
+    EXPECT_EQ(birds.Count(), 0u);
+    EXPECT_EQ(entities.Count(), 6u);
+    EXPECT_FALSE(entities.IsAlive(made[7]));
+    EXPECT_TRUE(entities.IsAlive(loose));
+
+    entities.Create(EntityTemplate().With<Position>(), 2, nullptr, number);
+    birds.Reset();
+    EXPECT_EQ(entities.Count(), 6u);
+    EXPECT_THROW(entities.Create(EntityTemplate().With<Position>(), 1, nullptr, number), std::invalid_argument);
+    // The number is free again, and starts empty
+    EntityGroup next;
+    next.MoveTo(entities);
+    EXPECT_EQ(next.Number(), number);
+    EXPECT_EQ(next.Count(), 0u);
+}
+
+TEST(EntityGroupTest, AGroupOutlivesItsStore)
+{
+    EntityGroup group;
+    {
+        Entities entities;
+        group.MoveTo(entities);
+        entities.Create(EntityTemplate().With<Position>(), 4, nullptr, group.Number());
+        EXPECT_EQ(group.Store(), &entities);
+    }
+    EXPECT_EQ(group.Store(), nullptr);
+    EXPECT_EQ(group.Count(), 0u);
+    group.Reset();
+
+    Entities other;
+    group.MoveTo(other);
+    EXPECT_EQ(group.Store(), &other);
+}
+
+TEST(EntityGroupTest, WhatASystemMakesIsInTheGroupOfItsChunk)
+{
+    Entities entities;
+    EntityGroup group;
+    group.MoveTo(entities);
+    entities.Create(EntityTemplate().With<Position>(), 10);
+    entities.Create(EntityTemplate().With<Position>(), 3, nullptr, group.Number());
+    entities.AddSystem({.name = "EntityGroupTest.Double",
+                        .reads = {IdOf<Position>()},
+                        .update = [](const ChunkView &chunk)
+                        { chunk.Commands().Create(EntityTemplate().With<Scale>(), chunk.Count()); }});
+    WorkerPool pool(3, std::chrono::nanoseconds(0));
+    entities.Run(SystemStage::Fixed, 0.1f, pool);
+    EXPECT_EQ(group.Count(), 6u);
+    EXPECT_EQ(entities.CountIn(Entities::kNoGroup), 20u);
+}
+
+TEST(EntitiesTest, ChunksShowWhatIsThereWithoutASystem)
+{
+    Entities entities;
+    EntityGroup group;
+    group.MoveTo(entities);
+    entities.Create(EntityTemplate().With<Position>({1, 0, 0}), 2000);
+    entities.Create(EntityTemplate().With<Position>({2, 0, 0}).With<Scale>({5, 5, 5}), 7, nullptr, group.Number());
+    entities.Create(EntityTemplate().With<Scale>(), 9);
+
+    const std::vector reads{IdOf<Position>()};
+    const std::vector optional{IdOf<Scale>()};
+    const auto sum = [&](const std::optional<std::uint32_t> in)
+    {
+        std::size_t count = 0;
+        std::size_t scaled = 0;
+        for (const ChunkView &chunk : entities.Chunks(reads, optional, in))
+        {
+            EXPECT_EQ(chunk.Read<Position>().size(), chunk.Count());
+            EXPECT_THROW(static_cast<void>(chunk.Write<Position>()), std::logic_error);
+            const auto scales = chunk.TryRead<Scale>();
+            EXPECT_TRUE(scales.empty() || scales[0].x == 5.0f);
+            EXPECT_TRUE(chunk.TryRead<Velocity>().empty());
+            count += chunk.Count();
+            scaled += scales.size();
+        }
+        return std::pair(count, scaled);
+    };
+    EXPECT_EQ(sum(std::nullopt), std::pair(std::size_t{2007}, std::size_t{7}));
+    EXPECT_EQ(sum(group.Number()), std::pair(std::size_t{7}, std::size_t{7}));
+    EXPECT_EQ(sum(Entities::kNoGroup), std::pair(std::size_t{2000}, std::size_t{0}));
+
+    EXPECT_EQ(entities.CountWith({}), 2016u);
+    EXPECT_EQ(entities.CountWith(reads), 2007u);
+    EXPECT_EQ(entities.CountWith(optional), 16u);
+}
+
+TEST(EntitySystemTest, AnErrorASystemHandlesStaysWithIt)
+{
+    Entities entities;
+    entities.Create(EntityTemplate().With<Position>(), 5000);
+    std::vector<std::string> errors;
+    int after = 0;
+    entities.AddSystem({.name = "EntitySystemTest.Fails",
+                        .reads = {IdOf<Position>()},
+                        .update =
+                            [](const ChunkView &chunk)
+                        {
+                            chunk.Commands().Create(EntityTemplate().With<Position>());
+                            throw std::runtime_error("it broke");
+                        },
+                        .onError = [&errors](const std::string &why) { errors.push_back(why); }});
+    entities.AddSystem({.name = "EntitySystemTest.After",
+                        .order = 1,
+                        .reads = {IdOf<Position>()},
+                        .update = [&after](const ChunkView &) { ++after; },
+                        .serial = true});
+    WorkerPool pool(3, std::chrono::nanoseconds(0));
+    entities.Run(SystemStage::Fixed, 0.1f, pool);
+    EXPECT_EQ(errors, std::vector<std::string>{"it broke"}) << "once for the system, not for each chunk";
+    EXPECT_GT(after, 0) << "the later systems still run";
+    EXPECT_EQ(entities.Count(), 5000u) << "what it asked for is dropped";
+    entities.Create(EntityTemplate().With<Position>()); // the store can be changed again
+}
+
+TEST(EntityTypesTest, FieldsGoToNumbersAndBack)
+{
+    std::array<double, 4> numbers{};
+    const auto back = [&numbers]<typename T>(const FieldKind kind, const T &value)
+    {
+        T other{};
+        LoadField(kind, &value, numbers);
+        EXPECT_TRUE(StoreField(kind, &other, numbers));
+        EXPECT_EQ(std::memcmp(&value, &other, sizeof(T)), 0);
+    };
+    back(FieldKind::Bool, true);
+    back(FieldKind::Int, std::int32_t{-2147483647});
+    back(FieldKind::Float, 0.1f);
+    back(FieldKind::Vector2, std::array{1.0f, 2.0f});
+    back(FieldKind::Vector3, std::array{1.0f, 2.0f, 3.0f});
+    back(FieldKind::Quaternion, std::array{1.0f, 2.0f, 3.0f, 4.0f});
+    back(FieldKind::Color, std::array{1.0f, 0.5f, 0.25f, 0.0f});
+    EXPECT_EQ(FieldNumbers(FieldKind::Vector3), 3u);
+    EXPECT_EQ(FieldNumbers(FieldKind::Entity), 0u);
+
+    std::int32_t whole = 0;
+    EXPECT_TRUE(StoreField(FieldKind::Int, &whole, std::array{-2.9, 0.0, 0.0, 0.0}));
+    EXPECT_EQ(whole, -2);
+    EXPECT_TRUE(StoreField(FieldKind::Int, &whole, std::array{1e20, 0.0, 0.0, 0.0}));
+    EXPECT_EQ(whole, 2147483647);
+    float real = 5.0f;
+    for (const double bad : {std::nan(""), HUGE_VAL, 1e39})
+    {
+        EXPECT_FALSE(StoreField(FieldKind::Float, &real, std::array{bad, 0.0, 0.0, 0.0}));
+        EXPECT_FALSE(StoreField(FieldKind::Int, &whole, std::array{bad, 0.0, 0.0, 0.0}));
+    }
+    EXPECT_EQ(real, 5.0f);
 }

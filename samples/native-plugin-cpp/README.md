@@ -10,6 +10,9 @@ A sample native plugin written in C++ (issue #563): component types as classes, 
   and `LoadState` put in rollback snapshots.
 - `n2samplecpp.Launcher` fires a ball, or a copy of `prefab`, along `direction` when the input action `action` begins and
   nothing is nearer than `clearance`. It shows input, a raycast, making objects and the engine's own components.
+- `n2samplecpp.Circling` is an entity component, and `n2samplecpp.Circle` the system that turns what has it. Add a `Crowd`
+  to an object, give it a velocity, and name `n2samplecpp.Circling` in its `components`
+  ([`docs/entities.html#plugins`](../../docs/entities.html#plugins)).
 
 ## Building it
 

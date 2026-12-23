@@ -35,6 +35,7 @@
 #include "engine/rendering/Sprite2D.hpp"
 #include "engine/rendering/TextRenderer.hpp"
 #include "engine/rendering/TrailRenderer.hpp"
+#include "engine/rendering/Crowd.hpp"
 #include "engine/scripting/LuaComponent.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
 #include "engine/serialization/ComponentRegistry.hpp"
@@ -110,7 +111,7 @@ namespace N2Engine::Scripting::Bindings
             };
         }
 
-        // Every type here needs a Lua usertype (see BindPhysics, BindAudio, BindComponents, BindGeometry2D and BindUI)
+        // Every type here needs a Lua usertype (see BindPhysics, BindAudio, BindComponents, BindGeometry2D, BindEntities and BindUI)
         const std::map<std::string, ComponentAccess> &ComponentTable()
         {
             static const std::map<std::string, ComponentAccess> table{
@@ -136,6 +137,7 @@ namespace N2Engine::Scripting::Bindings
                 {"PostProcessStack", MakeAccess<Rendering::PostProcessStack>()},
                 {"LineRenderer", MakeAccess<Rendering::LineRenderer>()},
                 {"TrailRenderer", MakeAccess<Rendering::TrailRenderer>()},
+                {"Crowd", MakeAccess<Rendering::Crowd>()},
                 {"MeshRenderer2D", MakeAccess<Rendering::MeshRenderer2D>()},
                 {"SoftBody", MakeAccess<Physics::SoftBody>()},
                 {"Light", MakeAccess<Rendering::Light>()},

@@ -917,7 +917,7 @@ function GameObject:Destroy() end
 ---Types: "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "CharacterController", "Joint", "Rigidbody2D", "BoxCollider2D",
 ---"CircleCollider2D", "PolygonCollider2D", "Joint2D", "CubeRenderer",
 ---"SphereRenderer", "QuadRenderer", "Sprite2D", "MeshRenderer", "TextRenderer", "ParticleSystem", "LineRenderer", "TrailRenderer", "MeshRenderer2D",
----"SoftBody", "Light", "AudioSource", "AudioListener",
+---"Crowd", "SoftBody", "Light", "AudioSource", "AudioListener",
 ---"LuaComponent", "RectTransform", "Canvas", "Image", "UIText", "Button", "RectMask", "ScrollView", "Slider", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup",
 ---"LayoutElement", "ContentSizeFitter". Unknown names raise an error.
 ---@param typeName string
@@ -3469,6 +3469,85 @@ function LineRenderer:GetBlendMode() end
 function LineRenderer:SetSortingOrder(order) end
 ---@return integer
 function LineRenderer:GetSortingOrder() end
+
+---@alias CrowdFacingName "Camera"|"Upright"|"Ground"
+---@alias CrowdBlendName "Cutout"|"Alpha"|"Additive"
+
+---Many simple things made and drawn by one component, as entities (docs/entities.html#crowd). They end with the component.
+---After the spawn they are the entity systems' affair: moving this object does not move them.
+---@class Crowd : Component
+Crowd = {}
+---Makes entities around `position`, or around this object without one: fewer than `count` when GetMaxCount is reached. They
+---start in the box of GetArea with GetVelocity plus or minus GetVelocitySpread, both turned with the object.
+---@param count integer
+---@param position Vector3|nil in the world
+---@return integer made how many
+function Crowd:Spawn(count, position) end
+---Destroys its entities
+function Crowd:Clear() end
+---How many of its entities there are
+---@return integer
+function Crowd:GetCount() end
+---What entities spawned from now on start with. Not saved with the scene: SetComponents and the inspector are. Position,
+---Velocity and Lifetime come from the crowd's own settings.
+---@param typeName string an entity component: "Scale", "Tint", "Rotation", or a plugin's, as "myplugin.Heat"
+---@param fields table|nil the values that differ from the defaults, by field name
+function Crowd:SetComponent(typeName, fields) end
+---@param count integer made when the component starts (default 100)
+function Crowd:SetStartCount(count) end
+---@return integer
+function Crowd:GetStartCount() end
+---@param count integer the most it has at once (default 10000, never over 1000000)
+function Crowd:SetMaxCount(count) end
+---@return integer
+function Crowd:GetMaxCount() end
+---@param halfExtents Vector3 half the size of the box they start in
+function Crowd:SetArea(halfExtents) end
+---@return Vector3
+function Crowd:GetArea() end
+---@param velocity Vector3 units a second
+function Crowd:SetVelocity(velocity) end
+---@return Vector3
+function Crowd:GetVelocity() end
+---@param spread Vector3 at random, up to this much more or less
+function Crowd:SetVelocitySpread(spread) end
+---@return Vector3
+function Crowd:GetVelocitySpread() end
+---@param seconds number how long one spawned from now on lives; 0 (the default) for ever
+function Crowd:SetLifetime(seconds) end
+---@return number
+function Crowd:GetLifetime() end
+---@param names string more entity components for those spawned from now on, with commas between them
+function Crowd:SetComponents(names) end
+---@return string
+function Crowd:GetComponents() end
+---@param seed integer for the random places and velocities
+function Crowd:SetSeed(seed) end
+---@return integer
+function Crowd:GetSeed() end
+---@param path string|nil an image file such as "res://sprites/bird.png"; nil for the colour alone
+function Crowd:SetTexture(path) end
+---@param color Color
+function Crowd:SetColor(color) end
+---@return Color
+function Crowd:GetColor() end
+---@param size Vector2 width and height in world units (default 1, 1)
+function Crowd:SetSize(size) end
+---@return Vector2
+function Crowd:GetSize() end
+---@param facing CrowdFacingName "Camera" (the default), "Upright" (turned about the up axis) or "Ground" (flat)
+function Crowd:SetFacing(facing) end
+---@return CrowdFacingName
+function Crowd:GetFacing() end
+---@param mode CrowdBlendName "Cutout" (the default: a pixel is drawn or not), "Alpha" (not sorted) or "Additive"
+function Crowd:SetBlendMode(mode) end
+---@return CrowdBlendName
+function Crowd:GetBlendMode() end
+---For Alpha and Additive: lower draws first
+---@param order integer
+function Crowd:SetSortingOrder(order) end
+---@return integer
+function Crowd:GetSortingOrder() end
 
 ---A trail behind its object (docs/meshes.html#trails). Points age by the scaled delta time and are dropped after `time`
 ---seconds; width and colour go from start (the head) to end (a point `time` old).

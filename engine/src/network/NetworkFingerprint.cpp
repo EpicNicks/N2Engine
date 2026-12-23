@@ -137,12 +137,66 @@ namespace N2Engine::Network
         return hash.Value();
     }
 
+    namespace
+    {
+        /// A plugin's entity component types and systems (issue #563): both change what a tick does
+        void HashPluginEntities(Fnv1a64 &hash, const Plugins::Plugin &plugin)
+        {
+            hash.String("n2net-plugin-entities-1");
+            std::vector<const Plugins::PluginEntityType *> types;
+            for (const Plugins::PluginEntityType &type : plugin.entityTypes)
+            {
+                types.push_back(&type);
+            }
+            std::ranges::sort(types, {}, [](const Plugins::PluginEntityType *type) -> const std::string &
+                              { return type->desc.name; });
+            hash.U32(static_cast<std::uint32_t>(types.size()));
+            for (const Plugins::PluginEntityType *type : types)
+            {
+                hash.String(type->desc.name);
+                hash.U32(static_cast<std::uint32_t>(type->desc.size));
+                hash.U32(static_cast<std::uint32_t>(type->desc.fields.size()));
+                for (const ECS::FieldDesc &field : type->desc.fields)
+                {
+                    hash.String(field.name);
+                    hash.U32(static_cast<std::uint32_t>(field.kind));
+                    hash.U32(static_cast<std::uint32_t>(field.offset));
+                }
+                for (const std::byte byte : type->desc.defaults)
+                {
+                    hash.U8(std::to_integer<std::uint8_t>(byte));
+                }
+            }
+            std::vector<const Plugins::PluginSystem *> systems;
+            for (const Plugins::PluginSystem &system : plugin.systems)
+            {
+                systems.push_back(&system);
+            }
+            std::ranges::sort(systems, {}, &Plugins::PluginSystem::name);
+            hash.U32(static_cast<std::uint32_t>(systems.size()));
+            for (const Plugins::PluginSystem *system : systems)
+            {
+                hash.String(system->name);
+                hash.U32(system->stage);
+                hash.U32(static_cast<std::uint32_t>(system->order));
+                for (const auto *names : {&system->writes, &system->reads, &system->without})
+                {
+                    hash.U32(static_cast<std::uint32_t>(names->size()));
+                    for (const std::string &name : *names)
+                    {
+                        hash.String(name);
+                    }
+                }
+            }
+        }
+    }
+
     void HashPluginComponents(Fnv1a64 &hash, const std::span<const Plugins::Plugin *const> plugins)
     {
         std::vector<const Plugins::Plugin *> withComponents;
         for (const Plugins::Plugin *plugin : plugins)
         {
-            if (!plugin->components.empty())
+            if (!plugin->components.empty() || !plugin->entityTypes.empty() || !plugin->systems.empty())
             {
                 withComponents.push_back(plugin);
             }
@@ -192,6 +246,11 @@ namespace N2Engine::Network
                     }
                     hash.String(field.defaultValue.text);
                 }
+            }
+            // Only when it has some, so a plugin without them hashes as it did before there were any
+            if (!plugin->entityTypes.empty() || !plugin->systems.empty())
+            {
+                HashPluginEntities(hash, *plugin);
             }
         }
     }

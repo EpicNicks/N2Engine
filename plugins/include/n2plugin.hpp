@@ -50,6 +50,9 @@
  *   with 2D at the end                                                     (const n2::Contact &)
  *   OnMouseEnter(), OnMouseExit(), OnMouseDown(), OnMouseUp(), OnMouseUpAsButton()
  *   SaveState(n2::StateWriter &) const with LoadState(n2::StateReader &), and std::uint64_t HashState() const
+ *
+ * Entities, for many simple things (docs/entities.html#plugins), are plain structs and functions over arrays of them, which
+ * the engine calls on several threads at once: see EntityFields, Plugin::AddEntityComponent and Plugin::AddSystem.
  */
 #ifndef N2PLUGIN_HPP
 #define N2PLUGIN_HPP
@@ -72,6 +75,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -371,6 +375,17 @@ namespace n2
         {
             const n2_world &table = World(what);
             if (table.struct_size < offsetof(n2_world, get_action) + sizeof(table.get_action))
+            {
+                throw Error(-1, std::string(what) + ": the engine is older than this function");
+            }
+            return table;
+        }
+
+        /// The table, when it has the entities and crowds
+        inline const n2_world &EntityWorld(const char *what)
+        {
+            const n2_world &table = World(what);
+            if (table.struct_size < offsetof(n2_world, crowd_set_value) + sizeof(table.crowd_set_value))
             {
                 throw Error(-1, std::string(what) + ": the engine is older than this function");
             }
@@ -1867,6 +1882,442 @@ namespace n2
 #undef N2_DETAIL_CONTACT_CALLBACK
     }
 
+    // ----- entities (docs/entities.html#plugins) -----
+
+    /// An entity's handle. It can be kept: once the entity is gone it names nothing, and never another entity.
+    struct Entity
+    {
+        std::uint32_t slot = 0;
+        std::uint32_t generation = 0;
+        /// Whether it names one at all; the entity may be gone all the same
+        [[nodiscard]] explicit constexpr operator bool() const { return generation != 0; }
+        friend constexpr bool operator==(const Entity &, const Entity &) = default;
+    };
+
+    /// Members for entity components, whose numbers are floats
+    struct Float2
+    {
+        float x = 0.0f, y = 0.0f;
+    };
+    struct Float3
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+    };
+    struct Float4
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f, w = 0.0f;
+    };
+
+    // The engine's own components
+    struct Position
+    {
+        static constexpr const char *Name = "Position";
+        float x = 0.0f, y = 0.0f, z = 0.0f; ///< in the world
+    };
+    struct Rotation
+    {
+        static constexpr const char *Name = "Rotation";
+        float x = 0.0f, y = 0.0f, z = 0.0f, w = 1.0f;
+    };
+    struct Scale
+    {
+        static constexpr const char *Name = "Scale";
+        float x = 1.0f, y = 1.0f, z = 1.0f;
+    };
+    struct Velocity
+    {
+        static constexpr const char *Name = "Velocity";
+        float x = 0.0f, y = 0.0f, z = 0.0f; ///< units a second; the engine moves the entity by it each fixed tick
+    };
+    struct Lifetime
+    {
+        static constexpr const char *Name = "Lifetime";
+        float seconds = 1.0f; ///< the engine counts it down and destroys the entity at 0
+    };
+    struct Tint
+    {
+        static constexpr const char *Name = "Tint";
+        float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f; ///< a Crowd multiplies its colour by it
+    };
+
+    /// The kind of an entity component's member. Specialise it for a type of your own of the same layout (floats).
+    template <typename T>
+    struct EntityFieldTraits;
+    template <>
+    struct EntityFieldTraits<bool>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_BOOL;
+    };
+    template <>
+    struct EntityFieldTraits<std::int32_t>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_INT;
+    };
+    template <>
+    struct EntityFieldTraits<float>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_FLOAT;
+    };
+    template <>
+    struct EntityFieldTraits<Float2>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_VECTOR2;
+    };
+    template <>
+    struct EntityFieldTraits<Float3>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_VECTOR3;
+    };
+    template <>
+    struct EntityFieldTraits<Float4>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_VECTOR4;
+    };
+    template <>
+    struct EntityFieldTraits<Entity>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_ENTITY;
+    };
+
+    /**
+     * What an entity component's Describe fills in. Such a component is a plain struct, copied as bytes:
+     *
+     *   struct Heat
+     *   {
+     *       static constexpr const char *Name = "Heat";    // the type "<plugin>.Heat"
+     *       float degrees = 20.0f;
+     *       static void Describe(n2::EntityFields<Heat> &fields) { fields.Add("degrees", &Heat::degrees); }
+     *   };
+     *
+     * Describe every member: one that is no field starts as zero, whatever the struct says.
+     */
+    template <typename T>
+    class EntityFields
+    {
+    public:
+        /// `name` is kept until the type is registered: a literal
+        template <typename Member>
+        void Add(const char *name, Member T::*member)
+        {
+            Add(name, member, EntityFieldTraits<Member>::Kind);
+        }
+        /// As another kind of the same size: a Float4 as N2_FIELD_COLOR or N2_FIELD_QUATERNION
+        template <typename Member>
+        void Add(const char *name, Member T::*member, const std::uint32_t kind)
+        {
+            const auto *start = reinterpret_cast<const unsigned char *>(std::addressof(_prototype));
+            const auto *at = reinterpret_cast<const unsigned char *>(std::addressof(_prototype.*member));
+            _fields.push_back({name, kind, static_cast<std::uint32_t>(at - start)});
+        }
+
+    private:
+        friend class Plugin;
+        T _prototype{};
+        std::vector<n2_entity_field> _fields;
+    };
+
+    namespace detail
+    {
+        template <typename T>
+        concept EntityData = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T> &&
+                             std::is_default_constructible_v<T> && requires {
+                                 { T::Name } -> std::convertible_to<const char *>;
+                             };
+
+        /// The engine's number for T, written when the plugin has loaded (the engine's own types: when it starts)
+        template <typename T>
+        inline n2_entity_type entityType = N2_NO_ENTITY_TYPE;
+
+        template <EntityData T>
+        n2_entity_type TypeOf()
+        {
+            if (entityType<T> == N2_NO_ENTITY_TYPE)
+            {
+                throw Error(N2_BAD_VALUE, std::string("the entity component ") + T::Name +
+                                              " is not registered: AddEntityComponent does it, and it counts once the plugin "
+                                              "has loaded");
+            }
+            return entityType<T>;
+        }
+
+        template <EntityData T>
+        n2_entity_value ValueOf(const T &value)
+        {
+            return {TypeOf<T>(), 0, &value};
+        }
+
+        /// Whether T is one of the structs above, and finds the numbers of them all
+        template <typename T>
+        inline constexpr bool isEngines =
+            std::same_as<T, Position> || std::same_as<T, Rotation> || std::same_as<T, Scale> || std::same_as<T, Velocity> ||
+            std::same_as<T, Lifetime> || std::same_as<T, Tint>;
+
+        template <typename... T>
+        void FindTypes(const n2_host &from)
+        {
+            ((entityType<T> = from.find_entity_type(from.context, T::Name)), ...);
+        }
+        template <typename... T>
+        bool IsNameOf(const std::string_view name)
+        {
+            return ((name == T::Name) || ...);
+        }
+    }
+
+    /**
+     * What a system gets with its arrays: some of the entities that have what it named. Valid during the call. Its changes
+     * are made once the system has finished with every chunk, in an order that does not depend on the threads.
+     */
+    class Chunk
+    {
+    public:
+        explicit Chunk(const n2_chunk &chunk) : _chunk(chunk) {}
+
+        [[nodiscard]] std::size_t Count() const { return _chunk.count; }
+        /// The handles, in the order of the arrays
+        [[nodiscard]] std::span<const Entity> Entities() const
+        {
+            static_assert(sizeof(Entity) == sizeof(n2_entity) && alignof(Entity) == alignof(n2_entity));
+            return {reinterpret_cast<const Entity *>(_chunk.entities), _chunk.count};
+        }
+        [[nodiscard]] float DeltaTime() const { return static_cast<float>(_chunk.delta_time); }
+        /// Which thread runs it, for scratch memory. It differs from run to run: no result may depend on it.
+        [[nodiscard]] std::uint32_t Worker() const { return _chunk.worker; }
+
+        /// Makes an entity with these components
+        template <detail::EntityData... T>
+        void Create(const T &...components) const
+        {
+            CreateMany(1, components...);
+        }
+        template <detail::EntityData... T>
+        void CreateMany(const std::uint32_t count, const T &...components) const
+        {
+            const n2_entity_value values[sizeof...(T) + 1] = {detail::ValueOf(components)..., n2_entity_value{}};
+            detail::Check(_chunk.commands->create(_chunk.commands_context, values,
+                                                  static_cast<std::uint32_t>(sizeof...(T)), count), "Create");
+        }
+        void Destroy(const Entity entity) const
+        {
+            detail::Check(_chunk.commands->destroy(_chunk.commands_context, {entity.slot, entity.generation}), "Destroy");
+        }
+        /// Adds the component, or sets the one there is
+        template <detail::EntityData T>
+        void Set(const Entity entity, const T &value) const
+        {
+            detail::Check(_chunk.commands->set(_chunk.commands_context, {entity.slot, entity.generation},
+                                               detail::TypeOf<T>(), &value), "Set");
+        }
+        template <detail::EntityData T>
+        void Remove(const Entity entity) const
+        {
+            detail::Check(_chunk.commands->remove(_chunk.commands_context, {entity.slot, entity.generation},
+                                                  detail::TypeOf<T>()), "Remove");
+        }
+
+    private:
+        const n2_chunk &_chunk;
+    };
+
+    enum class Stage : std::uint32_t
+    {
+        Fixed = N2_STAGE_FIXED, ///< every fixed tick, after OnFixedUpdate and before the physics step
+        Frame = N2_STAGE_FRAME, ///< every frame, after OnLateUpdate and before drawing: for what is only seen
+    };
+
+    struct SystemOptions
+    {
+        Stage stage = Stage::Fixed;
+        std::int32_t order = 0;            ///< lowest first within a stage; the engine's own have 1000
+        std::vector<const char *> without{}; ///< the names of components whose entities are left out
+        bool serial = false;               ///< one chunk after another, on the main thread
+    };
+
+    namespace detail
+    {
+        template <typename Signature>
+        struct SystemOf;
+
+        /// The arrays a system's function takes: std::span<T> is written, std::span<const T> read
+        template <typename... Data>
+        struct SystemOf<void (*)(Chunk &, std::span<Data>...)>
+        {
+            static_assert(sizeof...(Data) > 0, "a system takes at least one std::span of an entity component");
+            static_assert((EntityData<std::remove_const_t<Data>> && ...),
+                          "a system's spans are of entity components: plain structs with a Name");
+
+            static constexpr std::size_t kCount = sizeof...(Data);
+            static constexpr bool kReads[] = {std::is_const_v<Data>...};
+
+            /// Where the engine puts each array: the written ones first, then the read ones, each in the order of the function
+            static constexpr std::size_t Column(const std::size_t index)
+            {
+                std::size_t column = 0;
+                for (std::size_t i = 0; i < kCount; ++i)
+                {
+                    const bool before = kReads[i] == kReads[index] ? i < index : !kReads[i];
+                    column += before ? 1u : 0u;
+                }
+                return column;
+            }
+
+            static void Names(std::vector<const char *> &writes, std::vector<const char *> &reads)
+            {
+                ((std::is_const_v<Data> ? reads : writes).push_back(std::remove_const_t<Data>::Name), ...);
+            }
+
+            template <typename Function>
+            static int Run(void *, const n2_chunk *from, char *error, const std::uint32_t capacity) noexcept
+            {
+                try
+                {
+                    Chunk chunk(*from);
+                    [&]<std::size_t... I>(std::index_sequence<I...>)
+                    {
+                        Function{}(chunk, std::span<Data>(static_cast<Data *>(from->columns[Column(I)]), from->count)...);
+                    }(std::index_sequence_for<Data...>{});
+                    return 0;
+                }
+                catch (const std::exception &e)
+                {
+                    return Fail(error, capacity, e.what());
+                }
+                catch (...)
+                {
+                    return Fail(error, capacity, "an exception that is no std::exception");
+                }
+            }
+        };
+    }
+
+    /**
+     * The entities of an object's scene, for a component's callbacks: n2::EntityStore(Self()). Changes are made at once. A
+     * system uses its Chunk instead.
+     */
+    class EntityStore
+    {
+    public:
+        explicit EntityStore(const Object &inSceneOf) : _object(inSceneOf.Handle()) {}
+
+        template <detail::EntityData... T>
+        Entity Create(const T &...components) const
+        {
+            return CreateMany(1, components...).front();
+        }
+        /// `count` alike
+        template <detail::EntityData... T>
+        std::vector<Entity> CreateMany(const std::uint32_t count, const T &...components) const
+        {
+            const n2_world &world = detail::EntityWorld("Create");
+            const n2_entity_value values[sizeof...(T) + 1] = {detail::ValueOf(components)..., n2_entity_value{}};
+            std::vector<n2_entity> created(count);
+            detail::Check(world.create_entities(world.context, _object, values, static_cast<std::uint32_t>(sizeof...(T)),
+                                                count, created.data()), "Create");
+            std::vector<Entity> result;
+            result.reserve(count);
+            for (const n2_entity &entity : created)
+            {
+                result.push_back({entity.slot, entity.generation});
+            }
+            return result;
+        }
+        /// False when it was gone already
+        bool Destroy(const Entity entity) const
+        {
+            const n2_world &world = detail::EntityWorld("Destroy");
+            return Found(world.destroy_entity(world.context, _object, Raw(entity)), "Destroy");
+        }
+        /// Its component, or nothing when it has none or is gone
+        template <detail::EntityData T>
+        [[nodiscard]] std::optional<T> Get(const Entity entity) const
+        {
+            const n2_world &world = detail::EntityWorld("Get");
+            T value{};
+            const int code = world.get_entity_value(world.context, _object, Raw(entity), detail::TypeOf<T>(), &value);
+            return Found(code, "Get") ? std::optional<T>(value) : std::nullopt;
+        }
+        /// Adds the component, or sets the one there is; false when the entity is gone
+        template <detail::EntityData T>
+        bool Set(const Entity entity, const T &value) const
+        {
+            const n2_world &world = detail::EntityWorld("Set");
+            return Found(world.set_entity_value(world.context, _object, Raw(entity), detail::TypeOf<T>(), &value), "Set");
+        }
+        /// False when it had none, or is gone
+        template <detail::EntityData T>
+        bool Remove(const Entity entity) const
+        {
+            const n2_world &world = detail::EntityWorld("Remove");
+            return Found(world.remove_entity_value(world.context, _object, Raw(entity), detail::TypeOf<T>()), "Remove");
+        }
+        /// How many entities have all of these; Count<>() is how many there are
+        template <detail::EntityData... T>
+        [[nodiscard]] std::uint64_t Count() const
+        {
+            const n2_world &world = detail::EntityWorld("Count");
+            const n2_entity_type types[sizeof...(T) + 1] = {detail::TypeOf<T>()..., N2_NO_ENTITY_TYPE};
+            std::uint64_t count = 0;
+            detail::Check(world.count_entities(world.context, _object, types, static_cast<std::uint32_t>(sizeof...(T)),
+                                               &count), "Count");
+            return count;
+        }
+
+    private:
+        static n2_entity Raw(const Entity entity) { return {entity.slot, entity.generation}; }
+        static bool Found(const int code, const char *what)
+        {
+            if (code == N2_GONE || code == N2_NO_FIELD)
+            {
+                return false;
+            }
+            detail::Check(code, what);
+            return true;
+        }
+
+        n2_object _object;
+    };
+
+    /// A Crowd component, which draws the entities it makes: n2::Crowd(Self().FindComponent("Crowd"))
+    class Crowd
+    {
+    public:
+        explicit Crowd(const ComponentRef &component) : _component(component) {}
+
+        /// Makes `count`, or fewer when the crowd is full, around its object or `at`; how many it made
+        std::uint32_t Spawn(const std::uint32_t count, const std::optional<Vector3> &at = {}) const
+        {
+            const n2_world &world = detail::EntityWorld("Spawn");
+            const double position[3] = {at ? at->x : 0.0, at ? at->y : 0.0, at ? at->z : 0.0};
+            std::uint32_t spawned = 0;
+            detail::Check(world.crowd_spawn(world.context, _component.Handle(), count, at ? position : nullptr, &spawned),
+                          "Spawn");
+            return spawned;
+        }
+        /// Destroys its entities
+        void Clear() const
+        {
+            const n2_world &world = detail::EntityWorld("Clear");
+            detail::Check(world.crowd_clear(world.context, _component.Handle()), "Clear");
+        }
+        [[nodiscard]] std::uint64_t Count() const
+        {
+            const n2_world &world = detail::EntityWorld("Count");
+            std::uint64_t count = 0;
+            detail::Check(world.crowd_count(world.context, _component.Handle(), &count), "Count");
+            return count;
+        }
+        /// What those it makes from now on start with; not Position, Velocity or Lifetime, which its fields decide
+        template <detail::EntityData T>
+        void SetValue(const T &value) const
+        {
+            const n2_world &world = detail::EntityWorld("SetValue");
+            detail::Check(world.crowd_set_value(world.context, _component.Handle(), detail::TypeOf<T>(), &value), "SetValue");
+        }
+
+    private:
+        ComponentRef _component;
+    };
+
     // ----- the plugin -----
 
     /// What RegisterPlugin hands to its function
@@ -1945,7 +2396,100 @@ namespace n2
             detail::hostOf<T> = &_host;
         }
 
+        /**
+         * Registers the entity component "<plugin>.<T::Name>" (see EntityFields). T is trivially copyable, at most 1024
+         * bytes. Throws when the engine refuses it or has no entities (N2_FEATURE_ENTITIES).
+         */
+        template <typename T>
+        void AddEntityComponent()
+        {
+            static_assert(detail::EntityData<T>, "an entity component is a plain struct (trivially copyable, standard layout) "
+                                                 "with a static constexpr const char *Name");
+            static_assert(!detail::isEngines<T>, "the engine has this component already");
+            NeedEntities(T::Name);
+            if (detail::IsNameOf<Position, Rotation, Scale, Velocity, Lifetime, Tint>(T::Name))
+            {
+                throw Error(-1, std::string("entity component ") + T::Name + " has the name of one of the engine's");
+            }
+            EntityFields<T> fields;
+            if constexpr (requires { T::Describe(fields); })
+            {
+                T::Describe(fields);
+            }
+            else
+            {
+                static_assert(!requires { &T::Describe; }, "Describe is: static void Describe(n2::EntityFields<T> &)");
+            }
+            n2_entity_component description;
+            std::memset(&description, 0, sizeof(description));
+            description.struct_size = static_cast<std::uint32_t>(sizeof(description));
+            description.field_size = static_cast<std::uint32_t>(sizeof(n2_entity_field));
+            description.name = T::Name;
+            description.size = static_cast<std::uint32_t>(sizeof(T));
+            description.alignment = static_cast<std::uint32_t>(alignof(T));
+            description.fields = fields._fields.empty() ? nullptr : fields._fields.data();
+            description.field_count = static_cast<std::uint32_t>(fields._fields.size());
+            description.defaults = &fields._prototype;
+            description.type = &detail::entityType<T>;
+            if (_host.register_entity_component(_host.context, &description) != 0)
+            {
+                throw Error(-1, std::string("entity component ") + T::Name + " was refused");
+            }
+        }
+
+        /**
+         * Registers the system "<plugin>.<name>": a function called with a part of the entities that have what it takes,
+         * SEVERAL CALLS AT ONCE ON DIFFERENT THREADS.
+         *
+         *   plugin.AddSystem("Cool", [](n2::Chunk &chunk, std::span<Heat> heat, std::span<const n2::Velocity> velocity)
+         *   {
+         *       for (std::size_t i = 0; i < chunk.Count(); ++i) { heat[i].degrees -= chunk.DeltaTime(); }
+         *   });
+         *
+         * A std::span<T> is what it writes and a std::span<const T> what it reads, at the same index for the same entity. It
+         * is a lambda that captures nothing. It may touch those arrays, its Chunk, and data nobody writes meanwhile; no other
+         * function of this header but Error's. An exception is the system's failure: the engine logs it and drops what the
+         * system asked of the Chunk. SystemOptions::serial asks for one call at a time.
+         */
+        template <typename Function>
+        void AddSystem(const char *name, const Function &function, const SystemOptions &options = {})
+        {
+            static_assert(std::is_empty_v<Function> && std::is_default_constructible_v<Function>,
+                          "a system is a lambda that captures nothing");
+            using System = detail::SystemOf<decltype(+function)>;
+            NeedEntities(name);
+            std::vector<const char *> writes;
+            std::vector<const char *> reads;
+            System::Names(writes, reads);
+            n2_system description;
+            std::memset(&description, 0, sizeof(description));
+            description.struct_size = static_cast<std::uint32_t>(sizeof(description));
+            description.flags = options.serial ? N2_SYSTEM_SERIAL : 0u;
+            description.name = name;
+            description.stage = static_cast<std::uint32_t>(options.stage);
+            description.order = options.order;
+            description.writes = writes.data();
+            description.reads = reads.data();
+            description.without = options.without.data();
+            description.write_count = static_cast<std::uint32_t>(writes.size());
+            description.read_count = static_cast<std::uint32_t>(reads.size());
+            description.without_count = static_cast<std::uint32_t>(options.without.size());
+            description.update = &System::template Run<Function>;
+            if (_host.register_system(_host.context, &description) != 0)
+            {
+                throw Error(-1, std::string("system ") + name + " was refused");
+            }
+        }
+
     private:
+        void NeedEntities(const char *what) const
+        {
+            if (!Offers(N2_FEATURE_ENTITIES))
+            {
+                throw Error(-1, std::string("the engine has no entities, which ") + what + " needs");
+            }
+        }
+
         const n2_host &_host;
     };
 
@@ -1969,6 +2513,10 @@ namespace n2
         try
         {
             Plugin plugin(*host);
+            if (plugin.Offers(N2_FEATURE_ENTITIES))
+            {
+                detail::FindTypes<Position, Rotation, Scale, Velocity, Lifetime, Tint>(*host);
+            }
             add(plugin);
             return 0;
         }

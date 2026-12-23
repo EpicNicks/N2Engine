@@ -23,6 +23,7 @@
 #include "engine/physics2d/SoftBody2D.hpp"
 #include "engine/physics/SoftBody.hpp"
 #include "engine/physics/SphereCollider.hpp"
+#include "engine/rendering/Crowd.hpp"
 #include "engine/rendering/Light.hpp"
 #include "engine/rendering/LineRenderer.hpp"
 #include "engine/rendering/MeshRenderer2D.hpp"
@@ -88,6 +89,7 @@ namespace N2Engine
         Add<Rendering::MeshRenderer>(registry, "MeshRenderer");
         Add<Rendering::TextRenderer>(registry, "TextRenderer");
         Add<Rendering::ParticleSystem>(registry, "ParticleSystem");
+        Add<Rendering::Crowd>(registry, "Crowd");
         Add<Rendering::PostProcessStack>(registry, "PostProcessStack");
         Add<Rendering::LineRenderer>(registry, "LineRenderer");
         Add<Rendering::TrailRenderer>(registry, "TrailRenderer");

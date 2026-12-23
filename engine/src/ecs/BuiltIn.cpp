@@ -31,8 +31,24 @@ namespace N2Engine::ECS
         return {.name = "Lifetime", .fields = {{"seconds", FieldKind::Float, 0}}};
     }
 
+    ComponentDesc Tint::Describe()
+    {
+        return {.name = "Tint", .fields = {{"value", FieldKind::Color, 0}}};
+    }
+
+    void RegisterBuiltInTypes()
+    {
+        static_cast<void>(IdOf<Position>());
+        static_cast<void>(IdOf<Rotation>());
+        static_cast<void>(IdOf<Scale>());
+        static_cast<void>(IdOf<Velocity>());
+        static_cast<void>(IdOf<Lifetime>());
+        static_cast<void>(IdOf<Tint>());
+    }
+
     void AddBuiltInSystems(Entities &entities)
     {
+        RegisterBuiltInTypes();
         entities.AddSystem({
             .name = "MoveSystem",
             .order = EntitySystem::kEngineOrder,

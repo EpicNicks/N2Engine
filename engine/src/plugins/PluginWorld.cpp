@@ -682,6 +682,7 @@ namespace N2Engine::Plugins
             AddSpawning(world);
             AddPhysics(world);
             AddInput(world);
+            AddEntities(world);
             return world;
         }
     }

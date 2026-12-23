@@ -1,10 +1,14 @@
 #include "engine/ecs/EntityTypes.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cmath>
+#include <cstring>
 #include <deque>
 #include <format>
 #include <functional>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <shared_mutex>
@@ -37,6 +41,70 @@ namespace N2Engine::ECS
     std::size_t FieldAlignment(const FieldKind kind)
     {
         return kind == FieldKind::Bool ? 1 : 4;
+    }
+
+    std::size_t FieldNumbers(const FieldKind kind)
+    {
+        switch (kind)
+        {
+        case FieldKind::Bool:
+        case FieldKind::Int:
+            return 1;
+        case FieldKind::Entity:
+            return 0;
+        default:
+            return FieldSize(kind) / sizeof(float);
+        }
+    }
+
+    void LoadField(const FieldKind kind, const void *field, const std::span<double, 4> numbers)
+    {
+        if (kind == FieldKind::Bool)
+        {
+            numbers[0] = *static_cast<const unsigned char *>(field) != 0 ? 1.0 : 0.0;
+            return;
+        }
+        if (kind == FieldKind::Int)
+        {
+            std::int32_t value = 0;
+            std::memcpy(&value, field, sizeof(value));
+            numbers[0] = value;
+            return;
+        }
+        std::array<float, 4> values{};
+        const std::size_t count = FieldNumbers(kind);
+        std::memcpy(values.data(), field, count * sizeof(float));
+        std::copy_n(values.begin(), count, numbers.begin());
+    }
+
+    bool StoreField(const FieldKind kind, void *field, const std::span<const double, 4> numbers)
+    {
+        const std::size_t count = FieldNumbers(kind);
+        std::array<float, 4> values{};
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (!(std::abs(numbers[i]) <= static_cast<double>(std::numeric_limits<float>::max())))
+            {
+                return false;
+            }
+            values[i] = static_cast<float>(numbers[i]);
+        }
+        if (kind == FieldKind::Bool)
+        {
+            *static_cast<unsigned char *>(field) = numbers[0] != 0.0 ? 1 : 0;
+        }
+        else if (kind == FieldKind::Int)
+        {
+            using Limits = std::numeric_limits<std::int32_t>;
+            const auto value = static_cast<std::int32_t>(
+                std::clamp(std::trunc(numbers[0]), static_cast<double>(Limits::min()), static_cast<double>(Limits::max())));
+            std::memcpy(field, &value, sizeof(value));
+        }
+        else
+        {
+            std::memcpy(field, values.data(), count * sizeof(float));
+        }
+        return true;
     }
 
     namespace

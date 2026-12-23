@@ -22,6 +22,7 @@
 #include <math/Vector2.hpp>
 #include <math/Vector3.hpp>
 
+#include "LuaEnumNames.hpp"
 #include "engine/common/Color.hpp"
 #include "engine/rendering/Geometry2D.hpp"
 #include "engine/rendering/LineRenderer.hpp"
@@ -44,30 +45,6 @@ namespace N2Engine::Scripting::Bindings
         [[noreturn]] void Raise(const std::string_view caller, const std::string &message)
         {
             throw std::runtime_error(std::format("{}: {}", caller, message));
-        }
-
-        /// An enum value from its scene-file name; anything else is an error naming the options
-        template <typename E>
-        E ParseName(const std::string &name, const std::string_view caller)
-        {
-            const std::vector<std::string> options = FieldTraits<E>::EnumOptions();
-            const auto it = std::ranges::find(options, name);
-            if (it == options.end())
-            {
-                std::string expected;
-                for (const std::string &option : options)
-                {
-                    expected += expected.empty() ? option : ", " + option;
-                }
-                Raise(caller, std::format("unknown value '{}'. Expected one of: {}", name, expected));
-            }
-            return static_cast<E>(std::distance(options.begin(), it));
-        }
-
-        template <typename E>
-        std::string NameOf(const E value)
-        {
-            return nlohmann::json(value).template get<std::string>();
         }
 
         /// A Vector2 (z = 0) or Vector3, or nullopt

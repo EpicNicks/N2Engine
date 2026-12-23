@@ -114,8 +114,9 @@ namespace N2Engine::Network
      * Feeds `hash` what two peers must agree on about native plugin components (issue #480): for every plugin of
      * `plugins` that has components, by name, its name and version, and by name each component with its fields in their
      * declared order (name, kind, replication and step, range, enum options, a string's capacity and the default).
-     * Plugins without components, functions, tooltips and the inspector's flags add nothing: with no plugin component,
-     * nothing is fed.
+     * A plugin with entity components or systems (issue #563) adds those too: each type's name, size, fields and
+     * defaults, and each system's name, stage, order and component names. Plugins with none of the three, functions,
+     * tooltips and the inspector's flags add nothing.
      */
     void HashPluginComponents(Fnv1a64 &hash, std::span<const Plugins::Plugin *const> plugins);
 

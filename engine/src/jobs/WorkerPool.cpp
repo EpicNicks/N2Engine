@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <exception>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #include <math/FloatEnvironment.hpp>
@@ -239,10 +240,32 @@ namespace N2Engine::Jobs
         }
     }
 
+    namespace
+    {
+        std::mutex sharedMutex;
+        std::optional<unsigned> sharedWorkers;
+        bool sharedMade = false;
+    }
+
     WorkerPool &WorkerPool::Shared()
     {
-        static WorkerPool pool(DefaultWorkerCount());
+        static WorkerPool pool([]
+        {
+            const std::lock_guard lock(sharedMutex);
+            sharedMade = true;
+            return sharedWorkers.value_or(DefaultWorkerCount());
+        }());
         return pool;
+    }
+
+    bool WorkerPool::SetSharedWorkers(const unsigned workers)
+    {
+        const std::lock_guard lock(sharedMutex);
+        if (!sharedMade)
+        {
+            sharedWorkers = std::min(workers, kMaxWorkers);
+        }
+        return !sharedMade;
     }
 
     unsigned WorkerPool::DefaultWorkerCount()
