@@ -382,6 +382,7 @@ res.RegisterAsset(generated);
 <thead><tr><th>Call</th><th>Covers</th><th>Behaviour</th></tr></thead>
 <tbody>
 <tr><td><code>ResourceLoader::ClearCache()</code></td><td>Project assets</td><td>Drops both caches. Metadata is kept, so assets can be loaded again.</td></tr>
+<tr><td><code>ResourceLoader::Release(path)</code></td><td>Project assets</td><td>Drops one asset from both caches; whoever still uses it keeps it. Lua: <code>Audio.ReleaseClip(path)</code>.</td></tr>
 <tr><td><code>ResourceLoader::RemoveUnused()</code></td><td>Project assets</td><td>Evicts every asset with no references beyond the cache's own: one for the path cache, plus one if the UUID cache holds the same object. Before #23 the threshold was <code>use_count() &lt;= 1</code>, which could never be met because both caches hold a reference.</td></tr>
 <tr><td><code>Resources::UnregisterAsset(uuid)</code></td><td>Resources' own assets only</td><td>Removes the UUID entry and the <em>first</em> path entry that points at it.</td></tr>
 <tr><td><code>Resources::Clear()</code></td><td>Resources' own assets only</td><td>Drops both of Resources' maps.</td></tr>

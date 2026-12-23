@@ -114,6 +114,11 @@ TEST_F(LuaAudioApiTest, CreateClipValidatesItsSamples)
         "return c == nil or (c:GetFrameCount() == 4 and c:GetSampleRate() == 8000) end)()"));
 }
 
+TEST_F(LuaAudioApiTest, ReleaseClipIsFalseForAClipThatIsNotLoaded)
+{
+    EXPECT_FALSE(Eval<bool>("Audio.ReleaseClip('res://no/such/clip.ogg')"));
+}
+
 TEST_F(LuaAudioApiTest, PlayOneShotAtRejectsSomethingThatIsNotAClip)
 {
     EXPECT_NE(ErrorOf("Audio.PlayOneShotAt(42, 1.0)").find("path or an AudioClip"), std::string::npos);
