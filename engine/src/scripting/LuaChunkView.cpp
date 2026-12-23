@@ -12,8 +12,14 @@
 
 #include "LuaEntityValues.hpp"
 
-// A Lua error here can unwind with longjmp, so a function that can raise one has only trivially destructible locals at that
-// point.
+// A Lua error here can unwind with longjmp, so a function that can raise one has nothing in it to destroy or to catch. That
+// also goes for what is inlined into it: MSVC takes a call into C for one that never unwinds, and in an optimized build the
+// longjmp out of it then destroyed temporaries that were gone already.
+#ifdef _MSC_VER
+#define N2_LUA_NOINLINE __declspec(noinline)
+#else
+#define N2_LUA_NOINLINE __attribute__((noinline))
+#endif
 
 namespace N2Engine::Scripting
 {
@@ -435,6 +441,21 @@ namespace N2Engine::Scripting
     // ---------------------------------------------------------------- commands
 
     template <typename Work>
+    N2_LUA_NOINLINE bool LuaChunkView::Try(const Work &work)
+    {
+        _error.clear();
+        try
+        {
+            _error = work(_chunk->Commands()).value_or("");
+        }
+        catch (const std::exception &e)
+        {
+            _error = e.what();
+        }
+        return _error.empty();
+    }
+
+    template <typename Work>
     int LuaChunkView::Command(lua_State *L, const char *name, const Work &work)
     {
         LuaChunkView &self = Self(L);
@@ -446,16 +467,7 @@ namespace N2Engine::Scripting
         {
             return luaL_error(L, "a chunk can only be used while its system runs");
         }
-        self._error.clear();
-        try
-        {
-            self._error = work(self._chunk->Commands()).value_or("");
-        }
-        catch (const std::exception &e)
-        {
-            self._error = e.what();
-        }
-        return self._error.empty() ? 0 : luaL_error(L, "chunk:%s: %s", name, self._error.c_str());
+        return self.Try(work) ? 0 : luaL_error(L, "chunk:%s: %s", name, self._error.c_str());
     }
 
     namespace
