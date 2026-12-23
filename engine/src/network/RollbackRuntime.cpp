@@ -23,7 +23,7 @@ namespace N2Engine::Network
 
     RollbackRuntime::RollbackRuntime(N2Net::ITransport &transport, NetworkWorld &world, Physics::IPhysicsBackend *physics,
                                      const NetworkSettings &settings, RollbackRuntimeOptions options)
-        : _world(world), _physics(physics), _rollback(world, physics)
+        : _world(world), _physics(physics), _rollback(world, physics), _entities(world)
     {
         _window = RollbackWindowFor(settings);
         if (_window > 0 && _physics != nullptr && !_physics->SupportsSnapshot())
@@ -76,6 +76,7 @@ namespace N2Engine::Network
         session.join = [this, allowInexact = options.allowInexactPhysics](
                            const WorldSnapshot &snapshot) -> std::expected<void, std::string>
         {
+            const SessionEntities::Tick changing(_entities); // objects are made and destroyed, maybe with their entities
             auto joined = _rollback.RestoreForJoin(snapshot);
             if (!joined)
             {
@@ -262,6 +263,7 @@ namespace N2Engine::Network
             Logger::Error("The network session's scene is not the current scene: the session stops");
             return false;
         }
+        SessionEntities::Tick entities(_entities);
         Application &app = Application::GetInstance();
         // The counter is the ticks run before this one (the host's hook sees `tick`); StepTicks' BeginTick makes it
         // tick + 1 inside the tick's FixedUpdate, as the first run saw it
@@ -283,6 +285,7 @@ namespace N2Engine::Network
         scene->ProcessAttachQueue();
         _rollback.CommitSpawns();
         scene->ProcessDestroyed();
+        entities.End();
         ++_ticksStepped;
         return true;
     }

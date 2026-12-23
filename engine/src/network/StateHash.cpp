@@ -11,6 +11,8 @@
 
 #include "engine/GameObjectScene.hpp"
 #include "engine/Logger.hpp"
+#include "engine/ecs/Entities.hpp"
+#include "engine/jobs/WorkerPool.hpp"
 #include "engine/network/NetworkObject.hpp"
 #include "engine/network/NetworkWorld.hpp"
 #include "engine/network/ReplicationLayout.hpp"
@@ -24,7 +26,7 @@ namespace N2Engine::Network
 {
     // The plugin leaves' ids stay clear of the physics leaves, however many plugins there are: StatefulPlugins keeps at
     // most MaxStatePlugins of them
-    static_assert(static_cast<std::size_t>(kPluginFieldId) + Plugins::PluginRegistry::MaxStatePlugins <= kPhysics2DFieldId);
+    static_assert(static_cast<std::size_t>(kPluginFieldId) + Plugins::PluginRegistry::MaxStatePlugins <= kEntitiesFieldId);
 
     namespace
     {
@@ -92,14 +94,19 @@ namespace N2Engine::Network
         }
         // The scene's 2D world (Box2D) is in the hash whenever it exists, whatever the session mode
         std::optional<std::uint64_t> physics2DHash;
+        std::optional<std::uint64_t> entitiesHash;
         if (const Scene *const scene = world.GetScene(); scene != nullptr)
         {
             if (const Physics2D::Physics2DWorld *const world2D = scene->GetPhysics2DWorld(); world2D != nullptr)
             {
                 physics2DHash = world2D->HashSimulatedState();
             }
+            if (const ECS::Entities *const entities = scene->GetEntities(); entities != nullptr)
+            {
+                entitiesHash = entities->HashSimulatedState(Jobs::WorkerPool::Shared());
+            }
         }
-        if (physicsHash.has_value() || physics2DHash.has_value() || !plugins.empty())
+        if (physicsHash.has_value() || physics2DHash.has_value() || entitiesHash.has_value() || !plugins.empty())
         {
             if (!builder.AddObject(kPhysicsObjectId))
             {
@@ -110,6 +117,10 @@ namespace N2Engine::Network
                 return std::nullopt;
             }
             if (physics2DHash.has_value() && !builder.AddField(kPhysicsObjectId, kPhysics2DFieldId, leaf(*physics2DHash)))
+            {
+                return std::nullopt;
+            }
+            if (entitiesHash.has_value() && !builder.AddField(kPhysicsObjectId, kEntitiesFieldId, leaf(*entitiesHash)))
             {
                 return std::nullopt;
             }
@@ -240,7 +251,7 @@ namespace N2Engine::Network
                                     const std::uint16_t fieldId,
                                     const std::span<const Plugins::Plugin *const> given)
     {
-        if (objectId == kPhysicsObjectId && fieldId >= kPluginFieldId && fieldId < kPhysics2DFieldId)
+        if (objectId == kPhysicsObjectId && fieldId >= kPluginFieldId && fieldId < kEntitiesFieldId)
         {
             // Normalised as BuildStateHashTree does, so the place names the same plugin
             const std::vector<const Plugins::Plugin *> plugins = Plugins::StatefulPlugins(given);
@@ -278,6 +289,10 @@ namespace N2Engine::Network
         if (objectId == kPhysicsObjectId && fieldId == kPhysics2DFieldId)
         {
             return "<physics2d>";
+        }
+        if (objectId == kPhysicsObjectId && fieldId == kEntitiesFieldId)
+        {
+            return "<entities>";
         }
         NetworkObject *const networkObject = world.Find(NetworkId{objectId});
         if (networkObject == nullptr)

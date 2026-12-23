@@ -105,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Entities &amp; jobs</h1>
 <!--gen:meta-->
-<p class="page-meta">23 min read</p>
+<p class="page-meta">26 min read</p>
 <!--/gen:meta-->
 <p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
 
@@ -275,8 +275,26 @@ crowd:SetFaceVelocity(true)</code></pre>
 <p><code>chunk.Worker()</code> says which thread is running the chunk. It is there to pick scratch memory. It differs from run to run, so a result must not depend on it.</p>
 <p>Between machines the usual limits of floating point apply (<a href="math.html">Math</a>).</p>
 <p class="src">Tests: <code>EntitySystemTest.AnyNumberOfWorkersGivesTheSameStore</code></p>
-<h3 id="rollback">Rollback</h3>
-<p>Entities are not in <a href="netcode.html#rollback-snapshot">rollback snapshots</a> yet: a rollback leaves them as they are, and a late joiner has none. The first snapshot of a scene that has entities logs one warning.</p>
+<h3 id="rollback">Lockstep and rollback</h3>
+<p>In a <a href="netcode.html#rollback-runtime">lockstep or rollback session</a> a scene&rsquo;s entities are part of the simulation, all of them, and nothing has to be turned on: they are in the rollback snapshots, in what a late joiner gets, and in the hash that finds a desync. A rollback puts back every entity with its handle, its values and its place in memory, so the ticks that run again make the same ones.</p>
+<p>In return the entities follow the rules of a tick, which the engine holds a game to where it can:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Rule</th><th>What happens otherwise</th></tr></thead>
+<tbody>
+<tr><td>Create, destroy and change entities, and call <code>Spawn</code> and <code>Clear</code> of a <code>Crowd</code>, in ticks only: in <code>OnFixedUpdate</code>, the tick&rsquo;s own hook or a fixed system</td><td>Between ticks (<code>OnUpdate</code>, a click) the call is an error and nothing changes. In <code>OnAttach</code> it works when the object attaches in a tick, but a rollback that takes the object back does not call that again: use <code>startCount</code>. What a frame system asks for through its commands is dropped, with one error in the log for each system</td></tr>
+<tr><td>A frame system writes only what no fixed system uses</td><td>One warning names the two systems and the component. The value depends on each machine&rsquo;s frame rate, so the session is likely to end as a desync</td></tr>
+<tr><td>Do not write through what <code>Entities::Get</code> gave (C++) between ticks</td><td>Nothing can see it. The hash finds the difference later</td></tr>
+<tr><td>An object that is made or destroyed in play and has a <code>Crowd</code> goes through the session&rsquo;s <code>Spawn</code> and <code>Despawn</code>, as <a href="netcode.html#rollback-snapshot">any other object</a></td><td>A rollback cannot bring the object back, and a late joiner does not have it: its entities are then simulated and not drawn. The late joiner logs a warning</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>A session begins without entities.</strong> Those made before it, and those a <code>Crowd</code> made as it attached, are gone when it starts. Every <code>Crowd</code> starts again at the end of the first tick, and one that comes later at the end of the tick it attached in, or at its first <code>Spawn</code>. The order is the same on every machine. A game&rsquo;s own entities are to be made in the first tick; a warning says when some were lost.</li>
+<li><strong>A despawned object&rsquo;s entities</strong> go at the end of that tick, and come back if the despawn is undone.</li>
+<li><strong>What <code>SetComponent</code> gave a <code>Crowd</code></strong>, and its other settings, are not in the snapshot: they are the object&rsquo;s, as on any component. Set them the same way on every machine, before the first <code>Spawn</code>.</li>
+<li><strong>The hash</strong> covers handles, groups, which components each entity has, and every field, bit by bit. It leaves out components that a frame system writes and no fixed system names, since those are only seen, and bytes that no field of a <a href="#plugins">plugin&rsquo;s</a> component describes. A desync in it is reported as <code>&lt;entities&gt;</code>.</li>
+<li><strong>A late joiner</strong> knows a component type by its name. One that is missing there, or has other fields, ends the join with an error that names it. None of the entities are taken before all of them were checked.</li>
+<li><strong>What it costs.</strong> A snapshot is saved every tick and one is kept for each tick of the rollback window. For 100,000 entities with a <code>Position</code>, a <code>Velocity</code> and a <code>Lifetime</code> it is 3.5 MB. Saving it took 0.6 ms on the desktop machine this was written on, putting it back 0.5 ms and hashing it 0.3 ms, with eight workers; without any, 1.1, 1.5 and 1.2 ms. For 10,000 entities all three stay under 0.1 ms. A spectator takes a snapshot of at most 16 MiB unless the game allows more (<code>maxSnapshotBytes</code>).</li>
+</ul>
+<p>Entities are not sent in the server and client modes (<a href="netcode.html">replication</a>): each machine has its own there.</p>
 
 <h2 id="lua-systems">In Lua</h2>
 <p>Each <code>.lua</code> file in the project&rsquo;s <code>assets/entity-systems/</code> folder, or a folder in it, is one system. It returns a table that says what the system needs and does. This is <code>assets/entity-systems/cool.lua</code>:</p>
@@ -492,7 +510,7 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's two systems), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>instances</code> is what a <code>Crowd</code> with a mesh does each frame before it draws. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
 
 <h2 id="not-yet">Not there yet</h2>
-<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Next is rollback.</p>
+<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Next is a fast path under the engine&rsquo;s own components.</p>
 
 <div class="page-footer">
 <span>Describes master through PR #575.</span>
@@ -533,7 +551,7 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 </li>
 <li><a href="#determinism">The same result with any number of threads</a>
 <ol>
-<li class="outline-sub"><a href="#rollback">Rollback</a></li>
+<li class="outline-sub"><a href="#rollback">Lockstep and rollback</a></li>
 </ol>
 </li>
 <li><a href="#lua-systems">In Lua</a>

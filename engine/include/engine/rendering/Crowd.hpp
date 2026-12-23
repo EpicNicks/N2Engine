@@ -29,6 +29,11 @@
 #include "engine/rendering/Texture.hpp"
 #include "engine/serialization/FieldInfo.hpp" // N2_SERIALIZE_ENUM
 
+namespace N2Engine
+{
+    class Positionable;
+}
+
 namespace N2Engine::Rendering
 {
     /// Which way a Crowd's sprites face
@@ -68,8 +73,11 @@ namespace N2Engine::Rendering
      *
      * Where they start and how fast is random, from `seed` and how many were made before: the same calls give the same crowd
      * on every machine. None is made in a scene opened for editing.
+     *
+     * It starts, which makes startCount of them, when it attaches or at its first Spawn. In a lockstep or rollback session it
+     * starts at the end of the tick it attached in, and Spawn and Clear work in ticks only (docs/entities.html#rollback).
      */
-    class Crowd final : public IRenderable
+    class Crowd final : public IRenderable, public ECS::EntitySource
     {
     public:
         /// The most entities one Crowd has at once, whatever maxCount says
@@ -84,11 +92,16 @@ namespace N2Engine::Rendering
         void OnAttach() override;
         void OnDestroy() override;
 
+        // ECS::EntitySource
+        [[nodiscard]] const Component &SourceComponent() const override { return *this; }
+        [[nodiscard]] ECS::EntityGroup &SourceGroup() override { return _group; }
+        void StartEntities() override;
+
         /**
          * Makes up to `count` entities, fewer when maxCount is reached, and says how many. They start in the box of half
          * extents `area` around `at`, or around this object when it is not given, with a velocity in `velocity` plus or minus
          * `velocitySpread`; box and velocity turn with the object. The handles are appended to `created` when it is not null.
-         * 0 when the object is in no scene.
+         * 0 when the object is in no scene. Throws std::logic_error between the ticks of a session.
          */
         std::size_t Spawn(int count, const std::optional<Math::Vector3> &at = {}, std::vector<ECS::Entity> *created = nullptr);
         /// Destroys its entities
@@ -190,9 +203,9 @@ namespace N2Engine::Rendering
         CrowdBlend _blendMode = CrowdBlend::Cutout;
         int _sortingOrder = 0;
 
-        ECS::EntityGroup _group;
+        ECS::EntityGroup _group; // its counter is how many were made since the start, for the random numbers
+        ECS::EntitySourceLink _link;
         std::map<ECS::ComponentId, std::vector<std::byte>> _values; // SetComponent's
-        std::uint64_t _made = 0;                                    // since the start, for the random numbers
         std::string _warnedComponents; // the `components` whose unknown names were logged
 
         MeshDrawing::DrawResources _meshResources;
@@ -204,10 +217,11 @@ namespace N2Engine::Rendering
         Renderer::Common::IMesh *_quads = nullptr;
         Renderer::Common::IMaterial *_material = nullptr;
         GpuCache::Handle _textureHandle;
-        bool _started = false;
         bool _warnedDraw = false;
 
         [[nodiscard]] ECS::EntityTemplate MakeTemplate();
+        std::size_t Make(ECS::Entities &store, const Positionable &place, int count, const std::optional<Math::Vector3> &at,
+                         std::vector<ECS::Entity> *created);
         void DrawMeshes(Renderer::Common::IRenderer *renderer, const Renderer::Common::RenderState &state, RenderQueue queue);
         void BindRenderer(Renderer::Common::IRenderer *renderer);
         void ReleaseRenderResources(bool callRenderer);

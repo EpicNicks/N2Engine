@@ -409,7 +409,7 @@ TEST(RollbackPluginTest, AnOlderSnapshotFormatIsRefused)
     Reseal(bytes);
     const auto old = DeserializeWorldSnapshot(bytes);
     ASSERT_FALSE(old.has_value());
-    EXPECT_EQ(old.error(), "world snapshot format 4 (this build reads 5)");
+    EXPECT_EQ(old.error(), "world snapshot format 4 (this build reads 6)");
 }
 
 TEST(RollbackPluginTest, TheDecoderBoundsEveryPluginState)

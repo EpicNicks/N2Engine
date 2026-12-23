@@ -59,6 +59,9 @@ namespace N2Engine::Network
     /// The 2D physics leaf: Physics2DWorld::HashSimulatedState of the scene's 2D world (Box2D), also on kPhysicsObjectId.
     /// Present whenever the scene has a 2D world, in lockstep and rollback alike.
     inline constexpr std::uint16_t kPhysics2DFieldId = 0xFFFC;
+    /// The leaf of the scene's entities (docs/entities.html#rollback): ECS::Entities::HashSimulatedState as a u64 LE, also on
+    /// kPhysicsObjectId. None for a scene that has had no entities.
+    inline constexpr std::uint16_t kEntitiesFieldId = 0xFFFB;
     /// The native plugins' leaves, on kPhysicsObjectId: the i-th plugin by name with state callbacks has field
     /// kPluginFieldId + i, over its name, a zero byte, its version, a zero byte and its hash as a u64 LE (no hash when
     /// its callback failed, which is logged: a peer whose hash worked then differs)

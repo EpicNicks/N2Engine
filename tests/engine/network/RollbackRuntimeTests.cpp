@@ -28,7 +28,10 @@
 #include "engine/network/LockstepRelay.hpp"
 #include "engine/network/LockstepRuntime.hpp"
 #include "engine/network/NetworkSettings.hpp"
+#include "engine/ecs/Entities.hpp"
 #include "engine/network/RollbackRuntime.hpp"
+#include "engine/network/SessionEntities.hpp"
+#include "engine/rendering/Crowd.hpp"
 #include "engine/physics2d/Rigidbody2D.hpp"
 #include "engine/network/n2net/SimTransport.hpp"
 #include "engine/network/n2net/UdpTransport.hpp"
@@ -1542,6 +1545,7 @@ namespace
                 avatar->SetUUID(TestUuid(10 + slot * 10));
                 avatar->AddComponent<NetworkObject>();
                 avatar->AddComponent<Avatar>();
+                avatar->AddComponent<Rendering::Crowd>()->SetVelocitySpread({1.0f, 1.0f, 1.0f});
                 scene.AddRootGameObject(avatar);
             }
             const GameObject::Ptr probe = GameObject::Create("Probe");
@@ -1624,7 +1628,8 @@ namespace
 
 TEST(RollbackRuntimeApplicationTest, TheRuntimeDrivesApplicationsFixedLoopAndItsConfirmedRootsAreAStraightRunsOfTheSameInputs)
 {
-    ShotPrefab prefab;
+    // With entities (docs/entities.html#rollback): a Crowd on each avatar and on each shot
+    ShotPrefab prefab([](GameObject &shot) { shot.AddComponent<Rendering::Crowd>()->SetLifetime(0.03f); });
     Application &app = Application::GetInstance();
     app.Set3DPhysicsBackend(nullptr);
     TickProbe::fixedUpdates = 0;
@@ -1717,6 +1722,9 @@ TEST(RollbackRuntimeApplicationTest, TheRuntimeDrivesApplicationsFixedLoopAndIts
             published.emplace_back(tree.Tick(), tree.Root());
         }
         EXPECT_EQ(relay.Stats().desyncs, 0u);
+        const ECS::Entities &entities = *SceneManager::GetCurSceneRef().GetEntities();
+        EXPECT_GE(entities.Count(), 200u) << "the avatars' crowds";
+        EXPECT_FALSE(entities.IsOpen());
     }
     EXPECT_FALSE(app.HasFixedTickDriver()) << "the runtime gave the loop back";
     RestFrame();
@@ -1733,14 +1741,17 @@ TEST(RollbackRuntimeApplicationTest, TheRuntimeDrivesApplicationsFixedLoopAndIts
         CurrentSceneGame game;
         RollbackWorld rollbackWorld(game.world, nullptr);
         Scene &scene = SceneManager::GetCurSceneRef();
+        SessionEntities entities(game.world);
         for (const TickInputs &inputs : confirmed)
         {
+            SessionEntities::Tick entitiesTick(entities);
             app.GetSimulationClock().SetTick(inputs.tick);
             ASSERT_TRUE(CurrentSceneGame::Logic(game.world, rollbackWorld, layout, inputs));
             ASSERT_EQ(app.StepTicks(1), 1u);
             scene.ProcessAttachQueue();
             rollbackWorld.CommitSpawns();
             scene.ProcessDestroyed();
+            entitiesTick.End();
             if ((inputs.tick + 1) % kInterval == 0)
             {
                 straight[inputs.tick + 1] = BuildStateHashTree(game.world, rollbackWorld.Layouts(), inputs.tick + 1, nullptr)->Root();

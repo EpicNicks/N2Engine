@@ -3,30 +3,18 @@
 #include <algorithm>
 #include <cstring>
 #include <format>
-#include <new>
 #include <stdexcept>
 #include <utility>
 
+#include "engine/Logger.hpp"
 #include "engine/jobs/WorkerPool.hpp"
+
+#include "Archetype.hpp"
 
 namespace N2Engine::ECS
 {
     namespace
     {
-        // A cache line: two chunks, which two threads write, never share one
-        constexpr std::size_t kChunkAlignment = 64;
-
-        struct ChunkDeleter
-        {
-            void operator()(std::byte *memory) const { ::operator delete[](memory, std::align_val_t{kChunkAlignment}); }
-        };
-        using ChunkMemory = std::unique_ptr<std::byte[], ChunkDeleter>;
-
-        constexpr std::size_t AlignUp(const std::size_t value, const std::size_t alignment)
-        {
-            return (value + alignment - 1) / alignment * alignment;
-        }
-
         void CheckSize(const ComponentId type, const std::span<const std::byte> value)
         {
             if (const ComponentDesc &desc = ComponentTypes::Get(type); value.size() != desc.size)
@@ -112,84 +100,6 @@ namespace N2Engine::ECS
 
     // ===== The store =====
 
-    // The entities of one group that have exactly one set of components. Rows are packed: every chunk but the last is full.
-    struct Entities::Archetype
-    {
-        struct Column
-        {
-            ComponentId type;
-            std::size_t size = 0;
-            std::size_t offset = 0; // of its array in a chunk; the handles' array is at 0
-        };
-
-        std::uint32_t group = kNoGroup;
-        std::vector<ComponentId> types; // sorted
-        std::vector<Column> columns;    // as types
-        std::size_t rowsPerChunk = 0;
-        std::size_t chunkBytes = 0;
-        std::vector<ChunkMemory> chunks;
-        std::size_t rows = 0;
-
-        Archetype(const std::uint32_t ofGroup, std::vector<ComponentId> of) : group(ofGroup), types(std::move(of))
-        {
-            std::size_t rowBytes = sizeof(Entity);
-            for (const ComponentId type : types)
-            {
-                rowBytes += ComponentTypes::Get(type).size;
-            }
-            // Room for aligning each array's start; at least one row, however large
-            const std::size_t slack = types.size() * ComponentTypes::kMaxAlignment;
-            chunkBytes = std::max(kChunkBytes, AlignUp(rowBytes + slack, kChunkAlignment));
-            rowsPerChunk = (chunkBytes - slack) / rowBytes;
-            std::size_t offset = sizeof(Entity) * rowsPerChunk;
-            for (const ComponentId type : types)
-            {
-                offset = AlignUp(offset, ComponentTypes::kMaxAlignment);
-                const std::size_t size = ComponentTypes::Get(type).size;
-                columns.push_back({type, size, offset});
-                offset += size * rowsPerChunk;
-            }
-        }
-
-        [[nodiscard]] const Column *Find(const ComponentId type) const
-        {
-            const auto it = std::ranges::lower_bound(types, type);
-            return it != types.end() && *it == type ? &columns[static_cast<std::size_t>(it - types.begin())] : nullptr;
-        }
-        [[nodiscard]] Entity *Handles(const std::size_t chunk) const
-        {
-            return reinterpret_cast<Entity *>(chunks[chunk].get());
-        }
-        [[nodiscard]] Entity &HandleAt(const std::size_t row) const
-        {
-            return Handles(row / rowsPerChunk)[row % rowsPerChunk];
-        }
-        [[nodiscard]] std::byte *At(const Column &column, const std::size_t row) const
-        {
-            return chunks[row / rowsPerChunk].get() + column.offset + row % rowsPerChunk * column.size;
-        }
-        [[nodiscard]] std::size_t UsedChunks() const { return (rows + rowsPerChunk - 1) / rowsPerChunk; }
-        [[nodiscard]] std::size_t RowsIn(const std::size_t chunk) const
-        {
-            return std::min(rowsPerChunk, rows - chunk * rowsPerChunk);
-        }
-
-        // Makes room for one more row and gives its number. Its components are not written.
-        std::size_t AddRow(const Entity entity)
-        {
-            if (rows == chunks.size() * rowsPerChunk)
-            {
-                // Zeroed: bytes between fields are never what the memory held before
-                ChunkMemory memory(static_cast<std::byte *>(::operator new[](chunkBytes, std::align_val_t{kChunkAlignment})));
-                std::memset(memory.get(), 0, chunkBytes);
-                chunks.push_back(std::move(memory));
-            }
-            const std::size_t row = rows++;
-            ::new (static_cast<void *>(&HandleAt(row))) Entity(entity);
-            return row;
-        }
-    };
-
     Entities::Entities() = default;
     Entities::~Entities() = default;
 
@@ -198,6 +108,16 @@ namespace N2Engine::ECS
         if (_running)
         {
             throw std::logic_error("the entity store cannot be changed while a system runs: use the chunk's Commands()");
+        }
+    }
+
+    void Entities::CheckMayChange() const
+    {
+        CheckNotRunning();
+        if (!_open)
+        {
+            throw std::logic_error("in a lockstep or rollback session entities can only be changed in a tick (OnFixedUpdate, "
+                                   "a fixed system), not between ticks (OnUpdate, a frame system)");
         }
     }
 
@@ -250,8 +170,8 @@ namespace N2Engine::ECS
     void Entities::Create(const EntityTemplate &with, const std::size_t count, std::vector<Entity> *created,
                           const std::uint32_t group)
     {
-        CheckNotRunning();
-        if (group >= _groups.size() || !_groups[group])
+        CheckMayChange();
+        if (group >= _groups.size() || _groups[group].serial == 0)
         {
             throw std::invalid_argument("no such group of entities");
         }
@@ -307,7 +227,7 @@ namespace N2Engine::ECS
 
     bool Entities::Destroy(const Entity entity)
     {
-        CheckNotRunning();
+        CheckMayChange();
         const Slot *found = Find(entity);
         if (found == nullptr)
         {
@@ -345,22 +265,19 @@ namespace N2Engine::ECS
 
     std::uint32_t Entities::NewGroup()
     {
-        const auto free = std::ranges::find(_groups, false);
-        const auto group = static_cast<std::uint32_t>(free - _groups.begin());
+        CheckMayChange();
+        auto free = std::ranges::find(_groups, std::uint64_t{0}, &Group::serial);
         if (free == _groups.end())
         {
-            _groups.push_back(true);
+            free = _groups.insert(_groups.end(), Group{});
         }
-        else
-        {
-            *free = true;
-        }
-        return group;
+        *free = Group{.serial = _nextSerial++};
+        return static_cast<std::uint32_t>(free - _groups.begin());
     }
 
     void Entities::ClearGroup(const std::uint32_t group)
     {
-        CheckNotRunning();
+        CheckMayChange();
         for (const auto &archetype : _archetypes)
         {
             if (archetype->group == group)
@@ -376,7 +293,7 @@ namespace N2Engine::ECS
         // Its empty archetypes stay: the next group of that number starts with them
         if (group != kNoGroup && group < _groups.size())
         {
-            _groups[group] = false;
+            _groups[group] = Group{};
         }
     }
 
@@ -443,7 +360,7 @@ namespace N2Engine::ECS
 
     void Entities::Clear()
     {
-        CheckNotRunning();
+        CheckMayChange();
         for (std::uint32_t i = 0; i < _slots.size(); ++i)
         {
             if (Slot &slot = _slots[i]; slot.archetype != kNone)
@@ -517,7 +434,7 @@ namespace N2Engine::ECS
 
     bool Entities::Set(const Entity entity, const ComponentId type, const std::span<const std::byte> value)
     {
-        CheckNotRunning();
+        CheckMayChange();
         CheckSize(type, value);
         const Slot *slot = Find(entity);
         if (slot == nullptr)
@@ -541,7 +458,7 @@ namespace N2Engine::ECS
 
     bool Entities::Remove(const Entity entity, const ComponentId type)
     {
-        CheckNotRunning();
+        CheckMayChange();
         const Slot *slot = Find(entity);
         if (slot == nullptr || _archetypes[slot->archetype]->Find(type) == nullptr)
         {
@@ -723,6 +640,21 @@ namespace N2Engine::ECS
             }
             return;
         }
+        if (!_open && std::ranges::any_of(std::span(_commands).first(pieces.size()),
+                                          [](const EntityCommands &commands) { return !commands._commands.empty(); }))
+        {
+            if (_refused.insert(system.name).second)
+            {
+                Logger::Error(std::format("The entity system {} runs between the ticks of a lockstep or rollback session, where "
+                                          "entities cannot be created, destroyed or given other components: what it asked for "
+                                          "is left out (docs/entities.html#rollback). Said once.", system.name));
+            }
+            for (std::size_t i = 0; i < pieces.size(); ++i)
+            {
+                _commands[i].Clear();
+            }
+            return;
+        }
         for (std::size_t i = 0; i < pieces.size(); ++i)
         {
             Apply(_commands[i]);
@@ -754,15 +686,30 @@ namespace N2Engine::ECS
 
     // ===== EntityGroup =====
 
+    EntityGroup::EntityGroup(Entities &store) { MoveTo(store); }
+
     void EntityGroup::Reset()
     {
-        if (Entities *const store = Store())
+        if (!_lifetime.expired())
         {
-            store->DestroyGroup(_group);
+            // (not when the number is another group's by now, or nobody's: a rollback went back to before this one)
+            if (IsCurrent())
+            {
+                if (_store->_open)
+                {
+                    _store->DestroyGroup(_group);
+                }
+                else
+                {
+                    Logger::Error("Entities were left without their owner: it was destroyed between the ticks of a lockstep or "
+                                  "rollback session (docs/entities.html#rollback)");
+                }
+            }
         }
         _store = nullptr;
         _lifetime.reset();
         _group = Entities::kNoGroup;
+        _serial = 0;
     }
 
     void EntityGroup::MoveTo(Entities &store)
@@ -772,8 +719,50 @@ namespace N2Engine::ECS
             return;
         }
         Reset();
+        TakeOver(store, store.NewGroup());
+    }
+
+    bool EntityGroup::IsCurrent() const
+    {
+        return _group < _store->_groups.size() && _serial != 0 && _store->_groups[_group].serial == _serial;
+    }
+
+    void EntityGroup::TakeOver(Entities &store, const std::uint32_t group)
+    {
         _store = &store;
         _lifetime = store.Lifetime();
-        _group = store.NewGroup();
+        _group = group;
+        _serial = store._groups.at(group).serial;
+    }
+
+    std::uint64_t &EntityGroup::Counter()
+    {
+        return _store->_groups[_group].counter;
+    }
+
+    // ===== EntitySourceLink =====
+
+    void EntitySourceLink::Add(Entities &store, EntitySource &source)
+    {
+        if (_store == &store && _source == &source && !_lifetime.expired())
+        {
+            return;
+        }
+        Remove();
+        _store = &store;
+        _source = &source;
+        _lifetime = store.Lifetime();
+        store._sources.push_back(&source);
+    }
+
+    void EntitySourceLink::Remove()
+    {
+        if (!_lifetime.expired())
+        {
+            _store->RemoveSource(*_source);
+        }
+        _store = nullptr;
+        _source = nullptr;
+        _lifetime.reset();
     }
 }

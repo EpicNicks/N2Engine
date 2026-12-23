@@ -11,6 +11,7 @@
 #include "engine/network/LockstepRuntime.hpp"
 #include "engine/network/NetworkSettings.hpp"
 #include "engine/network/RollbackWorld.hpp"
+#include "engine/network/SessionEntities.hpp"
 #include "engine/network/n2net/Transport.hpp"
 
 namespace N2Engine
@@ -61,7 +62,7 @@ namespace N2Engine::Network
      *   - each tick (confirmed, predicted, or resimulated) sets the tick counter to the tick (so Time::GetTick() inside a
      *     resimulated tick is what it was the first time: the tick in the host's hook, tick + 1 in FixedUpdate), runs the
      *     host's applyTick, then Application::StepTicks(1), then the end of the tick a snapshot needs: the attach queue,
-     *     RollbackWorld::CommitSpawns, the destroy queue;
+     *     RollbackWorld::CommitSpawns, the destroy queue, the components that make entities (SessionEntities);
      *   - save and restore are RollbackWorld::Save and Restore, the confirmed hook releases despawned objects no snapshot
      *     needs (ReleaseConfirmed), the resimulated hook the unclaimed pool (ReleasePool);
      *   - the state-hash tree is BuildStateHashTree of the NetworkWorld WITH the physics leaf (HashSimulatedState, which
@@ -131,6 +132,7 @@ namespace N2Engine::Network
         NetworkWorld &_world;
         Physics::IPhysicsBackend *_physics;
         RollbackWorld _rollback;
+        SessionEntities _entities;
         std::uint32_t _window = 0;
         bool _drives = false;
         std::function<bool(const N2Net::TickInputs &, std::uint32_t)> _hostApply;

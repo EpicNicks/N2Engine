@@ -112,16 +112,36 @@ namespace N2Engine::Rendering
     void Crowd::OnAttach()
     {
         Scene *const scene = GetGameObject().GetScene();
-        if (scene == nullptr || (_started && _group.Store() == scene->GetEntities()))
+        if (scene == nullptr)
         {
             return;
         }
-        _started = true;
-        Spawn(_startCount);
+        ECS::Entities &store = scene->GetOrCreateEntities();
+        _link.Add(store, *this);
+        if (_group.Store() != &store && !store.StartsSources())
+        {
+            StartEntities();
+        }
+    }
+
+    void Crowd::StartEntities()
+    {
+        Scene *const scene = GetGameObject().GetScene();
+        if (scene == nullptr)
+        {
+            return;
+        }
+        ECS::Entities &store = scene->GetOrCreateEntities();
+        _group.MoveTo(store);
+        if (const Positionable *const place = GetGameObject().GetPositionable())
+        {
+            Make(store, *place, _startCount, {}, nullptr);
+        }
     }
 
     void Crowd::OnDestroy()
     {
+        _link.Remove();
         _group.Reset();
         CleanupRenderResources(_renderer);
         CleanupRenderResources(_meshResources.GetRenderer());
@@ -213,7 +233,20 @@ namespace N2Engine::Rendering
             return 0;
         }
         ECS::Entities &store = scene->GetOrCreateEntities();
-        _group.MoveTo(store);
+        if (_group.Store() != &store)
+        {
+            StartEntities();
+        }
+        return Make(store, *place, count, at, created);
+    }
+
+    std::size_t Crowd::Make(ECS::Entities &store, const Positionable &place, const int count,
+                            const std::optional<Math::Vector3> &at, std::vector<ECS::Entity> *created)
+    {
+        if (count <= 0)
+        {
+            return 0;
+        }
         const std::size_t limit = static_cast<std::size_t>(std::clamp(_maxCount, 0, kMaxCountLimit));
         const std::size_t there = _group.Count();
         const std::size_t making = there < limit ? std::min(static_cast<std::size_t>(count), limit - there) : 0;
@@ -226,12 +259,13 @@ namespace N2Engine::Rendering
         made.reserve(making);
         store.Create(MakeTemplate(), making, &made, _group.Number());
 
-        const Math::Vector3 centre = at.value_or(place->GetPosition());
-        const Math::Quaternion turn = place->GetRotation();
+        const Math::Vector3 centre = at.value_or(place.GetPosition());
+        const Math::Quaternion turn = place.GetRotation();
         const auto seed = static_cast<std::uint64_t>(static_cast<std::uint32_t>(_seed));
+        std::uint64_t &everMade = _group.Counter();
         for (const ECS::Entity entity : made)
         {
-            const std::uint64_t first = _made++ * 6;
+            const std::uint64_t first = everMade++ * 6;
             const auto random = [&](const std::uint64_t i) { return Random(seed, first + i); };
             const Math::Vector3 from =
                 centre + turn * Math::Vector3(_area.x * random(0), _area.y * random(1), _area.z * random(2));
