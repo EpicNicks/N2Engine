@@ -2095,22 +2095,18 @@ namespace n2
             return {TypeOf<T>(), 0, &value};
         }
 
-        /// Whether T is one of the structs above, and finds the numbers of them all
-        template <typename T>
-        inline constexpr bool isEngines =
-            std::same_as<T, Position> || std::same_as<T, Rotation> || std::same_as<T, Scale> || std::same_as<T, Velocity> ||
-            std::same_as<T, Lifetime> || std::same_as<T, Tint>;
+        template <typename... T>
+        struct TypeList
+        {
+            template <typename One>
+            static constexpr bool Has = (std::same_as<One, T> || ...);
+            static bool HasName(const std::string_view name) { return ((name == T::Name) || ...); }
+            /// Asks for the numbers of them all
+            static void Find(const n2_host &from) { ((entityType<T> = from.find_entity_type(from.context, T::Name)), ...); }
+        };
 
-        template <typename... T>
-        void FindTypes(const n2_host &from)
-        {
-            ((entityType<T> = from.find_entity_type(from.context, T::Name)), ...);
-        }
-        template <typename... T>
-        bool IsNameOf(const std::string_view name)
-        {
-            return ((name == T::Name) || ...);
-        }
+        /// Every struct above: the engine's own components. One that is not here has no number, so nothing can use it.
+        using EngineTypes = TypeList<Position, Rotation, Scale, Velocity, Lifetime, Tint, Parent, Look>;
     }
 
     /**
@@ -2503,9 +2499,9 @@ namespace n2
         {
             static_assert(detail::EntityData<T>, "an entity component is a plain struct (trivially copyable, standard layout) "
                                                  "with a static constexpr const char *Name");
-            static_assert(!detail::isEngines<T>, "the engine has this component already");
+            static_assert(!detail::EngineTypes::Has<T>, "the engine has this component already");
             NeedEntities(T::Name);
-            if (detail::IsNameOf<Position, Rotation, Scale, Velocity, Lifetime, Tint>(T::Name))
+            if (detail::EngineTypes::HasName(T::Name))
             {
                 throw Error(-1, std::string("entity component ") + T::Name + " has the name of one of the engine's");
             }
@@ -2613,7 +2609,7 @@ namespace n2
             Plugin plugin(*host);
             if (plugin.Offers(N2_FEATURE_ENTITIES))
             {
-                detail::FindTypes<Position, Rotation, Scale, Velocity, Lifetime, Tint>(*host);
+                detail::EngineTypes::Find(*host);
             }
             add(plugin);
             return 0;
