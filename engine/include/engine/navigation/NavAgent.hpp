@@ -85,8 +85,8 @@ namespace N2Engine::AI
         friend class Walkers;
         /// Where it stands
         [[nodiscard]] Math::Vector3 Foot(const Positionable &place) const;
-        /// Whether somebody who stands has its place at the goal
-        [[nodiscard]] bool IsPlaceTaken(const Math::Vector3 &foot, float remaining) const;
+        /// Whether those who stand at the goal leave it no place that is nearer
+        [[nodiscard]] bool IsPlaceTaken(const Math::Vector3 &foot, float remaining, float dt);
         /// The path of _from and _goal; false when there is none
         bool FindPath();
         [[nodiscard]] float RemainingFrom(const Math::Vector3 &foot) const;
@@ -99,6 +99,8 @@ namespace N2Engine::AI
         int _corner = 1;
         float _pace = 0.0f;
         Math::Vector3 _velocity{0.0f, 0.0f, 0.0f};
+        float _nearest = 0.0f; // what remained when it last got nearer to its goal; 0: it has just set out
+        float _held = 0.0f;    // the seconds since then
 
         // Follows from those
         std::shared_ptr<const NavMesh> _mesh;
