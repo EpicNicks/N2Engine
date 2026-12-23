@@ -37,6 +37,7 @@
 #include "engine/rendering/TrailRenderer.hpp"
 #include "engine/scripting/LuaComponent.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
+#include "engine/serialization/ComponentRegistry.hpp"
 #include "engine/ui/Button.hpp"
 #include "engine/ui/Canvas.hpp"
 #include "engine/ui/CanvasScaler.hpp"
@@ -182,9 +183,15 @@ namespace N2Engine::Scripting::Bindings
     {
         if (Plugins::IsPluginComponentTypeName(typeName))
         {
-            throw std::runtime_error(std::format("AddComponent: '{}' is a native plugin's component, which scripts "
-                                                 "cannot add yet: add it to the object in the editor",
-                                                 typeName));
+            const auto added = ComponentRegistry::Instance().AddTo(gameObject, typeName);
+            if (!added)
+            {
+                throw std::runtime_error(std::format("AddComponent: {}{}", added.error(),
+                                                     ComponentRegistry::Instance().IsRegistered(typeName)
+                                                         ? ""
+                                                         : " (is its native plugin loaded?)"));
+            }
+            return PluginComponentToLua(**added, state);
         }
         return FindAccess(typeName).add(gameObject, state);
     }

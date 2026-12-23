@@ -21,9 +21,16 @@
 #include "engine/GameObjectScene.hpp"
 #include "engine/Positionable.hpp"
 #include "engine/Time.hpp"
+#include "engine/Window.hpp"
+#include "engine/input/ActionMap.hpp"
+#include "engine/input/InputBinding.hpp"
+#include "engine/input/InputSystem.hpp"
+#include "engine/physics/Rigidbody.hpp"
+#include "engine/physics/SphereCollider.hpp"
 #include "engine/plugins/PluginComponent.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 #include "engine/plugins/PluginState.hpp"
+#include "engine/plugins/PluginWorld.hpp"
 #include "engine/serialization/ComponentRegistry.hpp"
 
 using namespace N2Engine;
@@ -173,6 +180,20 @@ namespace
         object->GetPositionable()->SetLocalPosition(position);
         return object;
     }
+
+    /// A binding that reads the test's variable
+    class HeldButton final : public Input::InputBinding
+    {
+    public:
+        explicit HeldButton(const Input::InputValue *value)
+            : InputBinding(static_cast<Input::InputDevice *>(nullptr)), _value(value) {}
+        Input::InputValue getValue() override { return *_value; }
+        [[nodiscard]] Input::BindingType GetType() const override { return Input::BindingType::KeyboardButton; }
+        [[nodiscard]] json Serialize() const override { return json::object(); }
+
+    private:
+        const Input::InputValue *_value;
+    };
 
     class CppPluginTest : public ::testing::Test
     {
@@ -336,6 +357,45 @@ TEST_F(CppPluginTest, TheSamplesFollowerMovesToItsTargetAndFindsTheNextOne)
     follower->OnUpdate();
     EXPECT_EQ(follower->Serialize().at("state"), "Arrived");
     follower->OnDestroy();
+}
+
+TEST_F(CppPluginTest, TheSamplesLauncherFiresABallWhenItsActionBegins)
+{
+    const std::unique_ptr<Scene> scene = Scene::Create("cpp-plugin-launcher");
+    const GameObject::Ptr object = Positioned("Launcher", {0.0f, 2.0f, 0.0f});
+    scene->AddRootGameObject(object);
+    PluginComponent *launcher = Add(*object, "n2samplecpp.Launcher");
+    ASSERT_NE(launcher, nullptr);
+    launcher->SetEditorFields({{"direction", {{"x", 0.0}, {"y", 0.0}, {"z", 4.0}}}, {"speed", 20.0}}, nullptr);
+    scene->ProcessAttachQueue();
+
+    Input::InputValue pressed = false;
+    Window window;
+    Input::InputSystem input{window};
+    input.MakeActionMap("Play", [&](Input::ActionMap *map)
+    {
+        map->MakeInputAction("Fire", [&](Input::InputAction *action)
+                             { action->AddBinding(std::make_unique<HeldButton>(&pressed)); });
+    });
+    ASSERT_NE(input.LoadActionMap("Play"), nullptr);
+    Plugins::SetInputForTesting(&input);
+    for (const bool down : {false, true, true, false})
+    {
+        pressed = down;
+        input.Update();
+        launcher->OnUpdate();
+    }
+    Plugins::SetInputForTesting(nullptr);
+
+    EXPECT_EQ(launcher->Serialize().at("fired"), 1) << "once a press, not every frame it is held";
+    const GameObject::Ptr ball = scene->FindGameObject("Ball");
+    ASSERT_NE(ball, nullptr);
+    EXPECT_EQ(ball->GetPositionable()->GetPosition(), Math::Vector3(0.0f, 2.0f, 0.5f));
+    ASSERT_NE(ball->GetComponent<Physics::SphereCollider>(), nullptr);
+    const auto *body = ball->GetComponent<Physics::Rigidbody>();
+    ASSERT_NE(body, nullptr);
+    EXPECT_FLOAT_EQ(body->GetMass(), 0.2f);
+    EXPECT_EQ(body->GetVelocity(), Math::Vector3(0.0f, 0.0f, 20.0f)) << "kept for its body";
 }
 
 TEST_F(CppPluginTest, TheSamplesDiceRollsTheSameNumbersFromASavedState)

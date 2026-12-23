@@ -219,6 +219,9 @@ TEST_F(PluginEventTest, TheEngineSaysWhatItOffersAndAPluginThatNeedsEventsRefuse
     ASSERT_GE(g_eventsHost->struct_size, offsetof(n2_host, engine_features) + sizeof(g_eventsHost->engine_features));
     EXPECT_EQ(g_eventsHost->engine_features & N2_FEATURE_WORLD, N2_FEATURE_WORLD);
     EXPECT_EQ(g_eventsHost->engine_features & N2_FEATURE_EVENTS, N2_FEATURE_EVENTS);
+    constexpr std::uint64_t reach =
+        N2_FEATURE_ENGINE_COMPONENTS | N2_FEATURE_SPAWN | N2_FEATURE_PHYSICS | N2_FEATURE_INPUT;
+    EXPECT_EQ(g_eventsHost->engine_features & reach, reach);
 
     // The same plugin started by an engine whose table ends before engine_features, or that lacks the bit
     char error[N2_PLUGIN_ERROR_CAPACITY] = {};

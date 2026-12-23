@@ -4468,9 +4468,13 @@ function InputAction:WasStarted() end
 ---@return boolean
 function InputAction:WasPerformed() end
 
----Check if the action was cancelled this frame
+---Check if the action was cancelled this frame: let go in the first frame it was held, or its map disabled
 ---@return boolean
 function InputAction:WasCancelled() end
+
+---Whether it was let go this frame, however long it was held. Not when its map was disabled or switched away.
+---@return boolean
+function InputAction:WasReleased() end
 
 ---Check if the action is currently active
 ---@return boolean

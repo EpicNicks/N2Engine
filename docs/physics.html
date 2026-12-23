@@ -721,7 +721,8 @@
 <p>Bodies and shapes are created in <code>OnAttach</code>, not in the constructor or in <code>AddComponent</code>. <code>AddComponent</code> on an object that is in a scene queues the component on that scene's attach queue; <code>Scene::ProcessAttachQueue</code> runs at the start of the next frame (before its fixed steps) and calls <code>OnAttach</code>. A component on an object that is not in a scene is attached when the object joins one.</p>
 <ul>
 <li>Setters called before attach (<code>SetMass</code>, <code>SetGravityEnabled</code>, <code>SetBodyType</code>, <code>SetIsTrigger</code>, <code>SetSize</code>, <code>SetOffset</code>, <code>SetMaterial</code>) only store the value; it is applied when the body or shape is created.</li>
-<li>Calls that need a body (<code>AddForce</code>, <code>SetVelocity</code>, raycasts against the new object) do nothing until then. <code>GetVelocity</code> returns zero and <code>GetHandle()</code> is invalid.</li>
+<li>Calls that need a body (<code>AddForce</code>, <code>AddImpulse</code>, raycasts against the new object) do nothing until then, and <code>GetHandle()</code> is invalid.</li>
+<li><code>SetVelocity</code> and <code>SetAngularVelocity</code> before attach are kept <span class="badge">issue #563</span>: a Dynamic body starts with them, and the getters return them meanwhile (before, they were lost), as for a <code>Rigidbody2D</code>.</li>
 <li><code>Rigidbody::OnAttach</code> returns immediately if the Rigidbody is already initialised, so re-queuing it (for example after a scene change of its object) does not create a second body.</li>
 <li>A <code>Rigidbody</code> or a collider gives its GameObject a <code>Positionable</code> in its constructor, so the object has one as soon as <code>AddComponent</code> returns <span class="badge">issue #478</span> (before, <code>OnAttach</code> created it). The body starts at the object's world position and rotation when the component attaches.</li>
 <li>Attaching happens whether or not the object is active. A Rigidbody attached while it is disabled or its object is inactive creates its body out of the scene, and such a collider registers with its body but adds no shapes, until they are enabled (see <a href="#active-state">Inactive objects and disabled components</a>) <span class="badge">PR #37</span>.</li>
@@ -1252,7 +1253,7 @@ box-&gt;SetOffset(Vector3(0.0f, 1.0f, 0.0f)); // centre of mass moves to (0, 1, 
 <ul>
 <li><code>AddForce</code> uses PhysX's default force mode (a continuous force applied over the next simulate); <code>AddImpulse</code> uses <code>eIMPULSE</code>. Both apply at the centre of mass.</li>
 <li><code>SetVelocity</code>/<code>SetAngularVelocity</code> set the linear and angular velocity directly.</li>
-<li>All of these require a live Dynamic body; see the <a href="#body-types">body type table</a> for what happens otherwise.</li>
+<li>All of these require a live Dynamic body, but for a velocity set <a href="#body-creation">before it is made</a>; see the <a href="#body-types">body type table</a> for what happens otherwise.</li>
 <li><code>SetGravityEnabled</code> toggles PhysX's per-actor gravity on a live Dynamic body and is otherwise applied at creation. World gravity defaults to (0, -9.81, 0); <code>IPhysicsBackend::SetGravity</code> is applied at the start of the next step.</li>
 </ul>
 <p class="src">Source: <code>Rigidbody::AddForce</code>, <code>AddImpulse</code>, <code>SetVelocity</code>, <code>SetGravityEnabled</code>; <code>PhysXBackend::AddForce</code>, <code>AddImpulse</code>, <code>SetGravityEnabled</code>, <code>Initialize</code></p>

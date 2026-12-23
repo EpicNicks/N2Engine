@@ -75,6 +75,8 @@ namespace N2Engine::Physics2D
 
     protected:
         void OnActiveFlagChanged() override;
+        /// Fields set by name (the editor, replication, a native plugin) reach the body of an attached component
+        void OnEditorFieldsChanged(std::span<const std::string> changed) override;
 
     private:
         void DestroyBody();

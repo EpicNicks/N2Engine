@@ -550,6 +550,18 @@ namespace N2Engine
             return info;
         }
 
+        [[nodiscard]] const MemberSerializer *FindMember(const std::string_view name) const
+        {
+            for (const MemberSerializer &member : _members)
+            {
+                if (!member.unlisted && member.name == name)
+                {
+                    return &member;
+                }
+            }
+            return nullptr;
+        }
+
     public:
         /// The registered members' FieldInfos, in registration order
         [[nodiscard]] std::vector<FieldInfo> DescribeFields() const override
@@ -564,6 +576,23 @@ namespace N2Engine
                 }
             }
             return fields;
+        }
+
+        [[nodiscard]] const FieldInfo *FindFieldInfo(const std::string_view name) const override
+        {
+            const MemberSerializer *member = FindMember(name);
+            return member != nullptr ? &member->info : nullptr;
+        }
+
+        bool SerializeField(const std::string_view name, nlohmann::json &into) const override
+        {
+            const MemberSerializer *member = FindMember(name);
+            if (member == nullptr)
+            {
+                return false;
+            }
+            member->serialize(into);
+            return true;
         }
 
         /// Drops the component references that point at `removed`
