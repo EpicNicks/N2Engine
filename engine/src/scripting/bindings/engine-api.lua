@@ -5503,3 +5503,15 @@ function Network.SetObserver(clientId, object) end
 ---@param clientId integer
 ---@return boolean
 function Network.ClearObserver(clientId) end
+
+---On a server: a component of yours is sent with every entity that has it and `Networked`. The engine's own that say where an
+---entity is and what it looks like are sent without this; `Velocity` and `Lifetime` never are. An error says why one cannot be.
+---@param component string
+---@param step number|nil its numbers go as whole multiples of this, which takes fewer bytes; without it they are exact
+---@return boolean sent false where no server runs, so that a script may call it on both sides
+function Network.SendComponent(component, step) end
+
+---The entity whose `Networked.id` is this number, here: the same thing on the server and on every client that has it
+---@param id integer
+---@return integer|nil
+function Network.FindEntity(id) end

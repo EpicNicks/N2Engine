@@ -69,8 +69,8 @@ namespace N2Engine::Network
 
     /// The version of the world messages above (the RPC messages, 0x06, 0x14, 0x86 and 0x87, are in NetworkRpc.hpp). A change to any message layout, or a new message, bumps it (2: state
     /// replication, netcode stage B2; 3: relevance visibility, stage B9; 4: player input, netcode stage B4; 5: clock sync and the server tick
-    /// in every StateUpdate, netcode stage B3; 6: RPCs, netcode stage B7; 7: the input tick the server applied last, in every StateUpdate, netcode stage B6; 8: the ground a character rides and its offset on it, replicated beside the character's state, netcode stage B6 riding; 9: the build profile in the fingerprint).
-    inline constexpr std::uint16_t kWireVersion = 9;
+    /// in every StateUpdate, netcode stage B3; 6: RPCs, netcode stage B7; 7: the input tick the server applied last, in every StateUpdate, netcode stage B6; 8: the ground a character rides and its offset on it, replicated beside the character's state, netcode stage B6 riding; 9: the build profile in the fingerprint; 10: entities, whose messages 0x15, 0x21 and 0x88 are in EntityReplication.hpp).
+    inline constexpr std::uint16_t kWireVersion = 10;
 
     /// The largest world message either side sends or accepts (a ServerHello with the longest fingerprint is the
     /// largest: 1 type + 2 version + 316 fingerprint + 4 client id = 323 bytes). The Connection's reliable message size

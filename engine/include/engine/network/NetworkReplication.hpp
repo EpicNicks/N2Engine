@@ -92,6 +92,8 @@ namespace N2Engine::Network
         void AddClient(ClientId client);
         void RemoveClient(ClientId client);
         bool SetObserver(ClientId client, NetworkId observer);
+        /// An id that is not valid without one
+        [[nodiscard]] NetworkId Observer(ClientId client) const;
         [[nodiscard]] std::set<std::uint32_t> VisibleObjects(ClientId client) const;
         [[nodiscard]] bool HasClient(ClientId client) const { return _clients.contains(client); }
 

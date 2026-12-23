@@ -142,7 +142,7 @@ TEST(NetworkClockMessageTest, MalformedMessagesAreRefusedWithAReason)
 
 TEST(NetworkClockMessageTest, AStateUpdateCarriesTheServerTickAndTheInputTickAndTheWireVersionIsNine)
 {
-    EXPECT_EQ(kWireVersion, 9);
+    EXPECT_EQ(kWireVersion, 10);
     EXPECT_EQ(kStateUpdateHeaderBytes, 16u);
     StateUpdateHeader header;
     header.sequence = 3;

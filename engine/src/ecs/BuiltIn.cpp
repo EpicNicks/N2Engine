@@ -71,6 +71,15 @@ namespace N2Engine::ECS
                            {"scale", FieldKind::Vector3, offsetof(Parent, scale)}}};
     }
 
+    ComponentDesc Networked::Describe()
+    {
+        return {.name = "Networked",
+                .fields = {{"id", FieldKind::Int, offsetof(Networked, id)},
+                           {"radius", FieldKind::Float, offsetof(Networked, radius)},
+                           {"priority", FieldKind::Float, offsetof(Networked, priority)},
+                           {"jump", FieldKind::Int, offsetof(Networked, jump)}}};
+    }
+
     namespace
     {
         Position Rotated(const Rotation &by, const Position &v)
@@ -275,6 +284,7 @@ namespace N2Engine::ECS
         static_cast<void>(IdOf<Look>());
         static_cast<void>(IdOf<Sprite>());
         static_cast<void>(IdOf<Parent>());
+        static_cast<void>(IdOf<Networked>());
     }
 
     void AddBuiltInSystems(Entities &entities)

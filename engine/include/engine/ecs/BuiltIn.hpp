@@ -116,6 +116,24 @@ namespace N2Engine::ECS
         static constexpr std::size_t kMaxDepth = 512;
     };
 
+    /**
+     * The server of an authoritative session sends the entity to the clients, with those of its components that are sent, and
+     * so it does with what has it for a Parent (docs/netcode.html#entities). Without a session it means nothing. A client gets
+     * these from the server alone: those it makes itself are removed once it has joined.
+     */
+    struct Networked
+    {
+        /// The same number on the server and its clients, given by the server when it first looks at the entity; 0 until then
+        std::int32_t id = 0;
+        /// 0: every client has it. Else those whose observer (NetworkServer::SetObserver) is this near.
+        float radius = 0.0f;
+        /// How much sooner than others it goes when not everything that changed fits
+        float priority = 1.0f;
+        /// Change it when you put the entity somewhere else, and clients do not show it gliding there
+        std::int32_t jump = 0;
+        static ComponentDesc Describe();
+    };
+
     /// Why an entity cannot be where its Parent says
     enum class AttachProblem : std::uint8_t
     {

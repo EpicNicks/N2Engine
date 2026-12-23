@@ -115,4 +115,19 @@ values given replace the root's. The prefab needs no `EntityObject`: the call sa
 | O5 | `Entities.Spawn` of prefabs in Lua, C++ and plugins |
 | O6 | The editor and MCP, protocol 1.48.0 |
 | O7 | `Sprite`, for 2D games: drawn through the scene's `SpriteBatcher`, sorted among the objects |
-| O8 | Replication from server to clients: its own design note first, with its wire version |
+| O8 | `Networked`: from a server to its clients, wire version 10 (section 11) |
+
+## 11. From a server to its clients (O8)
+
+`docs/netcode.html#entities` has the rules and the wire. The choices behind them:
+
+- **Opt-in for each entity** (`Networked`), and for each component of a game (`Network.SendComponent`, on the server alone: it
+  tells the clients). What clients simulate by themselves, `Velocity` and `Lifetime`, cannot be sent.
+- **Apart from the objects' replication.** That keeps bytes and counts for each field, client and object, and sends reliable
+  messages for what comes, goes and is hidden. For thousands of entities that is too much memory and an ordered queue that one
+  lost packet blocks. Here a client's state is a bit for each component, and coming and going are entries like any other.
+- **Loss is found by later acknowledgements**, since the channel never delivers an older message after a newer one. Resending
+  every tick until acknowledged, as the objects do, would double the traffic of a crowd that moves.
+- **`Parent` is sent, not the place that comes of it**, so that a turret stays on its tank between updates. The price is that a
+  child waits for its parent's confirmation.
+- **A client's own copies are removed**, rather than matched with the server's: entities have no identity that both scenes know.

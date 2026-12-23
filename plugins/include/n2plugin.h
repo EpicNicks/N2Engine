@@ -363,6 +363,14 @@ typedef struct n2_sprite
     uint8_t additive; /* 1: added to what is behind it, for glows */
     uint8_t circle;   /* 1: a circle of that size instead of a rectangle */
 } n2_sprite;
+/* In a session of a server and clients, the server sends the entity to the clients, which get those from it alone */
+typedef struct n2_networked
+{
+    int32_t id;     /* the same number on every machine; the server gives it. 0 until then */
+    float radius;   /* 0: every client has it. Else those whose observer is this near. */
+    float priority; /* 1: how much sooner than others it goes when not everything fits */
+    int32_t jump;   /* change it when you put the entity somewhere else, and clients do not show it gliding there */
+} n2_networked;
 
 /* A component and its value, for a new entity: `value` has the type's bytes, or null for its defaults */
 typedef struct n2_entity_value

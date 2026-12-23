@@ -2001,6 +2001,17 @@ namespace n2
     };
     static_assert(sizeof(Sprite) == sizeof(n2_sprite));
 
+    /// In a session of a server and clients, the server sends the entity to the clients, which get those from it alone
+    struct Networked
+    {
+        static constexpr const char *Name = "Networked";
+        std::int32_t id = 0;   ///< the same number on every machine; the server gives it. 0 until then
+        float radius = 0.0f;   ///< 0: every client has it. Else those whose observer is this near.
+        float priority = 1.0f; ///< how much sooner than others it goes when not everything fits
+        std::int32_t jump = 0; ///< change it when you put the entity somewhere else, and clients do not show it gliding there
+    };
+    static_assert(sizeof(Networked) == sizeof(n2_networked));
+
     /// The kind of an entity component's member. Specialise it for a type of your own of the same layout (floats).
     template <typename T>
     struct EntityFieldTraits;
