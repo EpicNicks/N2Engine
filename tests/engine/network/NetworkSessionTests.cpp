@@ -983,7 +983,7 @@ TEST(NetworkClientTest, RefusesAWireVersionSevenServer)
     ASSERT_TRUE(rig.RunUntil([&] { return rig.client->State() == NetworkClientState::Refused; }));
     EXPECT_EQ(rig.client->Refusal(), JoinRefusal::WireVersion);
     EXPECT_NE(rig.client->Error().find("wire version 7 "), std::string::npos);
-    EXPECT_NE(rig.client->Error().find("speaks 9"), std::string::npos);
+    EXPECT_NE(rig.client->Error().find("speaks 10"), std::string::npos);
 }
 
 TEST(NetworkClientTest, RefusesAServerOfAnotherWireVersionBeforeReadingAnythingElse)
