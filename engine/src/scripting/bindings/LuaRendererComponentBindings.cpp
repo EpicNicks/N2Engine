@@ -53,16 +53,6 @@ namespace N2Engine::Scripting::Bindings
             }
         }
 
-        /// A material slot's index from Lua (1-based) as a 0-based index; raises a Lua error below 1
-        std::size_t MaterialSlot(const std::int64_t index, const std::string_view caller)
-        {
-            if (index < 1)
-            {
-                throw std::runtime_error(std::format("{}: material slots count from 1, got {}", caller, index));
-            }
-            return static_cast<std::size_t>(index - 1);
-        }
-
         /// The Lua methods every built-in shape has, on its handle type
         template <typename Ref>
         auto ShapeSetMaterial()

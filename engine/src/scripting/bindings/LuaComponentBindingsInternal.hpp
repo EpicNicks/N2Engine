@@ -4,6 +4,8 @@
 // component types are bound a family per file, because one file of all of them needed about 3.6 GB to compile with GCC 14.
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <format>
 #include <functional>
 #include <iterator>
@@ -48,6 +50,15 @@ namespace N2Engine::Scripting::Bindings
                                     std::function<void(std::shared_ptr<Rendering::Material>)> adopt);
     /// The material's path as scripts see it, or nil for null
     sol::optional<std::string> MaterialPathOrNil(const std::shared_ptr<Rendering::Material> &material);
+    /// A material slot's index from Lua (1-based) as a 0-based index; raises a Lua error below 1
+    inline std::size_t MaterialSlot(const std::int64_t index, const std::string_view caller)
+    {
+        if (index < 1)
+        {
+            throw std::runtime_error(std::format("{}: material slots count from 1, got {}", caller, index));
+        }
+        return static_cast<std::size_t>(index - 1);
+    }
     /// What scripts see as an asset's path: its res:// (or user://) path for a project asset, else `fallback`
     std::string AssetPathForLua(const Base::Asset &asset, const std::string &fallback);
 

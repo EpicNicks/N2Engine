@@ -3604,6 +3604,26 @@ function Crowd:GetComponents() end
 function Crowd:SetSeed(seed) end
 ---@return integer
 function Crowd:GetSeed() end
+---Draws each entity as a mesh instead of a sprite, all in one draw call a submesh, with its Position, Rotation, Scale and
+---Tint. The sprite's texture, size, facing and blend mode do nothing then. Raises an error (keeping the current mesh) if it
+---doesn't load; nil goes back to sprites.
+---@param nameOrPath string|ProceduralMesh|nil "Cube", "Sphere", "Quad", or e.g. "res://models/fish.glb#mesh/Body"
+function Crowd:SetMesh(nameOrPath) end
+---@return string|nil the mesh's name or path ("" for one made at runtime); nil for sprites
+function Crowd:GetMesh() end
+---The material of the mesh's submesh `index` (1-based): a .mat file or a model's material; nil draws it lit white. Raises an
+---error (keeping the slot) if it doesn't load.
+---@param index integer
+---@param path string|nil
+function Crowd:SetMaterial(index, path) end
+---@param index integer
+---@return string|nil the path; nil for an empty slot
+function Crowd:GetMaterial(index) end
+---With a mesh: turns each entity that has no Rotation about the up axis, so that its front (+Z) goes the way it moves
+---@param face boolean (default false)
+function Crowd:SetFaceVelocity(face) end
+---@return boolean
+function Crowd:GetFaceVelocity() end
 ---@param path string|nil an image file such as "res://sprites/bird.png"; nil for the colour alone
 function Crowd:SetTexture(path) end
 ---@param color Color

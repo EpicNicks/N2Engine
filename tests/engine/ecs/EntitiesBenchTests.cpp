@@ -12,9 +12,12 @@
 #include <cstdio>
 #include <vector>
 
+#include "engine/GameObjectScene.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/jobs/WorkerPool.hpp"
+#include "engine/rendering/Crowd.hpp"
+#include "engine/rendering/Mesh.hpp"
 
 using namespace N2Engine::ECS;
 using N2Engine::Jobs::WorkerPool;
@@ -110,6 +113,30 @@ TEST_P(EntitiesBenchTest, SystemsWithAndWithoutWorkers)
             Print("destroy", count, workers, {destroy});
         }
     }
+}
+
+// What a Crowd with a mesh does before its draw call: an instance an entity, on the shared pool
+TEST_P(EntitiesBenchTest, InstancesOfACrowd)
+{
+    const int count = GetParam();
+    const auto scene = N2Engine::Scene::Create("EntitiesBenchScene");
+    const auto object = N2Engine::GameObject::Create("Crowd");
+    auto *const crowd = object->AddComponent<N2Engine::Rendering::Crowd>();
+    crowd->SetStartCount(count);
+    crowd->SetMaxCount(count);
+    crowd->SetVelocity({1.0f, 0.0f, 1.0f});
+    crowd->SetFaceVelocity(true);
+    crowd->SetMesh(N2Engine::Rendering::Mesh::GetBuiltin(N2Engine::Rendering::BuiltinMesh::Cube));
+    scene->AddRootGameObject(object);
+    scene->ProcessAttachQueue();
+    std::vector<Renderer::Common::MeshInstance> instances;
+    std::vector<double> times;
+    for (int i = 0; i < 30; ++i)
+    {
+        times.push_back(Microseconds([&] { crowd->BuildInstances(instances); }));
+    }
+    ASSERT_EQ(instances.size(), static_cast<std::size_t>(count));
+    Print("instances", count, WorkerPool::Shared().WorkerCount(), times);
 }
 
 INSTANTIATE_TEST_SUITE_P(Counts, EntitiesBenchTest, ::testing::Values(10000, 100000));
