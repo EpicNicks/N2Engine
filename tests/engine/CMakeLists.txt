@@ -220,7 +220,14 @@ if(N2ENGINE_USE_SCRIPTING AND NOT N2ENGINE_PLATFORM_WEB AND NOT N2ENGINE_PLATFOR
     target_compile_definitions(n2_stateful_plugin PRIVATE "N2_STATEFUL_PLUGIN_NAME=\"n2stateful_shared\"")
     add_library(n2_no_entry_plugin MODULE plugins/fixtures/no_entry.c)
     add_library(n2_future_abi_plugin MODULE plugins/fixtures/future_abi.c)
-    foreach(_n2_plugin n2_sample_plugin n2_stateful_plugin n2_no_entry_plugin n2_future_abi_plugin)
+    # The C++ sample (n2plugin.hpp, issue #563); plugins/CppPluginTests.cpp links it in as well
+    add_library(n2_sample_cpp_plugin MODULE ${CMAKE_SOURCE_DIR}/samples/native-plugin-cpp/src/sample.cpp)
+    target_compile_definitions(n2_sample_cpp_plugin PRIVATE "N2_SAMPLE_CPP_PLUGIN_NAME=\"n2samplecpp_shared\"")
+    set_target_properties(n2_sample_cpp_plugin PROPERTIES
+            CXX_STANDARD 20 # what the header asks for, not the engine's 23
+            CXX_STANDARD_REQUIRED ON
+            CXX_VISIBILITY_PRESET hidden)
+    foreach(_n2_plugin n2_sample_plugin n2_sample_cpp_plugin n2_stateful_plugin n2_no_entry_plugin n2_future_abi_plugin)
         target_include_directories(${_n2_plugin} PRIVATE ${CMAKE_SOURCE_DIR}/plugins/include)
         set_target_properties(${_n2_plugin} PROPERTIES
                 C_STANDARD 11
@@ -231,6 +238,7 @@ if(N2ENGINE_USE_SCRIPTING AND NOT N2ENGINE_PLATFORM_WEB AND NOT N2ENGINE_PLATFOR
     endforeach()
     target_compile_definitions(engine_tests PRIVATE
             N2_SAMPLE_PLUGIN_PATH="$<TARGET_FILE:n2_sample_plugin>"
+            N2_SAMPLE_CPP_PLUGIN_PATH="$<TARGET_FILE:n2_sample_cpp_plugin>"
             N2_STATEFUL_PLUGIN_PATH="$<TARGET_FILE:n2_stateful_plugin>"
             N2_NO_ENTRY_PLUGIN_PATH="$<TARGET_FILE:n2_no_entry_plugin>"
             N2_FUTURE_ABI_PLUGIN_PATH="$<TARGET_FILE:n2_future_abi_plugin>")
