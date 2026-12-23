@@ -313,10 +313,12 @@ namespace
         {
             arena.events = &events;
             const GameObject::Ptr ship = GameObject::Create("Ship");
+            ship->CreatePositionable();
             ship->GetPositionable()->SetPosition({3, 0, 0});
             ship->AddComponent<ECS::EntityObject>()->SetComponents({{"Velocity", {60, 0, 0}}, {"Lifetime", {{"seconds", 0.2}}}});
             const GameObject::Ptr flag = GameObject::Create("Flag");
             ship->AddChild(flag, false);
+            flag->CreatePositionable();
             flag->GetPositionable()->SetLocalPosition({0, 2, 0});
             arena.scene->AddRootGameObject(ship);
         }

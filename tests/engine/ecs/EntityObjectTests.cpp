@@ -93,6 +93,7 @@ namespace
         static GameObject::Ptr NewObject(const std::string &name, const Vector3 &at = Vector3::Zero)
         {
             const auto object = GameObject::Create(name);
+            object->CreatePositionable();
             object->GetPositionable()->SetPosition(at);
             return object;
         }
