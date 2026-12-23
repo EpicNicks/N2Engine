@@ -371,6 +371,10 @@ namespace N2Engine::Network
                 Create(store, entry, parent, tick);
                 return;
             }
+            if (found == shown.end())
+            {
+                return; // a change of one that the same message took away: no server that keeps to its own rules sends that
+            }
             Shown &one = found->second;
             if (!store.IsAlive(one.entity))
             {
