@@ -20,6 +20,7 @@ namespace N2Engine
 
         auto component = std::make_unique<T>(*this);
         T *added = component.get();
+        Component::NoteType(*added);
 
         // The first component of a type is the one GetComponent returns (Unity's rule). This used to
         // repoint the map at the newest, leaving earlier ones unreachable by GetComponent/RemoveComponent.
@@ -61,6 +62,18 @@ namespace N2Engine
             }
         }
         return result;
+    }
+
+    template <DerivedFromComponent T, typename Visit>
+    void GameObject::ForEachComponent(const Visit &visit) const
+    {
+        for (const auto &component : _components)
+        {
+            if (T *castedComponent = dynamic_cast<T*>(component.get()))
+            {
+                visit(*castedComponent);
+            }
+        }
     }
 
     template <DerivedFromComponent T>
