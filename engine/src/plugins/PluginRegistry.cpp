@@ -566,8 +566,10 @@ namespace N2Engine::Plugins
         }
         if (code != 0)
         {
+            // One that passes on what the host answered says nothing itself: the host's own reason is the one to show
+            const std::string_view unsaid = record->refusal.empty() ? "no reason given" : std::string_view(record->refusal);
             return std::unexpected(std::format("Native plugin {}: it refused to start: {}", label,
-                                               message.front() != '\0' ? message.data() : "no reason given"));
+                                               message.front() != '\0' ? std::string_view(message.data()) : unsaid));
         }
         if (info.abi == 0)
         {
