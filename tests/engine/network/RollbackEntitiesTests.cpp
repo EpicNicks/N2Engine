@@ -146,10 +146,12 @@ TEST(RollbackEntitiesTest, ResimulatedTicksMakeTheEntitiesOfAStraightRun)
         ASSERT_TRUE(game.arena.rollback.Save(tick, snapshot));
         if (tick % 4 == 1)
         {
-            // Six ticks on other inputs, which spawn and end other shots, then back
+            // Six ticks on other inputs, which spawn and end other shots, then back. Now and then on the same ones, whose shots
+            // the pool has again: it gives an object only to the player who had it.
+            const std::uint32_t shift = tick % 16 == 5 ? 0 : 11;
             for (std::uint32_t guess = tick; guess < tick + 6; ++guess)
             {
-                game.Step(InputsAt(layout, guess, 11));
+                game.Step(InputsAt(layout, guess, shift));
             }
             const auto restored = game.arena.rollback.Restore(snapshot);
             ASSERT_TRUE(restored.has_value()) << restored.error();
