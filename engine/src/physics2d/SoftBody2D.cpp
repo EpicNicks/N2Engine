@@ -43,6 +43,7 @@ namespace N2Engine::Physics2D
 
     SoftBody2D::SoftBody2D(GameObject &gameObject) : GeometryRenderer2D(gameObject)
     {
+        gameObject.NotePhysicsComponent();
         RegisterMember(NAMEOF(_shape), _shape);
         RegisterMember(NAMEOF(_radius), _radius).VisibleWhen(NAMEOF(_shape), {"Circle"});
         RegisterMember(NAMEOF(_size), _size).VisibleWhen(NAMEOF(_shape), {"Box"});

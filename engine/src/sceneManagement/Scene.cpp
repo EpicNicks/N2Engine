@@ -17,6 +17,8 @@
 #include "engine/serialization/ReferenceResolver.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/rendering/Light.hpp"
+#include "engine/rendering/MeshPass.hpp"
+#include "engine/rendering/MeshRenderer.hpp"
 #include "engine/rendering/RenderCamera.hpp"
 #include "engine/rendering/RenderSettings.hpp"
 #include "engine/rendering/SpriteBatcher.hpp"
@@ -125,6 +127,13 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
         float depth; // distance in front of the camera, along its view direction
     };
 
+    // MeshRenderers out of view are left out here, and the opaque ones that look alike share a draw below (issue #563)
+    if (!_meshPass)
+    {
+        _meshPass = std::make_unique<Rendering::MeshPass>();
+    }
+    _meshPass->Begin(*renderer, camera);
+
     // Split by queue before anything draws. Opaque keeps the traversal order exactly. A renderable that
     // draws in both queues (DrawsInQueue) goes in both lists.
     std::vector<IRenderable *> opaque;
@@ -133,7 +142,13 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
     const Matrix4 &view = camera.GetViewMatrix();
     for (IRenderable *renderable : renderables)
     {
-        const RenderQueueKey key = renderable->GetRenderQueue();
+        const Rendering::MeshRenderer *mesh = renderable->AsMeshRenderer();
+        if (mesh && !_meshPass->Admit(*mesh))
+        {
+            continue;
+        }
+        // A MeshRenderer's sort key is always 0, and which queues it draws in is asked just below
+        const RenderQueueKey key = mesh ? RenderQueueKey{} : renderable->GetRenderQueue();
         if (renderable->DrawsInQueue(RenderQueue::Opaque))
         {
             opaque.push_back(renderable);
@@ -168,8 +183,15 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
 
     for (IRenderable *renderable : opaque)
     {
+        if (Rendering::MeshRenderer *mesh = renderable->AsMeshRenderer())
+        {
+            _meshPass->Submit(*mesh);
+            continue;
+        }
+        _meshPass->BeforeOther();
         renderable->RenderInQueue(renderer, Renderer::Common::RenderState::Opaque(), RenderQueue::Opaque);
     }
+    _meshPass->Finish();
     // Consecutive sprites that look alike are drawn as one batch (issue #445); everything else draws itself, in the same order
     if (!_spriteBatcher)
     {

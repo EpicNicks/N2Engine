@@ -10,6 +10,11 @@
 
 namespace N2Engine
 {
+    namespace Rendering
+    {
+        class MeshRenderer;
+    }
+
     /**
      * The pass a renderable draws in. Scene::Render draws every Opaque renderable first, in hierarchy
      * order, then every Transparent one, sorted. There is no overlay queue: overlay UI draws in its own
@@ -41,6 +46,8 @@ namespace N2Engine
 
     public:
         [[nodiscard]] IRenderable *AsRenderable() final { return this; }
+        /// This as a MeshRenderer, or nullptr: Scene::Render asks it of every renderable, so it is a call and no dynamic_cast
+        [[nodiscard]] virtual Rendering::MeshRenderer *AsMeshRenderer() { return nullptr; }
 
         /**
          * Draws this component. Scene::Render collects every renderable before drawing any, so Render and

@@ -5211,11 +5211,24 @@ function RenderTexture:GetCaptureCount() end
 ---@field spriteDrawCalls integer Draw calls those sprites made: one per batch, one per sprite drawn alone
 ---@field spriteBatches integer Batches of two or more sprites
 ---@field batchedSprites integer Sprites drawn inside those batches
+---@field meshes integer MeshRenderer components drawn
+---@field culledMeshes integer MeshRenderer components left out because they are out of the camera's view
+---@field meshBatches integer Groups of alike MeshRenderers drawn as instances of one mesh
+---@field batchedMeshes integer MeshRenderers drawn inside those groups
 
 ---What the latest frame drew (issue #445): the renderer's draw calls, triangles and vertices, and how Sprite2D components were
----batched (docs/sprite2d.html#batching). All zeros without a renderer.
+---batched (docs/sprite2d.html#batching), and MeshRenderers (docs/meshes.html#batching). All zeros without a renderer.
 ---@return FrameStats
 function Graphics.GetFrameStats() end
+
+---Which opaque MeshRenderers may share a draw call (docs/meshes.html#batching): "runs" (the default) for alike ones next to
+---each other in the hierarchy, "any" for alike ones anywhere, which gives up the order opaque objects are drawn in (it shows
+---only where two surfaces lie at exactly the same depth), "off" for none.
+---@param batching "off"|"runs"|"any"
+function Graphics.SetMeshBatching(batching) end
+
+---@return "off"|"runs"|"any"
+function Graphics.GetMeshBatching() end
 
 -- ===== CAMERA =====
 

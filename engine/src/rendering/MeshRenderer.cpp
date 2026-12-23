@@ -1,10 +1,12 @@
 #include "engine/rendering/MeshRenderer.hpp"
 
+#include <cmath>
 #include <utility>
 
 #include "engine/GameObjectScene.hpp"
 #include "engine/Positionable.hpp"
 #include "engine/common/ScriptUtils.hpp"
+#include "engine/rendering/Shader.hpp"
 
 namespace N2Engine::Rendering
 {
@@ -40,7 +42,7 @@ namespace N2Engine::Rendering
         }
         for (std::size_t i = 0; i < mesh->GetSubmeshCount(); ++i)
         {
-            if (MeshDrawing::QueueFor(*GetEffectiveMaterial(i)) == queue)
+            if (MeshDrawing::QueueFor(MaterialOf(i)) == queue)
             {
                 return true;
             }
@@ -125,6 +127,71 @@ namespace N2Engine::Rendering
             return _materials[index];
         }
         return Material::GetDefault();
+    }
+
+    const Material &MeshRenderer::MaterialOf(const std::size_t index) const
+    {
+        static const Material *fallback = Material::GetDefault().get(); // never freed
+        return index < _materials.size() && _materials[index] ? *_materials[index] : *fallback;
+    }
+
+    bool MeshRenderer::DrawsTheSameAs(const MeshRenderer &other) const
+    {
+        const Mesh *mesh = GetDrawnMesh().get();
+        if (!mesh || mesh != other.GetDrawnMesh().get())
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < mesh->GetSubmeshCount(); ++i)
+        {
+            if (&MaterialOf(i) != &other.MaterialOf(i))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool MeshRenderer::MayBeInView(const Frustum &frustum) const
+    {
+        const Positionable *positionable = GetGameObject().GetPositionable();
+        const Mesh *mesh = GetDrawnMesh().get();
+        if (!mesh || !positionable)
+        {
+            return false; // draws nothing
+        }
+        for (std::size_t i = 0; i < mesh->GetSubmeshCount(); ++i)
+        {
+            if (const auto &shader = MaterialOf(i).GetShader(); shader && shader->HasVertexStage())
+            {
+                return true;
+            }
+        }
+
+        // The box around the mesh's box in the world, as its middle and its reach on each axis
+        const Positionable::Matrix4 &world = positionable->GetWorldMatrix();
+        const Math::Vector3 centre = mesh->GetBounds().GetCenter();
+        const Math::Vector3 half = mesh->GetBounds().GetExtents();
+        float middle[3];
+        float reach[3];
+        for (std::size_t row = 0; row < 3; ++row)
+        {
+            const float x = world(row, 0), y = world(row, 1), z = world(row, 2);
+            middle[row] = x * centre.x + y * centre.y + z * centre.z + world(row, 3);
+            reach[row] = std::abs(x) * half.x + std::abs(y) * half.y + std::abs(z) * half.z;
+        }
+        for (const Math::Vector4 &plane : frustum.planes)
+        {
+            const float towards = plane.x * middle[0] + plane.y * middle[1] + plane.z * middle[2];
+            const float extent = std::abs(plane.x) * reach[0] + std::abs(plane.y) * reach[1] + std::abs(plane.z) * reach[2];
+            // Rounding must not hide what just touches the edge; a NaN hides nothing (the comparison is false)
+            const float slack = 1e-5f * (std::abs(towards) + std::abs(plane.w) + extent);
+            if (towards + plane.w + extent < -slack)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     std::optional<BoundingBox> MeshRenderer::GetWorldBounds() const

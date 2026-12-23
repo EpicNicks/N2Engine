@@ -21,6 +21,7 @@ namespace N2Engine::Physics
     {
         // Here and not in OnAttach, so GetPositionable() works as soon as AddComponent returns
         gameObject.CreatePositionable();
+        gameObject.NotePhysicsComponent();
         RegisterMember(NAMEOF(_bodyType), _bodyType);
         RegisterMember(NAMEOF(_mass), _mass);
         RegisterMember(NAMEOF(_gravityEnabled), _gravityEnabled);

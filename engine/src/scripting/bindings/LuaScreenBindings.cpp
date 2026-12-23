@@ -13,6 +13,7 @@
 
 #include "engine/Application.hpp"
 #include "engine/common/Color.hpp"
+#include "engine/rendering/MeshPass.hpp"
 #include "engine/rendering/PostProcessStack.hpp"
 #include "engine/rendering/RenderTexture.hpp"
 #include "engine/rendering/SpriteBatcher.hpp"
@@ -378,7 +379,35 @@ namespace N2Engine::Scripting::Bindings
                 stats["spriteDrawCalls"] = sprites.drawCalls;
                 stats["spriteBatches"] = sprites.batches;
                 stats["batchedSprites"] = sprites.batchedSprites;
+                const Rendering::MeshPassStats meshes = Rendering::MeshPass::GetFrameStats(renderer);
+                stats["meshes"] = meshes.meshes;
+                stats["culledMeshes"] = meshes.culled;
+                stats["meshBatches"] = meshes.batches;
+                stats["batchedMeshes"] = meshes.batched;
                 return stats;
+            },
+            // Which opaque MeshRenderers may share a draw call (issue #563, docs/meshes.html#batching)
+            "SetMeshBatching", [](const std::string &batching)
+            {
+                using Rendering::MeshBatching;
+                if (batching != "off" && batching != "runs" && batching != "any")
+                {
+                    throw std::runtime_error("Graphics.SetMeshBatching: expected \"off\", \"runs\" or \"any\", got \"" +
+                                             batching + "\"");
+                }
+                Rendering::MeshPass::SetBatching(batching == "off"    ? MeshBatching::Off
+                                                 : batching == "runs" ? MeshBatching::Runs
+                                                                      : MeshBatching::Any);
+            },
+            "GetMeshBatching", []() -> std::string
+            {
+                using Rendering::MeshBatching;
+                switch (Rendering::MeshPass::GetBatching())
+                {
+                case MeshBatching::Off: return "off";
+                case MeshBatching::Any: return "any";
+                default: return "runs";
+                }
             }
         );
     }
