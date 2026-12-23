@@ -311,9 +311,12 @@ namespace
     /// A game whose scene has a ship and its flag as entities, and nothing else that makes some
     struct ShipGame
     {
-        explicit ShipGame(const InputLayout &layout) : arena(2, layout)
+        explicit ShipGame(const InputLayout &layout, const bool attach = true) : arena(2, layout, AddShip, attach)
         {
             arena.events = &events;
+        }
+        static void AddShip(Scene &scene)
+        {
             const GameObject::Ptr ship = GameObject::Create("Ship");
             ship->CreatePositionable();
             ship->GetPositionable()->SetPosition({3, 0, 0});
@@ -322,7 +325,7 @@ namespace
             ship->AddChild(flag, false);
             flag->CreatePositionable();
             flag->GetPositionable()->SetLocalPosition({0, 2, 0});
-            arena.scene->AddRootGameObject(ship);
+            scene.AddRootGameObject(ship);
         }
         void Begin() { session = std::make_unique<SessionEntities>(arena.world); }
         void Step(const InputLayout &layout, const std::uint32_t tick)
@@ -350,7 +353,6 @@ TEST(RollbackEntitiesTest, TheScenesOwnEntitiesBeginWithTheFirstTick)
     const ShotPrefab prefab;
     const InputLayout layout = MakeLayout();
     ShipGame played(layout); // for a while before the session
-    played.arena.scene->ProcessAttachQueue();
     EXPECT_EQ(played.arena.scene->CountAuthoredEntities(), 2u);
     for (int i = 0; i < 5; ++i)
     {
@@ -365,7 +367,7 @@ TEST(RollbackEntitiesTest, TheScenesOwnEntitiesBeginWithTheFirstTick)
         << "they come back";
     EXPECT_EQ(played.Store().Count(), 0u);
 
-    ShipGame fresh(layout); // begins before its scene ever ran
+    ShipGame fresh(layout, false); // begins before its scene ever ran
     fresh.Begin();
     EXPECT_EQ(fresh.Store().Count(), 0u);
 
