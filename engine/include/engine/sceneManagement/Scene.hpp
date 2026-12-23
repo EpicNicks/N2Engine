@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <memory>
 #include <vector>
@@ -24,6 +25,12 @@ namespace N2Engine
     namespace Physics2D
     {
         class Physics2DWorld;
+    }
+
+    namespace ECS
+    {
+        class Entities;
+        enum class SystemStage : std::uint8_t;
     }
 
     namespace Rendering
@@ -59,6 +66,9 @@ namespace N2Engine
         // an object can outlive its scene's world.
         std::shared_ptr<Physics2D::Physics2DWorld> _physics2DWorld;
 
+        // Made when something first asks for it, so a scene without entities has none
+        std::unique_ptr<ECS::Entities> _entities;
+
         // Draws runs of alike Sprite2D components of the Transparent queue as one draw call (issue #445); made by the first Render,
         // and keeps its GPU meshes between frames
         std::unique_ptr<Rendering::SpriteBatcher> _spriteBatcher;
@@ -88,6 +98,14 @@ namespace N2Engine
         [[nodiscard]] Physics2D::Physics2DWorld *GetPhysics2DWorld() const { return _physics2DWorld.get(); }
         /// Creates it if needed; null in a build without Box2D
         [[nodiscard]] std::shared_ptr<Physics2D::Physics2DWorld> GetOrCreatePhysics2DWorld();
+
+        /// This scene's entity store (docs/entities.html), null until something makes it
+        [[nodiscard]] ECS::Entities *GetEntities() const { return _entities.get(); }
+        /// Makes it if needed, with the engine's own systems in it. It goes, with its systems, when the scene is cleared.
+        [[nodiscard]] ECS::Entities &GetOrCreateEntities();
+        /// Runs the store's systems of a stage on the process's worker pool; nothing without a store. Application calls it
+        /// after FixedUpdate and after LateUpdate.
+        void RunEntitySystems(ECS::SystemStage stage, float deltaTime) const;
 
         ~Scene() override;
         // Not movable: GameObjects and the coroutine scheduler hold pointers to their Scene, which a

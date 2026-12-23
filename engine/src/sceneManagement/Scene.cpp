@@ -20,6 +20,9 @@
 #include "engine/rendering/RenderSettings.hpp"
 #include "engine/rendering/SpriteBatcher.hpp"
 #include "engine/Logger.hpp"
+#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
+#include "engine/jobs/WorkerPool.hpp"
 #include "engine/Positionable.hpp"
 
 using namespace N2Engine;
@@ -627,6 +630,7 @@ void Scene::ClearImpl(const bool attachedOnly)
     _sceneLights.clear();
     _markedForDestructionQueue = {};
     _physics2DWorld.reset(); // after every component let go of its body
+    _entities.reset();       // after every OnDestroy, which may still use it
 }
 
 std::shared_ptr<Physics2D::Physics2DWorld> Scene::GetOrCreatePhysics2DWorld()
@@ -636,6 +640,25 @@ std::shared_ptr<Physics2D::Physics2DWorld> Scene::GetOrCreatePhysics2DWorld()
         _physics2DWorld = Physics2D::Physics2DWorld::Create();
     }
     return _physics2DWorld;
+}
+
+ECS::Entities &Scene::GetOrCreateEntities()
+{
+    if (!_entities)
+    {
+        auto entities = std::make_unique<ECS::Entities>();
+        ECS::AddBuiltInSystems(*entities);
+        _entities = std::move(entities);
+    }
+    return *_entities;
+}
+
+void Scene::RunEntitySystems(const ECS::SystemStage stage, const float deltaTime) const
+{
+    if (_entities)
+    {
+        _entities->Run(stage, deltaTime, Jobs::WorkerPool::Shared());
+    }
 }
 
 void Scene::ProcessDestroyed()

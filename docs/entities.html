@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entities &amp; jobs · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<details class="nav-section">
+<summary><h2>Start</h2></summary>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</details>
+<details class="nav-section" open>
+<summary><h2>Core</h2></summary>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html" aria-current="page">Entities &amp; jobs</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Systems</h2></summary>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Scripting</h2></summary>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Editor</h2></summary>
+<ul>
+<li><a href="editor/manual.html">Editor manual</a></li>
+<li><a href="editor/get-started.html">Get started</a></li>
+<li><a href="editor/window.html">The editor window</a></li>
+<li><a href="editor/projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor/inspector.html">Inspector and components</a></li>
+<li><a href="editor/scripting.html">Scripting in the editor</a></li>
+<li><a href="editor/play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor/remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor/building.html">Building and packaging</a></li>
+<li><a href="editor/remote-builds.html">Remote builds</a></li>
+<li><a href="editor/agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor/settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor/troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor/glossary.html">Glossary</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Tooling</h2></summary>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</details>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Core</li><li aria-current="page">Entities &amp; jobs</li></ol></nav>
+<!--/gen:trail-->
+<h1>Entities &amp; jobs</h1>
+<!--gen:meta-->
+<p class="page-meta">7 min read</p>
+<!--/gen:meta-->
+<p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
+
+<h2 id="what">What an entity is, and is not</h2>
+<p>An <strong>entity</strong> is a handle and a set of <strong>components</strong>: plain structs such as <code>Position</code> or <code>Velocity</code>. A <strong>system</strong> is a function that runs over every entity that has the components it names. The data lies in arrays, so a system reads memory in a straight line, and several threads can share the work.</p>
+<p>Use entities for many simple, similar things: bullets, debris, birds, a crowd. Use a GameObject for everything else. The two live side by side in a scene.</p>
+<div class="callout warning">
+<p class="callout-title">An entity is not a GameObject</p>
+<p>It is in no hierarchy, no scene file, no prefab, no inspector and no replication. It has no collider and nothing draws it yet. It is reached from C++ only: Lua and native plugins cannot use entities yet. See <a href="#not-yet">what is not there yet</a>.</p>
+</div>
+<pre class="lang-cpp"><code>#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
+
+using namespace N2Engine;
+
+ECS::Entities &amp;entities = scene.GetOrCreateEntities();
+entities.Create(ECS::EntityTemplate()
+                    .With&lt;ECS::Position&gt;({0, 10, 0})
+                    .With&lt;ECS::Velocity&gt;({0, -1, 0})
+                    .With&lt;ECS::Lifetime&gt;({5.0f}),
+                1000);</code></pre>
+<p>A scene has no store until <code>Scene::GetOrCreateEntities</code> is called. <code>Scene::GetEntities</code> gives null until then. Clearing or leaving the scene frees the store and its systems, after every component's <code>OnDestroy</code>.</p>
+<p class="src">Source: <code>engine/include/engine/ecs/Entities.hpp</code>, <code>engine/src/sceneManagement/Scene.cpp</code> — <code>Scene::GetOrCreateEntities</code>, <code>Scene::ClearImpl</code></p>
+
+<h2 id="components">Components</h2>
+<p>A component type has a name, a size, an alignment, fields and default values. A C++ struct becomes one with a static <code>Describe</code>:</p>
+<pre class="lang-cpp"><code>struct Heat
+{
+    float degrees = 20.0f;
+    static ECS::ComponentDesc Describe()
+    {
+        return {.name = "Heat", .fields = {{"degrees", ECS::FieldKind::Float, 0}}};
+    }
+};</code></pre>
+<ul>
+<li>The struct must be plain data: it can be copied as bytes, and nothing happens when it is forgotten. The compiler refuses any other.</li>
+<li>It is registered the first time it is used. <code>ComponentTypes::Register</code> does the same without a struct.</li>
+<li>Registering the same type again gives the same id. A name that is taken by another layout, a size over 1024 bytes, an alignment over 16, and fields that overlap, reach outside or are misaligned throw <code>std::invalid_argument</code> with the reason.</li>
+<li>Field kinds: <code>Bool</code>, <code>Int</code>, <code>Float</code>, <code>Vector2</code>, <code>Vector3</code>, <code>Vector4</code>, <code>Quaternion</code>, <code>Color</code>, <code>Entity</code>. Bytes that no field covers are zero in the defaults.</li>
+</ul>
+<p>The engine has these, in <code>engine/ecs/BuiltIn.hpp</code>:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Component</th><th>Holds</th><th>Used by</th></tr></thead>
+<tbody>
+<tr><td><code>Position</code></td><td><code>x, y, z</code> in the world</td><td><code>MoveSystem</code></td></tr>
+<tr><td><code>Rotation</code></td><td>a quaternion, <code>x, y, z, w</code></td><td>nothing yet</td></tr>
+<tr><td><code>Scale</code></td><td><code>x, y, z</code>, 1 by default</td><td>nothing yet</td></tr>
+<tr><td><code>Velocity</code></td><td><code>x, y, z</code> a second</td><td><code>MoveSystem</code> adds it to <code>Position</code></td></tr>
+<tr><td><code>Lifetime</code></td><td><code>seconds</code> left</td><td><code>LifetimeSystem</code> counts it down and destroys the entity at 0</td></tr>
+</tbody></table></div>
+<p class="src">Source: <code>engine/src/ecs/EntityTypes.cpp</code>, <code>engine/src/ecs/BuiltIn.cpp</code>; tests: <code>EntityTypesTest.AWrongDescriptionIsRefusedAndTheSameOneAgainIsNot</code>, <code>EntitySystemTest.BuiltInSystemsMoveAndExpire</code></p>
+
+<h2 id="handles">Handles and lifetime</h2>
+<p><code>Entity</code> is a slot and a generation. When an entity is destroyed its slot can be used again, with a new generation, so an old handle names nobody: <code>IsAlive</code> is false, <code>Get</code> gives null, and <code>Set</code>, <code>Remove</code> and <code>Destroy</code> give false. This holds after <code>Clear</code> too.</p>
+<p>A pointer from <code>Get</code> is valid until the next change to the store. Keep the handle, not the pointer.</p>
+<p class="src">Tests: <code>EntitiesTest.AStaleHandleNamesNobody</code>, <code>EntitiesTest.RandomChangesAgreeWithAPlainMap</code></p>
+
+<h2 id="storage">Storage</h2>
+<p>Entities with the same set of components lie together in chunks of 16&nbsp;KiB, with one array per component. Adding or removing a component moves the entity to the chunks of its new set. Destroying one moves the last entity of its set into the gap, so arrays never have holes, and the order of entities changes. Chunks that become empty are freed, except one for each set. An entity whose components do not fit in 16&nbsp;KiB gets larger chunks.</p>
+
+<h2 id="systems">Systems</h2>
+<pre class="lang-cpp"><code>entities.AddSystem({
+    .name = "Cool",
+    .writes = {ECS::IdOf&lt;Heat&gt;()},
+    .reads = {ECS::IdOf&lt;ECS::Position&gt;()},
+    .update = [](const ECS::ChunkView &amp;chunk)
+    {
+        const auto heat = chunk.Write&lt;Heat&gt;();
+        const auto position = chunk.Read&lt;ECS::Position&gt;();
+        for (std::size_t i = 0; i &lt; chunk.Count(); ++i)
+        {
+            heat[i].degrees -= position[i].y * chunk.DeltaTime();
+            if (heat[i].degrees &lt; 0.0f)
+            {
+                chunk.Commands().Destroy(chunk.Handles()[i]);
+            }
+        }
+    },
+});</code></pre>
+<p>A system gets every entity that has all of <code>writes</code> and <code>reads</code> and none of <code>without</code>, one chunk per call.</p>
+<div class="callout warning">
+<p class="callout-title">The function runs on several threads at once</p>
+<p>It may use its chunk's arrays, its commands, and data that nobody writes. It must not touch GameObjects, scripts, physics, the renderer, or a variable it shares with other chunks. A system that has to can set <code>.serial = true</code>: it is then called on the main thread, one chunk after another.</p>
+</div>
+<ul>
+<li>Using a component the system did not name, or writing one it only reads, throws <code>std::logic_error</code>.</li>
+<li>The store itself cannot be changed while a system runs (<code>std::logic_error</code>). The system asks for changes through <code>chunk.Commands()</code>: <code>Create</code>, <code>Destroy</code>, <code>Set</code> and <code>Remove</code>. They are made when the system has finished with every chunk. A change to an entity that is gone by then does nothing.</li>
+<li>If a system throws, its commands are dropped, the later systems of that stage do not run, and the exception reaches the caller. Changes it made to its arrays stay.</li>
+</ul>
+<p class="src">Source: <code>engine/src/ecs/Entities.cpp</code> — <code>Entities::RunSystem</code>; tests: <code>EntitySystemTest</code></p>
+
+<h3 id="when">When systems run</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Stage</th><th>Runs</th><th>Delta time</th><th>For</th></tr></thead>
+<tbody>
+<tr><td><code>Fixed</code> (the default)</td><td>every fixed tick, after the components' <code>OnFixedUpdate</code> and before the physics step</td><td><code>Time::GetFixedDeltaTime()</code></td><td>whatever the game's outcome depends on</td></tr>
+<tr><td><code>Frame</code></td><td>every frame, after the components' <code>OnLateUpdate</code> and before drawing</td><td><code>Time::GetDeltaTime()</code></td><td>what is only seen</td></tr>
+</tbody></table></div>
+<p>Systems of a stage run one after another, by <code>order</code> (lowest first), then as they were added. The engine's own have order 1000, so they run after a game's unless it gives a higher number. Each sees every change the one before it made.</p>
+<p class="src">Source: <code>engine/src/Application.cpp</code> — <code>Application::PhysicsUpdate</code>, <code>Application::Tick</code>; tests: <code>SimulationClockTest.EntitySystemsRunInEachFixedTickAfterFixedUpdateAndOncePerFrame</code>, <code>EntitySystemTest.SystemsRunByOrderThenAsAdded</code></p>
+
+<h2 id="determinism">The same result with any number of threads</h2>
+<div class="callout guarantee">
+<p class="callout-title">Guarantee</p>
+<p>The entities, their handles, their order and every value are the same whether 0 or 8 threads ran the systems, as long as each system keeps to the rule above. Chunks do not depend on the number of threads, and commands are applied chunk by chunk, in the order each chunk asked.</p>
+</div>
+<p><code>chunk.Worker()</code> says which thread is running the chunk. It is there to pick scratch memory. It differs from run to run, so a result must not depend on it.</p>
+<p>Between machines the usual limits of floating point apply (<a href="math.html">Math</a>).</p>
+<p class="src">Tests: <code>EntitySystemTest.AnyNumberOfWorkersGivesTheSameStore</code></p>
+<h3 id="rollback">Rollback</h3>
+<p>Entities are not in <a href="netcode.html#rollback-snapshot">rollback snapshots</a> yet: a rollback leaves them as they are, and a late joiner has none. The first snapshot of a scene that has entities logs one warning.</p>
+
+<h2 id="jobs">The worker pool</h2>
+<p><code>Jobs::WorkerPool</code> is what shares out a system's chunks, and engine code can use it for other loops:</p>
+<pre class="lang-cpp"><code>#include "engine/jobs/WorkerPool.hpp"
+
+Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::JobRange &amp;range)
+{
+    for (std::size_t i = range.begin; i &lt; range.end; ++i)
+    {
+        values[i] = Expensive(values[i]);
+    }
+});</code></pre>
+<ul>
+<li>It cuts the items into pieces of the given size, and returns when all are done. The cut depends on the count and the size only.</li>
+<li>The shared pool has the hardware's threads less two, from 0 to 8. They start with the first loop that needs them and sleep in between. The <a href="web-build.html">web build</a> has none: the caller runs every piece, in order.</li>
+<li>The calling thread starts alone and wakes the others only if pieces are left after 25 microseconds. A short loop therefore costs no more than a plain one.</li>
+<li>Every piece runs, also when one throws. The exception of the lowest piece that threw reaches the caller.</li>
+<li>A loop started inside a piece runs on that thread. Two threads that use one pool take turns.</li>
+<li>Pieces run under the caller's floating-point control state (rounding, denormals).</li>
+</ul>
+<p>Jolt, PhysX and the software renderer keep their own threads.</p>
+<p class="src">Source: <code>engine/src/jobs/WorkerPool.cpp</code>; tests: <code>WorkerPoolTest</code>, <code>WorkerPoolThreadsTest</code></p>
+
+<h2 id="bench">The bench in CI</h2>
+<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's two systems), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. It judges no time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
+
+<h2 id="not-yet">Not there yet</h2>
+<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563): systems in C++ plugins, a <code>Crowd</code> component that spawns entities from a GameObject, drawing, systems in Lua (with an opt-in for several threads), rollback, and a setting for the number of threads.</p>
+
+<div class="page-footer">
+<span>Describes master through PR #569.</span>
+<a href="index.html">Back to overview</a>
+</div>
+
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="coroutines.html"><span>Previous</span>Coroutines</a>
+<a class="pager-next" rel="next" href="physics.html"><span>Next</span>Physics</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Entities%20%26%20jobs&amp;body=Page%3A%20entities.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
+</div>
+</main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<details class="outline-details" open>
+<summary class="outline-title">On this page</summary>
+<ol>
+<li><a href="#what">What an entity is, and is not</a></li>
+<li><a href="#components">Components</a></li>
+<li><a href="#handles">Handles and lifetime</a></li>
+<li><a href="#storage">Storage</a></li>
+<li><a href="#systems">Systems</a>
+<ol>
+<li class="outline-sub"><a href="#when">When systems run</a></li>
+</ol>
+</li>
+<li><a href="#determinism">The same result with any number of threads</a>
+<ol>
+<li class="outline-sub"><a href="#rollback">Rollback</a></li>
+</ol>
+</li>
+<li><a href="#jobs">The worker pool</a></li>
+<li><a href="#bench">The bench in CI</a></li>
+<li><a href="#not-yet">Not there yet</a></li>
+</ol>
+</details>
+</aside>
+<!--/gen:outline-->
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

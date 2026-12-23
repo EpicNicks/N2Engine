@@ -15,6 +15,7 @@
 #include <renderer/common/Renderer.hpp>
 
 #include "engine/Application.hpp"
+#include "engine/ecs/Entities.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/rendering/PostProcessStack.hpp"
 #include "engine/rendering/RenderTexture.hpp"
@@ -802,6 +803,7 @@ void Application::Tick(const TickOptions &options)
             curScene.Update();
             curScene.AdvanceCoroutines();
             curScene.LateUpdate();
+            curScene.RunEntitySystems(ECS::SystemStage::Frame, Time::GetDeltaTime());
         }
     }
     else
@@ -1217,6 +1219,7 @@ void Application::PhysicsUpdate(const Scene &scene)
     {
         _3DphysicsBackend->ApplyPendingChanges();
         scene.FixedUpdate();
+        scene.RunEntitySystems(ECS::SystemStage::Fixed, Time::GetFixedDeltaTime());
         // The frame record's physicsMs: the backend's step, the sync and the callbacks (FixedUpdate is the game's)
         const Diagnostics::ScopedFrameSection physicsSection(_frameStats, Diagnostics::FrameSection::Physics);
         _3DphysicsBackend->Update(Time::GetFixedDeltaTime());
@@ -1230,6 +1233,7 @@ void Application::PhysicsUpdate(const Scene &scene)
     else
     {
         scene.FixedUpdate();
+        scene.RunEntitySystems(ECS::SystemStage::Fixed, Time::GetFixedDeltaTime());
         // Only with a 2D world: a project with no physics at all reports no physics time
         if (scene._physics2DWorld)
         {
