@@ -18,12 +18,14 @@
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/jobs/WorkerPool.hpp"
-#include "engine/network/EntityReplication.hpp"
 #include "engine/rendering/Crowd.hpp"
 #include "engine/rendering/EntityLooks.hpp"
 #include "engine/rendering/EntitySprites.hpp"
 #include "engine/rendering/Mesh.hpp"
 #include "engine/rendering/SpriteBatcher.hpp"
+#ifdef N2ENGINE_NETWORK_ENABLED
+#include "engine/network/EntityReplication.hpp"
+#endif
 
 using namespace N2Engine::ECS;
 using N2Engine::Jobs::WorkerPool;
@@ -250,6 +252,7 @@ TEST_P(EntitiesBenchTest, Sprites)
     }
 }
 
+#ifdef N2ENGINE_NETWORK_ENABLED
 // Entities with a Networked, a tenth of which move: what a send tick costs the server for itself and for each client, and an
 // update and the showing cost a client
 TEST_P(EntitiesBenchTest, Networked)
@@ -306,5 +309,6 @@ TEST_P(EntitiesBenchTest, Networked)
     Print("net_build", static_cast<int>(count), 0, build);
     Print("net_show", static_cast<int>(count), 0, apply);
 }
+#endif
 
 INSTANTIATE_TEST_SUITE_P(Counts, EntitiesBenchTest, ::testing::Values(10000, 100000));
