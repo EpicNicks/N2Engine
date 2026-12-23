@@ -119,6 +119,9 @@ arrays and are updated by jobs. Nothing changes for a script or a scene file. Ca
 the scene bench (`SceneBenchTest`) and a profile of a real game: world transforms first, since rendering, physics sync and
 attached objects all read them. Each conversion is its own pull request, with numbers.
 
+**Outcome (2026-12-23):** #577 made 10,000 moving objects cost about 0.2 ms, from 1.1 to 1.8 ms, by skipping work for objects
+without physics. Packed data and jobs would save little on top of that, so they are not built. Larger numbers belong in the store.
+
 ## 7. The full object model
 
 Entities saved in scenes, shown in the editor, in prefabs, replicated. The largest part: serialization, the editor protocol,
