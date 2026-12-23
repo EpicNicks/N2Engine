@@ -157,6 +157,13 @@ namespace N2Engine::ECS
             const void *column = Find(IdOf<T>());
             return {static_cast<const T *>(column), column != nullptr ? Count() : 0};
         }
+        /// The array of a component in EntitySystem::optional, empty when these entities have none
+        template <ComponentStruct T>
+        [[nodiscard]] std::span<T> TryWrite() const
+        {
+            const bool has = Find(IdOf<T>()) != nullptr;
+            return {has ? static_cast<T *>(Column(IdOf<T>(), true)) : nullptr, has ? Count() : 0};
+        }
         /// Null for a component that was not named, or that these entities do not have
         [[nodiscard]] const void *Find(ComponentId type) const;
 
@@ -183,12 +190,14 @@ namespace N2Engine::ECS
         std::string name;
         SystemStage stage = SystemStage::Fixed;
         /// Systems of a stage run by order, lowest first, and those of the same order as they were added. The engine's own
-        /// (MoveSystem, LifetimeSystem) have kEngineOrder: after a game's, unless it says otherwise.
+        /// (AddBuiltInSystems) have kEngineOrder: after a game's, unless it says otherwise.
         int order = 0;
         /// An entity takes part when it has all of `writes` and `reads` and none of `without`
         std::vector<ComponentId> writes{};
         std::vector<ComponentId> reads{};
         std::vector<ComponentId> without{};
+        /// Written too, on the entities that have them (ChunkView::TryWrite)
+        std::vector<ComponentId> optional{};
         /// Called for each chunk, several at once on different threads: it may touch the chunk's arrays, its commands and
         /// data nobody writes, and nothing else. With `serial` it is called on the caller's thread, chunk by chunk.
         std::function<void(const ChunkView &)> update;
@@ -208,7 +217,8 @@ namespace N2Engine::ECS
      * plain structs. Entities with the same set lie together, one array per component, in chunks of kChunkBytes, and
      * systems walk those arrays on the job system's threads.
      *
-     * An entity is not a GameObject: it is in no hierarchy, no scene file, no prefab and no replication.
+     * An entity is not a GameObject: it is in no scene file, no prefab and no replication, and it has no scripts. It can follow
+     * another one (Parent).
      *
      * One thread at a time uses it, and nothing may change it while a system runs (std::logic_error): a system uses its
      * chunk and its commands. The order of entities and of everything done to them is a function of the calls alone.
@@ -370,6 +380,9 @@ namespace N2Engine::ECS
         void RemoveRow(std::uint32_t archetype, std::size_t row);
         void MoveTo(Entity entity, std::uint32_t archetype);
         void Apply(EntityCommands &commands);
+        static bool Fits(const EntitySystem &system, const Archetype &archetype);
+        /// Whether there is an entity it works on
+        bool HasWork(const EntitySystem &system) const;
         void RunSystem(const EntitySystem &system, float deltaTime, Jobs::WorkerPool &pool);
     };
 

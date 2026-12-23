@@ -241,7 +241,7 @@ namespace N2Engine::Scripting
             // The chunk's own names, and the engine's types
             static const std::set<std::string, std::less<>> taken{
                 "count", "entities", "Create", "Destroy", "Set", "Remove",
-                "Position", "Rotation", "Scale", "Velocity", "Lifetime", "Tint"};
+                "Position", "Rotation", "Scale", "Velocity", "Lifetime", "Tint", "Parent"};
             for (const auto &[key, fields] : value.as<sol::table>())
             {
                 const std::string name = key.get_type() == sol::type::string ? key.as<std::string>() : std::string();

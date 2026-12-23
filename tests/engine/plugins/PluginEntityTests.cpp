@@ -281,6 +281,13 @@ TEST_F(PluginEntityTest, AComponentMakesReadsAndCountsEntities)
         EXPECT_TRUE(store.Remove<n2ents::Heat>(many[0]));
         EXPECT_FALSE(store.Remove<n2ents::Heat>(many[0]));
 
+        // With a Parent an entity is placed at once
+        const n2::Entity follower = store.Create(n2::Parent{.entity = one, .position = {1.0f, 0.0f, 0.0f}});
+        EXPECT_EQ(store.Get<n2::Position>(follower)->x, 2.0f);
+        EXPECT_TRUE(store.Set(follower, n2::Parent{.entity = one, .position = {0.0f, 1.0f, 0.0f}}));
+        EXPECT_EQ(store.Get<n2::Position>(follower)->y, 3.0f);
+        EXPECT_TRUE(store.Destroy(follower));
+
         EXPECT_TRUE(store.Destroy(one));
         EXPECT_FALSE(store.Destroy(one));
         EXPECT_FALSE(store.Set(one, warm));

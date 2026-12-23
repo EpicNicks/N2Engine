@@ -27,7 +27,11 @@ namespace N2Engine::Plugins
                       offsetof(n2_entity, generation) == offsetof(Entity, generation) && alignof(n2_entity) == alignof(Entity));
         static_assert(sizeof(n2_position) == sizeof(ECS::Position) && sizeof(n2_rotation) == sizeof(ECS::Rotation) &&
                       sizeof(n2_scale) == sizeof(ECS::Scale) && sizeof(n2_velocity) == sizeof(ECS::Velocity) &&
-                      sizeof(n2_lifetime) == sizeof(ECS::Lifetime) && sizeof(n2_tint) == sizeof(ECS::Tint));
+                      sizeof(n2_lifetime) == sizeof(ECS::Lifetime) && sizeof(n2_tint) == sizeof(ECS::Tint) &&
+                      sizeof(n2_parent) == sizeof(ECS::Parent) &&
+                      offsetof(n2_parent, position) == offsetof(ECS::Parent, position) &&
+                      offsetof(n2_parent, rotation) == offsetof(ECS::Parent, rotation) &&
+                      offsetof(n2_parent, scale) == offsetof(ECS::Parent, scale));
         static_assert(N2_NO_ENTITY_TYPE == ComponentId{}.index);
         static_assert(N2_PLUGIN_MAX_ENTITY_TYPES > 0 && N2_PLUGIN_MAX_SYSTEMS > 0);
 

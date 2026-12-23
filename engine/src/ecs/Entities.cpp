@@ -496,7 +496,7 @@ namespace N2Engine::ECS
             refuse("there is one of that name");
         }
         std::vector<ComponentId> all;
-        for (const auto *list : {&system.writes, &system.reads, &system.without})
+        for (const auto *list : {&system.writes, &system.reads, &system.without, &system.optional})
         {
             for (const ComponentId type : *list)
             {
@@ -544,6 +544,18 @@ namespace N2Engine::ECS
         }
     }
 
+    bool Entities::Fits(const EntitySystem &system, const Archetype &archetype)
+    {
+        const auto has = [&archetype](const ComponentId type) { return archetype.Find(type) != nullptr; };
+        return archetype.rows > 0 && std::ranges::all_of(system.writes, has) && std::ranges::all_of(system.reads, has) &&
+               std::ranges::none_of(system.without, has);
+    }
+
+    bool Entities::HasWork(const EntitySystem &system) const
+    {
+        return std::ranges::any_of(_archetypes, [&system](const auto &archetype) { return Fits(system, *archetype); });
+    }
+
     void Entities::RunSystem(const EntitySystem &system, const float deltaTime, Jobs::WorkerPool &pool)
     {
         struct Piece
@@ -554,9 +566,7 @@ namespace N2Engine::ECS
         std::vector<Piece> pieces;
         for (const auto &archetype : _archetypes)
         {
-            const auto has = [&archetype](const ComponentId type) { return archetype->Find(type) != nullptr; };
-            if (archetype->rows > 0 && std::ranges::all_of(system.writes, has) && std::ranges::all_of(system.reads, has) &&
-                std::ranges::none_of(system.without, has))
+            if (Fits(system, *archetype))
             {
                 for (std::size_t chunk = 0; chunk < archetype->UsedChunks(); ++chunk)
                 {
@@ -580,12 +590,19 @@ namespace N2Engine::ECS
             view._index = index;
             view._commands = &_commands[index];
             view._commands->_group = archetype->group;
-            view._columns.reserve(system.writes.size() + system.reads.size());
+            view._columns.reserve(system.writes.size() + system.reads.size() + system.optional.size());
             for (const auto &[list, writable] : {std::pair{&system.writes, true}, std::pair{&system.reads, false}})
             {
                 for (const ComponentId type : *list)
                 {
                     view._columns.push_back({type, archetype->chunks[chunk].get() + archetype->Find(type)->offset, writable});
+                }
+            }
+            for (const ComponentId type : system.optional)
+            {
+                if (const Archetype::Column *const column = archetype->Find(type))
+                {
+                    view._columns.push_back({type, archetype->chunks[chunk].get() + column->offset, true});
                 }
             }
             system.update(view);

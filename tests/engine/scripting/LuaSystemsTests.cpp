@@ -189,6 +189,32 @@ TEST_F(LuaSystemsTest, TheEntitiesTable)
     fails("Entities.Get(1, 'Nobody')", "Entities.Get: there is no entity component 'Nobody'");
 }
 
+TEST_F(LuaSystemsTest, AnEntityFollowsItsParent)
+{
+    Scene &scene = Start();
+    EXPECT_EQ(Run(R"(
+        ship = Entities.Create({ Position = { x = 5 }, Velocity = { x = 2 } })
+        gun = Entities.Create({ Parent = { entity = ship, position = Vector3(0, 1, 0) } })
+        local at = Entities.Get(gun, 'Position')
+        assert(at.x == 5 and at.y == 1, 'placed at once')
+        shell = Entities.Create({ Lifetime = true })
+        assert(Entities.Set(shell, 'Parent', { entity = gun, position = { z = 3 } }))
+        assert(Entities.Get(shell, 'Position').z == 3)
+        local ok, why = pcall(Entities.Set, ship, 'Parent', { entity = shell })
+        assert(not ok and why:find('ancestors', 1, true) and Entities.Get(ship, 'Parent') == nil, why)
+    )"), "");
+    scene.RunEntitySystems(SystemStage::Fixed, 0.5f);
+    EXPECT_EQ(Run(R"(
+        assert(Entities.Get(shell, 'Position').x == 6 and Entities.Get(shell, 'Position').y == 1)
+        Entities.Destroy(ship)
+        local ok, why = pcall(Entities.Create, { Parent = { entity = ship } })
+        assert(not ok and why:find('its parent is gone', 1, true), why)
+    )"), "");
+    scene.RunEntitySystems(SystemStage::Fixed, 0.01f);
+    EXPECT_EQ(Run("assert(Entities.Count() == 0)"), "");
+    EXPECT_TRUE(errors.empty()) << errors.front();
+}
+
 TEST_F(LuaSystemsTest, AWrongFileIsLeftOutWithItsReason)
 {
     const std::vector<std::pair<std::string, std::string>> wrong{

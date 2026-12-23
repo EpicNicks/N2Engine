@@ -304,10 +304,10 @@ typedef uint32_t n2_entity_type;
 #define N2_NO_ENTITY_TYPE 0xFFFFFFFFu
 
 /* The engine's entity component types, as they lie in memory, by the names "Position", "Rotation", "Scale", "Velocity",
- * "Lifetime" and "Tint" */
+ * "Lifetime", "Tint" and "Parent" */
 typedef struct n2_position
 {
-    float x, y, z; /* in the world */
+    float x, y, z; /* in the world, also with a parent */
 } n2_position;
 typedef struct n2_rotation
 {
@@ -319,7 +319,7 @@ typedef struct n2_scale
 } n2_scale;
 typedef struct n2_velocity
 {
-    float x, y, z; /* units a second: the engine's MoveSystem adds it to the position each fixed tick */
+    float x, y, z; /* units a second: the engine's MoveSystem adds it to the position each fixed tick, or to the one in n2_parent */
 } n2_velocity;
 typedef struct n2_lifetime
 {
@@ -329,6 +329,15 @@ typedef struct n2_tint
 {
     float r, g, b, a; /* a Crowd multiplies its colour by it */
 } n2_tint;
+/* The entity follows another: each fixed tick the engine writes its position, rotation and scale from these, which are
+ * relative to the parent, and destroys it when the parent is gone. Without a parent (zeros) they are in the world. */
+typedef struct n2_parent
+{
+    n2_entity entity;
+    n2_position position;
+    n2_rotation rotation;
+    n2_scale scale;
+} n2_parent;
 
 /* A component and its value, for a new entity: `value` has the type's bytes, or null for its defaults */
 typedef struct n2_entity_value
@@ -577,7 +586,8 @@ typedef struct n2_world
     /* ----- Entities (docs/entities.html#plugins; N2_FEATURE_ENTITIES), those of `in_scene_of`'s scene. They change at
      * once. N2_BAD_VALUE for an object in no scene, an unknown type and a null pointer. ----- */
 
-    /* Makes `count` alike; `created` has room for as many handles, or is null */
+    /* Makes `count` alike; `created` has room for as many handles, or is null. With a "Parent" they are placed at once, here
+     * and in set_entity_value: N2_GONE when the parent is gone, N2_BAD_VALUE for a circle of parents. */
     int (*create_entities)(void *context, n2_object in_scene_of, const n2_entity_value *values, uint32_t value_count,
                            uint32_t count, n2_entity *created);
     /* N2_GONE for one that is gone, here and below */

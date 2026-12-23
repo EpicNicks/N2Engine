@@ -105,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Entities &amp; jobs</h1>
 <!--gen:meta-->
-<p class="page-meta">26 min read</p>
+<p class="page-meta">28 min read</p>
 <!--/gen:meta-->
 <p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
 
@@ -114,7 +114,7 @@
 <p>Use entities for many simple, similar things: bullets, debris, birds, a crowd. Use a GameObject for everything else. The two live side by side in a scene.</p>
 <div class="callout warning">
 <p class="callout-title">An entity is not a GameObject</p>
-<p>It is in no hierarchy, no scene file, no prefab, no inspector and no replication, and it has no collider. See <a href="#not-yet">what is not there yet</a>.</p>
+<p>It is in no scene file, no prefab, no inspector and no replication, and it has no collider and no scripts. It can <a href="#parents">follow another entity</a>. See <a href="#not-yet">what is not there yet</a>.</p>
 </div>
 <p>There are four ways to them:</p>
 <ul>
@@ -204,14 +204,30 @@ crowd:SetFaceVelocity(true)</code></pre>
 <div class="table-wrap"><table>
 <thead><tr><th>Component</th><th>Holds</th><th>Used by</th></tr></thead>
 <tbody>
-<tr><td><code>Position</code></td><td><code>x, y, z</code> in the world</td><td><code>MoveSystem</code></td></tr>
+<tr><td><code>Position</code></td><td><code>x, y, z</code> in the world, also with a <code>Parent</code></td><td><code>MoveSystem</code></td></tr>
 <tr><td><code>Rotation</code></td><td>a quaternion, <code>x, y, z, w</code></td><td>a <code>Crowd</code> of meshes</td></tr>
 <tr><td><code>Scale</code></td><td><code>x, y, z</code>, 1 by default</td><td>a <code>Crowd</code>, for the size of the sprite or mesh</td></tr>
-<tr><td><code>Velocity</code></td><td><code>x, y, z</code> a second</td><td><code>MoveSystem</code> adds it to <code>Position</code></td></tr>
+<tr><td><code>Velocity</code></td><td><code>x, y, z</code> a second</td><td><code>MoveSystem</code> adds it to <code>Position</code>; with a <code>Parent</code>, <code>MoveAttachedSystem</code> adds it to the <code>position</code> in that</td></tr>
 <tr><td><code>Lifetime</code></td><td><code>seconds</code> left</td><td><code>LifetimeSystem</code> counts it down and destroys the entity at 0</td></tr>
 <tr><td><code>Tint</code></td><td><code>r, g, b, a</code>, white by default; its one field is the colour <code>value</code></td><td>a <code>Crowd</code> multiplies its colour by it</td></tr>
+<tr><td><code>Parent</code></td><td>the <code>entity</code> it follows, and its <code>position</code>, <code>rotation</code> and <code>scale</code> relative to that</td><td><code>AttachSystem</code> (<a href="#parents">parents</a>)</td></tr>
 </tbody></table></div>
 <p class="src">Source: <code>engine/src/ecs/EntityTypes.cpp</code>, <code>engine/src/ecs/BuiltIn.cpp</code>; tests: <code>EntityTypesTest.AWrongDescriptionIsRefusedAndTheSameOneAgainIsNot</code>, <code>EntitySystemTest.BuiltInSystemsMoveAndExpire</code></p>
+
+<h3 id="parents">Parents: entities that follow another</h3>
+<p>An entity with a <code>Parent</code> goes where another one goes: a turret on a tank, a trail behind a comet.</p>
+<pre class="lang-lua"><code>local tank = Entities.Create({ Position = Vector3(5, 0, 0), Velocity = Vector3(2, 0, 0) })
+local turret = Entities.Create({ Parent = { entity = tank, position = Vector3(0, 1, 0) } })
+Entities.Set(turret, "Parent", {})   -- lets go: without an entity the values are its place in the world</code></pre>
+<ul>
+<li><strong>Its place is written for it.</strong> Each fixed tick, after a game&rsquo;s own systems, <code>AttachSystem</code> works out its <code>Position</code>, <code>Rotation</code> and <code>Scale</code> in the world, and adds those it does not have. To move it, change the values in <code>Parent</code> or give it a <code>Velocity</code>, which moves it relative to the parent. A value written to its <code>Position</code> is overwritten.</li>
+<li><strong>When the parent is gone, so is the entity</strong>, in the next run of <code>AttachSystem</code>. If the parent went in a tick, by its <code>Lifetime</code> or a system, that is the same tick.</li>
+<li><strong>Parents can have parents</strong>, up to 512 above one another. An entity with more, or in a circle, is destroyed.</li>
+<li><strong>Outside a system it is placed at once</strong>: by <code>Entities.Create</code> and <code>Set</code> in Lua, by a plugin&rsquo;s <code>n2::EntityStore</code>, and in C++ by <code>ECS::Place</code> and <code>ECS::Attach</code>. A parent that is gone and a circle are errors there. The commands of a system do not place it: made by a system of the frame, or by one with an <code>order</code> over 1000, it is where its <code>Position</code> says until the next tick.</li>
+<li>A turned child of an unevenly scaled parent is at the right place, but its own shape is not sheared, since an entity has no shear.</li>
+<li>In a <a href="#rollback">lockstep or rollback session</a>, a frame system that writes <code>Position</code>, <code>Rotation</code> or <code>Scale</code> decides something as soon as any entity has a <code>Parent</code>. Turn a look some other way there.</li>
+</ul>
+<p class="src">Source: <code>engine/src/ecs/BuiltIn.cpp</code> &mdash; <code>AttachChunk</code>, <code>SpaceOf</code>; tests: <code>EntityParentTest</code>, <code>LuaSystemsTest.AnEntityFollowsItsParent</code>, <code>EntitiesSnapshotTest.WhatAttachingWritesCountsOnceSomethingIsAttached</code></p>
 
 <h2 id="handles">Handles and lifetime</h2>
 <p><code>Entity</code> is a slot and a generation. When an entity is destroyed its slot can be used again, with a new generation, so an old handle names nobody: <code>IsAlive</code> is false, <code>Get</code> gives null, and <code>Set</code>, <code>Remove</code> and <code>Destroy</code> give false. This holds after <code>Clear</code> too.</p>
@@ -245,7 +261,7 @@ crowd:SetFaceVelocity(true)</code></pre>
         }
     },
 });</code></pre>
-<p>A system gets every entity that has all of <code>writes</code> and <code>reads</code> and none of <code>without</code>, one chunk per call.</p>
+<p>A system gets every entity that has all of <code>writes</code> and <code>reads</code> and none of <code>without</code>, one chunk per call. Components in <code>optional</code> (C++ only) do not decide that: <code>chunk.TryWrite&lt;T&gt;()</code> gives their array, empty for entities that have none.</p>
 <div class="callout warning">
 <p class="callout-title">The function runs on several threads at once</p>
 <p>It may use its chunk's arrays, its commands, and data that nobody writes. It must not touch GameObjects, scripts, physics, the renderer, or a variable it shares with other chunks. A system that has to can set <code>.serial = true</code>: it is then called on the main thread, one chunk after another.</p>
@@ -467,7 +483,7 @@ plugin.AddSystem("Circle",
 <li>The options are <code>.stage</code> (<code>n2::Stage::Fixed</code> or <code>Frame</code>), <code>.order</code>, <code>.without</code> (names of components) and <code>.serial</code>.</li>
 <li>An exception is the system&rsquo;s failure. It is logged once for each message, the system&rsquo;s commands of that run are dropped, and the other systems go on.</li>
 <li>Members of an entity component are <code>bool</code>, <code>std::int32_t</code>, <code>float</code>, <code>n2::Float2</code>, <code>n2::Float3</code>, <code>n2::Float4</code> and <code>n2::Entity</code>. A <code>Float4</code> can be described as <code>N2_FIELD_COLOR</code> or <code>N2_FIELD_QUATERNION</code>. A type of your own of the same layout needs an <code>n2::EntityFieldTraits</code>. Describe every member: one that is not a field starts as zero.</li>
-<li>The engine&rsquo;s types are <code>n2::Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code>, <code>Lifetime</code> and <code>Tint</code>.</li>
+<li>The engine&rsquo;s types are <code>n2::Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code>, <code>Lifetime</code>, <code>Tint</code> and <code>Parent</code>.</li>
 <li>A name with a dot is another plugin&rsquo;s type (<code>"other.Heat"</code>). One without is the plugin&rsquo;s own, else the engine&rsquo;s. A system that names a type nobody has when a scene first gets entities is left out there, with an error in the log.</li>
 </ul>
 <p>A plugin&rsquo;s component reaches the entities of its object&rsquo;s scene in its callbacks, at once and on the main thread:</p>
@@ -507,7 +523,7 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <p class="src">Source: <code>engine/src/jobs/WorkerPool.cpp</code>; tests: <code>WorkerPoolTest</code>, <code>WorkerPoolThreadsTest</code>, <code>JobWorkersSettingTest</code></p>
 
 <h2 id="bench">The bench in CI</h2>
-<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's two systems), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>instances</code> is what a <code>Crowd</code> with a mesh does each frame before it draws. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
+<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's systems, which move them and count their time), <code>attached</code> (half of them follow another one), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>instances</code> is what a <code>Crowd</code> with a mesh does each frame before it draws. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
 
 <h2 id="not-yet">Not there yet</h2>
 <p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Next is a second object model on the store, for games that would rather have no GameObjects at all.</p>
@@ -537,7 +553,11 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <li class="outline-sub"><a href="#crowd-meshes">Crowds of meshes</a></li>
 </ol>
 </li>
-<li><a href="#components">Components</a></li>
+<li><a href="#components">Components</a>
+<ol>
+<li class="outline-sub"><a href="#parents">Parents: entities that follow another</a></li>
+</ol>
+</li>
 <li><a href="#handles">Handles and lifetime</a></li>
 <li><a href="#storage">Storage</a>
 <ol>

@@ -115,6 +115,38 @@ TEST_P(EntitiesBenchTest, SystemsWithAndWithoutWorkers)
     }
 }
 
+// Half of the entities follow one of the others, eight each
+TEST_P(EntitiesBenchTest, Attached)
+{
+    const int count = GetParam();
+    for (const unsigned workers : {0u, WorkerPool::DefaultWorkerCount()})
+    {
+        WorkerPool pool(workers);
+        if (pool.WorkerCount() != workers)
+        {
+            continue; // a build without threads
+        }
+        Entities entities;
+        AddBuiltInSystems(entities);
+        std::vector<Entity> parents;
+        entities.Create(EntityTemplate().With<Position>().With<Velocity>({1, 2, 3}), static_cast<std::size_t>(count / 2), &parents);
+        std::vector<Entity> children;
+        for (std::size_t i = 0; i < parents.size(); i += 8)
+        {
+            EntityTemplate child = EntityTemplate().With<Parent>({.entity = parents[i], .position = {1, 0, 0}});
+            ASSERT_EQ(Place(child, entities), AttachProblem::None);
+            entities.Create(child, 8, &children);
+        }
+        std::vector<double> times;
+        for (int i = 0; i < 100; ++i)
+        {
+            times.push_back(Microseconds([&] { entities.Run(SystemStage::Fixed, 0.01f, pool); }));
+        }
+        ASSERT_NEAR(entities.Get<Position>(children.back())->x, 2.0f, 1e-3f);
+        Print("attached", count, workers, times);
+    }
+}
+
 // What a Crowd with a mesh does before its draw call: an instance an entity, on the shared pool
 TEST_P(EntitiesBenchTest, InstancesOfACrowd)
 {

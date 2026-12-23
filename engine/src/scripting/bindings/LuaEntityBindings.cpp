@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <format>
 #include <iterator>
 #include <optional>
@@ -83,6 +84,23 @@ namespace N2Engine::Scripting::Bindings
             return with;
         }
 
+        void Check(const ECS::AttachProblem problem, const std::string_view caller)
+        {
+            if (problem != ECS::AttachProblem::None)
+            {
+                Raise(caller, std::format("Parent: {}", ECS::ToString(problem)));
+            }
+        }
+
+        /// What Entities.Create makes: with a Parent, at the place that gives it
+        ECS::EntityTemplate PlacedTemplateOf(const sol::stack_object &components, const ECS::Entities &store,
+                                             const std::string_view caller)
+        {
+            ECS::EntityTemplate with = TemplateOf(components, caller);
+            Check(ECS::Place(with, store), caller);
+            return with;
+        }
+
         void BindStore(sol::state &lua)
         {
             // An entity is an integer: what chunk.entities holds
@@ -91,7 +109,7 @@ namespace N2Engine::Scripting::Bindings
                 {
                     constexpr std::string_view caller = "Entities.Create";
                     ECS::Entities &store = Store(caller); // first: it loads the systems' component types
-                    return EntityToLua(store.Create(TemplateOf(components, caller)));
+                    return EntityToLua(store.Create(PlacedTemplateOf(components, store, caller)));
                 },
                 "CreateMany", [](const sol::stack_object &components, const lua_Integer count)
                 {
@@ -102,7 +120,7 @@ namespace N2Engine::Scripting::Bindings
                     }
                     ECS::Entities &store = Store(caller);
                     std::vector<ECS::Entity> made;
-                    store.Create(TemplateOf(components, caller), static_cast<std::size_t>(count), &made);
+                    store.Create(PlacedTemplateOf(components, store, caller), static_cast<std::size_t>(count), &made);
                     std::vector<lua_Integer> handles;
                     handles.reserve(made.size());
                     std::ranges::transform(made, std::back_inserter(handles), &EntityToLua);
@@ -144,6 +162,13 @@ namespace N2Engine::Scripting::Bindings
                         Raise(caller, *error);
                     }
                     ECS::Entities *const store = StoreIfAny();
+                    if (store != nullptr && type == ECS::IdOf<ECS::Parent>() && store->IsAlive(EntityFromLua(entity)))
+                    {
+                        ECS::Parent parent;
+                        std::memcpy(&parent, bytes.data(), sizeof(parent));
+                        Check(ECS::Attach(*store, EntityFromLua(entity), parent), caller);
+                        return true;
+                    }
                     return store != nullptr && store->Set(EntityFromLua(entity), type, bytes);
                 },
                 "Remove", [](const lua_Integer entity, const std::string &typeName)

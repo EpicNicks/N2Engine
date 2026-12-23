@@ -2656,6 +2656,8 @@ Entities = {}
 
 ---@alias EntityComponents table<string, table|Vector2|Vector3|Vector4|Quaternion|Color|true> values by component name
 
+---With Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at
+---once, and is destroyed when e is gone. It is an error if e is gone already.
 ---@param components EntityComponents e.g. { Position = Vector3(0, 5, 0), Lifetime = { seconds = 3 } }
 ---@return integer entity
 function Entities.Create(components) end

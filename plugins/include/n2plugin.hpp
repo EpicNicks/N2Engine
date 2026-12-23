@@ -1928,7 +1928,7 @@ namespace n2
     struct Position
     {
         static constexpr const char *Name = "Position";
-        float x = 0.0f, y = 0.0f, z = 0.0f; ///< in the world
+        float x = 0.0f, y = 0.0f, z = 0.0f; ///< in the world, also with a Parent
     };
     struct Rotation
     {
@@ -1954,6 +1954,16 @@ namespace n2
     {
         static constexpr const char *Name = "Tint";
         float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f; ///< a Crowd multiplies its colour by it
+    };
+    /// The entity follows another: each fixed tick the engine writes its Position, Rotation and Scale from these, which are
+    /// relative to the parent, and destroys it when the parent is gone
+    struct Parent
+    {
+        static constexpr const char *Name = "Parent";
+        Entity entity{}; ///< none: position, rotation and scale are in the world
+        Position position{};
+        Rotation rotation{};
+        Scale scale{};
     };
 
     /// The kind of an entity component's member. Specialise it for a type of your own of the same layout (floats).

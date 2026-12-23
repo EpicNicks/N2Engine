@@ -429,6 +429,14 @@ namespace N2Engine::ECS
                         onlySeen.erase(type);
                     }
                 }
+                // Those of AttachSystem, which every store has, decide nothing until there is something to attach
+                if (!system.optional.empty() && HasWork(system))
+                {
+                    for (const ComponentId type : system.optional)
+                    {
+                        onlySeen.erase(type);
+                    }
+                }
             }
         }
 
@@ -529,10 +537,11 @@ namespace N2Engine::ECS
             }
             for (const ComponentId type : frame.writes)
             {
-                const auto user = std::ranges::find_if(_systems, [type](const EntitySystem &system)
+                const auto user = std::ranges::find_if(_systems, [this, type](const EntitySystem &system)
                 {
-                    return system.stage == SystemStage::Fixed && (std::ranges::count(system.writes, type) > 0 ||
-                                                                  std::ranges::count(system.reads, type) > 0);
+                    return system.stage == SystemStage::Fixed &&
+                           (std::ranges::count(system.writes, type) > 0 || std::ranges::count(system.reads, type) > 0 ||
+                            (std::ranges::count(system.optional, type) > 0 && HasWork(system)));
                 });
                 if (user != _systems.end())
                 {

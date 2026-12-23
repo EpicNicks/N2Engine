@@ -349,6 +349,29 @@ TEST(EntitiesSnapshotTest, TheHashIsOfWhatTheTicksUse)
     EXPECT_NE(hash(), now);
 }
 
+// AttachSystem is in every store. A game that spins its entities per frame, and attaches none, is not bothered by it.
+TEST(EntitiesSnapshotTest, WhatAttachingWritesCountsOnceSomethingIsAttached)
+{
+    WorkerPool pool(0);
+    Entities store;
+    AddBuiltInSystems(store);
+    store.AddSystem({.name = "SnapshotTest.Spin", .stage = SystemStage::Frame, .writes = {IdOf<Rotation>()},
+                     .update = [](const ChunkView &) {}});
+    const Entity one = store.Create(EntityTemplate().With<Position>().With<Rotation>());
+    const auto hash = [&] { return store.HashSimulatedState(pool).value(); };
+    const std::uint64_t before = hash();
+    store.Get<Rotation>(one)->x = 0.5f;
+    EXPECT_EQ(hash(), before);
+    EXPECT_TRUE(store.FrameWritesOfTickState().empty());
+
+    store.Create(EntityTemplate().With<Parent>({.entity = one}));
+    const std::uint64_t attached = hash();
+    store.Get<Rotation>(one)->x = 0.25f;
+    EXPECT_NE(hash(), attached) << "it turns the child's place";
+    EXPECT_EQ(store.FrameWritesOfTickState(),
+              std::vector<std::string>{"the frame system SnapshotTest.Spin writes Rotation, which the fixed system AttachSystem uses"});
+}
+
 TEST(EntitiesSnapshotTest, AClosedStoreKeepsItsEntities)
 {
     WorkerPool pool(0);
