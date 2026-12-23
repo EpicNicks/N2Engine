@@ -259,11 +259,11 @@ namespace N2Engine::Scripting
                                         : _columns[array.column] + array.offset;
     }
 
-    void LuaChunkView::PushTable(const std::size_t index) const
+    void LuaChunkView::PushTable(lua_State *L, const std::size_t index) const
     {
-        lua_rawgeti(_L, LUA_REGISTRYINDEX, _tables);
-        lua_rawgeti(_L, -1, static_cast<lua_Integer>(index + 1));
-        lua_remove(_L, -2);
+        lua_rawgeti(L, LUA_REGISTRYINDEX, _tables);
+        lua_rawgeti(L, -1, static_cast<lua_Integer>(index + 1));
+        lua_remove(L, -2);
     }
 
     LuaChunkView::Array *LuaChunkView::Find(const std::uint32_t node, const char *key)
@@ -279,9 +279,9 @@ namespace N2Engine::Scripting
     }
 
     /// Leaves its table, filled, on the stack
-    void LuaChunkView::Fill(Array &array)
+    void LuaChunkView::Fill(lua_State *L, Array &array)
     {
-        PushTable(_nodes.size() + static_cast<std::size_t>(&array - _arrays.data()));
+        PushTable(L, _nodes.size() + static_cast<std::size_t>(&array - _arrays.data()));
         const int count = static_cast<int>(_chunk->Count());
         const std::size_t stride = array.column == kHandles ? sizeof(ECS::Entity) : _strides[array.column];
         const std::byte *at = At(array);
@@ -289,21 +289,21 @@ namespace N2Engine::Scripting
         array.filled = std::max(before, count); // should an allocation fail part way
         for (int i = 1; i <= count; ++i, at += stride)
         {
-            PushElement(_L, array.kind, at);
-            lua_rawseti(_L, -2, i);
+            PushElement(L, array.kind, at);
+            lua_rawseti(L, -2, i);
         }
         // What a longer chunk left, so that # and ipairs are right
         for (int i = count + 1; i <= before; ++i)
         {
-            lua_pushnil(_L);
-            lua_rawseti(_L, -2, i);
+            lua_pushnil(L);
+            lua_rawseti(L, -2, i);
         }
         array.filled = count;
     }
 
     void LuaChunkView::WriteBack(const Array &array)
     {
-        PushTable(array.node);
+        PushTable(_L, array.node);
         lua_pushstring(_L, array.key.c_str());
         lua_rawget(_L, -2); // the system may have put a table of its own there
         if (lua_type(_L, -1) != LUA_TTABLE)
@@ -328,7 +328,7 @@ namespace N2Engine::Scripting
 
     void LuaChunkView::CheckUnchanged(const Array &array)
     {
-        PushTable(_nodes.size() + static_cast<std::size_t>(&array - _arrays.data()));
+        PushTable(_L, _nodes.size() + static_cast<std::size_t>(&array - _arrays.data()));
         const int count = static_cast<int>(_chunk->Count());
         const std::size_t stride = array.column == kHandles ? sizeof(ECS::Entity) : _strides[array.column];
         const std::byte *at = At(array);
@@ -368,7 +368,7 @@ namespace N2Engine::Scripting
         {
             return luaL_error(L, "a chunk can only be used while its system runs");
         }
-        self.Fill(*array);
+        self.Fill(L, *array);
         lua_pushvalue(L, 2);
         lua_pushvalue(L, -2);
         lua_rawset(L, 1);
@@ -396,7 +396,7 @@ namespace N2Engine::Scripting
     {
         auto &self = *static_cast<LuaChunkView *>(lua_touserdata(L, 1));
         const auto dt = static_cast<lua_Number>(self._chunk->DeltaTime());
-        self.PushTable(0);
+        self.PushTable(L, 0);
         lua_pushliteral(L, "count");
         lua_pushinteger(L, static_cast<lua_Integer>(self._chunk->Count()));
         lua_rawset(L, -3);
@@ -441,7 +441,7 @@ namespace N2Engine::Scripting
             if (array.touched)
             {
                 array.touched = false;
-                PushTable(array.node);
+                PushTable(_L, array.node);
                 lua_pushstring(_L, array.key.c_str());
                 lua_pushnil(_L);
                 lua_rawset(_L, -3);
