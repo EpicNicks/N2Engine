@@ -254,7 +254,7 @@ TEST_F(PluginFieldTest, TheCallingComponentIsNotSetThroughTheTable)
     reader->OnDestroy();
 }
 
-TEST_F(PluginFieldTest, EngineComponentsAMissingPluginAndAGoneComponentAreNotReached)
+TEST_F(PluginFieldTest, AnAbsentTypeAMissingPluginAndAGoneComponentAreNotReached)
 {
     const std::unique_ptr<Scene> scene = Scene::Create("plugin-fields-gone");
     const GameObject::Ptr object = GameObject::Create("Holder");
@@ -273,7 +273,7 @@ TEST_F(PluginFieldTest, EngineComponentsAMissingPluginAndAGoneComponentAreNotRea
         EXPECT_EQ(found, 0u) << "a missing plugin's component";
         found = 99;
         EXPECT_EQ(world.find_component(world.context, call.self, "Transform", &found), N2_OK);
-        EXPECT_EQ(found, 0u) << "no engine component";
+        EXPECT_EQ(found, 0u) << "no component type: a transform is reached through the object";
         EXPECT_EQ(world.find_component(world.context, call.self, nullptr, &found), N2_BAD_VALUE);
         world.find_component(world.context, call.self, "n2sample.Spinner", &kept);
     });

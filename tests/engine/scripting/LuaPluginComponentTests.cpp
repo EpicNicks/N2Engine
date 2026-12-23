@@ -239,13 +239,27 @@ TEST_F(LuaPluginComponentTest, GetComponentsListsThemAndAbsentOrMissingOnesAreNi
         if object:GetComponent("n2sample.Mover") ~= nil then return "an absent one" end
         if object:GetComponent("p7luaabsent.Thing") ~= nil then return "a missing plugin's" end
         if #object:GetComponents("p7luaabsent.Thing") ~= 0 then return "a missing plugin's, listed" end
-        local ok, message = pcall(function() object:AddComponent("n2sample.Mover") end)
-        if ok or not string.find(message, "add it to the object in the editor", 1, true) then
+        return ""
+    )"),
+              "");
+}
+
+TEST_F(LuaPluginComponentTest, AddComponentAddsOneAndSaysWhyItCannot)
+{
+    EXPECT_EQ(RunLua(std::string(kFind) + R"(
+        local mover = object:AddComponent("n2sample.Mover")
+        if object:GetComponent("n2sample.Mover") ~= mover then return "not there" end
+        mover.speed = 2
+        if mover.speed ~= 2 then return "its field" end
+        local ok, message = pcall(function() object:AddComponent("p7luaabsent.Thing") end)
+        if ok or not string.find(message, "is its native plugin loaded?", 1, true) then
             return "AddComponent: " .. tostring(message)
         end
         return ""
     )"),
               "");
+    _scene->ProcessAttachQueue();
+    EXPECT_EQ(_object->GetComponentCount(), 2u);
 }
 
 TEST_F(LuaPluginComponentTest, AReferenceOutlivesItsComponentAsAnEngineComponentsDoes)

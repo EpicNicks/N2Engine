@@ -219,6 +219,31 @@ namespace N2Engine::Audio
         }
     }
 
+    void AudioSource::OnEditorFieldsChanged(const std::span<const std::string> changed)
+    {
+        if (_source == 0)
+        {
+            return; // Play reads the members
+        }
+        if (std::ranges::find(changed, NAMEOF(_clip)) != changed.end())
+        {
+            // The new clip is in place already: the source still has the old one's buffer
+            const bool wasPlaying = IsPlaying();
+            Stop();
+            if (wasPlaying && _clip)
+            {
+                Play();
+            }
+            return; // Play applied the rest, and a stopped source takes it at the next one
+        }
+        SetVolume(_volume);
+        SetPitch(_pitch);
+        SetLoop(_loop);
+        SetSpatial(_spatial);
+        SetMinDistance(_minDistance);
+        SetMaxDistance(_maxDistance);
+    }
+
     void AudioSource::SetVolume(float volume)
     {
         _volume = std::clamp(volume, 0.0f, 1.0f);

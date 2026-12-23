@@ -5,9 +5,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <exception>
+#include <format>
+#include <functional>
 #include <limits>
 #include <map>
-#include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -18,8 +21,7 @@
 #include "engine/Logger.hpp"
 #include "engine/Positionable.hpp"
 #include "engine/plugins/PluginComponent.hpp"
-#include "engine/plugins/PluginComponentType.hpp"
-#include "engine/serialization/FieldInfo.hpp"
+#include "PluginWorldInternal.hpp"
 
 namespace N2Engine::Plugins
 {
@@ -109,12 +111,12 @@ namespace N2Engine::Plugins
             return handles;
         }
 
-        /// The plugin components given handles (find_component), checked as a script's component reference is: gone
+        /// The components given handles, checked as a script's component reference is: gone
         /// once the component is freed or its object's teardown is over
         class ComponentHandles
         {
         public:
-            n2_component_handle Of(PluginComponent &component)
+            n2_component_handle Of(Component &component)
             {
                 std::weak_ptr<const bool> lifetime = component.GetLifetimeToken();
                 if (const auto found = _handles.find(lifetime); found != _handles.end())
@@ -131,7 +133,7 @@ namespace N2Engine::Plugins
                 return handle;
             }
 
-            PluginComponent *Find(const n2_component_handle handle)
+            Component *Find(const n2_component_handle handle)
             {
                 const auto found = _entries.find(handle);
                 if (found == _entries.end())
@@ -152,7 +154,7 @@ namespace N2Engine::Plugins
             {
                 std::weak_ptr<GameObject> owner;
                 std::weak_ptr<const bool> lifetime;
-                PluginComponent *component = nullptr;
+                Component *component = nullptr;
             };
 
             static bool Live(const Entry &entry)
@@ -192,86 +194,159 @@ namespace N2Engine::Plugins
         /// How many WorldCallScopes are open on this thread: a world function works only inside one
         thread_local int t_depth = 0;
 
-        /// The active flags set during the callbacks of this thread, applied when the outermost one ends
-        thread_local std::vector<std::pair<std::weak_ptr<GameObject>, bool>> t_pendingActive;
+        /// What the callbacks of this thread asked for that waits for the outermost one's end, in order
+        thread_local std::vector<std::function<void()>> t_pending;
 
         std::atomic<bool> g_saidNotNow{false};
+    }
 
-        /// N2_OK during a callback on this thread, else N2_NOT_NOW (logged once in the process)
-        int Now(const char *function)
+    int Detail::Now(const char *function)
+    {
+        if (t_depth > 0)
         {
-            if (t_depth > 0)
-            {
-                return N2_OK;
-            }
-            if (!g_saidNotNow.exchange(true))
-            {
-                Logger::Warn(std::string("A native plugin called the world function ") + function +
-                             " outside a component callback, or on another thread: it answered N2_NOT_NOW (said once)");
-            }
-            return N2_NOT_NOW;
-        }
-
-        /// The live object for a world function, or the code to answer with
-        int Resolve(const char *function, const n2_object handle, GameObject::Ptr &object)
-        {
-            if (const int now = Now(function); now != N2_OK)
-            {
-                return now;
-            }
-            object = TheHandles().Find(handle);
-            return object ? N2_OK : N2_GONE;
-        }
-
-        int Resolve(const char *function, const n2_object handle, GameObject::Ptr &object, Positionable *&positionable)
-        {
-            if (const int code = Resolve(function, handle, object); code != N2_OK)
-            {
-                return code;
-            }
-            positionable = object->GetPositionable();
-            return positionable != nullptr ? N2_OK : N2_NO_TRANSFORM;
-        }
-
-        bool FitsAFloat(const double value)
-        {
-            return std::isfinite(value) && std::fabs(value) <= static_cast<double>(std::numeric_limits<float>::max());
-        }
-
-        /// A zero-terminated name of at most N2_WORLD_MAX_NAME bytes, or false
-        bool ReadName(const char *text, std::string &out)
-        {
-            if (text == nullptr)
-            {
-                return false;
-            }
-            const void *end = std::memchr(text, '\0', N2_WORLD_MAX_NAME + 1);
-            if (end == nullptr)
-            {
-                return false;
-            }
-            out.assign(text, static_cast<const char *>(end));
-            return true;
-        }
-
-        int CopyText(const std::string &text, char *buffer, const std::uint32_t capacity, std::uint32_t *length)
-        {
-            if (capacity > 0 && buffer == nullptr)
-            {
-                return N2_BAD_VALUE;
-            }
-            if (capacity > 0)
-            {
-                const std::size_t copied = std::min<std::size_t>(text.size(), capacity - 1);
-                std::memcpy(buffer, text.data(), copied);
-                buffer[copied] = '\0';
-            }
-            if (length != nullptr)
-            {
-                *length = static_cast<std::uint32_t>(std::min<std::size_t>(text.size(), UINT32_MAX));
-            }
             return N2_OK;
         }
+        if (!g_saidNotNow.exchange(true))
+        {
+            Logger::Warn(std::string("A native plugin called the world function ") + function +
+                         " outside a component callback, or on another thread: it answered N2_NOT_NOW (said once)");
+        }
+        return N2_NOT_NOW;
+    }
+
+    int Detail::Resolve(const char *function, const n2_object handle, GameObject::Ptr &object)
+    {
+        if (const int now = Now(function); now != N2_OK)
+        {
+            return now;
+        }
+        object = TheHandles().Find(handle);
+        return object ? N2_OK : N2_GONE;
+    }
+
+    int Detail::Resolve(const char *function, const n2_object handle, GameObject::Ptr &object, Positionable *&positionable)
+    {
+        if (const int code = Resolve(function, handle, object); code != N2_OK)
+        {
+            return code;
+        }
+        positionable = object->GetPositionable();
+        return positionable != nullptr ? N2_OK : N2_NO_TRANSFORM;
+    }
+
+    bool Detail::FitsAFloat(const double value)
+    {
+        return std::isfinite(value) && std::fabs(value) <= static_cast<double>(std::numeric_limits<float>::max());
+    }
+
+    bool Detail::ReadName(const char *text, std::string &out)
+    {
+        if (text == nullptr)
+        {
+            return false;
+        }
+        const void *end = std::memchr(text, '\0', N2_WORLD_MAX_NAME + 1);
+        if (end == nullptr)
+        {
+            return false;
+        }
+        out.assign(text, static_cast<const char *>(end));
+        return true;
+    }
+
+    int Detail::CopyText(const std::string &text, char *buffer, const std::uint32_t capacity, std::uint32_t *length)
+    {
+        if (capacity > 0 && buffer == nullptr)
+        {
+            return N2_BAD_VALUE;
+        }
+        if (capacity > 0)
+        {
+            const std::size_t copied = std::min<std::size_t>(text.size(), capacity - 1);
+            std::memcpy(buffer, text.data(), copied);
+            buffer[copied] = '\0';
+        }
+        if (length != nullptr)
+        {
+            *length = static_cast<std::uint32_t>(std::min<std::size_t>(text.size(), UINT32_MAX));
+        }
+        return N2_OK;
+    }
+
+    int Detail::Resolve(const char *function, const n2_component_handle handle, Component *&component)
+    {
+        if (const int now = Now(function); now != N2_OK)
+        {
+            return now;
+        }
+        component = TheComponentHandles().Find(handle);
+        return component != nullptr ? N2_OK : N2_GONE;
+    }
+
+    n2_component_handle Detail::HandleOf(Component &component)
+    {
+        return component.GetGameObject().weak_from_this().expired() ? 0 : TheComponentHandles().Of(component);
+    }
+
+    Component *Detail::ComponentOf(const n2_component_handle handle)
+    {
+        return TheComponentHandles().Find(handle);
+    }
+
+    bool Detail::ReadVector(const double *xyz, Math::Vector3 &out)
+    {
+        if (xyz == nullptr || !FitsAFloat(xyz[0]) || !FitsAFloat(xyz[1]) || !FitsAFloat(xyz[2]))
+        {
+            return false;
+        }
+        out = Math::Vector3(static_cast<float>(xyz[0]), static_cast<float>(xyz[1]), static_cast<float>(xyz[2]));
+        return true;
+    }
+
+    bool Detail::ReadRotation(const double *xyzw, Math::Quaternion &out)
+    {
+        if (xyzw == nullptr)
+        {
+            return false;
+        }
+        double lengthSquared = 0.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            if (!FitsAFloat(xyzw[i]))
+            {
+                return false;
+            }
+            lengthSquared += xyzw[i] * xyzw[i];
+        }
+        const double length = std::sqrt(lengthSquared);
+        // Zero, or so small that the normalised value is not a float's
+        if (!(length > 1e-30) || !std::isfinite(length))
+        {
+            return false;
+        }
+        out = Math::Quaternion(static_cast<float>(xyzw[3] / length), static_cast<float>(xyzw[0] / length),
+                               static_cast<float>(xyzw[1] / length), static_cast<float>(xyzw[2] / length));
+        return true;
+    }
+
+    void Detail::Defer(std::function<void()> change)
+    {
+        t_pending.push_back(std::move(change));
+    }
+
+    void Detail::SayRefused(const char *function, const std::string &why)
+    {
+        static std::set<std::string> said; // main thread only, as the world's functions are
+        std::string message = std::format("A native plugin's {} was refused: {}", function, why);
+        if (said.size() < 100 && said.insert(message).second)
+        {
+            Logger::Warn(message + " (said once)");
+        }
+    }
+
+    namespace
+    {
+        using namespace Detail;
 
         bool IsSpace(const std::uint32_t space)
         {
@@ -320,7 +395,13 @@ namespace N2Engine::Plugins
                 return code;
             }
             // Later: now it would run on_enable or on_disable inside the callback that asked, perhaps its own
-            t_pendingActive.emplace_back(object, active != 0);
+            Defer([weak = std::weak_ptr<GameObject>(object), active]
+                  {
+                      if (const GameObject::Ptr target = weak.lock(); target && !target->IsTornDown())
+                      {
+                          target->SetActive(active != 0);
+                      }
+                  });
             return N2_OK;
         }
 
@@ -471,12 +552,11 @@ namespace N2Engine::Plugins
             {
                 return code;
             }
-            if (xyz == nullptr || !IsSpace(space) || !FitsAFloat(xyz[0]) || !FitsAFloat(xyz[1]) || !FitsAFloat(xyz[2]))
+            Math::Vector3 value;
+            if (!IsSpace(space) || !ReadVector(xyz, value))
             {
                 return N2_BAD_VALUE;
             }
-            const Math::Vector3 value(static_cast<float>(xyz[0]), static_cast<float>(xyz[1]),
-                                      static_cast<float>(xyz[2]));
             if (space == N2_SPACE_WORLD)
             {
                 positionable->SetPosition(value);
@@ -517,27 +597,11 @@ namespace N2Engine::Plugins
             {
                 return code;
             }
-            if (xyzw == nullptr || !IsSpace(space))
+            Math::Quaternion value;
+            if (!IsSpace(space) || !ReadRotation(xyzw, value))
             {
                 return N2_BAD_VALUE;
             }
-            double lengthSquared = 0.0;
-            for (int i = 0; i < 4; ++i)
-            {
-                if (!FitsAFloat(xyzw[i]))
-                {
-                    return N2_BAD_VALUE;
-                }
-                lengthSquared += xyzw[i] * xyzw[i];
-            }
-            const double length = std::sqrt(lengthSquared);
-            // Zero, or so small that the normalised value is not a float's
-            if (!(length > 1e-30) || !std::isfinite(length))
-            {
-                return N2_BAD_VALUE;
-            }
-            const Math::Quaternion value(static_cast<float>(xyzw[3] / length), static_cast<float>(xyzw[0] / length),
-                                         static_cast<float>(xyzw[1] / length), static_cast<float>(xyzw[2] / length));
             if (space == N2_SPACE_WORLD)
             {
                 positionable->SetRotation(value);
@@ -576,12 +640,11 @@ namespace N2Engine::Plugins
             {
                 return code;
             }
-            if (xyz == nullptr || !IsSpace(space) || !FitsAFloat(xyz[0]) || !FitsAFloat(xyz[1]) || !FitsAFloat(xyz[2]))
+            Math::Vector3 value;
+            if (!IsSpace(space) || !ReadVector(xyz, value))
             {
                 return N2_BAD_VALUE;
             }
-            const Math::Vector3 value(static_cast<float>(xyz[0]), static_cast<float>(xyz[1]),
-                                      static_cast<float>(xyz[2]));
             if (space == N2_SPACE_WORLD)
             {
                 positionable->SetScale(value);
@@ -589,146 +652,6 @@ namespace N2Engine::Plugins
             else
             {
                 positionable->SetLocalScale(value);
-            }
-            return N2_OK;
-        }
-
-        // ----- fields of plugin components -----
-
-        int FindComponent(void *, const n2_object handle, const char *typeName, n2_component_handle *found)
-        {
-            GameObject::Ptr object;
-            if (const int code = Resolve("find_component", handle, object); code != N2_OK)
-            {
-                return code;
-            }
-            std::string wanted;
-            if (found == nullptr || !ReadName(typeName, wanted))
-            {
-                return N2_BAD_VALUE;
-            }
-            n2_component_handle result = 0;
-            for (const auto &component : object->GetAllComponents())
-            {
-                auto *plugin = dynamic_cast<PluginComponent *>(component.get());
-                if (plugin != nullptr && !plugin->IsMissing() && plugin->GetTypeName() == wanted)
-                {
-                    result = TheComponentHandles().Of(*plugin);
-                    break;
-                }
-            }
-            *found = result;
-            return N2_OK;
-        }
-
-        /// The live component and its field for a field function, or the code to answer with
-        int ResolveField(const char *function, const n2_component_handle handle, const char *name,
-                         PluginComponent *&component, std::size_t &index)
-        {
-            if (const int now = Now(function); now != N2_OK)
-            {
-                return now;
-            }
-            component = TheComponentHandles().Find(handle);
-            if (component == nullptr)
-            {
-                return N2_GONE;
-            }
-            std::string wanted;
-            if (!ReadName(name, wanted))
-            {
-                return N2_BAD_VALUE;
-            }
-            const std::optional<std::size_t> found = component->FindField(wanted);
-            if (!found)
-            {
-                return N2_NO_FIELD;
-            }
-            index = *found;
-            return N2_OK;
-        }
-
-        int GetField(void *, const n2_component_handle handle, const char *name, std::uint32_t *kind,
-                     n2_field_value *value)
-        {
-            PluginComponent *component = nullptr;
-            std::size_t index = 0;
-            if (const int code = ResolveField("get_field", handle, name, component, index); code != N2_OK)
-            {
-                return code;
-            }
-            if (value == nullptr)
-            {
-                return N2_BAD_VALUE;
-            }
-            const PluginField &field = component->GetType()->fields[index];
-            const PluginValue &current = component->GetValue(index);
-            if (field.kind == N2_FIELD_STRING)
-            {
-                if (value->text.capacity > 0 && value->text.data == nullptr)
-                {
-                    return N2_BAD_VALUE;
-                }
-                const std::size_t copied = std::min<std::size_t>(current.text.size(), value->text.capacity);
-                if (copied > 0)
-                {
-                    std::memcpy(value->text.data, current.text.data(), copied);
-                }
-                value->text.length = static_cast<std::uint32_t>(current.text.size());
-            }
-            else if (field.kind == N2_FIELD_BOOL || field.kind == N2_FIELD_INT || field.kind == N2_FIELD_ENUM)
-            {
-                value->integer = current.integer;
-            }
-            else
-            {
-                std::memcpy(value->number, current.number.data(), sizeof(value->number));
-            }
-            if (kind != nullptr)
-            {
-                *kind = field.kind;
-            }
-            return N2_OK;
-        }
-
-        int SetField(void *, const n2_component_handle handle, const char *name, const n2_field_value *value)
-        {
-            PluginComponent *component = nullptr;
-            std::size_t index = 0;
-            if (const int code = ResolveField("set_field", handle, name, component, index); code != N2_OK)
-            {
-                return code;
-            }
-            if (component->IsInCallback())
-            {
-                return N2_NOT_NOW;
-            }
-            const PluginField &field = component->GetType()->fields[index];
-            if (value == nullptr ||
-                (field.kind == N2_FIELD_STRING && value->text.length > 0 && value->text.data == nullptr))
-            {
-                return N2_BAD_VALUE;
-            }
-            // Checked as a callback's write, then set through the editor's path, which clamps to the range
-            const std::optional<PluginValue> taken = PluginValueFromCall(field, *value, value->text.data);
-            if (!taken)
-            {
-                return N2_BAD_VALUE;
-            }
-            // Nothing may be thrown into the plugin
-            try
-            {
-                const nlohmann::json values{{field.info.name, PluginValueToJson(field, *taken)}};
-                // The editor's own check first (EditorServer's SetComponentValues): a read-only field is refused
-                if (ValidateFieldValues(component->DescribeFields(), values))
-                {
-                    return N2_BAD_VALUE;
-                }
-                component->SetEditorFields(values, nullptr);
-            }
-            catch (...)
-            {
-                return N2_BAD_VALUE;
             }
             return N2_OK;
         }
@@ -755,9 +678,10 @@ namespace N2Engine::Plugins
             world.set_rotation = &SetRotation;
             world.get_scale = &GetScale;
             world.set_scale = &SetScale;
-            world.find_component = &FindComponent;
-            world.get_field = &GetField;
-            world.set_field = &SetField;
+            AddFields(world);
+            AddSpawning(world);
+            AddPhysics(world);
+            AddInput(world);
             return world;
         }
     }
@@ -805,16 +729,24 @@ namespace N2Engine::Plugins
             return;
         }
         // Taken first: applying one runs callbacks, which queue and flush their own
-        while (!t_pendingActive.empty())
+        while (!t_pending.empty())
         {
-            std::vector<std::pair<std::weak_ptr<GameObject>, bool>> pending;
-            pending.swap(t_pendingActive);
-            for (auto &[weak, active] : pending)
+            std::vector<std::function<void()>> pending;
+            pending.swap(t_pending);
+            for (const std::function<void()> &change : pending)
             {
-                const GameObject::Ptr object = weak.lock();
-                if (object && !object->IsTornDown())
+                // One that fails (a callback it runs threw) does not take the others with it
+                try
                 {
-                    object->SetActive(active);
+                    change();
+                }
+                catch (const std::exception &e)
+                {
+                    Logger::Error(std::format("Applying what a native plugin asked for failed: {}", e.what()));
+                }
+                catch (...)
+                {
+                    Logger::Error("Applying what a native plugin asked for failed");
                 }
             }
         }

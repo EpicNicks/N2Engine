@@ -98,6 +98,13 @@ typedef int (*n2_function)(void *user, const n2_value *args, uint32_t argument_c
 #define N2_FIELD_COLOR 9u      /* number: r, g, b, a */
 #define N2_FIELD_ENUM 10u      /* integer: the index of one of the field's options */
 
+/* Kinds only n2_world.get_field and set_field know, for the fields of the engine's own components and of scripts: an
+ * n2_field of a plugin's component cannot be of them. */
+#define N2_FIELD_OBJECT 11u    /* integer: an n2_object, 0 for none */
+#define N2_FIELD_COMPONENT 12u /* integer: an n2_component_handle, 0 for none */
+#define N2_FIELD_ASSET 13u     /* text: the asset's UUID, empty for none; set_field takes its res:// path too */
+#define N2_FIELD_JSON 14u      /* text: anything else (a list, a material, ...), as the JSON a scene saves for it */
+
 /* n2_field.flags */
 /* N2_FIELD_RANGE: INT and FLOAT. The inspector keeps the value within [minimum, maximum], and replication clamps it to
  * them (a value the editor sets or the network applies is clamped; a callback's writes and loaded data are not). A
@@ -173,11 +180,12 @@ typedef struct n2_field
  *
  * Each function returns N2_OK or one of the codes below, and writes its results only on N2_OK. They work only during a
  * component callback, on the thread that runs it; at another time they answer N2_NOT_NOW (logged once). None of them
- * runs a callback: set_active and destroy take effect after the callback that asked returns.
+ * runs a callback: set_active, set_component_active, set_parent and destroy take effect after the callback that asked
+ * returns, and a new object's or component's callbacks begin with the scene's next attach pass.
  */
 typedef uint64_t n2_object;
 
-/* A plugin component, named the same way: a number, 0 meaning none, never reused; the field functions below take it */
+/* A component, a plugin's or the engine's, named the same way: a number, 0 meaning none, never reused */
 typedef uint64_t n2_component_handle;
 
 /* What an n2_world function returns */
@@ -187,6 +195,9 @@ typedef uint64_t n2_component_handle;
 #define N2_NO_FIELD 3     /* the component's type has no field of that name */
 #define N2_BAD_VALUE 4    /* a null pointer, a number that is not finite or beyond a float, an index out of range, ... */
 #define N2_NOT_NOW 5      /* not during a component callback, or not on its thread */
+#define N2_NO_BODY 6      /* the object has no Rigidbody (or no Rigidbody2D, for the 2D functions) */
+#define N2_NO_ACTION 7    /* no input action of that name, no such map, or no window */
+#define N2_REFUSED 8      /* the engine would not do it, and logged why (each reason once) */
 
 /* The space of a transform function's values */
 #define N2_SPACE_LOCAL 0u /* relative to the parent's transform (the world's for a root object) */
@@ -194,6 +205,83 @@ typedef uint64_t n2_component_handle;
 
 /* The longest name or tag a find function takes, in bytes */
 #define N2_WORLD_MAX_NAME 4096u
+
+/* ----- Physics (docs/scripting-lua.html#native-physics) ----- */
+
+/* Which physics world a function means: the 3D one (Rigidbody, BoxCollider, ...) or the 2D one (Rigidbody2D, ...), whose
+ * vectors use x and y and whose rotations are about z */
+#define N2_PHYSICS_2D 2u
+#define N2_PHYSICS_3D 3u
+
+/* push_body: what the vector is */
+#define N2_PUSH_FORCE 0u           /* over the next step: for a push that lasts, called every on_fixed_update */
+#define N2_PUSH_IMPULSE 1u         /* at once: a jump, a hit */
+#define N2_PUSH_TORQUE 2u          /* 2D only: z turns the body, over the next step */
+#define N2_PUSH_ANGULAR_IMPULSE 3u /* 2D only: z turns the body, at once */
+
+/* n2_query.shape */
+#define N2_SHAPE_RAY 0u     /* cast only */
+#define N2_SHAPE_SPHERE 1u  /* radius; a circle in 2D */
+#define N2_SHAPE_BOX 2u     /* half_extents, with rotation (3D) or angle (2D). 3D: overlap only */
+#define N2_SHAPE_CAPSULE 3u /* origin and end are the centres of its two round ends; radius. 3D only */
+
+/* n2_query.flags */
+#define N2_QUERY_ALL 1u             /* cast: every collider along the ray, nearest first, not just the nearest. Rays only */
+#define N2_QUERY_IGNORE_TRIGGERS 2u /* go through trigger colliders. Not for a 3D sphere's cast */
+
+/* What cast and overlap look for. Zero it, then set struct_size, hit_size, dimensions and what the shape uses. */
+typedef struct n2_query
+{
+    uint32_t struct_size; /* sizeof(n2_query) */
+    uint32_t hit_size;    /* sizeof(n2_hit): how far apart the caller's hits are */
+    uint32_t dimensions;  /* N2_PHYSICS_3D or N2_PHYSICS_2D */
+    uint32_t shape;       /* N2_SHAPE_* */
+    uint32_t flags;       /* N2_QUERY_* */
+    uint32_t layer_mask;  /* the layers it can hit, a bit each (get_layer_mask); 0: every layer but Ignore Raycast */
+    double origin[3];     /* the ray's start, or the shape's centre, in world space */
+    double direction[3];  /* cast: need not be of length 1; one of length zero hits nothing */
+    double max_distance;  /* cast: 0 for no limit */
+    double radius;        /* SPHERE and CAPSULE */
+    double end[3];        /* CAPSULE */
+    double half_extents[3]; /* BOX */
+    double rotation[4];   /* a 3D BOX's: x, y, z, w; all zero for none */
+    double angle;         /* a 2D BOX's: radians, counter-clockwise */
+} n2_query;
+
+/* One collider found. An overlap sets the object and the collider only. */
+typedef struct n2_hit
+{
+    n2_object object;             /* the collider's object */
+    n2_component_handle collider; /* the collider itself, for get_field */
+    double point[3];              /* where it was hit, in world space */
+    double normal[3];             /* the surface's direction there */
+    double distance;              /* from the start; 0 for a start inside the collider */
+} n2_hit;
+
+/* ----- Input (docs/scripting-lua.html#native-input) ----- */
+
+/* n2_action.phase, as a script's ActionPhase */
+#define N2_PHASE_WAITING 0u
+#define N2_PHASE_STARTED 1u
+#define N2_PHASE_PERFORMED 2u
+#define N2_PHASE_CANCELLED 3u
+
+/* n2_action.flags */
+#define N2_ACTION_STARTED 1u   /* it began this frame (a button went down) */
+#define N2_ACTION_PERFORMED 2u /* it is in effect after its first frame */
+#define N2_ACTION_CANCELLED 4u /* it ended this frame (a button went up) */
+#define N2_ACTION_ACTIVE 8u    /* it is in effect: STARTED or PERFORMED (a button is held) */
+
+/* A named action's state this frame. The caller sets struct_size to sizeof(n2_action). */
+typedef struct n2_action
+{
+    uint32_t struct_size;
+    uint32_t phase; /* N2_PHASE_* */
+    uint32_t flags; /* N2_ACTION_* */
+    int32_t pressed; /* 1 when the value is anything but zero: a script's GetBoolValue */
+    double number;  /* the value as one number: 0 or 1, an axis, or a stick's length: GetFloatValue */
+    double x, y;    /* the value as two: a stick, or the number in x: GetVector2Value */
+} n2_action;
 
 /* Functions are only appended to n2_world: call one that a later header added only when world->struct_size covers it */
 typedef struct n2_world
@@ -247,10 +335,10 @@ typedef struct n2_world
     /* ----- Fields of plugin components (docs/scripting-lua.html#native-fields). Appended after the first n2_world:
      * call them only when world->struct_size covers them, or check N2_FEATURE_FIELDS. ----- */
 
-    /* The first component of type `type_name` ("<plugin>.<component>", this plugin's or another's) on the object, or 0
-     * when it has none. Engine components are not reachable: their names find nothing, and so does a component whose
-     * plugin is not loaded. The handle is checked as an object's is: N2_GONE once the component is removed or its object
-     * is gone. */
+    /* The first component of type `type_name` on the object, or 0 when it has none: "<plugin>.<component>" for this
+     * plugin's or another's, and from an engine with N2_FEATURE_ENGINE_COMPONENTS the engine's own by the name a scene saves
+     * ("Rigidbody", "Light", "LuaComponent", ...). A component whose plugin is not loaded is not found. The handle is
+     * checked as an object's is: N2_GONE once the component is removed or its object is gone. */
     int (*find_component)(void *context, n2_object object, const char *type_name, n2_component_handle *found);
     /* The field's value, in the member its kind uses (n2_field.kind), and its kind into `kind` unless it is null. For a
      * string the caller gives the room: value->text.data and value->text.capacity; at most capacity bytes are copied, and
@@ -265,6 +353,75 @@ typedef struct n2_world
      * whose own callback runs (the calling one among them: its fields are written back when the callback returns; write
      * call->fields instead). N2_NO_FIELD for a name the type does not have. */
     int (*set_field)(void *context, n2_component_handle component, const char *field, const n2_field_value *value);
+
+    /* ----- Any component (docs/scripting-lua.html#native-engine-components). Everything from here to the end of the table
+     * came with N2_FEATURE_ENGINE_COMPONENTS, N2_FEATURE_SPAWN, N2_FEATURE_PHYSICS and N2_FEATURE_INPUT, in one engine
+     * version: check the bits, or that world->struct_size covers a function. -----
+     *
+     * With them get_field and set_field take the engine's components too. A field is named as in a scene file, and its
+     * first '_' may be left out ("mass" is a Rigidbody's "_mass"); a LuaComponent's are its script's fields. */
+
+    /* The object's components in their order: N2_BAD_VALUE for an index past the last. One whose plugin is not loaded is 0. */
+    int (*get_component_at)(void *context, n2_object object, uint32_t index, n2_component_handle *component);
+    /* The component's type name, copied as get_name copies */
+    int (*get_component_type)(void *context, n2_component_handle component, char *buffer, uint32_t capacity,
+                              uint32_t *length);
+    int (*get_component_object)(void *context, n2_component_handle component, n2_object *object);
+    /* The component's own active flag (its "enabled"); setting it takes effect as set_active does */
+    int (*get_component_active)(void *context, n2_component_handle component, int32_t *active);
+    int (*set_component_active)(void *context, n2_component_handle component, int32_t active);
+    /* The name of an ENUM field's option, copied as get_name copies: N2_BAD_VALUE for an index past the last option or a
+     * field of another kind */
+    int (*get_field_option)(void *context, n2_component_handle component, const char *field, uint32_t index, char *buffer,
+                            uint32_t capacity, uint32_t *length);
+    /* Adds a component by its type name, the engine's or a plugin's. It attaches with the scene's next attach pass, so its
+     * fields can be set first and none of its callbacks runs now. N2_REFUSED: no such type, a second one of a type an object
+     * can have once, or a NetworkObject. */
+    int (*add_component)(void *context, n2_object object, const char *type_name, n2_component_handle *added);
+
+    /* ----- Making objects (docs/scripting-lua.html#native-spawn; N2_FEATURE_SPAWN) ----- */
+
+    /* A new object with a transform, named `name`: the last child of `parent`, or with a parent of 0 a root of
+     * `in_scene_of`'s scene. It is there at once, at the parent's place (or the origin). */
+    int (*create_object)(void *context, n2_object in_scene_of, n2_object parent, const char *name, n2_object *created);
+    /* A copy of a prefab, by its res:// path or its UUID, placed likewise; `created` is its root. `position` (x, y, z) and
+     * `rotation` (x, y, z, w) are world values, and null keeps the prefab's own. Its components attach with the scene's
+     * next attach pass; its scripts are loaded now. N2_REFUSED as a script's Prefab.Instantiate fails: no such prefab, over
+     * 10,000 objects, too deep, or a NetworkObject in it during a network session. */
+    int (*instantiate_prefab)(void *context, n2_object in_scene_of, n2_object parent, const char *prefab,
+                              const double *position, const double *rotation, n2_object *created);
+    /* Moves the object under `parent` (0: makes it a root), when the callback returns, as set_active. With `keep_world`
+     * non-zero it stays where it is in the world, else its local transform is kept. N2_BAD_VALUE for itself or one of its
+     * descendants, and for a hierarchy that would be too deep. */
+    int (*set_parent)(void *context, n2_object object, n2_object parent, int32_t keep_world);
+    int (*set_name)(void *context, n2_object object, const char *name);
+    int (*set_tag)(void *context, n2_object object, const char *tag);
+    /* A layer is 0 to 31; with `recursive` non-zero its descendants' too */
+    int (*get_layer)(void *context, n2_object object, int32_t *layer);
+    int (*set_layer)(void *context, n2_object object, int32_t layer, int32_t recursive);
+
+    /* ----- Physics (docs/scripting-lua.html#native-physics; N2_FEATURE_PHYSICS). `dimensions` is N2_PHYSICS_3D or
+     * N2_PHYSICS_2D. A body that is not dynamic is not moved by these. One that has not attached yet (added in this
+     * frame) keeps a velocity set on it and starts with it; a push does nothing to it. ----- */
+
+    /* N2_NO_BODY for an object without one; `push` is N2_PUSH_*, with x, y, z (2D: x, y, and z for a turn) */
+    int (*push_body)(void *context, n2_object object, uint32_t dimensions, uint32_t push, const double *xyz);
+    /* Units and radians a second, in world space; either may be null. In 2D the angular one is about z. */
+    int (*get_velocity)(void *context, n2_object object, uint32_t dimensions, double *linear, double *angular);
+    int (*set_velocity)(void *context, n2_object object, uint32_t dimensions, const double *linear, const double *angular);
+    /* Moves a ray or a shape through the loaded scene. `found` is 1 or 0, or with N2_QUERY_ALL how many it hit; at most
+     * `capacity` are written to `hits`, which may be null when it is 0. N2_BAD_VALUE for a combination not offered. */
+    int (*cast)(void *context, const n2_query *query, n2_hit *hits, uint32_t capacity, uint32_t *found);
+    /* Every collider that touches a shape, each once; `found` may be more than `capacity` */
+    int (*overlap)(void *context, const n2_query *query, n2_hit *hits, uint32_t capacity, uint32_t *found);
+    /* The bit of a layer by its name, to be or-ed into n2_query.layer_mask: N2_BAD_VALUE for a name no layer has */
+    int (*get_layer_mask)(void *context, const char *name, uint32_t *mask);
+
+    /* ----- Input (docs/scripting-lua.html#native-input; N2_FEATURE_INPUT) ----- */
+
+    /* An action of the map named `map`, or of the current map when it is null. N2_NO_ACTION when there is none. It is this
+     * machine's input: in a network game, only the player's own object may read it. */
+    int (*get_action)(void *context, const char *map, const char *action, n2_action *state);
 } n2_world;
 
 /* What a callback gets. Valid during the call only. */
@@ -481,6 +638,10 @@ typedef struct n2_host
 #define N2_FEATURE_EVENTS 2u /* n2_component's physics and pointer callbacks are called */
 #define N2_FEATURE_FIELDS 4u /* n2_world has find_component, get_field and set_field */
 #define N2_FEATURE_COMPONENT_STATE 8u /* n2_component's save_instance, load_instance and hash_instance are used */
+#define N2_FEATURE_ENGINE_COMPONENTS 16u /* n2_world reaches the engine's components, and has get_component_at to add_component */
+#define N2_FEATURE_SPAWN 32u   /* n2_world has create_object to set_layer */
+#define N2_FEATURE_PHYSICS 64u /* n2_world has push_body to get_layer_mask */
+#define N2_FEATURE_INPUT 128u  /* n2_world has get_action */
 
 /* What the plugin says about itself. The host sets struct_size; the entry function fills in the rest. */
 typedef struct n2_plugin_info

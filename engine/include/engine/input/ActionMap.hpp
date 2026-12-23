@@ -177,6 +177,13 @@ namespace N2Engine::Input
         /// Expires when this map is freed (for references that must not dangle, e.g. from Lua)
         [[nodiscard]] std::weak_ptr<const bool> GetLifetimeToken() const { return _lifetime.Get(); }
 
+        /// The action of that name, or null
+        [[nodiscard]] const InputAction *Find(const std::string &actionName) const
+        {
+            const auto found = _inputActions.find(actionName);
+            return found != _inputActions.end() ? found->second.get() : nullptr;
+        }
+
         InputAction& operator[](const std::string &mapName);
         const InputAction& operator[](const std::string &mapName) const;
 

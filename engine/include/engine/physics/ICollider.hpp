@@ -1,5 +1,8 @@
 #pragma once
 
+#include <span>
+#include <string>
+
 #include "engine/Component.hpp"
 #include "engine/physics/PhysicsHandle.hpp"
 #include "engine/physics/PhysicsMaterial.hpp"
@@ -50,6 +53,8 @@ namespace N2Engine::Physics
 
     protected:
         void OnActiveFlagChanged() override;
+        /// Fields set by name (the editor, replication, a native plugin) reach the shapes of an attached collider
+        void OnEditorFieldsChanged(std::span<const std::string> changed) override;
 
         virtual void AttachShape(IPhysicsBackend* backend) = 0;
         virtual void UpdateShapeGeometry() = 0;

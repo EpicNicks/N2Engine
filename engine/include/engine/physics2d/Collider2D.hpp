@@ -64,6 +64,8 @@ namespace N2Engine::Physics2D
 
     protected:
         void OnActiveFlagChanged() override;
+        /// Fields set by name (the editor, replication, a native plugin) reach the shape of an attached collider
+        void OnEditorFieldsChanged(std::span<const std::string>) override { UpdateShape(); }
 
         /// The subclass's geometry; the rest of the description is filled in here
         virtual void DescribeGeometry(ShapeDesc2D &desc) const = 0;

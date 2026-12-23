@@ -1,4 +1,4 @@
-// A sample native plugin in C++ (docs/scripting-lua.html#native-cpp, issue #563): two component types written as classes
+// A sample native plugin in C++ (docs/scripting-lua.html#native-cpp, issue #563): three component types written as classes
 // with n2plugin.hpp. samples/native-plugin does the same in C, and has functions for Lua too.
 #include <n2plugin.hpp>
 
@@ -74,6 +74,63 @@ namespace n2samplecpp
         n2::Object _found;
     };
 
+    /// Fires a copy of `prefab`, or a ball it puts together itself, along `direction` when the input action `action` begins
+    struct Launcher final : n2::Component
+    {
+        static constexpr const char *Name = "Launcher";
+
+        std::string action = "Fire";
+        std::string prefab;
+        n2::Vector3 direction{0.0, 0.0, 1.0};
+        double speed = 15.0;
+        double clearance = 1.0;
+        std::int64_t fired = 0;
+
+        static void Describe(n2::Fields<Launcher> &fields)
+        {
+            fields.Add("action", &Launcher::action).Capacity(64).Tooltip("An action of the current action map");
+            fields.Add("prefab", &Launcher::prefab).Capacity(256).Tooltip("res:// path; empty for a plain ball");
+            fields.Add("direction", &Launcher::direction).Tooltip("In world space");
+            fields.Add("speed", &Launcher::speed).Range(0.0, 500.0).Tooltip("Units a second");
+            fields.Add("clearance", &Launcher::clearance).Range(0.0, 100.0).Tooltip("Does not fire at anything nearer");
+            fields.Add("fired", &Launcher::fired).ReadOnly();
+        }
+
+        void OnUpdate(double)
+        {
+            const double length = std::sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
+            if (!n2::Input(action.c_str()).started || !(length > 0.0))
+            {
+                return;
+            }
+            const n2::Vector3 along = direction * (1.0 / length);
+            const n2::Vector3 muzzle = Self().Position() + along * 0.5;
+            if (clearance > 0.0 && n2::Raycast(muzzle, along, {.maxDistance = clearance, .ignoreTriggers = true}))
+            {
+                return;
+            }
+            // Its body is made with the next attach pass, and starts with the velocity set here
+            Load(muzzle).SetVelocity(along * speed);
+            ++fired;
+        }
+
+    private:
+        [[nodiscard]] n2::Object Load(const n2::Vector3 &at) const
+        {
+            if (!prefab.empty())
+            {
+                return Self().Spawn(prefab.c_str(), at); // its root has the Rigidbody
+            }
+            const n2::Object ball = Self().CreateInScene("Ball");
+            ball.SetPosition(at);
+            ball.SetScale({0.3, 0.3, 0.3});
+            ball.AddComponent("SphereRenderer");
+            ball.AddComponent("SphereCollider");
+            ball.AddComponent("Rigidbody").Set("mass", 0.2);
+            return ball;
+        }
+    };
+
     /// Rolls a die every fixed step. Its random stream is a plain member, and SaveState and LoadState put it in rollback
     /// snapshots (docs/netcode.html#component-state), so a rollback rolls the same numbers again.
     struct Dice final : n2::Component
@@ -125,5 +182,11 @@ N2_PLUGIN_ENTRY(n2samplecpp)
                               {
                                   plugin.Add<n2samplecpp::Follower>();
                                   plugin.Add<n2samplecpp::Dice>();
+                                  // An older engine loads the plugin without it
+                                  if (plugin.Offers(N2_FEATURE_ENGINE_COMPONENTS | N2_FEATURE_SPAWN | N2_FEATURE_PHYSICS |
+                                                    N2_FEATURE_INPUT))
+                                  {
+                                      plugin.Add<n2samplecpp::Launcher>();
+                                  }
                               });
 }

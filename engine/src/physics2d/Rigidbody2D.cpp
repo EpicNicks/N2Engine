@@ -1,6 +1,8 @@
 #include "engine/physics2d/Rigidbody2D.hpp"
 
+#include <algorithm>
 #include <format>
+#include <string_view>
 
 #include "engine/GameObject.hpp"
 #include "engine/GameObjectScene.hpp"
@@ -142,6 +144,46 @@ namespace N2Engine::Physics2D
         if (Physics2DWorld *world = Live())
         {
             world->SetBodyType(_handle, type);
+        }
+    }
+
+    void Rigidbody2D::OnEditorFieldsChanged(const std::span<const std::string> changed)
+    {
+        Physics2DWorld *world = Live();
+        if (world == nullptr)
+        {
+            return; // the body is made from the members
+        }
+        const auto has = [changed](const std::string_view name) { return std::ranges::find(changed, name) != changed.end(); };
+        if (has(NAMEOF(_bodyType)))
+        {
+            world->SetBodyType(_handle, _bodyType);
+        }
+        if (has(NAMEOF(_mass)) || has(NAMEOF(_useAutoMass)))
+        {
+            if (!_useAutoMass && !(_mass > 0.0f))
+            {
+                Logger::Warn(std::format("Rigidbody2D on '{}': the mass must be above zero, not {}", GetGameObject().GetName(),
+                                         _mass));
+                _mass = 1.0f;
+            }
+            world->SetMass(_handle, _useAutoMass, _mass);
+        }
+        if (has(NAMEOF(_linearDamping)) || has(NAMEOF(_angularDamping)))
+        {
+            world->SetDamping(_handle, _linearDamping, _angularDamping);
+        }
+        if (has(NAMEOF(_gravityScale)))
+        {
+            world->SetGravityScale(_handle, _gravityScale);
+        }
+        if (has(NAMEOF(_fixedRotation)))
+        {
+            world->SetFixedRotation(_handle, _fixedRotation);
+        }
+        if (has(NAMEOF(_bullet)))
+        {
+            world->SetBullet(_handle, _bullet);
         }
     }
 
