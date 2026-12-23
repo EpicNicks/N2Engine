@@ -2,6 +2,31 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2026-12-23): issue #563 (jobs, entities, native components, game AI), being built stage by stage
+
+The owner's standing instruction for this issue (2026-12-22): build all of the plan, merge at major checkpoints when green, keep the documentation current. A question that would need the owner goes to a reviewing agent first; only what that does not settle is asked, and only when the answer is needed. Decisions, design and stages: `orchestrator/proposals/ecs-jobs-563.md`.
+
+**Merged:** engine #564, #565, #566, #567, frontend #121 (a601f95).
+
+**Open, a linear stack: each branch contains the one before.** Merge in this order, retargeting the next to `master` each time:
+
+| PR | Stage | Branch |
+|---|---|---|
+| #569 | E1: `Jobs::WorkerPool`, `ECS::Entities` | `ecs-jobs-563` |
+| #570 | N1 to N4: what native components reach | `native-reach-563` |
+| #571 | E2: `Crowd`, systems in C++ plugins | `ecs-systems-563` |
+| #572 | E3: systems in Lua | `lua-systems-563` |
+| #573 | E4: parallel Lua systems | `lua-parallel-563` |
+| #575 | E5: instanced meshes, crowds of meshes | `mesh-instancing-563` |
+| #576 | E6: entities in lockstep and rollback | `ecs-rollback-563` |
+| #577 | F: moves without physics, view culling, mesh batching | `transform-fastpath-563` |
+
+Beside the stack, based on `master`: #578 (the MCP bridge's pin and tool tables). Worktrees are `E:\Code\Projects\n2engine-*`. CI is slow (the free runners run 20 jobs at once), not broken.
+
+- **Snapshot format 6 is taken by #576: the next free one is 7.** The protocol is 1.47.0 and none is taken; stage O3 will take 1.48.0.
+- A fix goes to the lowest branch that has the fault and is merged upwards.
+- **Next:** O (the full object model), whose design note is `orchestrator/proposals/entity-objects-563.md` on branch `entity-objects-563`, then A1 to A3 (navigation, steering, decisions).
+
 ## Current state (2026-12-17): issue #478 (leftovers of #445) finished in three open PRs, none merged
 
 Owner's rule for this run: separate PRs, checks green, **do not merge**; close #478 once they are merged and nothing is left without a home.
@@ -31,10 +56,6 @@ Owner's rule for this run: separate PRs, checks green, **do not merge**; close #
   - the verification comment on #478, with its limits;
   - section 10 handed to #422;
   - macOS, iOS, a physical Android device and the editor's hand edits handed to #149.
-
-## Current state (2026-12-22): issue #563 (performance, AI agents, ECS, C++ components), five PRs open
-
-Engine #564 (scene bench), #565 (scene bookkeeping, stacked on #564: merge #564 first), #566 (`n2plugin.hpp`), #567 (`llms.txt`, `AGENTS.md`), frontend #121 (MCP `n2_search_lua_api`, `n2_play_stats`). The owner's go: merge all when green, in that order, #565 only if its timings beat #564's with no case worse. Worktrees `E:\Code\Projects\n2engine-scene-bench`, `-scene-perf`, `-plugin-cpp`, `-agent-docs`, and `n2frontend-mcp-563`. Next: compare #565's `Physics bench numbers` scene table with #564's; after frontend #121, bump `tests/smoke/mcp-bridge-ref.txt` with the tool tables of `docs/mcp.html`. The owner decided the ECS, native reach and game AI questions on 2026-12-22: `orchestrator/proposals/ecs-jobs-563.md` has the decisions, the design and the stages. Next to build: E1 (jobs and the entity store), then N1 (native spawning).
 
 ## Current state (2026-12-14): issue #546 (plugin component instance state) MERGED (#549, 9cfc8077)
 

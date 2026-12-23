@@ -1,7 +1,8 @@
 # Jobs, an entity store, native component reach and game AI (issue #563)
 
-Status (2026-12-22): the direction is decided by the owner (section 1). The design below is a proposal read against master
-`442c937d`; nothing of it is built. Points marked **open** are settled by the stage that meets them.
+Status (2026-12-23): the direction is decided by the owner (section 1). Stages E1 to E6, N1 to N4 and a first part of F are
+built and in open pull requests (#569 to #573, #575 to #577); `docs/entities.html` describes what came out and wins where it
+differs from this note. O and A1 to A3 are not built. Points marked **open** are settled by the stage that meets them.
 
 ## 1. What was decided
 
