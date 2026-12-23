@@ -118,6 +118,13 @@ namespace N2Engine::Input
 
         [[nodiscard]] bool WasPerformed() const { return _currentPhase == ActionPhase::Performed; }
         [[nodiscard]] bool WasCancelled() const { return _currentPhase == ActionPhase::Cancelled; }
+        /// It was active until this frame: a button went up, however long it was down (WasCancelled is only for one let go
+        /// in its first frame). Not when the action or its map was disabled or switched away.
+        [[nodiscard]] bool WasReleased() const
+        {
+            return !_disabled && !_resetCancelOnNextUpdate && !IsActive() &&
+                   (_previousPhase == ActionPhase::Started || _previousPhase == ActionPhase::Performed);
+        }
 
         [[nodiscard]] bool IsActive() const
         {

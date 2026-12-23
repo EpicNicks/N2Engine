@@ -54,7 +54,7 @@ namespace N2Engine::Plugins
                 state->phase = static_cast<std::uint32_t>(action->GetPhase());
                 state->flags = (action->WasStarted() ? N2_ACTION_STARTED : 0u) |
                                (action->WasPerformed() ? N2_ACTION_PERFORMED : 0u) |
-                               (action->WasCancelled() ? N2_ACTION_CANCELLED : 0u) |
+                               (action->WasReleased() ? N2_ACTION_ENDED : 0u) |
                                (action->IsActive() ? N2_ACTION_ACTIVE : 0u);
                 state->pressed = action->GetBoolValue() ? 1 : 0;
                 state->number = action->GetFloatValue();

@@ -319,7 +319,8 @@ if (input)
 <tbody>
 <tr><td><code>WasStarted()</code></td><td>Phase is <code>Started</code> and the previous phase was <code>Waiting</code>. A restart from <code>Cancelled</code> (tap, then press again on the next frame) does <em>not</em> count.</td></tr>
 <tr><td><code>WasPerformed()</code></td><td>Phase is <code>Performed</code> (every held frame, not just the first).</td></tr>
-<tr><td><code>WasCancelled()</code></td><td>Phase is <code>Cancelled</code>.</td></tr>
+<tr><td><code>WasCancelled()</code></td><td>Phase is <code>Cancelled</code>: let go in the first frame it was held, or its map was disabled.</td></tr>
+<tr><td><code>WasReleased()</code> <span class="badge">issue #563</span></td><td>It was active until this frame: a button went up, however long it was held. Not when the action or its map was disabled or switched away.</td></tr>
 <tr><td><code>IsActive()</code></td><td>Phase is <code>Started</code> or <code>Performed</code>.</td></tr>
 </tbody>
 </table>

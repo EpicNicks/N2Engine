@@ -402,7 +402,7 @@ TEST_F(PluginReachTest, AComponentsActiveFlagIsSetWhenTheCallbackIsOver)
         n2reach::g_events.emplace_back("callback over");
     });
     EXPECT_FALSE(probe->IsActiveSelf());
-    EXPECT_EQ(n2reach::g_events, (std::vector<std::string>{"callback over", "disable Other"}));
+    EXPECT_EQ(n2reach::g_events, std::vector<std::string>{"callback over"}) << "OnDisable is for the object's flag";
 
     // Removed before the change is made: nothing is touched
     Run([&](const n2::Object &self)
@@ -824,7 +824,7 @@ TEST_F(PluginReachTest, ReadsNamedActions)
     {
         const n2::InputState state = n2::Input("Fire");
         EXPECT_TRUE(state.exists);
-        EXPECT_FALSE(state.started || state.active || state.canceled);
+        EXPECT_FALSE(state.started || state.active || state.ended);
         EXPECT_FALSE(n2::Input("Jump").exists);
         EXPECT_FALSE(n2::Input("Accept").exists) << "of a map that is not the current one";
         EXPECT_TRUE(n2::Input("Accept", "Menu").exists);
@@ -862,8 +862,10 @@ TEST_F(PluginReachTest, ReadsNamedActions)
     Run([](const n2::Object &)
     {
         const n2::InputState state = n2::Input("Fire");
-        EXPECT_TRUE(state.canceled);
+        EXPECT_TRUE(state.ended);
         EXPECT_FALSE(state.active);
         EXPECT_EQ(state.value, 0.0);
     });
+    input.Update();
+    Run([](const n2::Object &) { EXPECT_FALSE(n2::Input("Fire").ended) << "only the one frame"; });
 }

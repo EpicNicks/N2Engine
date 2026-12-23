@@ -249,8 +249,8 @@ TEST_F(LuaPluginComponentTest, AddComponentAddsOneAndSaysWhyItCannot)
     EXPECT_EQ(RunLua(std::string(kFind) + R"(
         local mover = object:AddComponent("n2sample.Mover")
         if object:GetComponent("n2sample.Mover") ~= mover then return "not there" end
-        mover.speed = 2
-        if mover.speed ~= 2 then return "its field" end
+        mover.lift = 3
+        if mover.lift ~= 3 then return "its field" end
         local ok, message = pcall(function() object:AddComponent("p7luaabsent.Thing") end)
         if ok or not string.find(message, "is its native plugin loaded?", 1, true) then
             return "AddComponent: " .. tostring(message)
