@@ -663,6 +663,20 @@ TEST(EntityReplicationTest, NoBytesFromTheServerHurtAClient)
         EXPECT_FALSE(replicator.OnType(std::span(types[0]).first(length))) << length;
     }
 
+    {
+        // Gone, and then a change of the same one, in one message
+        Entities store;
+        ClientEntityReplicator replicator;
+        ASSERT_TRUE(replicator.OnType(types[0]));
+        ASSERT_TRUE(replicator.OnUpdate(store, messages[0]));
+        const auto number = static_cast<std::uint8_t>(rig.store.Get<Networked>(root)->id);
+        ASSERT_TRUE(replicator.Find(number));
+        EXPECT_TRUE(replicator.OnUpdate(store, std::vector<std::uint8_t>{kEntityUpdateType, 2, 0, 0, 0, 6, 0, 0, 0, 2, 0,
+                                                                         number, 0, number, 1 | 1 << 3, 1}));
+        EXPECT_FALSE(replicator.Find(number));
+        EXPECT_EQ(store.Count(), 1u);
+    }
+
     std::mt19937 random(3);
     std::size_t taken = 0;
     for (int round = 0; round < 20000; ++round)
