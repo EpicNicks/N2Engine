@@ -360,6 +360,31 @@ namespace N2Engine::ECS
         return found;
     }
 
+    std::vector<ComponentId> Entities::TypesOf(const Entity entity) const
+    {
+        const Slot *const slot = Find(entity);
+        return slot != nullptr ? _archetypes[slot->archetype]->types : std::vector<ComponentId>{};
+    }
+
+    std::vector<Entities::ComponentSet> Entities::Sets() const
+    {
+        std::map<std::vector<ComponentId>, std::size_t> counts; // two groups can have the same set
+        for (const auto &archetype : _archetypes)
+        {
+            if (archetype->rows > 0)
+            {
+                counts[archetype->types] += archetype->rows;
+            }
+        }
+        std::vector<ComponentSet> sets;
+        for (const auto &[types, count] : counts)
+        {
+            sets.push_back({types, count});
+        }
+        std::ranges::stable_sort(sets, std::ranges::greater{}, &ComponentSet::count);
+        return sets;
+    }
+
     std::size_t Entities::CountWith(const std::span<const ComponentId> types) const
     {
         std::size_t count = 0;

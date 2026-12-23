@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.47.0";
+export const PROTOCOL_VERSION = "1.48.0";
 
 // ==================== Types ====================
 
@@ -279,6 +279,43 @@ export interface ComponentSchema {
   singleton: boolean;
   fields: FieldSchema[];
   defaults?: unknown;
+}
+
+export interface EntityComponentType {
+  typeName: string;
+  whole: boolean;
+  fields: FieldSchema[];
+  defaults: unknown;
+}
+
+export interface EntityComponentTypesInfo {
+  types: EntityComponentType[];
+  problems: string[];
+}
+
+export interface StoreEntitySet {
+  components: string[];
+  count: number;
+}
+
+export interface StoreEntitySystem {
+  name: string;
+  stage: string;
+}
+
+export interface StoreEntityListInfo {
+  total: number;
+  matching: number;
+  memoryBytes: number;
+  open: boolean;
+  sets: StoreEntitySet[];
+  entities: string[];
+  systems: StoreEntitySystem[];
+}
+
+export interface StoreEntityInfo {
+  entity: string;
+  components: unknown;
 }
 
 export interface ExtensionInfo {
@@ -778,6 +815,10 @@ export const CommandType = {
   RemoveComponent: 0x62,
   SetComponentFields: 0x63,
   GetComponent: 0x64,
+  GetEntityComponentTypes: 0x66,
+  ListStoreEntities: 0x67,
+  GetStoreEntities: 0x68,
+  SetStoreEntityComponent: 0x69,
   GetLuaFields: 0x65,
   GetProjectInfo: 0x70,
   SetProjectSettings: 0x71,
@@ -900,6 +941,9 @@ export const ResponseType = {
   Port: 0x2D,
   RemotePlay: 0x2E,
   PickResults: 0x2F,
+  EntityComponentTypes: 0x30,
+  StoreEntityList: 0x31,
+  StoreEntities: 0x32,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -959,6 +1003,10 @@ export const CommandResponse = {
   RemoveComponent: "Ok",
   SetComponentFields: "ComponentData",
   GetComponent: "ComponentData",
+  GetEntityComponentTypes: "EntityComponentTypes",
+  ListStoreEntities: "StoreEntityList",
+  GetStoreEntities: "StoreEntities",
+  SetStoreEntityComponent: "StoreEntities",
   GetLuaFields: "LuaFields",
   GetProjectInfo: "ProjectInfo",
   SetProjectSettings: "ProjectInfo",
@@ -1236,6 +1284,21 @@ export interface SetComponentFieldsRequest {
 export interface GetComponentRequest {
   entityId: string;
   componentId: string;
+}
+
+export interface ListStoreEntitiesRequest {
+  components: string[];
+  maxEntities: number;
+}
+
+export interface GetStoreEntitiesRequest {
+  entities: string[];
+}
+
+export interface SetStoreEntityComponentRequest {
+  entity: string;
+  component: string;
+  value: unknown;
 }
 
 export interface GetLuaFieldsRequest {
@@ -1589,6 +1652,18 @@ export interface ComponentAddedResponse {
 
 export interface ComponentDataResponse {
   values: unknown;
+}
+
+export interface EntityComponentTypesResponse {
+  info: EntityComponentTypesInfo;
+}
+
+export interface StoreEntityListResponse {
+  list: StoreEntityListInfo;
+}
+
+export interface StoreEntitiesResponse {
+  entities: StoreEntityInfo[];
 }
 
 export interface LuaFieldsResponse {
@@ -2671,6 +2746,54 @@ export function decodeGetComponentRequest(payload: Uint8Array): GetComponentRequ
   const entityId = reader.string();
   const componentId = reader.string();
   return { entityId, componentId };
+}
+
+/** ListStoreEntities's request payload (without the frame header) */
+export function encodeListStoreEntitiesRequest(value: ListStoreEntitiesRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.components);
+  writer.u32(value.maxEntities);
+  return writer.finish();
+}
+
+/** Reads ListStoreEntities's request payload; bytes after the last field are ignored */
+export function decodeListStoreEntitiesRequest(payload: Uint8Array): ListStoreEntitiesRequest {
+  const reader = new ProtocolReader(payload);
+  const components = reader.json() as string[];
+  const maxEntities = reader.u32();
+  return { components, maxEntities };
+}
+
+/** GetStoreEntities's request payload (without the frame header) */
+export function encodeGetStoreEntitiesRequest(value: GetStoreEntitiesRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.entities);
+  return writer.finish();
+}
+
+/** Reads GetStoreEntities's request payload; bytes after the last field are ignored */
+export function decodeGetStoreEntitiesRequest(payload: Uint8Array): GetStoreEntitiesRequest {
+  const reader = new ProtocolReader(payload);
+  const entities = reader.json() as string[];
+  return { entities };
+}
+
+/** SetStoreEntityComponent's request payload (without the frame header) */
+export function encodeSetStoreEntityComponentRequest(value: SetStoreEntityComponentRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.entity);
+  writer.string(value.component);
+  writer.json(value.value);
+  return writer.finish();
+}
+
+/** Reads SetStoreEntityComponent's request payload; bytes after the last field are ignored */
+export function decodeSetStoreEntityComponentRequest(payload: Uint8Array): SetStoreEntityComponentRequest {
+  const reader = new ProtocolReader(payload);
+  const entity = reader.string();
+  const component = reader.string();
+  const value = reader.json() as unknown;
+  return { entity, component, value };
 }
 
 /** GetLuaFields's request payload (without the frame header) */
@@ -3780,6 +3903,48 @@ export function decodeComponentDataResponse(payload: Uint8Array): ComponentDataR
   return { values };
 }
 
+/** EntityComponentTypes's payload (without the frame header) */
+export function encodeEntityComponentTypesResponse(value: EntityComponentTypesResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  return writer.finish();
+}
+
+/** Reads EntityComponentTypes's payload; bytes after the last field are ignored */
+export function decodeEntityComponentTypesResponse(payload: Uint8Array): EntityComponentTypesResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as EntityComponentTypesInfo;
+  return { info };
+}
+
+/** StoreEntityList's payload (without the frame header) */
+export function encodeStoreEntityListResponse(value: StoreEntityListResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.list);
+  return writer.finish();
+}
+
+/** Reads StoreEntityList's payload; bytes after the last field are ignored */
+export function decodeStoreEntityListResponse(payload: Uint8Array): StoreEntityListResponse {
+  const reader = new ProtocolReader(payload);
+  const list = reader.json() as StoreEntityListInfo;
+  return { list };
+}
+
+/** StoreEntities's payload (without the frame header) */
+export function encodeStoreEntitiesResponse(value: StoreEntitiesResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.entities);
+  return writer.finish();
+}
+
+/** Reads StoreEntities's payload; bytes after the last field are ignored */
+export function decodeStoreEntitiesResponse(payload: Uint8Array): StoreEntitiesResponse {
+  const reader = new ProtocolReader(payload);
+  const entities = reader.json() as StoreEntityInfo[];
+  return { entities };
+}
+
 /** LuaFields's payload (without the frame header) */
 export function encodeLuaFieldsResponse(value: LuaFieldsResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4223,6 +4388,9 @@ export const RequestCodecs = {
   RemoveComponent: { encode: encodeRemoveComponentRequest, decode: decodeRemoveComponentRequest },
   SetComponentFields: { encode: encodeSetComponentFieldsRequest, decode: decodeSetComponentFieldsRequest },
   GetComponent: { encode: encodeGetComponentRequest, decode: decodeGetComponentRequest },
+  ListStoreEntities: { encode: encodeListStoreEntitiesRequest, decode: decodeListStoreEntitiesRequest },
+  GetStoreEntities: { encode: encodeGetStoreEntitiesRequest, decode: decodeGetStoreEntitiesRequest },
+  SetStoreEntityComponent: { encode: encodeSetStoreEntityComponentRequest, decode: decodeSetStoreEntityComponentRequest },
   GetLuaFields: { encode: encodeGetLuaFieldsRequest, decode: decodeGetLuaFieldsRequest },
   SetProjectSettings: { encode: encodeSetProjectSettingsRequest, decode: decodeSetProjectSettingsRequest },
   SetStartupScene: { encode: encodeSetStartupSceneRequest, decode: decodeSetStartupSceneRequest },
@@ -4295,6 +4463,9 @@ export const ResponseCodecs = {
   ComponentTypes: { encode: encodeComponentTypesResponse, decode: decodeComponentTypesResponse },
   ComponentAdded: { encode: encodeComponentAddedResponse, decode: decodeComponentAddedResponse },
   ComponentData: { encode: encodeComponentDataResponse, decode: decodeComponentDataResponse },
+  EntityComponentTypes: { encode: encodeEntityComponentTypesResponse, decode: decodeEntityComponentTypesResponse },
+  StoreEntityList: { encode: encodeStoreEntityListResponse, decode: decodeStoreEntityListResponse },
+  StoreEntities: { encode: encodeStoreEntitiesResponse, decode: decodeStoreEntitiesResponse },
   LuaFields: { encode: encodeLuaFieldsResponse, decode: decodeLuaFieldsResponse },
   ProjectInfo: { encode: encodeProjectInfoResponse, decode: decodeProjectInfoResponse },
   EditorExtensions: { encode: encodeEditorExtensionsResponse, decode: decodeEditorExtensionsResponse },

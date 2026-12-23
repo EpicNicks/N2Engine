@@ -4,6 +4,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -43,6 +44,9 @@ namespace N2Engine::ECS
     };
     [[nodiscard]] std::size_t FieldSize(FieldKind kind);
     [[nodiscard]] std::size_t FieldAlignment(FieldKind kind);
+    /// What a Lua file calls the kind: "float", "vector3", "asset"
+    [[nodiscard]] std::string_view FieldKindName(FieldKind kind);
+    [[nodiscard]] std::optional<FieldKind> FieldKindCalled(std::string_view name);
 
     /// The names of a field's numbers, one letter each: "xyz", "rgba"; "" for a kind that is one value
     [[nodiscard]] const char *FieldLetters(FieldKind kind);
@@ -77,6 +81,10 @@ namespace N2Engine::ECS
     /// Null for the others.
     [[nodiscard]] const FieldDesc *WholeField(const ComponentDesc &desc);
 
+    /// A description of these fields, whose offsets are filled in here: by name, those without alignment last, so the order they
+    /// are given in means nothing. The defaults are zeros, and no turn for a Quaternion.
+    [[nodiscard]] ComponentDesc LayOut(std::string name, std::vector<FieldDesc> fields);
+
     /// A registered component type, for as long as the process runs. The number depends on the order of registration, so
     /// it is not written anywhere: the name is what a file or another machine knows a type by.
     struct ComponentId
@@ -100,6 +108,8 @@ namespace N2Engine::ECS
         ComponentId Register(ComponentDesc desc);
         /// An invalid id when there is none
         [[nodiscard]] ComponentId Find(std::string_view name);
+        /// Every type a name means, by name
+        [[nodiscard]] std::vector<ComponentId> All();
         /// As Register, but for a type whose description can change while the program runs (Lua's, by a hot reload). Other
         /// defaults replace those there are. With other fields it becomes another type: the name means that one from then
         /// on, and entities that have the old one keep it under its old id. Not while systems run.

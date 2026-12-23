@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 
+#include "engine/ecs/EntityTypes.hpp"
+
 namespace N2Engine::ECS
 {
     class Entities;
@@ -29,6 +31,11 @@ namespace N2Engine::Scripting
         void Load();
         /// Load, and the systems added to a new store, by the files' paths
         void AddTo(ECS::Entities &entities);
+
+        /// The components that the files describe, by name, read without running them in the game's Lua state
+        /// (ScriptDeclarationCache): for an editor, whose process runs no scripts. What cannot be read that way is left out
+        /// or has its kind's plain default, and a sentence in `problems` says so.
+        [[nodiscard]] static std::vector<ECS::ComponentDesc> DescribedComponents(std::vector<std::string> &problems);
 
         /// The systems that loaded, by their module names ("entity-systems.steer"), sorted
         [[nodiscard]] std::vector<std::string> Names() const;

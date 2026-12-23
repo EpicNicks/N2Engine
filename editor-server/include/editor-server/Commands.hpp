@@ -1228,6 +1228,61 @@ namespace N2Engine::Editor::Protocol
         }
     };
 
+    /// Since 1.48.0
+    struct ListStoreEntitiesCmd
+    {
+        /// The most handles answered, whatever maxEntities asks
+        static constexpr uint32_t MaxEntities = 1000;
+
+        /// A JSON array of component names (the handler checks its shape)
+        nlohmann::json components;
+        uint32_t maxEntities;
+
+        static ListStoreEntitiesCmd Deserialize(BufferReader &r)
+        {
+            ListStoreEntitiesCmd cmd;
+            cmd.components = ReadBoundedJson(r);
+            cmd.maxEntities = r.ReadU32();
+            return cmd;
+        }
+    };
+
+    /// Since 1.48.0
+    struct GetStoreEntitiesCmd
+    {
+        static constexpr std::size_t MaxEntities = 256;
+
+        /// A JSON array of handles, "slot:generation" (the handler checks its shape and size)
+        nlohmann::json entities;
+
+        static GetStoreEntitiesCmd Deserialize(BufferReader &r)
+        {
+            GetStoreEntitiesCmd cmd;
+            cmd.entities = ReadBoundedJson(r);
+            return cmd;
+        }
+    };
+
+    /// Since 1.48.0
+    struct SetStoreEntityComponentCmd
+    {
+        /// "slot:generation"
+        std::string entity;
+        /// A component's name
+        std::string component;
+        /// The fields to set, the value of a whole component, or true
+        nlohmann::json value;
+
+        static SetStoreEntityComponentCmd Deserialize(BufferReader &r)
+        {
+            SetStoreEntityComponentCmd cmd;
+            cmd.entity = r.ReadString();
+            cmd.component = r.ReadString();
+            cmd.value = ReadBoundedJson(r);
+            return cmd;
+        }
+    };
+
     struct GetComponentCmd
     {
         /// The GameObject's UUID string
@@ -1968,6 +2023,39 @@ namespace N2Engine::Editor::Protocol
         WriteJson(payload, schema);
 
         w.WriteU8(static_cast<uint8_t>(ResponseType::LuaFields));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// GetEntityComponentTypes' response (since 1.48.0): an EntityComponentTypesInfo as JSON
+    inline void WriteEntityComponentTypes(BufferWriter &w, const nlohmann::json &info)
+    {
+        BufferWriter payload;
+        WriteJson(payload, info);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::EntityComponentTypes));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// ListStoreEntities' response (since 1.48.0): a StoreEntityListInfo as JSON
+    inline void WriteStoreEntityList(BufferWriter &w, const nlohmann::json &list)
+    {
+        BufferWriter payload;
+        WriteJson(payload, list);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::StoreEntityList));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// GetStoreEntities' and SetStoreEntityComponent's response (since 1.48.0): a JSON array of StoreEntityInfo objects
+    inline void WriteStoreEntities(BufferWriter &w, const nlohmann::json &entities)
+    {
+        BufferWriter payload;
+        WriteJson(payload, entities);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::StoreEntities));
         w.WriteU32(static_cast<uint32_t>(payload.Size()));
         w.WriteBytes(payload.Data());
     }

@@ -482,3 +482,38 @@ TEST_F(LuaEntitiesBenchTest, AMovementSystem)
         std::fflush(stdout);
     }
 }
+
+TEST_F(LuaSystemsTest, AnEditorReadsTheSameComponentsWithoutRunningTheFiles)
+{
+    Write("warm", kWarm);
+    Write("bad", R"(return { components = { Position = { x = 1 }, Turned = { by = Quaternion.Identity() } } })");
+    Write("worse", "this is no Lua");
+    Start();
+    std::vector<std::string> problems;
+    const std::vector<ECS::ComponentDesc> described = LuaSystems::DescribedComponents(problems);
+    EXPECT_TRUE(LuaSystems::Instance().Names().empty()) << "nothing was loaded for it";
+    ASSERT_EQ(described.size(), 2u);
+    EXPECT_EQ(described[0].name, "Frozen");
+    EXPECT_EQ(described[1].name, "Heat");
+    EXPECT_EQ(problems.size(), 3u) << "the engine's name, the type that cannot be told, and the file that does not compile";
+    for (const std::string &problem : problems)
+    {
+        EXPECT_TRUE(problem.starts_with("res://entity-systems/")) << problem;
+    }
+
+    // The game reads the file itself: it must come to the same
+    LuaSystems::Instance().Load();
+    const ECS::ComponentId heat = ECS::ComponentTypes::Find("Heat");
+    ASSERT_TRUE(heat.IsValid());
+    const ECS::ComponentDesc &real = ECS::ComponentTypes::Get(heat);
+    EXPECT_EQ(described[1].size, real.size);
+    EXPECT_EQ(described[1].defaults, real.defaults);
+    ASSERT_EQ(described[1].fields.size(), real.fields.size());
+    for (std::size_t i = 0; i < real.fields.size(); ++i)
+    {
+        EXPECT_EQ(described[1].fields[i].name, real.fields[i].name);
+        EXPECT_EQ(described[1].fields[i].kind, real.fields[i].kind);
+        EXPECT_EQ(described[1].fields[i].offset, real.fields[i].offset);
+    }
+    EXPECT_FALSE(errors.empty()) << "the game says what is wrong with the two others";
+}

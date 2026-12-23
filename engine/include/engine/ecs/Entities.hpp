@@ -265,6 +265,14 @@ namespace N2Engine::ECS
         /// How many entities have all of `types`
         [[nodiscard]] std::size_t CountWith(std::span<const ComponentId> types) const;
 
+        struct ComponentSet
+        {
+            std::vector<ComponentId> types; ///< sorted
+            std::size_t count = 0;
+        };
+        /// Which components the entities have together, and how many have exactly those, the most first
+        [[nodiscard]] std::vector<ComponentSet> Sets() const;
+
         /// Those that have all of `types`, at most `most`, in the store's order. That changes as entities come and go, and is
         /// the same on machines whose entities are the same.
         [[nodiscard]] std::vector<Entity> With(std::span<const ComponentId> types,
@@ -279,6 +287,8 @@ namespace N2Engine::ECS
         [[nodiscard]] std::size_t MemoryBytes() const;
 
         [[nodiscard]] bool Has(Entity entity, ComponentId type) const;
+        /// Its components, sorted; none when it is gone
+        [[nodiscard]] std::vector<ComponentId> TypesOf(Entity entity) const;
         /// Adds the component or sets the one there is. False when the entity is gone.
         bool Set(Entity entity, ComponentId type, std::span<const std::byte> value);
         /// False when the entity is gone or has none

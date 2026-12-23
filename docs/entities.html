@@ -105,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Entities &amp; jobs</h1>
 <!--gen:meta-->
-<p class="page-meta">34 min read</p>
+<p class="page-meta">35 min read</p>
 <!--/gen:meta-->
 <p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
 
@@ -291,6 +291,23 @@ local many = Entities.SpawnMany("res://enemies/fish.prefab", nil, 500)   -- a li
 </ul>
 <p>An error: a prefab that is not there, is switched off, or has a <code>NetworkObject</code>.</p>
 <p class="src">Source: <code>engine/include/engine/ecs/EntityPrefab.hpp</code>, <code>engine/src/ecs/EntityObject.cpp</code> &mdash; <code>EntityPrefab::Spawn</code>, <code>Scene::GetEntityPrefab</code>, <code>engine/src/prefabs/PrefabSpawn.cpp</code>; tests: <code>LuaPrefabSpawnTest.EntitiesSpawn&hellip;</code></p>
+
+<h3 id="editor">In the editor and over MCP</h3>
+<p>The editor protocol has four commands for entities (<span class="badge">protocol 1.48.0</span>). They work on the store of the scene that runs, so on a play host; a scene that is edited has objects only, and the lists are empty.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>GetEntityComponentTypes</code></td><td>Every component type with its fields and defaults, for the inspector of an <code>EntityObject</code>: the engine&rsquo;s, the plugins&rsquo; and those your Lua systems describe</td></tr>
+<tr><td><code>ListStoreEntities</code></td><td>Which components the entities have together and how many have them, the systems in the order they run, and up to 1000 handles. A list of component names narrows it</td></tr>
+<tr><td><code>GetStoreEntities</code></td><td>All values of up to 256 entities. One that is gone is left out</td></tr>
+<tr><td><code>SetStoreEntityComponent</code></td><td>Sets fields of one component, or adds it: the <a href="#objects">same JSON</a>, but all of it or nothing</td></tr>
+</tbody></table></div>
+<ul>
+<li>A handle is written <code>slot:generation</code>, such as <code>12:3</code>. A field that holds an entity shows one and cannot be set from here.</li>
+<li><strong>Setting a value is not an edit.</strong> It is not saved and cannot be undone, and a system that writes the field writes it again in the next frame. In a <a href="#rollback">rollback or lockstep</a> session it is refused, because this machine would part from the others.</li>
+<li><strong>An editing host runs no script of the project</strong>, so it reads the Lua files as it reads a script&rsquo;s fields (<a href="scripting-lua.html">Lua scripting</a>). It can then not tell the type of a field whose default is an engine call. Write <code>{ type = "quaternion", default = Quaternion.Identity() }</code> and the type is known, with the plain default shown. The game itself is not affected.</li>
+</ul>
+<p class="src">Source: <code>engine/src/ecs/EntityInspection.cpp</code>, <code>engine/src/scripting/LuaSystems.cpp</code> &mdash; <code>LuaSystems::DescribedComponents</code>, <code>editor-server/src/EditorServer.cpp</code>; tests: <code>EntityInspectionTest</code>, <code>EditorStoreEntitiesTest</code></p>
 
 <h2 id="handles">Handles and lifetime</h2>
 <p><code>Entity</code> is a slot and a generation. When an entity is destroyed its slot can be used again, with a new generation, so an old handle names nobody: <code>IsAlive</code> is false, <code>Get</code> gives null, and <code>Set</code>, <code>Remove</code> and <code>Destroy</code> give false. This holds after <code>Clear</code> too.</p>
@@ -595,7 +612,7 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's systems, which move them and count their time), <code>attached</code> (half of them follow another one), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>instances</code> is what a <code>Crowd</code> with a mesh does each frame before it draws, and <code>looks</code> what entities with a <code>Look</code> take, in eight looks. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
 
 <h2 id="not-yet">Not there yet</h2>
-<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Next for the entities of a scene: the editor&rsquo;s inspector and a view of them in play mode, sprites, and replication.</p>
+<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Next for the entities of a scene: sprites, and replication.</p>
 
 <div class="page-footer">
 <span>Describes master through PR #577 and the entity object model (issue #563).</span>
@@ -631,6 +648,7 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <li><a href="#objects">Entities in a scene: EntityObject</a>
 <ol>
 <li class="outline-sub"><a href="#prefabs">Prefabs as entities</a></li>
+<li class="outline-sub"><a href="#editor">In the editor and over MCP</a></li>
 </ol>
 </li>
 <li><a href="#handles">Handles and lifetime</a></li>

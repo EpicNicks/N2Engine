@@ -63,6 +63,10 @@ namespace
             {"SendInput", CommandType::SendInput},
             {"PickEntity", CommandType::PickEntity},
             {"PickEntities", CommandType::PickEntities},
+            {"GetEntityComponentTypes", CommandType::GetEntityComponentTypes},
+            {"ListStoreEntities", CommandType::ListStoreEntities},
+            {"GetStoreEntities", CommandType::GetStoreEntities},
+            {"SetStoreEntityComponent", CommandType::SetStoreEntityComponent},
             {"GetEntityBounds", CommandType::GetEntityBounds},
             {"CreateScene", CommandType::CreateScene},
             {"LoadScene", CommandType::LoadScene},
@@ -203,6 +207,9 @@ namespace
             {"AssetPreview",ResponseType::AssetPreview},
             {"PickResult", ResponseType::PickResult},
             {"PickResults", ResponseType::PickResults},
+            {"EntityComponentTypes", ResponseType::EntityComponentTypes},
+            {"StoreEntityList", ResponseType::StoreEntityList},
+            {"StoreEntities", ResponseType::StoreEntities},
             {"Bounds", ResponseType::Bounds},
             {"PlaySnapshot", ResponseType::PlaySnapshot},
             {"PlayState", ResponseType::PlayState},
@@ -246,6 +253,9 @@ namespace
             {"SendInput", [](BufferReader &r) { (void)SendInputCmd::Deserialize(r); }},
             {"PickEntity", [](BufferReader &r) { (void)PickEntityCmd::Deserialize(r); }},
             {"PickEntities", [](BufferReader &r) { (void)PickEntitiesCmd::Deserialize(r); }},
+            {"ListStoreEntities", [](BufferReader &r) { (void)ListStoreEntitiesCmd::Deserialize(r); }},
+            {"GetStoreEntities", [](BufferReader &r) { (void)GetStoreEntitiesCmd::Deserialize(r); }},
+            {"SetStoreEntityComponent", [](BufferReader &r) { (void)SetStoreEntityComponentCmd::Deserialize(r); }},
             {"GetEntityBounds", [](BufferReader &r) { (void)GetEntityBoundsCmd::Deserialize(r); }},
             {"ListAssets", [](BufferReader &r) { (void)ListAssetsCmd::Deserialize(r); }},
             {"GetAssetInfo", [](BufferReader &r) { (void)GetAssetInfoCmd::Deserialize(r); }},
@@ -656,6 +666,21 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_47_0AndHasPickEntities)
     EXPECT_EQ(Protocol::PickEntitiesCmd::MaxHits, 64u);
 }
 
+TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_48_0AndHasTheStoreEntityCommands)
+{
+    const auto version = ParseProtocolVersion(ProtocolVersion);
+    ASSERT_TRUE(version.has_value());
+    EXPECT_TRUE(version->majorVersion > 1 || (version->majorVersion == 1 && version->minorVersion >= 48)) << ProtocolVersion;
+
+    const spec_json spec = LoadSpec();
+    EXPECT_EQ(spec.at("commands").at("GetEntityComponentTypes").at("id").get<std::string>(), "0x66");
+    EXPECT_EQ(spec.at("commands").at("SetStoreEntityComponent").at("id").get<std::string>(), "0x69");
+    EXPECT_EQ(spec.at("commands").at("SetStoreEntityComponent").at("response"), spec.at("commands").at("GetStoreEntities").at("response"));
+    EXPECT_EQ(spec.at("jsonTypes").at("EntityComponentType").at("fields").get<std::string>(), "FieldSchema[]");
+    EXPECT_EQ(Protocol::ListStoreEntitiesCmd::MaxEntities, 1000u);
+    EXPECT_EQ(Protocol::GetStoreEntitiesCmd::MaxEntities, 256u);
+}
+
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
 {
     const spec_json spec = LoadSpec();
@@ -959,6 +984,9 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         {"SendInput", false}, {"Shutdown", false},
         // 1.28.0: host stats, a read that both kinds of host answer
         {"GetEngineStats", false},
+        // 1.48.0: the entities of the running game; the one that sets a value changes only that game
+        {"GetEntityComponentTypes", false}, {"ListStoreEntities", false}, {"GetStoreEntities", false},
+        {"SetStoreEntityComponent", false},
         // 1.32.0: one shader's header and cook state, a read
         {"GetShaderInfo", false},
         // 1.37.0: what the host did about the project's native plugins, a read that both kinds of host answer

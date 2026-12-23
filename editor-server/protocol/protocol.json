@@ -1,5 +1,5 @@
 {
-  "version": "1.47.0",
+  "version": "1.48.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -693,6 +693,59 @@
         "type": "ComponentData",
         "fields": {
           "values": "json"
+        }
+      }
+    },
+    "GetEntityComponentTypes": {
+      "id": "0x66",
+      "description": "Since 1.48.0 (a client checks Hello's version, as for the three commands after this one). The component types an entity of the scene's store can have (the many simple things beside the GameObjects: docs/entities.html), for the inspector of an EntityObject component, whose _components holds a value for each type's name. types is sorted by name: the engine's (Position, Look, ...), those of the native plugins and those that the project's Lua files in assets/entity-systems describe. An editing host runs no project script, so it reads those files as it reads a script's fields (GetLuaFields); what it cannot tell that way is in problems, a sentence each beginning with the file. fields are FieldSchemas; one whose typeName is \"entity\" is readOnly and its value cannot be written in a scene file. whole says the component's value is its one field's value itself, as Position's {x, y, z}, and not an object with the field in it. defaults is the value a new one has.",
+      "request": {},
+      "response": {
+        "type": "EntityComponentTypes",
+        "fields": {
+          "info": "json:EntityComponentTypesInfo"
+        }
+      }
+    },
+    "ListStoreEntities": {
+      "id": "0x67",
+      "description": "Since 1.48.0. What is in the running scene's store: how many entities have which components (sets, each with the names of all the components its entities have, the largest set first), and the handles of the first maxEntities (at most 1000) in the store's order. components narrows both to the entities that have all of the named ones; [] is every entity, and a name that no component has is an Error. total counts all entities whatever components says, matching those it lets through. open is false in a rollback or lockstep session, where SetStoreEntityComponent is refused. systems are the entity systems in the order they run. A scene that is only edited has no entities, only objects with an EntityObject. Never logs (a client polls it).",
+      "request": {
+        "components": "json:string[]",
+        "maxEntities": "uint32"
+      },
+      "response": {
+        "type": "StoreEntityList",
+        "fields": {
+          "list": "json:StoreEntityListInfo"
+        }
+      }
+    },
+    "GetStoreEntities": {
+      "id": "0x68",
+      "description": "Since 1.48.0. Every component of the entities asked for (at most 256 handles, as ListStoreEntities gives them), with its value; an entity that is gone is left out. A handle is \"slot:generation\" and never means another entity later. Fields that hold an entity are its handle, or \"\" for none, and an asset is its res:// path, its uuid when it has no path, or \"\". Never logs (a client polls it).",
+      "request": {
+        "entities": "json:string[]"
+      },
+      "response": {
+        "type": "StoreEntities",
+        "fields": {
+          "entities": "json:StoreEntityInfo[]"
+        }
+      }
+    },
+    "SetStoreEntityComponent": {
+      "id": "0x69",
+      "description": "Since 1.48.0. Sets fields of one component of one entity in the running scene, and adds the component when the entity has none: value is an object with the fields to set, or the value itself for a whole type, and true just adds it. All of it or nothing: a field that is not there, a number that is none or an asset that does not exist is an Error that names each. So is an entity that is gone, and any entity in a rollback or lockstep session, which would part this machine from the others. A system may write the same field again in the next frame. It is no edit: nothing to undo, nothing to save, no sceneChanged event. The answer has the one entity.",
+      "request": {
+        "entity": "string",
+        "component": "string",
+        "value": "json"
+      },
+      "response": {
+        "type": "StoreEntities",
+        "fields": {
+          "entities": "json:StoreEntityInfo[]"
         }
       }
     },
@@ -1712,6 +1765,37 @@
       "fields": "FieldSchema[]",
       "defaults?": "json"
     },
+    "EntityComponentType": {
+      "typeName": "string",
+      "whole": "bool",
+      "fields": "FieldSchema[]",
+      "defaults": "json"
+    },
+    "EntityComponentTypesInfo": {
+      "types": "EntityComponentType[]",
+      "problems": "string[]"
+    },
+    "StoreEntitySet": {
+      "components": "string[]",
+      "count": "number"
+    },
+    "StoreEntitySystem": {
+      "name": "string",
+      "stage": "string"
+    },
+    "StoreEntityListInfo": {
+      "total": "number",
+      "matching": "number",
+      "memoryBytes": "number",
+      "open": "bool",
+      "sets": "StoreEntitySet[]",
+      "entities": "string[]",
+      "systems": "StoreEntitySystem[]"
+    },
+    "StoreEntityInfo": {
+      "entity": "string",
+      "components": "json"
+    },
     "ExtensionInfo": {
       "id": "string",
       "name": "string",
@@ -2162,7 +2246,10 @@
     "BuildArtifact": "0x2C",
     "Port": "0x2D",
     "RemotePlay": "0x2E",
-    "PickResults": "0x2F"
+    "PickResults": "0x2F",
+    "EntityComponentTypes": "0x30",
+    "StoreEntityList": "0x31",
+    "StoreEntities": "0x32"
   },
   "extraResponses": {
     "ErrorCoded": {

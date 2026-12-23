@@ -13,6 +13,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <stdexcept>
+#include <utility>
 
 namespace N2Engine::ECS
 {
@@ -42,6 +43,53 @@ namespace N2Engine::ECS
     std::size_t FieldAlignment(const FieldKind kind)
     {
         return kind == FieldKind::Bool || kind == FieldKind::Asset ? 1 : 4;
+    }
+
+    namespace
+    {
+        constexpr std::array<std::pair<std::string_view, FieldKind>, 10> kKindNames{{
+            {"bool", FieldKind::Bool}, {"int", FieldKind::Int}, {"float", FieldKind::Float},
+            {"vector2", FieldKind::Vector2}, {"vector3", FieldKind::Vector3}, {"vector4", FieldKind::Vector4},
+            {"quaternion", FieldKind::Quaternion}, {"color", FieldKind::Color}, {"entity", FieldKind::Entity},
+            {"asset", FieldKind::Asset}}};
+    }
+
+    std::string_view FieldKindName(const FieldKind kind)
+    {
+        const auto found = std::ranges::find(kKindNames, kind, &std::pair<std::string_view, FieldKind>::second);
+        return found != kKindNames.end() ? found->first : "";
+    }
+
+    std::optional<FieldKind> FieldKindCalled(const std::string_view name)
+    {
+        const auto found = std::ranges::find(kKindNames, name, &std::pair<std::string_view, FieldKind>::first);
+        return found != kKindNames.end() ? std::optional(found->second) : std::nullopt;
+    }
+
+    ComponentDesc LayOut(std::string name, std::vector<FieldDesc> fields)
+    {
+        std::ranges::sort(fields, {}, [](const FieldDesc &field)
+                          { return std::pair(FieldAlignment(field.kind) == 1, std::string_view(field.name)); });
+        ComponentDesc desc;
+        desc.name = std::move(name);
+        for (FieldDesc &field : fields)
+        {
+            field.offset = desc.size;
+            desc.size += FieldSize(field.kind);
+            desc.alignment = std::max(desc.alignment, FieldAlignment(field.kind));
+        }
+        desc.size = std::max<std::size_t>((desc.size + desc.alignment - 1) / desc.alignment * desc.alignment, 1);
+        desc.defaults.assign(desc.size, std::byte{0});
+        for (const FieldDesc &field : fields)
+        {
+            if (field.kind == FieldKind::Quaternion)
+            {
+                const float one = 1.0f;
+                std::memcpy(desc.defaults.data() + field.offset + 3 * sizeof(float), &one, sizeof(one));
+            }
+        }
+        desc.fields = std::move(fields);
+        return desc;
     }
 
     const char *FieldLetters(const FieldKind kind)
@@ -259,6 +307,18 @@ namespace N2Engine::ECS
         registry.byName.insert_or_assign(desc.name, index);
         registry.types.push_back(std::move(desc));
         return ComponentId{index};
+    }
+
+    std::vector<ComponentId> ComponentTypes::All()
+    {
+        Registry &registry = TheRegistry();
+        const std::shared_lock lock(registry.mutex);
+        std::vector<ComponentId> all;
+        for (const auto &[name, index] : registry.byName)
+        {
+            all.push_back(ComponentId{index});
+        }
+        return all;
     }
 
     std::uint64_t ComponentTypes::Redefinitions()
