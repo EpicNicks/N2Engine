@@ -399,6 +399,7 @@ namespace N2Engine::Network
         std::string _loggedPluginError;
         /// Whether a snapshot's instance states passed Plugins::InstanceStateWarnBytes (warned once)
         bool _warnedInstanceBytes = false;
+        bool _warnedEntities = false;
         /// Pooled objects waiting for CommitSpawns
         std::vector<std::uint32_t> _uncommitted;
         /// By net id: the replicated fields of a spawned object right after it was instantiated
