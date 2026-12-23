@@ -3674,7 +3674,7 @@ function NavMeshSurface:SetMaxStep(value) end
 ---@return number
 function NavMeshSurface:GetMaxStep() end
 ---How finely the ground is measured
----@param value number 0 to 100 (default 0: a third of the radius)
+---@param value number 0 to 100 (default 0: a third of the radius, or more for a tall agent)
 function NavMeshSurface:SetCellSize(value) end
 ---@return number
 function NavMeshSurface:GetCellSize() end
