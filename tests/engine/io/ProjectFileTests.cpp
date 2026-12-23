@@ -380,6 +380,15 @@ TEST_F(ProjectFileTest, CreateProjectMakesTheLayout)
     EXPECT_NE(script.find("return Example"), std::string::npos) << script;
 
     EXPECT_NE(ReadFile(dir / ".gitignore").find(".n2/"), std::string::npos);
+
+    // The notes for AI agents name files the project has
+    const std::string agents = ReadFile(dir / "AGENTS.md");
+    EXPECT_TRUE(agents.starts_with("# Notes for AI coding agents\n")) << agents;
+    for (const char *named : {"project.n2proj", "assets/scripts/Example.lua", "assets/scenes"})
+    {
+        EXPECT_NE(agents.find(named), std::string::npos) << named;
+        EXPECT_TRUE(fs::exists(dir / named)) << named;
+    }
 }
 
 TEST_F(ProjectFileTest, CreateProjectTakesANameAndAnId)
@@ -432,6 +441,7 @@ TEST_F(ProjectFileTest, CreateProjectAdoptsAFolderKeepingItsFiles)
     std::ofstream(_root / "assets" / "scenes" / "Main.scene", std::ios::binary)
         << R"({"name":"Mine","rootGameObjects":[]})";
     std::ofstream(_root / ".gitignore", std::ios::binary) << "build/\n";
+    std::ofstream(_root / "AGENTS.md", std::ios::binary) << "Ours\n";
 
     // Adopting with the folder's old namespace keeps every asset UUID it had
     const Math::UUID legacy = IO::ResourceUUID::NamespaceForProjectDir(_root);
@@ -441,6 +451,7 @@ TEST_F(ProjectFileTest, CreateProjectAdoptsAFolderKeepingItsFiles)
 
     EXPECT_EQ(json::parse(ReadFile(_root / "assets" / "scenes" / "Main.scene")).at("name"), "Mine");
     EXPECT_EQ(ReadFile(_root / ".gitignore"), "build/\n");
+    EXPECT_EQ(ReadFile(_root / "AGENTS.md"), "Ours\n");
     EXPECT_TRUE(fs::exists(_root / "assets" / "scripts" / "Example.lua"));
 }
 
