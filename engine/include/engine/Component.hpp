@@ -1,6 +1,10 @@
 #pragma once
 
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -16,6 +20,7 @@
 namespace N2Engine
 {
     class GameObject;
+    class IRenderable;
     class Scene;
     class ReferenceResolver;
 
@@ -31,6 +36,16 @@ namespace N2Engine
         struct RpcDescriptor;
         struct RpcContext;
     }
+
+    /// The per-frame callbacks a component type overrides, as bits: Scene skips a component in the passes it has none for
+    using FrameCallbacks = std::uint8_t;
+    inline constexpr FrameCallbacks kUpdateCallback = 1;
+    inline constexpr FrameCallbacks kFixedUpdateCallback = 2;
+    inline constexpr FrameCallbacks kLateUpdateCallback = 4;
+    /// OnApplicationQuit: never left out, so every attached component has at least one bit
+    inline constexpr FrameCallbacks kQuitCallback = 8;
+    inline constexpr FrameCallbacks kAllFrameCallbacks =
+        kUpdateCallback | kFixedUpdateCallback | kLateUpdateCallback | kQuitCallback;
 
     /**
      * Base class for all components
@@ -66,7 +81,45 @@ namespace N2Engine
         // removing the component then is left to the teardown already under way
         bool _isRunningDestroyCallbacks = false;
 
+        // Scene's bookkeeping, so it finds a component in its lists without searching them. An object is in one scene at a
+        // time, and leaving it (Scene::DetachComponent) clears both.
+        static constexpr std::size_t kNoSlot = std::numeric_limits<std::size_t>::max();
+        std::size_t _sceneSlot = kNoSlot;  // the index in Scene::_components
+        std::size_t _attachSlot = kNoSlot; // the index in Scene::_attachQueue
+        // All of them unless the type is known where the component is made (NoteType): a type nobody noted is called for
+        // every callback, as the virtual call decides
+        FrameCallbacks _frameCallbacks = kAllFrameCallbacks;
+
     public:
+        /// The per-frame callbacks T overrides, from the types of its member pointers. One that cannot be told (an
+        /// override that is private in T, or an ambiguous base) counts as overridden.
+        template <typename T>
+        [[nodiscard]] static constexpr FrameCallbacks FrameCallbacksOf()
+        {
+            FrameCallbacks callbacks = kAllFrameCallbacks;
+            if constexpr (requires { { &T::OnUpdate } -> std::same_as<void (Component::*)()>; })
+            {
+                callbacks &= static_cast<FrameCallbacks>(~kUpdateCallback);
+            }
+            if constexpr (requires { { &T::OnFixedUpdate } -> std::same_as<void (Component::*)()>; })
+            {
+                callbacks &= static_cast<FrameCallbacks>(~kFixedUpdateCallback);
+            }
+            if constexpr (requires { { &T::OnLateUpdate } -> std::same_as<void (Component::*)()>; })
+            {
+                callbacks &= static_cast<FrameCallbacks>(~kLateUpdateCallback);
+            }
+            return callbacks;
+        }
+
+        /// Tells the scene which per-frame callbacks `component` has. T must be its exact type, not a base of it: whoever
+        /// made it with make_unique<T> knows. Optional, and only before it attaches: without it every callback is called.
+        template <typename T>
+        static void NoteType(T &component)
+        {
+            static_cast<Component &>(component)._frameCallbacks = FrameCallbacksOf<T>();
+        }
+
         // Not copyable: a copy would share _lifetime, so it would expire with the original
         Component(const Component &) = delete;
         Component &operator=(const Component &) = delete;
@@ -167,6 +220,10 @@ namespace N2Engine
         /// pass over the members (the editor destroys a subtree, and asks once per holder, not once per object)
         virtual void ForgetComponentsIf(const std::function<bool(const Component *)> & /*isRemoved*/) {}
         virtual void ForgetGameObjectsIf(const std::function<bool(const GameObject *)> & /*isRemoved*/) {}
+
+        /// This component as a renderable, or nullptr: what a dynamic_cast answers, without its cost (Scene::Render asks
+        /// every component of every active object, every frame)
+        [[nodiscard]] virtual IRenderable *AsRenderable() { return nullptr; }
 
         // Lifecycle methods
         virtual void OnAttach() {}

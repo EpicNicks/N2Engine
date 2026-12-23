@@ -191,10 +191,7 @@ void Positionable::NotifyPhysicsComponents() const
     }
     else
     {
-        for (const auto colliders = _gameObject.GetComponents<Physics::ICollider>(); const auto &collider : colliders)
-        {
-            collider->OnTransformChanged();
-        }
+        _gameObject.ForEachComponent<Physics::ICollider>([](const auto &collider) { collider.OnTransformChanged(); });
     }
 
     // Without a 2D world nothing here can have a 2D body, so a 3D game skips these lookups
@@ -213,10 +210,7 @@ void Positionable::NotifyPhysicsComponents() const
     }
     else
     {
-        for (const auto colliders = _gameObject.GetComponents<Physics2D::Collider2D>(); const auto &collider : colliders)
-        {
-            collider->OnTransformChanged();
-        }
+        _gameObject.ForEachComponent<Physics2D::Collider2D>([](const auto &collider) { collider.OnTransformChanged(); });
     }
 }
 
