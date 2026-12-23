@@ -272,6 +272,7 @@ TEST_F(NavComponentTest, LuaAsksForPathsAndSendsAgents)
     SceneManager::AddScene(std::move(level.scene), true);
     SceneManager::ProcessAnyPendingSceneChange();
     ASSERT_EQ(SceneManager::GetCurScene(), scene);
+    scene->ProcessAttachQueue();
     const auto result = runtime.GetState().safe_script(R"(
         local corners, complete = NavMesh.FindPath(Vector3(0, 0, -5), Vector3(0, 0, 5))
         assert(complete and #corners >= 3 and corners[1].z < -4.9 and corners[#corners].z > 4.9)
