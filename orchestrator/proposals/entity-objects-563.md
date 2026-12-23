@@ -75,7 +75,7 @@ Finding one again is by component: `Entities.First("Player")`, `Entities.All("Pl
 ## 6. Lockstep and rollback
 
 A session begins with an empty store, and the objects are gone, so the store keeps what the scene file's objects became, as
-templates with symbolic links for `Parent` and entity fields.
+a snapshot of a store that has nothing else in it. (Entity fields cannot be authored: a handle means nothing in a file.)
 
 - They are made in a **reserved group**. At the start of every tick, before the host's hook, they are made if the group is
   absent. Groups are part of a snapshot, so a late joiner does not make them twice and a rollback past the first tick makes

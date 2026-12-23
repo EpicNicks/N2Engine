@@ -44,6 +44,8 @@ namespace N2Engine::ECS
     [[nodiscard]] std::size_t FieldSize(FieldKind kind);
     [[nodiscard]] std::size_t FieldAlignment(FieldKind kind);
 
+    /// The names of a field's numbers, one letter each: "xyz", "rgba"; "" for a kind that is one value
+    [[nodiscard]] const char *FieldLetters(FieldKind kind);
     /// How many numbers make up a field of the kind, 1 to 4; 0 for Entity and Asset
     [[nodiscard]] std::size_t FieldNumbers(FieldKind kind);
     /// A field as numbers, in the order of its letters (a Bool is 0 or 1). `field` points at the field itself. Not for Entity and
@@ -70,6 +72,10 @@ namespace N2Engine::ECS
         /// What a new one holds: `size` bytes, or empty for zeros
         std::vector<std::byte> defaults{};
     };
+
+    /// The one field of a component that is written without its name, such as Position: it is called "value" and has letters.
+    /// Null for the others.
+    [[nodiscard]] const FieldDesc *WholeField(const ComponentDesc &desc);
 
     /// A registered component type, for as long as the process runs. The number depends on the order of registration, so
     /// it is not written anywhere: the name is what a file or another machine knows a type by.

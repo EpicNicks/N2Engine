@@ -44,6 +44,31 @@ namespace N2Engine::ECS
         return kind == FieldKind::Bool || kind == FieldKind::Asset ? 1 : 4;
     }
 
+    const char *FieldLetters(const FieldKind kind)
+    {
+        switch (kind)
+        {
+        case FieldKind::Vector2:
+            return "xy";
+        case FieldKind::Vector3:
+            return "xyz";
+        case FieldKind::Vector4:
+        case FieldKind::Quaternion:
+            return "xyzw";
+        case FieldKind::Color:
+            return "rgba";
+        default:
+            return "";
+        }
+    }
+
+    const FieldDesc *WholeField(const ComponentDesc &desc)
+    {
+        const bool whole =
+            desc.fields.size() == 1 && desc.fields[0].name == "value" && *FieldLetters(desc.fields[0].kind) != '\0';
+        return whole ? &desc.fields[0] : nullptr;
+    }
+
     std::size_t FieldNumbers(const FieldKind kind)
     {
         switch (kind)

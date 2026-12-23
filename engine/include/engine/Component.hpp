@@ -24,6 +24,11 @@ namespace N2Engine
     class Scene;
     class ReferenceResolver;
 
+    namespace ECS
+    {
+        class EntityObject;
+    }
+
     namespace Physics2D
     {
         struct Collision2D;
@@ -224,6 +229,8 @@ namespace N2Engine
         /// This component as a renderable, or nullptr: what a dynamic_cast answers, without its cost (Scene::Render asks
         /// every component of every active object, every frame)
         [[nodiscard]] virtual IRenderable *AsRenderable() { return nullptr; }
+        /// This component as an EntityObject, or nullptr, likewise (asked once, when it joins a scene)
+        [[nodiscard]] virtual const ECS::EntityObject *AsEntityObject() const { return nullptr; }
 
         // Lifecycle methods
         virtual void OnAttach() {}

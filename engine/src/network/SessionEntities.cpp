@@ -171,10 +171,12 @@ namespace N2Engine::Network
         {
             return;
         }
+        // A session can begin before the scene's first pass over its components: its own entities are made first, as ever
+        scene->ConvertEntityObjects();
         // Made here if need be, so what makes it later finds it with the session's rules
         _store = &scene->GetOrCreateEntities();
         _lifetime = _store->Lifetime();
-        std::size_t owned = 0;
+        std::size_t owned = scene->CountAuthoredEntities(); // they come back in the first tick
         for (ECS::EntitySource *const source : _store->Sources())
         {
             owned += source->SourceGroup().Count();
@@ -204,6 +206,7 @@ namespace N2Engine::Network
         if (ECS::Entities *const store = session.Store())
         {
             store->SetOpen(true);
+            session._world.GetScene()->MakeAuthoredEntities();
         }
     }
 

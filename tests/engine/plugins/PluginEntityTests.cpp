@@ -291,6 +291,15 @@ TEST_F(PluginEntityTest, AComponentMakesReadsAndCountsEntities)
         EXPECT_EQ(n2::FindAsset(""), n2::AssetId{});
         EXPECT_TRUE(store.Destroy(seen));
 
+        // Found by what they have
+        EXPECT_FALSE(store.FindFirst<n2::Tint>().has_value());
+        const n2::Entity red = store.Create(n2::Position{}, n2::Tint{.r = 1.0f, .g = 0.0f});
+        const n2::Entity green = store.Create(n2::Tint{.r = 0.0f});
+        EXPECT_EQ((store.All<n2::Tint>()), (std::vector<n2::Entity>{red, green}));
+        EXPECT_EQ((store.All<n2::Position, n2::Tint>()), (std::vector<n2::Entity>{red}));
+        EXPECT_EQ(store.FindFirst<n2::Tint>(), red);
+        EXPECT_TRUE(store.Destroy(red) && store.Destroy(green));
+
         // With a Parent an entity is placed at once
         const n2::Entity follower = store.Create(n2::Parent{.entity = one, .position = {1.0f, 0.0f, 0.0f}});
         EXPECT_EQ(store.Get<n2::Position>(follower)->x, 2.0f);

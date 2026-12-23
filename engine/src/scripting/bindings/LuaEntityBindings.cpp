@@ -74,6 +74,33 @@ namespace N2Engine::Scripting::Bindings
             return scene != nullptr ? scene->GetEntities() : nullptr;
         }
 
+        std::vector<ECS::ComponentId> TypesNamed(const sol::variadic_args &names, const std::string_view caller)
+        {
+            std::vector<ECS::ComponentId> types;
+            for (const auto name : names)
+            {
+                if (name.get_type() != sol::type::string)
+                {
+                    Raise(caller, "expected component names");
+                }
+                types.push_back(TypeNamed(name.as<std::string>(), caller));
+            }
+            return types;
+        }
+
+        /// Those that have all the components named, which must be one at least
+        std::vector<ECS::Entity> EntitiesWith(const sol::variadic_args &names, const std::string_view caller,
+                                              const std::size_t most = static_cast<std::size_t>(-1))
+        {
+            const std::vector<ECS::ComponentId> types = TypesNamed(names, caller);
+            if (types.empty())
+            {
+                Raise(caller, "expected the name of a component");
+            }
+            const ECS::Entities *const store = StoreIfAny();
+            return store != nullptr ? store->With(types, most) : std::vector<ECS::Entity>{};
+        }
+
         ECS::EntityTemplate TemplateOf(const sol::stack_object &components, const std::string_view caller)
         {
             ECS::EntityTemplate with;
@@ -177,18 +204,22 @@ namespace N2Engine::Scripting::Bindings
                     ECS::Entities *const store = StoreIfAny();
                     return store != nullptr && store->Remove(EntityFromLua(entity), type);
                 },
+                // The first entity that has all the components named, or nil
+                "First", [](const sol::variadic_args names) -> sol::optional<lua_Integer>
+                {
+                    const std::vector<ECS::Entity> found = EntitiesWith(names, "Entities.First", 1);
+                    return found.empty() ? sol::nullopt : sol::optional<lua_Integer>(EntityToLua(found.front()));
+                },
+                "All", [](const sol::variadic_args names)
+                {
+                    std::vector<lua_Integer> handles;
+                    std::ranges::transform(EntitiesWith(names, "Entities.All"), std::back_inserter(handles), &EntityToLua);
+                    return sol::as_table(std::move(handles));
+                },
                 // Of all entities, or of those that have all the components named
                 "Count", [](const sol::variadic_args names)
                 {
-                    std::vector<ECS::ComponentId> types;
-                    for (const auto name : names)
-                    {
-                        if (name.get_type() != sol::type::string)
-                        {
-                            Raise("Entities.Count", "expected component names");
-                        }
-                        types.push_back(TypeNamed(name.as<std::string>(), "Entities.Count"));
-                    }
+                    const std::vector<ECS::ComponentId> types = TypesNamed(names, "Entities.Count");
                     const ECS::Entities *const store = StoreIfAny();
                     return store == nullptr ? lua_Integer{0}
                                             : static_cast<lua_Integer>(types.empty() ? store->Count() : store->CountWith(types));

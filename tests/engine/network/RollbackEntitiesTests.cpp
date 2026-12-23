@@ -11,11 +11,15 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "RollbackTestSupport.hpp"
+#include "engine/Logger.hpp"
+#include "engine/Positionable.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
+#include "engine/ecs/EntityObject.hpp"
 #include "engine/network/SessionEntities.hpp"
 #include "engine/rendering/Crowd.hpp"
 
@@ -298,6 +302,125 @@ TEST(RollbackEntitiesTest, ASnapshotWhoseEntitiesDoNotFitIsRefused)
     WorldSnapshot twice = good;
     twice.entities.store.freeSlots.push_back(0);
     EXPECT_NE(refusal(Travelled(twice)).find("a free slot is in use"), std::string::npos);
+}
+
+namespace
+{
+    /// A game whose scene has a ship and its flag as entities, and nothing else that makes some
+    struct ShipGame
+    {
+        explicit ShipGame(const InputLayout &layout) : arena(2, layout)
+        {
+            arena.events = &events;
+            const GameObject::Ptr ship = GameObject::Create("Ship");
+            ship->GetPositionable()->SetPosition({3, 0, 0});
+            ship->AddComponent<ECS::EntityObject>()->SetComponents({{"Velocity", {60, 0, 0}}, {"Lifetime", {{"seconds", 0.2}}}});
+            const GameObject::Ptr flag = GameObject::Create("Flag");
+            ship->AddChild(flag, false);
+            flag->GetPositionable()->SetLocalPosition({0, 2, 0});
+            arena.scene->AddRootGameObject(ship);
+        }
+        void Begin() { session = std::make_unique<SessionEntities>(arena.world); }
+        void Step(const InputLayout &layout, const std::uint32_t tick)
+        {
+            SessionEntities::Tick around(*session);
+            ASSERT_TRUE(arena.Step(InputsAt(layout, tick)));
+            arena.scene->RunEntitySystems(ECS::SystemStage::Fixed, 1.0f / 60.0f);
+            around.End();
+        }
+        [[nodiscard]] ECS::Entities &Store() const { return *arena.scene->GetEntities(); }
+        [[nodiscard]] float FlagX() const
+        {
+            const auto flags = Store().With(std::vector{ECS::IdOf<ECS::Parent>()});
+            return flags.size() == 1 ? Store().Get<ECS::Position>(flags.front())->x : -1.0f;
+        }
+
+        Arena arena;
+        RollbackEventQueue events;
+        std::unique_ptr<SessionEntities> session;
+    };
+}
+
+TEST(RollbackEntitiesTest, TheScenesOwnEntitiesBeginWithTheFirstTick)
+{
+    const ShotPrefab prefab;
+    const InputLayout layout = MakeLayout();
+    ShipGame played(layout); // for a while before the session
+    played.arena.scene->ProcessAttachQueue();
+    EXPECT_EQ(played.arena.scene->CountAuthoredEntities(), 2u);
+    for (int i = 0; i < 5; ++i)
+    {
+        played.arena.scene->RunEntitySystems(ECS::SystemStage::Fixed, 1.0f / 60.0f);
+    }
+    EXPECT_FLOAT_EQ(played.FlagX(), 8.0f);
+    std::vector<std::string> logged;
+    const auto listener = Logger::logEvent += [&logged](const std::string_view message, Logger::LogLevel) { logged.emplace_back(message); };
+    played.Begin();
+    Logger::logEvent -= listener;
+    EXPECT_TRUE(std::ranges::none_of(logged, [](const std::string &one) { return one.find("are gone") != std::string::npos; }))
+        << "they come back";
+    EXPECT_EQ(played.Store().Count(), 0u);
+
+    ShipGame fresh(layout); // begins before its scene ever ran
+    fresh.Begin();
+    EXPECT_EQ(fresh.Store().Count(), 0u);
+
+    WorldSnapshot before;
+    ASSERT_TRUE(played.arena.rollback.Save(0, before));
+    std::vector<std::uint64_t> roots;
+    for (std::uint32_t tick = 0; tick < 20; ++tick)
+    {
+        played.Step(layout, tick);
+        fresh.Step(layout, tick);
+        if (tick == 0)
+        {
+            EXPECT_FLOAT_EQ(played.FlagX(), 4.0f) << "from where the scene file has it";
+        }
+        roots.push_back(played.arena.Root(tick + 1));
+        ASSERT_EQ(fresh.arena.Root(tick + 1), roots.back()) << "tick " << tick;
+    }
+    EXPECT_EQ(played.Store().Count(), 0u) << "its time was up, and they are not made again";
+
+    // Back to before the first tick, which makes them again
+    ASSERT_TRUE(played.arena.rollback.Restore(before).has_value());
+    EXPECT_EQ(played.Store().Count(), 0u);
+    for (std::uint32_t tick = 0; tick < 20; ++tick)
+    {
+        played.Step(layout, tick);
+        ASSERT_EQ(played.arena.Root(tick + 1), roots[tick]) << "tick " << tick;
+    }
+
+    // A late joiner has them from the snapshot, and only once
+    ShipGame host(layout);
+    host.Begin();
+    host.Step(layout, 0);
+    WorldSnapshot snapshot;
+    ASSERT_TRUE(host.arena.rollback.Save(1, snapshot));
+    ShipGame joiner(layout);
+    joiner.Begin();
+    {
+        const SessionEntities::Tick changing(*joiner.session);
+        ASSERT_TRUE(joiner.arena.rollback.RestoreForJoin(Travelled(snapshot)).has_value());
+    }
+    EXPECT_EQ(joiner.arena.Root(1), host.arena.Root(1));
+    joiner.Step(layout, 1);
+    host.Step(layout, 1);
+    EXPECT_EQ(joiner.arena.Root(2), host.arena.Root(2));
+    EXPECT_EQ(joiner.Store().Count(), 2u);
+}
+
+TEST(RollbackEntitiesTest, ANetworkedPrefabWithAnEntityObjectIsRefused)
+{
+    const ShotPrefab prefab([](GameObject &shot)
+    {
+        const GameObject::Ptr child = GameObject::Create("Trail");
+        child->AddComponent<ECS::EntityObject>();
+        shot.AddChild(child);
+    });
+    Arena arena(2, MakeLayout());
+    const auto spawned = arena.rollback.Spawn(kShotPrefab, ClientId{1}, 0);
+    ASSERT_FALSE(spawned.has_value());
+    EXPECT_NE(spawned.error().find("has an EntityObject"), std::string::npos) << spawned.error();
 }
 
 TEST(RollbackEntitiesTest, ADifferenceInOneEntityIsInTheHashByName)

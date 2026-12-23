@@ -215,6 +215,22 @@ TEST_F(LuaSystemsTest, AnEntityFollowsItsParent)
     EXPECT_TRUE(errors.empty()) << errors.front();
 }
 
+TEST_F(LuaSystemsTest, EntitiesAreFoundByWhatTheyHave)
+{
+    Start();
+    EXPECT_EQ(Run(R"(
+        assert(Entities.First('Tint') == nil and #Entities.All('Tint') == 0)
+        local plain = Entities.Create({ Position = true })
+        local first = Entities.Create({ Position = true, Tint = true })
+        local second = Entities.Create({ Position = true, Tint = true, Scale = true })
+        assert(Entities.First('Tint') == first and Entities.First('Tint', 'Scale') == second)
+        local all = Entities.All('Tint', 'Position')
+        assert(#all == 2 and all[1] == first and all[2] == second)
+        assert(#Entities.All('Position') == 3)
+        assert(not pcall(Entities.First) and not pcall(Entities.All, 3) and not pcall(Entities.First, 'Nobody'))
+    )"), "");
+}
+
 TEST_F(LuaSystemsTest, ALookNamesAssets)
 {
     Write("skins", R"(return { reads = { "Look" }, writes = { "Skin" }, parallel = false,

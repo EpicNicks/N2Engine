@@ -26,6 +26,8 @@
 #include "engine/Logger.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
+#include "engine/ecs/EntitiesSnapshot.hpp"
+#include "engine/ecs/EntityObject.hpp"
 #include "engine/plugins/PluginEntities.hpp"
 #ifdef N2ENGINE_SCRIPTING_ENABLED
 #include "engine/scripting/LuaSystems.hpp"
@@ -547,6 +549,7 @@ void Scene::AddComponentToAttachQueue(Component *component)
     {
         component->_attachSlot = _attachQueue.size();
         _attachQueue.push_back(component);
+        _hasEntityObjects = _hasEntityObjects || component->AsEntityObject() != nullptr;
     }
 }
 
@@ -580,8 +583,15 @@ void Scene::ProcessAttachQueue()
     // Take one entry at a time from the live queue: OnAttach can queue more components, or remove
     // pending ones (DetachComponent nulls them in _attachQueue), and neither may leave a stale pointer. An OnAttach that
     // processes the queue again empties it, which ends this loop too.
-    while (_attachHead < _attachQueue.size())
+    while (true)
     {
+        // Before each: an OnAttach may have made such objects, and none of their components may attach
+        ConvertEntityObjects();
+        if (_attachHead >= _attachQueue.size())
+        {
+            break;
+        }
+        _hasAttached = true;
         Component *c = std::exchange(_attachQueue[_attachHead], nullptr);
         ++_attachHead;
         if (c == nullptr)
@@ -744,9 +754,13 @@ void Scene::ClearImpl(const bool attachedOnly)
     _componentsHaveGaps = false;
     _attachQueue.clear();
     _attachHead = 0;
+    _hasEntityObjects = false;
+    _hasAttached = false;
     _sceneLights.clear();
     _markedForDestructionQueue = {};
     _physics2DWorld.reset(); // after every component let go of its body
+    _authoredGroup.reset();
+    _authoredEntities.reset();
     _entities.reset();       // after every OnDestroy, which may still use it
     _entityLooks.reset();    // it holds the assets they were drawn with
 }
@@ -811,6 +825,11 @@ void Scene::ProcessDestroyed()
     {
         CallOnDestroyForGameObject(obj);
     }
+    PurgeMarked(markedObjects);
+}
+
+void Scene::PurgeMarked(const std::vector<std::shared_ptr<GameObject>> &markedObjects)
+{
     // The destroyed roots leave the root list in one pass, whatever their number (markedObjects keeps them alive)
     std::vector<const GameObject *> destroyedRoots;
     for (const auto &obj : markedObjects)

@@ -2687,6 +2687,16 @@ function Entities.Set(entity, component, value) end
 ---@param component string
 ---@return boolean removed false when it had none or is gone
 function Entities.Remove(entity, component) end
+---The first entity that has every component named, or nil: for the one player, the one boss
+---@param ... string
+---@return integer|nil
+function Entities.First(...) end
+
+---Every entity that has all the components named. An array made for the call: for thousands of them each frame, use a system.
+---@param ... string
+---@return integer[]
+function Entities.All(...) end
+
 ---How many entities have every component named; without names, how many there are
 ---@param ... string
 ---@return integer

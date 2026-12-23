@@ -217,8 +217,8 @@ namespace N2Engine::ECS
      * plain structs. Entities with the same set lie together, one array per component, in chunks of kChunkBytes, and
      * systems walk those arrays on the job system's threads.
      *
-     * An entity is not a GameObject: it is in no scene file, no prefab and no replication, and it has no scripts. It can follow
-     * another one (Parent).
+     * An entity is not a GameObject: it is not replicated and has no scripts. It can follow another one (Parent). A scene
+     * file and a prefab have it as an object with an EntityObject, which becomes an entity when the scene runs.
      *
      * One thread at a time uses it, and nothing may change it while a system runs (std::logic_error): a system uses its
      * chunk and its commands. The order of entities and of everything done to them is a function of the calls alone.
@@ -250,6 +250,7 @@ namespace N2Engine::ECS
         static constexpr std::uint32_t kNoGroup = 0;
         /// A number no group has. EntityGroup is the safe way to hold one.
         [[nodiscard]] std::uint32_t NewGroup();
+        [[nodiscard]] bool HasGroup(const std::uint32_t group) const { return group < _groups.size() && _groups[group].serial != 0; }
         void ClearGroup(std::uint32_t group);
         /// Destroys its entities; the number may be given out again
         void DestroyGroup(std::uint32_t group);
@@ -263,6 +264,11 @@ namespace N2Engine::ECS
                                                     std::optional<std::uint32_t> group = {}) const;
         /// How many entities have all of `types`
         [[nodiscard]] std::size_t CountWith(std::span<const ComponentId> types) const;
+
+        /// Those that have all of `types`, at most `most`, in the store's order. That changes as entities come and go, and is
+        /// the same on machines whose entities are the same.
+        [[nodiscard]] std::vector<Entity> With(std::span<const ComponentId> types,
+                                               std::size_t most = static_cast<std::size_t>(-1)) const;
 
         /// Expires with the store
         [[nodiscard]] std::weak_ptr<const void> Lifetime() const { return _lifetime; }

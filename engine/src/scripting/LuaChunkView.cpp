@@ -19,6 +19,8 @@ namespace N2Engine::Scripting
 {
     using ECS::ComponentId;
     using ECS::FieldKind;
+    using ECS::FieldLetters;
+    using ECS::WholeField;
 
     namespace
     {
