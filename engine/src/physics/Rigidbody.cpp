@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <format>
+#include <string_view>
 
 #include "engine/physics/Rigidbody.hpp"
 #include "engine/physics/ICollider.hpp"
@@ -90,11 +92,27 @@ namespace N2Engine::Physics
         }
 
         _initialized = true;
+        _attachedType = _bodyType;
         const auto colliders = GetGameObject().GetComponents<ICollider>();
         for (const auto &collider : colliders)
         {
             collider->OnAttach();
         }
+
+        // Last: the shapes have given the body its mass. Zero is what a new body has.
+        if (_bodyType == BodyType::Dynamic)
+        {
+            if (_pendingVelocity != Math::Vector3::Zero)
+            {
+                backend->SetVelocity(_handle, _pendingVelocity);
+            }
+            if (_pendingAngularVelocity != Math::Vector3::Zero)
+            {
+                backend->SetAngularVelocity(_handle, _pendingAngularVelocity);
+            }
+        }
+        _pendingVelocity = Math::Vector3::Zero;
+        _pendingAngularVelocity = Math::Vector3::Zero;
     }
 
     void Rigidbody::DestroyPhysicsBody()
@@ -177,6 +195,30 @@ namespace N2Engine::Physics
         else
         {
             _bodyType = type;
+        }
+    }
+
+    void Rigidbody::OnEditorFieldsChanged(const std::span<const std::string> changed)
+    {
+        if (!_initialized)
+        {
+            return; // OnAttach reads the members
+        }
+        const auto has = [changed](const std::string_view name) { return std::ranges::find(changed, name) != changed.end(); };
+        // The body is of the type it was made with: another one is made, as SetBodyType does
+        if (has(NAMEOF(_bodyType)) && _bodyType != _attachedType)
+        {
+            DestroyPhysicsBody();
+            OnAttach();
+            return;
+        }
+        if (has(NAMEOF(_mass)))
+        {
+            SetMass(_mass);
+        }
+        if (has(NAMEOF(_gravityEnabled)))
+        {
+            SetGravityEnabled(_gravityEnabled);
         }
     }
 
@@ -267,6 +309,10 @@ namespace N2Engine::Physics
             {
                 Logger::Warn("Cannot set velocity on static Rigidbody");
             }
+            else if (!_initialized)
+            {
+                _pendingVelocity = velocity;
+            }
             return;
         }
 
@@ -284,6 +330,10 @@ namespace N2Engine::Physics
             {
                 Logger::Warn("Cannot set angular velocity on static Rigidbody");
             }
+            else if (!_initialized)
+            {
+                _pendingAngularVelocity = velocity;
+            }
             return;
         }
 
@@ -295,8 +345,10 @@ namespace N2Engine::Physics
 
     Math::Vector3 Rigidbody::GetVelocity() const
     {
-        if (!_handle.IsValid() || _bodyType != BodyType::Dynamic)
+        if (_bodyType != BodyType::Dynamic)
             return Math::Vector3::Zero;
+        if (!_handle.IsValid())
+            return _pendingVelocity;
 
         if (auto *backend = Application::GetInstance().Get3DPhysicsBackend())
         {
@@ -308,8 +360,10 @@ namespace N2Engine::Physics
 
     Math::Vector3 Rigidbody::GetAngularVelocity() const
     {
-        if (!_handle.IsValid() || _bodyType != BodyType::Dynamic)
+        if (_bodyType != BodyType::Dynamic)
             return Math::Vector3::Zero;
+        if (!_handle.IsValid())
+            return _pendingAngularVelocity;
 
         if (auto *backend = Application::GetInstance().Get3DPhysicsBackend())
         {

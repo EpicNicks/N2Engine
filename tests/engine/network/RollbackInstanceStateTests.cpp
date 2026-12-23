@@ -23,6 +23,8 @@
 #include "../plugins/StatefulPluginSupport.hpp"
 #include "RollbackTestSupport.hpp"
 #include "engine/Logger.hpp"
+#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
 #include "engine/network/LockstepProtocol.hpp"
 #include "engine/network/RollbackRuntime.hpp"
 #include "engine/network/StateHash.hpp"
@@ -750,6 +752,23 @@ TEST_F(RollbackInstanceStateTest, ASnapshotWithLargeInstanceStatesIsWarnedAboutO
     ASSERT_TRUE(game.arena.rollback.Save(3, snapshot));
     ASSERT_TRUE(game.arena.rollback.Save(3, snapshot));
     EXPECT_EQ(log.Count("instance states take"), 1u);
+}
+
+// Issue #563: entities are not in a snapshot yet, and the log says so when there are any
+TEST_F(RollbackInstanceStateTest, ASceneWithEntitiesIsWarnedAboutOnce)
+{
+    ShotPrefab prefab;
+    const InputLayout layout = MakeLayout();
+    Game game(layout);
+    WorldSnapshot snapshot;
+    const LogLines log;
+    ECS::Entities &entities = game.arena.scene->GetOrCreateEntities();
+    ASSERT_TRUE(game.arena.rollback.Save(3, snapshot));
+    EXPECT_EQ(log.Count("the scene has entities"), 0u) << "none in the store yet";
+    entities.Create(ECS::EntityTemplate().With<ECS::Position>());
+    ASSERT_TRUE(game.arena.rollback.Save(3, snapshot));
+    ASSERT_TRUE(game.arena.rollback.Save(3, snapshot));
+    EXPECT_EQ(log.Count("the scene has entities"), 1u);
 }
 
 TEST_F(RollbackInstanceStateTest, AFailedSaveOrLoadFailsTheSnapshotOrTheRestore)

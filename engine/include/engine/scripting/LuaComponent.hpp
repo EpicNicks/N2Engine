@@ -197,6 +197,8 @@ namespace N2Engine::Scripting
         void InjectPrefabField(const std::string &key, const nlohmann::json &value);
         /// InjectFieldsIntoScript for one field: the value of `key` in _scriptData is already set
         void InjectField(const std::string &key, const nlohmann::json &value);
+        /// Gives the script one reference field: the object or component the resolver knows by that UUID, or nil for none
+        void InjectReference(const std::string &key, const nlohmann::json &reference, const ReferenceResolver &resolver);
         void CacheLifecycleMethods();
         /// Cuts the script off from this component: flags its callbacks dead, clears
         /// self.component/self.gameObject and drops the reload callback. Safe to call twice.

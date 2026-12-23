@@ -10,6 +10,11 @@ namespace N2Engine
     class GameObject;
 }
 
+namespace N2Engine::Input
+{
+    class InputSystem;
+}
+
 namespace N2Engine::Plugins
 {
     /**
@@ -33,9 +38,12 @@ namespace N2Engine::Plugins
     /// How many handles are kept, those of objects that are gone and not yet swept included (for the tests)
     [[nodiscard]] std::size_t HandleCountForTesting();
 
+    /// The input get_action reads in place of the window's (a test has no window); null for the window's again
+    void SetInputForTesting(Input::InputSystem *input);
+
     /**
      * While one exists on a thread, the world table works on that thread: a component callback runs inside one. When
-     * the outermost one ends, the active flags its callbacks set are applied, in order (FlushWorldChanges, which the
+     * the outermost one ends, what its callbacks left for later is applied, in order (FlushWorldChanges, which the
      * component calls once its own values are written back).
      */
     class WorldCallScope
@@ -47,8 +55,8 @@ namespace N2Engine::Plugins
         WorldCallScope &operator=(const WorldCallScope &) = delete;
     };
 
-    /// Applies the changes callbacks asked for that wait for the callback's end (set_active), when no callback runs on
-    /// this thread; else does nothing (the outermost one applies them). A change may run callbacks (on_enable and
+    /// Applies the changes callbacks asked for that wait for the callback's end (set_active, set_component_active,
+    /// set_parent), when no callback runs on this thread; else does nothing (the outermost one applies them). A change may run callbacks (on_enable and
     /// on_disable), which apply their own changes in turn.
     void FlushWorldChanges();
 }

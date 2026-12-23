@@ -165,6 +165,17 @@ namespace N2Engine::Physics
         }
     }
 
+    void ICollider::OnEditorFieldsChanged(const std::span<const std::string>)
+    {
+        // Without shapes on a body there is nothing to update: attaching them reads the members
+        if (!_handle.IsValid() || !_shapesAttached)
+        {
+            return;
+        }
+        SetIsTrigger(_isTrigger);
+        UpdateShapeGeometry();
+    }
+
     void ICollider::SetMaterial(const PhysicsMaterial& material)
     {
         _material = material;

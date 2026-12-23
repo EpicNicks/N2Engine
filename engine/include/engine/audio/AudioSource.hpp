@@ -1,7 +1,8 @@
 #pragma once
 
-#include <string>
 #include <memory>
+#include <span>
+#include <string>
 
 #include <AL/al.h>
 
@@ -86,6 +87,8 @@ namespace N2Engine::Audio
         void OnDisable() override;
         void OnDestroy() override;
         void OnLateUpdate() override;
+        /// Fields set by name (the editor, replication, a native plugin) reach a source that is playing
+        void OnEditorFieldsChanged(std::span<const std::string> changed) override;
 
         static constexpr bool IsSingleton = false;
 

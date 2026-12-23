@@ -1,5 +1,8 @@
 #pragma once
 
+#include <span>
+#include <string>
+
 #include <math/Vector3.hpp>
 
 #include "engine/common/ScriptUtils.hpp"
@@ -74,6 +77,8 @@ namespace N2Engine::Physics
 
     protected:
         void OnActiveFlagChanged() override;
+        /// Fields set by name (the editor, replication, a native plugin) reach the body of an attached component
+        void OnEditorFieldsChanged(std::span<const std::string> changed) override;
 
     private:
         /// Destroys the physics body; colliders sharing it are left with a stale handle
@@ -83,6 +88,10 @@ namespace N2Engine::Physics
 
         PhysicsBodyHandle _handle;
         BodyType _bodyType = BodyType::Dynamic;
+        BodyType _attachedType = BodyType::Dynamic; // what the body was made as
+        // Set before there is a body: given to a Dynamic one when it is made (as Rigidbody2D's)
+        mutable Math::Vector3 _pendingVelocity = Math::Vector3::Zero;
+        mutable Math::Vector3 _pendingAngularVelocity = Math::Vector3::Zero;
         float _mass = 1.0f;
         bool _gravityEnabled = true;
         bool _initialized = false;

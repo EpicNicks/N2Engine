@@ -1,0 +1,115 @@
+// Issue #563: what entities cost, and what the workers gain (docs/entities.html#bench). 10,000 and 100,000 entities with a
+// position, a velocity and a lifetime. Each case prints one "[BENCH] kind=entities" line, which
+// scripts/physics-bench-summary.py makes a table of in the CI job summary. Nothing judges a time. A build with assertions
+// skips it.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <vector>
+
+#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
+#include "engine/jobs/WorkerPool.hpp"
+
+using namespace N2Engine::ECS;
+using N2Engine::Jobs::WorkerPool;
+
+namespace
+{
+    class EntitiesBenchTest : public ::testing::TestWithParam<int>
+    {
+    protected:
+        void SetUp() override
+        {
+#ifndef NDEBUG
+            GTEST_SKIP() << "timings are read from optimised builds only";
+#endif
+        }
+
+        template <typename Work>
+        static double Microseconds(const Work &work)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            work();
+            return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+        }
+
+        static void Print(const char *name, const int entities, const unsigned workers, std::vector<double> microseconds)
+        {
+            std::ranges::sort(microseconds);
+            std::printf("[BENCH] kind=entities case=%s entities=%d workers=%u median_us=%.0f worst_us=%.0f\n", name, entities,
+                        workers, microseconds[microseconds.size() / 2], microseconds.back());
+            std::fflush(stdout);
+        }
+    };
+}
+
+TEST_P(EntitiesBenchTest, SystemsWithAndWithoutWorkers)
+{
+    const int count = GetParam();
+    const EntityTemplate with = EntityTemplate().With<Position>().With<Velocity>({1, 2, 3}).With<Lifetime>({1e9f});
+
+    std::vector<unsigned> workerCounts{0, 1, WorkerPool::DefaultWorkerCount()};
+    std::ranges::sort(workerCounts);
+    workerCounts.erase(std::ranges::unique(workerCounts).begin(), workerCounts.end());
+    for (const unsigned workers : workerCounts)
+    {
+        WorkerPool pool(workers);
+        if (pool.WorkerCount() != workers)
+        {
+            continue; // a build without threads
+        }
+        Entities entities;
+        std::vector<Entity> all;
+        const double create = Microseconds([&] { entities.Create(with, static_cast<std::size_t>(count), &all); });
+        // Light: what the engine's own two systems do. Heavy: tens of nanoseconds an entity, as steering would be.
+        AddBuiltInSystems(entities);
+        const auto run = [&](const char *name)
+        {
+            std::vector<double> times;
+            for (int i = 0; i < 100; ++i)
+            {
+                times.push_back(Microseconds([&] { entities.Run(SystemStage::Fixed, 0.01f, pool); }));
+            }
+            Print(name, count, workers, times);
+        };
+        run("light");
+        ASSERT_NEAR(entities.Get<Position>(all.back())->x, 1.0f, 1e-3f);
+        entities.RemoveSystem("MoveSystem");
+        entities.RemoveSystem("LifetimeSystem");
+        entities.AddSystem({.name = "heavy",
+                            .writes = {IdOf<Velocity>()},
+                            .reads = {IdOf<Position>()},
+                            .update = [](const ChunkView &chunk)
+                            {
+                                const auto velocities = chunk.Write<Velocity>();
+                                const auto positions = chunk.Read<Position>();
+                                for (std::size_t i = 0; i < chunk.Count(); ++i)
+                                {
+                                    const float angle = std::atan2(positions[i].y, positions[i].x) + velocities[i].z * 0.001f;
+                                    velocities[i].x = std::cos(angle);
+                                    velocities[i].y = std::sin(angle);
+                                }
+                            }});
+        run("heavy");
+        const double destroy = Microseconds([&] {
+            for (const Entity entity : all)
+            {
+                entities.Destroy(entity);
+            }
+        });
+        ASSERT_EQ(entities.Count(), 0u);
+        if (workers == 0)
+        {
+            Print("create", count, workers, {create});
+            Print("destroy", count, workers, {destroy});
+        }
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Counts, EntitiesBenchTest, ::testing::Values(10000, 100000));

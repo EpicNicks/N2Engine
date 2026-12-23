@@ -15,6 +15,8 @@
 #include "engine/Time.hpp"
 #include "engine/Window.hpp"
 #include "engine/config/ApplicationOptions.hpp"
+#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
 #include <math/FloatEnvironment.hpp>
 
 #include "engine/physics/Rigidbody.hpp"
@@ -811,6 +813,49 @@ TEST_F(SimulationClockTest, ANetworkModeWithNoCatchUpLimitRunsEveryTickOwed)
     ClockProbe::Clear();
     TickFor(10.0);
     EXPECT_EQ(ClockProbe::fixedTicks.size(), 640u);
+}
+
+// Issue #563: the scene's entity systems (docs/entities.html#when)
+TEST_F(SimulationClockTest, EntitySystemsRunInEachFixedTickAfterFixedUpdateAndOncePerFrame)
+{
+    Scene &scene = SceneManager::GetCurSceneRef();
+    EXPECT_EQ(scene.GetEntities(), nullptr) << "a scene has no store until something asks for it";
+    TickFor(0.02);
+    EXPECT_EQ(scene.GetEntities(), nullptr);
+
+    AddProbe();
+    ECS::Entities &entities = scene.GetOrCreateEntities();
+    EXPECT_EQ(&scene.GetOrCreateEntities(), &entities);
+    const ECS::Entity entity =
+        entities.Create(ECS::EntityTemplate().With<ECS::Position>().With<ECS::Velocity>({50.0f, 0.0f, 0.0f}));
+    std::vector<std::size_t> fixedUpdatesSeen;
+    std::vector<float> frameDeltas;
+    entities.AddSystem({.name = "fixed",
+                        .reads = {ECS::IdOf<ECS::Position>()},
+                        .update = [&](const ECS::ChunkView &) { fixedUpdatesSeen.push_back(ClockProbe::fixedTicks.size()); },
+                        .serial = true});
+    entities.AddSystem({.name = "frame",
+                        .stage = ECS::SystemStage::Frame,
+                        .reads = {ECS::IdOf<ECS::Position>()},
+                        .update = [&](const ECS::ChunkView &chunk)
+                        {
+                            EXPECT_EQ(ClockProbe::updates, 1);
+                            frameDeltas.push_back(chunk.DeltaTime());
+                        },
+                        .serial = true});
+    TickFor(0.061); // three ticks
+    EXPECT_EQ(fixedUpdatesSeen, (std::vector<std::size_t>{1, 2, 3}));
+    ASSERT_EQ(frameDeltas.size(), 1u);
+    EXPECT_NEAR(frameDeltas[0], 0.061f, 1e-4f);
+    EXPECT_NEAR(entities.Get<ECS::Position>(entity)->x, 3.0f, 1e-4f);
+
+    // Headless stepping runs ticks alone
+    Application::GetInstance().StepTicks(2);
+    EXPECT_EQ(fixedUpdatesSeen.size(), 5u);
+    EXPECT_EQ(frameDeltas.size(), 1u);
+
+    scene.Clear();
+    EXPECT_EQ(scene.GetEntities(), nullptr);
 }
 
 TEST_F(SimulationClockTest, StepTicksRunsExactlyThatManyTicksWithoutUpdateOrTime)

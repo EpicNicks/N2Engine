@@ -35,6 +35,10 @@
         {
           "file": "coroutines.html",
           "title": "Coroutines"
+        },
+        {
+          "file": "entities.html",
+          "title": "Entities & jobs"
         }
       ]
     },

@@ -2,6 +2,38 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2026-12-23): issue #563 (jobs, entities, native components, game AI), being built stage by stage
+
+The owner's standing instruction for this issue (2026-12-22): build all of the plan, merge at major checkpoints when green, keep the documentation current. A question that would need the owner goes to a reviewing agent first; only what that does not settle is asked, and only when the answer is needed. Decisions, design and stages: `orchestrator/proposals/ecs-jobs-563.md`.
+
+**Merged:** engine #564, #565, #566, #567, frontend #121 (a601f95).
+
+**Open, a linear stack: each branch contains the one before.** Merge in this order, retargeting the next to `master` each time:
+
+| PR | Stage | Branch |
+|---|---|---|
+| #569 | E1: `Jobs::WorkerPool`, `ECS::Entities` | `ecs-jobs-563` |
+| #570 | N1 to N4: what native components reach | `native-reach-563` |
+| #571 | E2: `Crowd`, systems in C++ plugins | `ecs-systems-563` |
+| #572 | E3: systems in Lua | `lua-systems-563` |
+| #573 | E4: parallel Lua systems | `lua-parallel-563` |
+| #575 | E5: instanced meshes, crowds of meshes | `mesh-instancing-563` |
+| #576 | E6: entities in lockstep and rollback | `ecs-rollback-563` |
+| #577 | F: moves without physics, view culling, mesh batching | `transform-fastpath-563` |
+| #579 | O1, O2: parents, looks | `entity-objects-563` |
+| #580 | O3, O4: `EntityObject`, also in lockstep and rollback | `entity-scenes-563` |
+| #581 | O5: prefabs as entities | `entity-spawn-563` |
+| #582 | O6: the editor protocol 1.48.0 | `entity-editor-563` |
+| #583 | O7: `Sprite` | `entity-sprites-563` |
+
+The last five share one worktree, `n2engine-entity-objects`. **From #571 on, the merge waits for the owner:** the web dev profile is over its size budget (`web/budgets.json`), and only the owner may raise that. #569 and #570 do not wait. Frontend #122 (inspector, Entities panel, MCP tools) merges after the stack; what follows it is in the progress log.
+
+Beside the stack, based on `master`: #578 (the MCP bridge's pin and tool tables). Worktrees are `E:\Code\Projects\n2engine-*`. CI is slow (the free runners run 20 jobs at once), not broken.
+
+- **Snapshot format 6 is taken by #576: the next free one is 7. Protocol 1.48.0 is taken by #582: the next free one is 1.49.0.**
+- A fix goes to the lowest branch that has the fault and is merged upwards.
+- **Next:** O8 (entities from a server to its clients: a design note first, a wire version), then A1 to A3 (navigation, steering, decisions). The design note of stage O is `orchestrator/proposals/entity-objects-563.md`, on the stack.
+
 ## Current state (2026-12-17): issue #478 (leftovers of #445) finished in three open PRs, none merged
 
 Owner's rule for this run: separate PRs, checks green, **do not merge**; close #478 once they are merged and nothing is left without a home.

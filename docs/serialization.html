@@ -28,6 +28,7 @@
 <li><a href="transforms.html">Transforms</a></li>
 <li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
 <li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html">Entities &amp; jobs</a></li>
 </ul>
 </details>
 <details class="nav-section" open>
@@ -104,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Serialization</h1>
 <!--gen:meta-->
-<p class="page-meta">45 min read</p>
+<p class="page-meta">46 min read</p>
 <!--/gen:meta-->
 <p class="lead">Scenes, GameObjects and components serialize to JSON (nlohmann::json). Loading runs in two phases: first every object and component is created, then cross-references are resolved by UUID. This page covers the JSON shape, how components declare serializable fields, how object, component and asset references survive a round trip, and what happens when the data is malformed.</p>
 
@@ -335,7 +336,7 @@ RegisterMember(NAMEOF(color), color).AsColor();   // Light: a Vector3 shown as a
 <li><code>ValidateFieldValue(field, value)</code> and <code>ValidateFieldValues(fields, values)</code> check the shape before anything is applied: a number for <code>Float</code>, an object with every axis for a vector, a name from <code>enumOptions</code> for an <code>Enum</code>, a UUID string or <code>null</code> for a reference, an unknown key or a read-only field refused. (A member's deserialiser alone accepts a vector with a missing axis, as 0, and an enum with an unknown name, as its first entry.)</li>
 <li><strong>Numbers a member can't hold are refused.</strong> A <code>FieldInfo</code> has the <code>limits</code> of its C++ type (an <code>int</code>'s 32 bits, an unsigned member not below 0, a <code>float</code>'s range, which is also each axis of a vector or colour), and <code>ValidateFieldValue</code> refuses a number outside it instead of letting it wrap or become infinity: infinity is written as <code>null</code> in JSON, and a scene with a <code>null</code> where a number belongs no longer loads. A whole float sent for an <code>Int</code> field (<code>3.0</code>) is stored as the integer.</li>
 <li><code>Component::ForgetComponent(removed)</code>: a <code>SerializableComponent</code> clears its <code>RegisterComponentRef</code> and <code>RegisterComponentRefVector</code> members that point at a component being removed from a scene opened for editing (<code>GameObject::RemoveComponent</code> asks every component of the scene), so removing a component, which the editor can undo, leaves no raw pointer to freed memory. A removal there also runs no <code>OnDisable</code>/<code>OnDestroy</code>: the component never attached.</li>
-<li><code>Component::OnEditorFieldsChanged(changed)</code> (default: nothing) runs after a set, with the keys that changed, so a component with state derived from them can rebuild it. An edit-mode scene never attaches its components, so most have nothing to do, and almost no built-in overrides it (a <code>SphereRenderer</code> already rebuilds its mesh when its segment counts differ from the mesh it has; a <code>Canvas</code> set to world space gets the transform and <code>RectTransform</code> that <code>SetRenderMode</code> gives it).</li>
+<li><code>Component::OnEditorFieldsChanged(changed)</code> (default: nothing) runs after a set, with the keys that changed, so a component with state derived from them can rebuild it. It also runs on a component that is attached and running, for a replicated value and for a field a <a href="scripting-lua.html#native-engine-components">native plugin</a> sets <span class="badge">issue #563</span>: a <code>Rigidbody</code>, a <code>Rigidbody2D</code>, the 3D and 2D colliders and an <code>AudioSource</code> then give their body, shape or sound the new values (before, only the saved member changed). In an edit-mode scene, which never attaches its components, most have nothing to do (a <code>SphereRenderer</code> already rebuilds its mesh when its segment counts differ from the mesh it has; a <code>Canvas</code> set to world space gets the transform and <code>RectTransform</code> that <code>SetRenderMode</code> gives it).</li>
 </ul>
 <div class="callout note" id="design-partial-set">
 <p class="callout-title">Design decision: a set calls only the members that are present, and is checked on a copy from a second instance <span class="badge">PR #93</span></p>

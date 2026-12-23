@@ -20,6 +20,7 @@ Scripts are Lua 5.4 files. The whole script API, as annotated declarations, is o
 - [Transforms](https://n2engine-docs.vercel.app/transforms): A GameObject's spatial state lives in an optional Positionable, which stores the local transform and computes the world transform lazily from its parent.
 - [Scenes & SceneManager](https://n2engine-docs.vercel.app/scenes): A Scene owns a hierarchy of root GameObjects and drives their components through the frame.
 - [Coroutines](https://n2engine-docs.vercel.app/coroutines): Coroutines are C++23 std::generator functions that yield wait objects.
+- [Entities & jobs](https://n2engine-docs.vercel.app/entities): A scene can hold thousands of simple things as entities: plain data in arrays, worked on by systems that share several threads.
 
 ## Systems
 
