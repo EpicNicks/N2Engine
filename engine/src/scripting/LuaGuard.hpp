@@ -18,8 +18,8 @@ namespace N2Engine::Scripting::Detail
 {
     inline constexpr std::string_view BudgetErrorText = "script exceeded its instruction budget";
     inline constexpr std::string_view MemoryErrorText = "not enough memory";
-    // Instructions between two calls of the hook: small enough to stop a loop promptly, large enough that the
-    // hook's cost is negligible
+    // Instructions between two calls of the hook: small enough to stop a loop promptly, large enough that the calls
+    // cost nothing. Lua also counts every instruction down; a local patch in external/lua/lvm.c (vmfetch) keeps that cheap.
     inline constexpr std::uint64_t HookGranularity = 1000;
     // The same when a wall-clock deadline is set: the clock is read at every call, so the deadline is met within the
     // time of this many instructions
