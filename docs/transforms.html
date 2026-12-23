@@ -224,6 +224,7 @@ weapon-&gt;GetPositionable()-&gt;SetLocalPosition(N2Engine::Math::Vector3{0.0f, 
 <li>If <code>GetComponent&lt;Physics::Rigidbody&gt;()</code> finds a Rigidbody that is not destroyed, only <code>Rigidbody::OnTransformChanged</code> is called.</li>
 <li>Otherwise every collider (<code>GetComponents&lt;Physics::ICollider&gt;()</code>) gets <code>ICollider::OnTransformChanged</code>.</li>
 </ul>
+<p>An object that never had a physics component skips all of this <span class="badge">issue #563</span>: each of those types calls <code>GameObject::NotePhysicsComponent()</code> in its constructor, and <code>NotifyPhysicsComponents</code> returns at once when nothing did. A component type that has to follow its object into a physics world must call it too. The mark stays when the component is removed.</p>
 <p>The Rigidbody is looked up on every notification, not cached: a cached pointer dangled after <code>RemoveComponent&lt;Rigidbody&gt;</code> (fixed in PR #19).</p>
 
 <div class="table-wrap">
