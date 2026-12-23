@@ -976,7 +976,7 @@ TEST(NetworkClientTest, RefusesAWireVersionSevenServer)
     // for a character have another layout, so a version 7 peer is refused at the hello, as any other version is
     RawServerRig rig;
     std::vector<std::uint8_t> hello = Encode(ServerHelloMessage{kWireVersion, rig.client->LocalFingerprint(), 1});
-    ASSERT_EQ(kWireVersion, 9);
+    ASSERT_EQ(kWireVersion, 10);
     hello[1] = 7;
     hello[2] = 0;
     rig.Send(hello);
