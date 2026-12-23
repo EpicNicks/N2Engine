@@ -16,6 +16,8 @@ node docs/tools/build-docs.mjs           # rewrites the generated parts of every
 node docs/tools/build-docs.mjs --check   # exits 1 and names the pages that are stale
 ```
 
+It also writes `docs/llms.txt`, the same contents for AI agents ([llmstxt.org](https://llmstxt.org)): one line per page of `nav.json` with its address and the first sentence of its lead, after a link to the script API's declarations. So a lead's first sentence should say what the page is about.
+
 What it makes, in every page:
 
 | Part | Where | From |
