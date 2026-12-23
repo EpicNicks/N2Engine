@@ -198,7 +198,7 @@ crowd:SetFaceVelocity(true)</code></pre>
 };</code></pre>
 <ul>
 <li>The struct must be plain data: it can be copied as bytes, and nothing happens when it is forgotten. The compiler refuses any other.</li>
-<li>It is registered the first time it is used. <code>ComponentTypes::Register</code> does the same without a struct.</li>
+<li>It is registered the first time it is used. <code>ComponentTypes::Register</code> does the same without a struct. What knows it only by its name, such as an <a href="#objects"><code>EntityObject</code></a>, needs it before that: call <code>static_cast&lt;void&gt;(ECS::IdOf&lt;Heat&gt;())</code> when the game starts.</li>
 <li>Registering the same type again gives the same id. A name that is taken by another layout, a size over 1024 bytes, an alignment over 16, and fields that overlap, reach outside or are misaligned throw <code>std::invalid_argument</code> with the reason.</li>
 <li>Field kinds: <code>Bool</code>, <code>Int</code>, <code>Float</code>, <code>Vector2</code>, <code>Vector3</code>, <code>Vector4</code>, <code>Quaternion</code>, <code>Color</code>, <code>Entity</code> and <code>Asset</code> (a <code>Math::UUID</code>; <code>IO::AssetIdFromText</code> gives that of a path). Bytes that no field covers are zero in the defaults.</li>
 </ul>
