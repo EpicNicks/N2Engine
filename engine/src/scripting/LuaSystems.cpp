@@ -20,6 +20,7 @@
 
 #include "LuaChunkView.hpp"
 #include "LuaEntityValues.hpp"
+#include "LuaParallelSystem.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/Logger.hpp"
 #include "engine/ecs/BuiltIn.hpp"
@@ -37,12 +38,15 @@ namespace N2Engine::Scripting
     {
         constexpr std::string_view kFolder = "entity-systems";
         constexpr std::size_t kMaxNames = 64; // components of one system, and fields of one component
+        constexpr std::uint64_t kNoLimit = std::uint64_t{1} << 60; // instructions
+        constexpr std::uint64_t kParallelMillis = 5000;            // one chunk, on any thread
 
         /// What a file says, checked
         struct Definition
         {
             ECS::SystemStage stage = ECS::SystemStage::Fixed;
             int order = 0;
+            bool parallel = false;
             std::vector<std::string> writes;
             std::vector<std::string> reads;
             std::vector<std::string> without;
@@ -54,6 +58,7 @@ namespace N2Engine::Scripting
         struct Loaded
         {
             std::string name; // "entity-systems.steer"
+            std::string source;
             Definition definition;
         };
 
@@ -254,15 +259,15 @@ namespace N2Engine::Scripting
         /// Throws std::invalid_argument with what is wrong
         Definition ReadDefinition(const sol::table &table)
         {
-            static constexpr std::array<std::string_view, 7> keys{"stage", "order",      "reads", "writes",
-                                                                  "without", "components", "update"};
+            static constexpr std::array<std::string_view, 8> keys{"stage",   "order",      "parallel", "reads",
+                                                                  "writes", "without", "components", "update"};
             for (const auto &[key, value] : table)
             {
                 const std::string name = key.get_type() == sol::type::string ? key.as<std::string>() : "(not a name)";
                 if (std::ranges::find(keys, name) == keys.end())
                 {
                     // A misspelt key would otherwise be silence
-                    Wrong(std::format("unknown key '{}'. Expected stage, order, reads, writes, without, components or update",
+                    Wrong(std::format("unknown key '{}'. Expected stage, order, parallel, reads, writes, without, components or update",
                                       name));
                 }
             }
@@ -285,6 +290,12 @@ namespace N2Engine::Scripting
                 }
                 definition.order = order.as<int>();
             }
+            const sol::object parallel = table.raw_get<sol::object>("parallel");
+            if (parallel.get_type() != sol::type::lua_nil && parallel.get_type() != sol::type::boolean)
+            {
+                Wrong("'parallel' must be true or false");
+            }
+            definition.parallel = parallel.get_type() == sol::type::boolean && parallel.as<bool>();
             definition.reads = ReadNames(table, "reads");
             definition.writes = ReadNames(table, "writes");
             definition.without = ReadNames(table, "without");
@@ -387,6 +398,24 @@ namespace N2Engine::Scripting
             system.writes = find(definition.writes, true, true);
             system.reads = find(definition.reads, true, false);
             system.without = find(definition.without, false, false);
+            system.onError = [name = loaded->name, said = std::set<std::string>()](const std::string &why) mutable
+            {
+                if (said.size() < 100 && said.insert(why).second)
+                {
+                    Logger::Error(std::format("The entity system {} failed: {} (said once)", name, why));
+                }
+            };
+            if (definition.parallel)
+            {
+                const std::uint64_t limit = LuaRuntime::Instance().GetLimits().instructionsPerEntry;
+                const auto parallel = std::make_shared<LuaParallelSystem>(
+                    loaded->source, "@" + loaded->name, std::move(components),
+                    SandboxBudget{.instructions = limit != 0 ? limit : kNoLimit, .maxMillis = kParallelMillis});
+                parallel->Prepare(1); // what is wrong with it is known now, not in the first run
+                system.begin = [parallel](const unsigned threads) { parallel->Prepare(threads); };
+                system.update = [parallel](const ECS::ChunkView &chunk) { parallel->Run(chunk); };
+                return system;
+            }
             const auto running = std::make_shared<Running>();
             running->loaded = loaded;
             std::string error;
@@ -396,13 +425,6 @@ namespace N2Engine::Scripting
             }
             system.serial = true;
             system.update = [running](const ECS::ChunkView &chunk) { RunChunkOf(*running, chunk); };
-            system.onError = [name = loaded->name, said = std::set<std::string>()](const std::string &why) mutable
-            {
-                if (said.size() < 100 && said.insert(why).second)
-                {
-                    Logger::Error(std::format("The entity system {} failed: {} (said once)", name, why));
-                }
-            };
             return system;
         }
     }
@@ -412,7 +434,7 @@ namespace N2Engine::Scripting
         std::map<std::string, File> files; // by module name
 
         /// Reads a module's table; null, with what is wrong in the log, when there is anything
-        std::shared_ptr<Loaded> Read(const std::string &name, const sol::table &table) const
+        std::shared_ptr<Loaded> Read(const std::string &name, const std::string &source, const sol::table &table) const
         {
             LuaRuntime &runtime = LuaRuntime::Instance();
             const std::uint64_t panicsBefore = runtime.PanicCount();
@@ -430,6 +452,7 @@ namespace N2Engine::Scripting
                 }
                 auto loaded = std::make_shared<Loaded>();
                 loaded->name = name;
+                loaded->source = source;
                 loaded->definition = ReadDefinition(table);
                 for (const ECS::ComponentDesc &component : loaded->definition.components)
                 {
@@ -450,6 +473,11 @@ namespace N2Engine::Scripting
                 for (const ECS::ComponentDesc &component : loaded->definition.components)
                 {
                     static_cast<void>(ECS::ComponentTypes::Redefine(component));
+                }
+                if (loaded->definition.parallel)
+                {
+                    Logger::Info(std::format("The entity system {} has parallel = true: it runs on several threads, without "
+                                             "the engine API", name));
                 }
                 return loaded;
             }
@@ -482,7 +510,7 @@ namespace N2Engine::Scripting
             {
                 return;
             }
-            auto loaded = Read(name, *table);
+            auto loaded = Read(name, source, *table);
             if (!loaded)
             {
                 return;
@@ -555,7 +583,7 @@ namespace N2Engine::Scripting
             // In the table before it runs: a file that is wrong is not read again until it changes
             File &file = _impl->files[name];
             file.source = script->GetSourceCode();
-            file.loaded = _impl->Read(name, runtime.LoadScriptAsModule(path, script.get()));
+            file.loaded = _impl->Read(name, file.source, runtime.LoadScriptAsModule(path, script.get()));
         }
         for (auto file = _impl->files.begin(); file != _impl->files.end();)
         {

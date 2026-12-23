@@ -105,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Entities &amp; jobs</h1>
 <!--gen:meta-->
-<p class="page-meta">18 min read</p>
+<p class="page-meta">21 min read</p>
 <!--/gen:meta-->
 <p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
 
@@ -269,6 +269,7 @@ crowd:Spawn(5000)</code></pre>
 <p>Each <code>.lua</code> file in the project&rsquo;s <code>assets/entity-systems/</code> folder, or a folder in it, is one system. It returns a table that says what the system needs and does. This is <code>assets/entity-systems/cool.lua</code>:</p>
 <pre class="lang-lua"><code>return {
     stage = "fixed",                    -- or "frame"; see "When systems run"
+    -- parallel = true,                 -- several threads, without the engine API: read about it below first
     writes = { "Heat" },
     reads = { "Position" },
     without = { "Frozen" },
@@ -288,7 +289,7 @@ crowd:Spawn(5000)</code></pre>
 }</code></pre>
 <p>A <code>Crowd</code> with <code>Heat</code> in its <code>components</code> now makes entities that cool, and so does <code>Entities.Create</code> <a href="#lua-entities">below</a>. No scene object needs the file.</p>
 <ul>
-<li><code>update</code> is called on the main thread, once for each chunk (up to a few hundred entities), and can use the whole script API. It can call <code>GameObject.Find</code> or play a sound.</li>
+<li><code>update</code> is called on the main thread (without <a href="#lua-parallel"><code>parallel = true</code></a>), once for each chunk (up to a few hundred entities), and can use the whole script API. It can call <code>GameObject.Find</code> or play a sound.</li>
 <li><code>chunk.Heat.degrees</code> is an array: a plain Lua table with one value for each entity, from 1 to <code>chunk.count</code>. Index <code>i</code> of every array is the same entity, and <code>chunk.entities[i]</code> is its handle.</li>
 <li>A vector, quaternion or colour is an array for each letter: <code>chunk.Mood.home.x[i]</code>. The engine&rsquo;s <code>Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code> and <code>Tint</code> are one value each, so the letter follows at once: <code>chunk.Position.x[i]</code>.</li>
 <li>Set elements of the arrays under <code>writes</code>. They are copied back when <code>update</code> returns. A value of a wrong type is an error, and so is a change to an array under <code>reads</code> (looked for in the first chunk of each run).</li>
@@ -343,8 +344,65 @@ Entities.Count("Position", "Heat")          -- how many have both; without names
 <p>The join fingerprint does not cover Lua files, these included. In lockstep, every player needs the same ones, or the game drifts apart. Rollback has <a href="#rollback">no entities</a> yet.</p>
 </div>
 
+<h3 id="lua-parallel">On several threads: <code>parallel = true</code></h3>
+<p>An ordinary Lua system runs on one thread. A system can ask for all of them with one line in its table. Nothing else turns it on: no project setting, and no guess by the engine.</p>
+<div class="callout warning">
+<p class="callout-title">What you give up with <code>parallel = true</code></p>
+<ul>
+<li><strong>The engine.</strong> No <code>GameObject</code>, <code>Vector3</code>, <code>Input</code>, <code>Physics</code>, <code>Time</code>, <code>Entities</code>, <code>Debug</code>, <code>print</code> or <code>require</code>. There are only <code>chunk</code>, <code>dt</code>, and Lua&rsquo;s own <code>math</code>, <code>string</code>, <code>table</code>, <code>utf8</code> and basic functions. That goes for the whole file, not only <code>update</code>.</li>
+<li><strong>The rest of your game.</strong> Each thread has a Lua state of its own and runs the file in it. A global or a module of your other scripts is not there, and nothing the system computes gets out except through components and <code>chunk:Create</code>, <code>Destroy</code>, <code>Set</code> and <code>Remove</code>.</li>
+<li><strong>Memory between calls.</strong> A counter or a cache outside <code>update</code> would be another one on every thread, and which thread gets which chunk differs from run to run. What an entity must remember belongs in a component.</li>
+<li><strong><code>math.random</code>.</strong> Every thread would draw its own numbers. Keep a seed in a component and compute from it.</li>
+</ul>
+</div>
+<p>The three ways to write the same system:</p>
+<div class="table-wrap"><table>
+<thead><tr><th></th><th>Lua</th><th>Lua, <code>parallel = true</code></th><th><a href="#plugins">C++ plugin</a></th></tr></thead>
+<tbody>
+<tr><td>Runs on</td><td>the main thread</td><td>every thread</td><td>every thread (<code>.serial</code>: the main one)</td></tr>
+<tr><td>Engine API</td><td>all of it</td><td>none</td><td>none while it runs on several threads</td></tr>
+<tr><td>Shares variables with other code</td><td>yes</td><td>no</td><td>only what nobody writes</td></tr>
+<tr><td>A mistake with threads</td><td>cannot happen</td><td>cannot happen; most tries are an error with a message</td><td>can crash the game</td></tr>
+<tr><td>Hot reload</td><td>yes</td><td>yes</td><td>no</td></tr>
+<tr><td>Moving 100,000 entities</td><td>16 ms</td><td>2.4 ms with 8 workers</td><td>0.1 ms on one thread</td></tr>
+</tbody></table></div>
+<pre class="lang-lua"><code>-- assets/entity-systems/steer.lua
+local sqrt = math.sqrt          -- fine: it never changes
+local distance = {}             -- fine as scratch: filled anew in every call
+
+return {
+    parallel = true,            -- the one line
+    writes = { "Velocity" },
+    reads = { "Position" },
+    update = function(chunk, dt)
+        local x, z = chunk.Position.x, chunk.Position.z
+        local vx, vz = chunk.Velocity.x, chunk.Velocity.z
+        for i = 1, chunk.count do
+            distance[i] = sqrt(x[i] * x[i] + z[i] * z[i]) + 0.001
+        end
+        for i = 1, chunk.count do
+            vx[i] = vx[i] - x[i] / distance[i] * dt
+            vz[i] = vz[i] - z[i] / distance[i] * dt
+        end
+    end,
+}</code></pre>
+<p>The engine looks for the usual slips, and each is an error that says what is wrong:</p>
+<ul>
+<li>using a name that is not there, already when the file is read;</li>
+<li>setting a global, or a field of <code>math</code> or another library;</li>
+<li>changing a variable outside <code>update</code>, there or in a function that it calls. The variable is put back.</li>
+</ul>
+<div class="callout warning">
+<p class="callout-title">The one thing it cannot see</p>
+<p>A table made outside <code>update</code>, such as <code>distance</code> above, is one for each thread. Write to it before you read it in the same call. A system that reads what an earlier call left there gives another result each time it is run.</p>
+</div>
+<p>If a system keeps to that, the result is the same with any number of threads, and with none, as on the web (<a href="#determinism">the guarantee</a>). Component defaults have no <code>Vector3</code> to use here: write <code>home = { type = "vector3", default = { 0, 1, 0 } }</code>.</p>
+<p>The log says once for each such file that it runs on several threads. The first run makes the states, one for each thread and system. When a system uses up its instruction budget, or takes over 5 seconds for a chunk, it is stopped as <a href="#lua-errors">above</a>.</p>
+<p>Start with an ordinary system. Add <code>parallel = true</code> when it is too slow for the number of entities you want and needs nothing from the list above. For a few hundred entities, which are one chunk or two, it gains nothing.</p>
+<p class="src">Source: <code>engine/src/scripting/LuaParallelSystem.cpp</code>; tests: <code>LuaParallelSystemTest</code> (also run by hand under ThreadSanitizer), <code>LuaSystemsTest.AParallelSystemRunsWithoutTheEngine</code></p>
+
 <h3 id="lua-speed">How fast it is</h3>
-<p>Moving 100,000 entities (three fields read, three written) took about 14 ms in Lua and 0.1 ms in C++, both on one thread of a desktop computer. The arrays are tables because they are the fastest form: the same loop took 30 ms with arrays that are engine objects. So Lua is for trying things out and for up to some thousands of entities. <a href="#plugins">C++</a> is for more. The names and the shape are the same, which makes moving a system over short work.</p>
+<p>Moving 100,000 entities (three fields read, three written) took about 16 ms in Lua and 0.1 ms in C++, both on one thread of a desktop computer. The arrays are tables because they are the fastest form: with arrays that are engine objects, the same loop took twice as long. So Lua is for trying things out and for up to some thousands of entities. <a href="#plugins">C++</a> is for more. The names and the shape are the same, which makes moving a system over short work.</p>
 <p class="src">Source: <code>engine/src/scripting/LuaSystems.cpp</code> (files), <code>LuaChunkView.cpp</code> (chunks), <code>LuaEntityValues.cpp</code> (values), <code>bindings/LuaEntityBindings.cpp</code> (<code>Entities</code>); tests: <code>LuaSystemsTest</code>, <code>LuaChunkViewTest</code></p>
 
 <h2 id="plugins">In native plugins</h2>
@@ -418,13 +476,13 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <p class="src">Source: <code>engine/src/jobs/WorkerPool.cpp</code>; tests: <code>WorkerPoolTest</code>, <code>WorkerPoolThreadsTest</code>, <code>JobWorkersSettingTest</code></p>
 
 <h2 id="bench">The bench in CI</h2>
-<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's two systems), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
+<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's two systems), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
 
 <h2 id="not-yet">Not there yet</h2>
-<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563): an opt-in for Lua systems on several threads, meshes drawn for entities, and rollback.</p>
+<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563): meshes drawn for entities, and rollback.</p>
 
 <div class="page-footer">
-<span>Describes master through PR #572.</span>
+<span>Describes master through PR #573.</span>
 <a href="index.html">Back to overview</a>
 </div>
 
@@ -467,6 +525,7 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <li class="outline-sub"><a href="#lua-commands">Changes from inside a system</a></li>
 <li class="outline-sub"><a href="#lua-entities">From any script: the Entities table</a></li>
 <li class="outline-sub"><a href="#lua-errors">Errors and hot reload</a></li>
+<li class="outline-sub"><a href="#lua-parallel">On several threads: parallel = true</a></li>
 <li class="outline-sub"><a href="#lua-speed">How fast it is</a></li>
 </ol>
 </li>

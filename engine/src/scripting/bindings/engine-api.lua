@@ -2693,6 +2693,7 @@ function Entities.Count(...) end
 ---@class EntitySystem
 ---@field stage "fixed"|"frame"|nil "fixed" (the default): each fixed tick; "frame": each frame, before drawing
 ---@field order integer|nil lowest first (default 0; the engine's own systems have 1000)
+---@field parallel boolean|nil true: runs on several threads, WITHOUT the engine API, globals or anything kept between calls. Read docs/entities.html#lua-parallel first.
 ---@field reads string[]|nil components it needs and does not change
 ---@field writes string[]|nil components it needs and may change
 ---@field without string[]|nil entities with one of these are left out

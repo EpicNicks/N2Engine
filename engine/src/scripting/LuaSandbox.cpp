@@ -346,6 +346,12 @@ end
             impl->lua->open_libraries(sol::lib::base, sol::lib::math, sol::lib::string, sol::lib::table);
             Detail::InstallBudgetSandbox(*impl->lua);
             break;
+        case SandboxProfile::ParallelSystem:
+            impl->lua->open_libraries(sol::lib::base, sol::lib::math, sol::lib::string, sol::lib::table,
+                                      sol::lib::utf8);
+            Detail::InstallBudgetSandbox(*impl->lua);
+            ProtectStringMetatable(L);
+            break;
         case SandboxProfile::EditorExtension:
             impl->lua->open_libraries(sol::lib::base, sol::lib::math, sol::lib::string, sol::lib::table,
                                       sol::lib::utf8);

@@ -683,6 +683,10 @@ namespace N2Engine::ECS
         try
         {
             const Running running(*this);
+            if (system.begin && !pieces.empty())
+            {
+                system.begin(system.serial ? 1 : pool.WorkerCount() + 1);
+            }
             if (system.serial)
             {
                 for (std::size_t i = 0; i < pieces.size(); ++i)
