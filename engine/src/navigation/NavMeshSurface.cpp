@@ -255,7 +255,7 @@ namespace N2Engine::AI
         RegisterMember(NAMEOF(maxSlope), maxSlope).Range(0.0, 85.0).Tooltip("The steepest ground they walk on, in degrees from flat");
         RegisterMember(NAMEOF(maxStep), maxStep).Range(0.0, 100.0).Tooltip("The tallest step they walk up");
         RegisterMember(NAMEOF(cellSize), cellSize).Range(0.0, 100.0)
-            .Tooltip("How finely the ground is measured; 0 is a third of the radius. Half of it takes about four times as long.");
+            .Tooltip("How finely the ground is measured; 0 is a third of the radius, or more for a tall agent. Half of it takes about four times as long.");
         RegisterMember(NAMEOF(minArea), minArea).Range(0.0, 1.0e6).Tooltip("Pieces of ground smaller than this are left out, in square units");
         RegisterMember(NAMEOF(source), source).Tooltip("What counts as ground and walls. Objects that move never do.");
         RegisterMember(NAMEOF(layerMask), layerMask).Tooltip("The layers it takes, as a bit mask (-1 is every layer)");

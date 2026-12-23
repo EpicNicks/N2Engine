@@ -28,7 +28,9 @@ namespace N2Engine::AI
 
     float NavMeshSettings::GetCellSize() const
     {
-        return cellSize > 0 ? cellSize : std::max(agentRadius / 3.0f, 0.05f);
+        // (as high as the agent and its step need, or it could not be baked)
+        return cellSize > 0 ? cellSize
+                            : std::max({agentRadius / 3.0f, 0.05f, (agentHeight + maxStep) / (kCellHeightRatio * kMostCellsUp)});
     }
 
     std::optional<std::string> NavMeshSettings::Validate() const
@@ -57,6 +59,13 @@ namespace N2Engine::AI
         if (!within(minArea, 0.0f, 1.0e6f))
         {
             return "the smallest area must be from 0 to 1,000,000";
+        }
+        const float cell = GetCellSize();
+        const float least = std::max((agentHeight + maxStep) / (kCellHeightRatio * kMostCellsUp), agentRadius / kMostCellsAside);
+        if (cell < least)
+        {
+            return std::format("the cell size {} is too small for an agent of this size: it must be {:.3f} or more, or 0", cell,
+                               std::ceil(least * 1000.0f) / 1000.0f);
         }
         return std::nullopt;
     }
