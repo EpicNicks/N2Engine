@@ -90,6 +90,7 @@ namespace
         {
             Probe::attached = 0;
             Probe::destroyed = 0;
+            static_cast<void>(IdOf<Kiln>()); // a scene knows it by name, so it has to be registered before one uses it
         }
         static GameObject::Ptr NewObject(const std::string &name, const Vector3 &at = Vector3::Zero)
         {
