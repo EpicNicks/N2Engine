@@ -622,6 +622,25 @@ TEST(EntitySystemTest, AnErrorASystemHandlesStaysWithIt)
     entities.Create(EntityTemplate().With<Position>()); // the store can be changed again
 }
 
+TEST(EntityTypesTest, ARedefinedTypeKeepsItsIdUnlessItsFieldsChange)
+{
+    ComponentDesc desc = Plain("EntityTypesTest.Changing");
+    const ComponentId first = ComponentTypes::Redefine(desc);
+    EXPECT_EQ(ComponentTypes::Find("EntityTypesTest.Changing"), first);
+    const ComponentDesc &held = ComponentTypes::Get(first);
+
+    desc.defaults.assign(desc.size, std::byte{0});
+    desc.defaults[0] = std::byte{7};
+    EXPECT_EQ(ComponentTypes::Redefine(desc), first);
+    EXPECT_EQ(held.defaults, desc.defaults);
+
+    desc.fields[0].name = "renamed";
+    const ComponentId second = ComponentTypes::Redefine(desc);
+    EXPECT_NE(second, first);
+    EXPECT_EQ(ComponentTypes::Find("EntityTypesTest.Changing"), second);
+    EXPECT_NE(held.fields[0].name, "renamed");
+}
+
 TEST(EntityTypesTest, FieldsGoToNumbersAndBack)
 {
     std::array<double, 4> numbers{};

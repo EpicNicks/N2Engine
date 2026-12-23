@@ -111,6 +111,8 @@ namespace N2Engine::ECS
         [[nodiscard]] float DeltaTime() const { return _deltaTime; }
         /// Which thread this is, for scratch memory (Jobs::JobRange::worker)
         [[nodiscard]] unsigned Worker() const { return _worker; }
+        /// Which of the system's chunks this is in this run, from 0; the same whatever the threads
+        [[nodiscard]] std::size_t Index() const { return _index; }
         [[nodiscard]] EntityCommands &Commands() const { return *_commands; }
 
         /// The array of a component the system reads or writes. Throws std::logic_error for one it did not name.
@@ -150,6 +152,7 @@ namespace N2Engine::ECS
         std::vector<ColumnRef> _columns;
         float _deltaTime = 0.0f;
         unsigned _worker = 0;
+        std::size_t _index = 0;
         EntityCommands *_commands = nullptr;
     };
 

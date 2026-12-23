@@ -105,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Entities &amp; jobs</h1>
 <!--gen:meta-->
-<p class="page-meta">13 min read</p>
+<p class="page-meta">18 min read</p>
 <!--/gen:meta-->
 <p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
 
@@ -116,9 +116,10 @@
 <p class="callout-title">An entity is not a GameObject</p>
 <p>It is in no hierarchy, no scene file, no prefab, no inspector and no replication, and it has no collider. See <a href="#not-yet">what is not there yet</a>.</p>
 </div>
-<p>There are three ways to them:</p>
+<p>There are four ways to them:</p>
 <ul>
 <li>A <a href="#crowd"><code>Crowd</code></a> component makes entities and draws them as sprites. It needs no code, and Lua can steer it.</li>
+<li>A <a href="#lua-systems">Lua file</a> of the project describes a system, and components of its own. Any script can make entities.</li>
 <li>A <a href="#plugins">native plugin</a> describes components and systems of its own.</li>
 <li>Engine code uses the store directly, as here:</li>
 </ul>
@@ -239,7 +240,7 @@ crowd:Spawn(5000)</code></pre>
 <ul>
 <li>Using a component the system did not name, or writing one it only reads, throws <code>std::logic_error</code>.</li>
 <li>The store itself cannot be changed while a system runs (<code>std::logic_error</code>). The system asks for changes through <code>chunk.Commands()</code>: <code>Create</code>, <code>Destroy</code>, <code>Set</code> and <code>Remove</code>. They are made when the system has finished with every chunk. A change to an entity that is gone by then does nothing.</li>
-<li>If a system throws, its commands are dropped, the later systems of that stage do not run, and the exception reaches the caller. Changes it made to its arrays stay. A system with an <code>onError</code> gets the exception&rsquo;s message there instead, on the calling thread, and the later systems do run. The systems of plugins work this way.</li>
+<li>If a system throws, its commands are dropped, the later systems of that stage do not run, and the exception reaches the caller. Changes it made to its arrays stay. A system with an <code>onError</code> gets the exception&rsquo;s message there instead, on the calling thread, and the later systems do run. The systems of plugins and of Lua work this way.</li>
 </ul>
 <p class="src">Source: <code>engine/src/ecs/Entities.cpp</code> — <code>Entities::RunSystem</code>; tests: <code>EntitySystemTest</code></p>
 
@@ -263,6 +264,88 @@ crowd:Spawn(5000)</code></pre>
 <p class="src">Tests: <code>EntitySystemTest.AnyNumberOfWorkersGivesTheSameStore</code></p>
 <h3 id="rollback">Rollback</h3>
 <p>Entities are not in <a href="netcode.html#rollback-snapshot">rollback snapshots</a> yet: a rollback leaves them as they are, and a late joiner has none. The first snapshot of a scene that has entities logs one warning.</p>
+
+<h2 id="lua-systems">In Lua</h2>
+<p>Each <code>.lua</code> file in the project&rsquo;s <code>assets/entity-systems/</code> folder, or a folder in it, is one system. It returns a table that says what the system needs and does. This is <code>assets/entity-systems/cool.lua</code>:</p>
+<pre class="lang-lua"><code>return {
+    stage = "fixed",                    -- or "frame"; see "When systems run"
+    writes = { "Heat" },
+    reads = { "Position" },
+    without = { "Frozen" },
+    components = {                      -- component types of the project's own
+        Heat = { degrees = 20.0 },
+        Frozen = {},
+    },
+    update = function(chunk, dt)
+        local degrees, y = chunk.Heat.degrees, chunk.Position.y
+        for i = 1, chunk.count do
+            degrees[i] = degrees[i] - y[i] * dt
+            if degrees[i] &lt; 0 then
+                chunk:Destroy(chunk.entities[i])
+            end
+        end
+    end,
+}</code></pre>
+<p>A <code>Crowd</code> with <code>Heat</code> in its <code>components</code> now makes entities that cool, and so does <code>Entities.Create</code> <a href="#lua-entities">below</a>. No scene object needs the file.</p>
+<ul>
+<li><code>update</code> is called on the main thread, once for each chunk (up to a few hundred entities), and can use the whole script API. It can call <code>GameObject.Find</code> or play a sound.</li>
+<li><code>chunk.Heat.degrees</code> is an array: a plain Lua table with one value for each entity, from 1 to <code>chunk.count</code>. Index <code>i</code> of every array is the same entity, and <code>chunk.entities[i]</code> is its handle.</li>
+<li>A vector, quaternion or colour is an array for each letter: <code>chunk.Mood.home.x[i]</code>. The engine&rsquo;s <code>Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code> and <code>Tint</code> are one value each, so the letter follows at once: <code>chunk.Position.x[i]</code>.</li>
+<li>Set elements of the arrays under <code>writes</code>. They are copied back when <code>update</code> returns. A value of a wrong type is an error, and so is a change to an array under <code>reads</code> (looked for in the first chunk of each run).</li>
+<li><code>order</code> is a whole number, 0 when left out (<a href="#when">the order of systems</a>). Of two files with the same order, the first by path runs first.</li>
+<li>A component of a <a href="#plugins">plugin</a> has a dot in its name: <code>chunk["mine.Circling"].turn</code>.</li>
+</ul>
+<div class="callout">
+<p class="callout-title">Put the arrays in locals before the loop</p>
+<p>An array is copied out of the store the first time the system names it in a chunk, and only those it names are copied. <code>chunk.Position.x[i]</code> inside the loop looks up two tables for every entity. Measured on moving entities, that takes half as long again.</p>
+</div>
+
+<h3 id="lua-components">Component types</h3>
+<p><code>components</code> describes types by name, with each field&rsquo;s default. A number is a <code>float</code>, a boolean a <code>bool</code>, and a <code>Vector2</code>, <code>Vector3</code>, <code>Vector4</code>, <code>Quaternion</code> or <code>Color</code> that kind. Say the others in full:</p>
+<pre class="lang-lua"><code>components = {
+    Mood = {
+        home = Vector3(0, 0, 0),
+        steps = { type = "int", default = 3 },
+        friend = { type = "entity" },          -- a handle; none by default
+    },
+}</code></pre>
+<p>Several files can describe the same type, if they do it alike. A type needs no description where another file, a plugin or the engine has it. Names consist of letters, digits and <code>_</code>, and the engine&rsquo;s own cannot be taken.</p>
+
+<h3 id="lua-commands">Changes from inside a system</h3>
+<p>As in C++, entities are made and destroyed when the system has finished with every chunk:</p>
+<pre class="lang-lua"><code>chunk:Create({ Position = { x = 1, y = 2 }, Velocity = Vector3(0, 5, 0), Heat = true }, 10)   -- ten of them
+chunk:Destroy(e)
+chunk:Set(e, "Heat", { degrees = 50 })   -- adds it, or replaces it
+chunk:Remove(e, "Heat")</code></pre>
+<p>A component&rsquo;s value is a table of fields, an engine value for a type that is one, or <code>true</code> for the defaults. A field it does not name gets its default, also in <code>Set</code>. What <code>Create</code> makes belongs to the <a href="#groups">group</a> of the chunk, so what a crowd&rsquo;s entity spawns is that crowd&rsquo;s.</p>
+
+<h3 id="lua-entities">From any script: the <code>Entities</code> table</h3>
+<pre class="lang-lua"><code>local e = Entities.Create({ Position = { y = 5 }, Heat = true })
+local many = Entities.CreateMany({ Position = Vector3(0, 0, 0) }, 500)   -- a list of handles
+Entities.Set(e, "Heat", { degrees = 80 })
+local heat = Entities.Get(e, "Heat")        -- a copy, { degrees = 80 }; nil when it has none or is gone
+Entities.Remove(e, "Heat")
+Entities.Destroy(e)                         -- false when it was gone already
+Entities.IsAlive(e)
+Entities.Count("Position", "Heat")          -- how many have both; without names, all</code></pre>
+<p>It works on the current scene, at once. Inside a system only the calls that change nothing work; use the chunk&rsquo;s there. Each call looks one entity up, so a loop over many belongs in a system. A handle is an integer and is safe to keep: it never comes to mean another entity (<a href="#handles">handles</a>).</p>
+
+<h3 id="lua-errors">Errors and hot reload</h3>
+<ul>
+<li>The files are read when a scene gets its first entities. One that is wrong is left out, with the reason in the log. The other systems run.</li>
+<li>An error is logged once for each message. When <code>update</code> itself fails, that chunk&rsquo;s arrays stay as they were. A value of a wrong type is only found while the arrays are copied back, so those before it are changed. Either way, the system&rsquo;s commands of that run are dropped, the chunks after it are not visited, and the next system runs.</li>
+<li>Each call has the <a href="scripting-lua.html#lua-limits">instruction budget</a> of a callback. A system that uses it up, or reaches the memory limit, is stopped until its file changes or another scene starts.</li>
+<li>Saving a file in the editor replaces the system in the running scene. When the new one is wrong, the old one goes on. New defaults are for entities made from then on. If the fields of a component changed, it is a new type: the entities there are keep the old one, which no system finds any more.</li>
+<li>A file that is new is read with the next scene.</li>
+</ul>
+<div class="callout warning">
+<p class="callout-title">In a network game</p>
+<p>The join fingerprint does not cover Lua files, these included. In lockstep, every player needs the same ones, or the game drifts apart. Rollback has <a href="#rollback">no entities</a> yet.</p>
+</div>
+
+<h3 id="lua-speed">How fast it is</h3>
+<p>Moving 100,000 entities (three fields read, three written) took about 14 ms in Lua and 0.1 ms in C++, both on one thread of a desktop computer. The arrays are tables because they are the fastest form: the same loop took 30 ms with arrays that are engine objects. So Lua is for trying things out and for up to some thousands of entities. <a href="#plugins">C++</a> is for more. The names and the shape are the same, which makes moving a system over short work.</p>
+<p class="src">Source: <code>engine/src/scripting/LuaSystems.cpp</code> (files), <code>LuaChunkView.cpp</code> (chunks), <code>LuaEntityValues.cpp</code> (values), <code>bindings/LuaEntityBindings.cpp</code> (<code>Entities</code>); tests: <code>LuaSystemsTest</code>, <code>LuaChunkViewTest</code></p>
 
 <h2 id="plugins">In native plugins</h2>
 <p>A <a href="scripting-lua.html#native-cpp">C++ plugin</a> adds its own component types and systems. This is the one of <code>samples/native-plugin-cpp</code>, shortened:</p>
@@ -335,13 +418,13 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <p class="src">Source: <code>engine/src/jobs/WorkerPool.cpp</code>; tests: <code>WorkerPoolTest</code>, <code>WorkerPoolThreadsTest</code>, <code>JobWorkersSettingTest</code></p>
 
 <h2 id="bench">The bench in CI</h2>
-<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's two systems), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. It judges no time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
+<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's two systems), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
 
 <h2 id="not-yet">Not there yet</h2>
-<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563): systems in Lua (with an opt-in for several threads), meshes drawn for entities, and rollback. Lua can use a <code>Crowd</code>, but cannot reach single entities.</p>
+<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563): an opt-in for Lua systems on several threads, meshes drawn for entities, and rollback.</p>
 
 <div class="page-footer">
-<span>Describes master through PR #571.</span>
+<span>Describes master through PR #572.</span>
 <a href="index.html">Back to overview</a>
 </div>
 
@@ -376,6 +459,15 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <li><a href="#determinism">The same result with any number of threads</a>
 <ol>
 <li class="outline-sub"><a href="#rollback">Rollback</a></li>
+</ol>
+</li>
+<li><a href="#lua-systems">In Lua</a>
+<ol>
+<li class="outline-sub"><a href="#lua-components">Component types</a></li>
+<li class="outline-sub"><a href="#lua-commands">Changes from inside a system</a></li>
+<li class="outline-sub"><a href="#lua-entities">From any script: the Entities table</a></li>
+<li class="outline-sub"><a href="#lua-errors">Errors and hot reload</a></li>
+<li class="outline-sub"><a href="#lua-speed">How fast it is</a></li>
 </ol>
 </li>
 <li><a href="#plugins">In native plugins</a></li>

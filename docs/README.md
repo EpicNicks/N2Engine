@@ -60,7 +60,7 @@ The pages describe `master`. `PR #nn` badges stay as history, pointing readers a
 | `transforms.html` | `Positionable` local/world transforms, dirty propagation, physics notification |
 | `scenes.html` | `Scene` and `SceneManager`: storage, loading, switching, teardown |
 | `coroutines.html` | Coroutine scheduling, waits, stop rules, re-entrancy |
-| `entities.html` | The entity store beside a scene's GameObjects: components, systems, chunks, commands, when systems run, determinism, the worker pool, what is not there yet, the bench |
+| `entities.html` | The entity store beside a scene's GameObjects: components, systems in C++, plugins and Lua, chunks, commands, when systems run, determinism, the worker pool, what is not there yet, the bench |
 | `physics.html` | Backends, bodies, colliders, events, raycasts, mass properties, the vendored Jolt Physics (option, build flags) and the Jolt backend (core: what exists, the mapping, the differences from PhysX, determinism declarations) |
 | `input.html` | Input system, action maps, bindings, value combination |
 | `audio.html` | Audio system, sources, one-shots, mixer groups, shutdown |
