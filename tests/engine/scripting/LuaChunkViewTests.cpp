@@ -256,7 +256,8 @@ TEST_F(LuaChunkViewTest, AChunkKeptPastItsSystemCannotBeUsed)
     store.Run(SystemStage::Fixed, 0.5f, pool);
     const sol::protected_function_result used = lua.safe_script("return kept.Position.x", sol::script_pass_on_error);
     ASSERT_FALSE(used.valid());
-    EXPECT_NE(std::string(sol::error(used).what()).find("only be used while its system runs"), std::string::npos);
+    const sol::error refused = used;
+    EXPECT_NE(std::string(refused.what()).find("only be used while its system runs"), std::string::npos);
     const sol::protected_function_result called =
         lua.safe_script("kept:Destroy(1)", sol::script_pass_on_error);
     ASSERT_FALSE(called.valid());

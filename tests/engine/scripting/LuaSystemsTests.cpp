@@ -125,7 +125,12 @@ namespace
             const LuaBudgetScope budget;
             const sol::protected_function_result result =
                 LuaRuntime::Instance().GetState().safe_script(code, sol::script_pass_on_error);
-            return result.valid() ? std::string() : std::string(sol::error(result).what());
+            if (result.valid())
+            {
+                return {};
+            }
+            const sol::error error = result;
+            return error.what();
         }
 
         [[nodiscard]] bool Logged(const std::string_view text) const
