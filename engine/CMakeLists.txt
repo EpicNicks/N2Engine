@@ -131,7 +131,8 @@ set(N2ENGINE_NETWORK_SOURCES
     src/scripting/bindings/LuaNetworkInterestBindings.cpp
 )
 set(N2ENGINE_NETWORK_DEFINED_ON src/Application.cpp src/scripting/LuaComponent.cpp src/scripting/LuaRuntime.cpp
-    src/scripting/bindings/LuaPhysicsBindings.cpp src/prefabs/PrefabSpawn.cpp src/navigation/NavAgent.cpp)
+    src/scripting/bindings/LuaPhysicsBindings.cpp src/prefabs/PrefabSpawn.cpp src/navigation/NavAgent.cpp
+    src/navigation/Walkers.cpp)
 foreach(_n2_source IN LISTS N2ENGINE_NETWORK_SOURCES N2ENGINE_NETWORK_DEFINED_ON)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_n2_source}")
         message(FATAL_ERROR "The network module's lists name a file that does not exist: ${_n2_source}")

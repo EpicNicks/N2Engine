@@ -231,6 +231,28 @@ TEST_F(LuaSystemsTest, EntitiesAreFoundByWhatTheyHave)
     )"), "");
 }
 
+TEST_F(LuaSystemsTest, AScriptAsksWhoIsWhere)
+{
+    Start();
+    EXPECT_EQ(Run(R"(
+        assert(#Entities.Near(Vector3(0, 0, 0), 100) == 0 and Entities.Nearest(Vector3(0, 0, 0), 100) == nil)
+        assert(Entities.Raycast(Vector3(0, 0, 0), Vector3(1, 0, 0), 100) == nil)
+        local far = Entities.Create({ Position = Vector3(8, 0, 0), Body = { radius = 2 }, Tint = true })
+        local point = Entities.Create({ Position = Vector3(3, 0, 0) })
+        local all = Entities.Near(Vector3(0, 0, 0), 6)
+        assert(#all == 2 and all[1] == point and all[2] == far)
+        assert(#Entities.Near(Vector3(0, 0, 0), 5.5) == 1 and #Entities.Near(Vector3(0, 0, 0), 6, 'Tint') == 1)
+        local nearest, distance = Entities.Nearest(Vector3(0, 0, 0), 50, 'Tint')
+        assert(nearest == far and distance == 6)
+        local hit, away, where = Entities.Raycast(Vector3(0, 0, 0), Vector3(5, 0, 0), 100)
+        assert(hit == far and away == 6 and where.x == 6)
+        assert(not pcall(Entities.Near, Vector3(0, 0, 0), -1) and not pcall(Entities.Near, Vector3(0, 0, 0), 1, 'Nobody'))
+
+        local walker = Entities.Create({ Position = Vector3(0, 0, 0), Steering = { speed = 2 }, Seek = { entity = far } })
+        assert(Entities.Get(walker, 'Seek').entity == far and Entities.Get(walker, 'Steering').lookAhead == 1)
+    )"), "");
+}
+
 TEST_F(LuaSystemsTest, ALookNamesAssets)
 {
     Write("skins", R"(return { reads = { "Look" }, writes = { "Skin" }, parallel = false,

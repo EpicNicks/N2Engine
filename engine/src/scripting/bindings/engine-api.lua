@@ -2659,6 +2659,8 @@ Entities = {}
 ---Look = { mesh = "res://rock.obj", material = "res://rock.mat" } draws it: "Cube", "Sphere" and "Quad" are meshes too.
 ---Sprite = { texture = "res://bird.png", size = Vector2(1, 1), sortingOrder = 2 } draws a flat picture in a 2D game, or a
 ---plain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.
+---Steering = { speed = 3 }, with Seek = { target = Vector3(9, 0, 4) } or Seek = { entity = e }, and Flee likewise, sets its
+---Velocity each tick, past everything that has a Body = { radius = 0.5 }.
 ---With Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at
 ---once, and is destroyed when e is gone. It is an error if e is gone already.
 ---@param components EntityComponents e.g. { Position = Vector3(0, 5, 0), Lifetime = { seconds = 3 } }
@@ -2709,6 +2711,33 @@ function Entities.First(...) end
 ---@param ... string
 ---@return integer[]
 function Entities.All(...) end
+
+---The entities within `radius` of a point, the nearest first: by their edge for one with a Body, else by their Position.
+---Asked about an entity's own place, that entity is among them.
+---@param point Vector3
+---@param radius number
+---@param ... string only those that have these components too
+---@return integer[]
+function Entities.Near(point, radius, ...) end
+
+---The nearest of them, and how far its edge is (below 0 for a point inside it); nil when there is none
+---@param point Vector3
+---@param radius number
+---@param ... string
+---@return integer|nil entity
+---@return number|nil distance
+function Entities.Nearest(point, radius, ...) end
+
+---The first entity with a Body on a line, how far it is and where; nil when there is none. One that the line starts in is not
+---met. Colliders are Physics.Raycast's.
+---@param from Vector3
+---@param direction Vector3 of any length
+---@param distance number
+---@param ... string only those that have these components too
+---@return integer|nil entity
+---@return number|nil distance
+---@return Vector3|nil point
+function Entities.Raycast(from, direction, distance, ...) end
 
 ---How many entities have every component named; without names, how many there are
 ---@param ... string
@@ -3697,6 +3726,16 @@ function NavAgent:GetTurnSpeed() end
 function NavAgent:SetStoppingDistance(value) end
 ---@return number
 function NavAgent:GetStoppingDistance() end
+---How much room it takes up for other agents, and for entities that steer
+---@param value number 0 to 1000 (default 0.5); 0: they do not see it
+function NavAgent:SetRadius(value) end
+---@return number
+function NavAgent:GetRadius() end
+---It goes round other agents, and round entities with a Body, that it would run into within so many seconds
+---@param value number 0 to 10 (default 1); 0: it walks through them
+function NavAgent:SetLookAhead(value) end
+---@return number
+function NavAgent:GetLookAhead() end
 ---How high the object's origin is above the ground; a CharacterController knows itself
 ---@param value number -1000 to 1000 (default 0)
 function NavAgent:SetHeightOffset(value) end

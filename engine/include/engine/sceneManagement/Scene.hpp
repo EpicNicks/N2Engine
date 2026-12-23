@@ -40,6 +40,11 @@ namespace N2Engine
         enum class SystemStage : std::uint8_t;
     }
 
+    namespace AI
+    {
+        class Walkers;
+    }
+
     namespace Rendering
     {
         class EntityLooks;
@@ -86,6 +91,9 @@ namespace N2Engine
         // Created by the first 2D component that attaches, so a scene without any has none. Components hold weak references:
         // an object can outlive its scene's world.
         std::shared_ptr<Physics2D::Physics2DWorld> _physics2DWorld;
+
+        // Where its NavAgents are, for each other and for the entities that steer
+        std::unique_ptr<AI::Walkers> _walkers;
 
         // Made when something first asks for it, so a scene without entities has none
         std::unique_ptr<ECS::Entities> _entities;
@@ -139,6 +147,9 @@ namespace N2Engine
         [[nodiscard]] Physics2D::Physics2DWorld *GetPhysics2DWorld() const { return _physics2DWorld.get(); }
         /// Creates it if needed; null in a build without Box2D
         [[nodiscard]] std::shared_ptr<Physics2D::Physics2DWorld> GetOrCreatePhysics2DWorld();
+
+        /// Those a NavAgent goes round, as of the beginning of this fixed tick
+        [[nodiscard]] const AI::Walkers &GetWalkers() const { return *_walkers; }
 
         /// This scene's entity store (docs/entities.html), null until something makes it
         [[nodiscard]] ECS::Entities *GetEntities() const { return _entities.get(); }

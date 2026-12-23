@@ -17,6 +17,8 @@
 #include "engine/GameObjectScene.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
+#include "engine/ecs/EntityQueries.hpp"
+#include "engine/ecs/Steering.hpp"
 #include "engine/jobs/WorkerPool.hpp"
 #include "engine/network/EntityReplication.hpp"
 #include "engine/rendering/Crowd.hpp"
@@ -246,6 +248,51 @@ TEST_P(EntitiesBenchTest, Sprites)
         if (!deep)
         {
             Print("sprites_draw", count, WorkerPool::Shared().WorkerCount(), draw);
+        }
+    }
+}
+
+// Entities on their way through a loose crowd, two units apart: "steer" goes round the others, "steer_alone" does not look. "near"
+// is one question from outside.
+TEST_P(EntitiesBenchTest, Steering)
+{
+    const int count = GetParam();
+    const int wide = static_cast<int>(std::sqrt(static_cast<float>(count)));
+    for (const bool alone : {true, false})
+    {
+        std::vector<unsigned> workerCounts{0, WorkerPool::DefaultWorkerCount()};
+        workerCounts.erase(std::ranges::unique(workerCounts).begin(), workerCounts.end());
+        for (const unsigned workers : workerCounts)
+        {
+            WorkerPool pool(workers);
+            Entities entities;
+            AddBuiltInSystems(entities);
+            for (int i = 0; i < count; ++i)
+            {
+                const float x = static_cast<float>(i % wide) * 2.0f;
+                const float z = static_cast<float>(i / wide) * 2.0f;
+                const float side = i % 2 == 0 ? 50.0f : -50.0f;
+                entities.Create(EntityTemplate()
+                                    .With<Position>({x, 0, z})
+                                    .With<Velocity>()
+                                    .With<Body>()
+                                    .With(N2Engine::ECS::Steering{.spacing = alone ? 0.0f : 0.25f, .lookAhead = alone ? 0.0f : 1.0f})
+                                    .With(Seek{.target = {x + side, 0, z}}));
+            }
+            std::vector<double> times;
+            std::vector<double> questions;
+            for (int i = 0; i < 60; ++i)
+            {
+                times.push_back(Microseconds([&] { entities.Run(SystemStage::Fixed, 1.0f / 60.0f, pool); }));
+                std::size_t found = 0;
+                questions.push_back(Microseconds([&] { found = Near(entities, {static_cast<float>(wide), 0, static_cast<float>(wide)}, 5.0f).size(); }));
+                ASSERT_GT(found, 0u);
+            }
+            Print(alone ? "steer_alone" : "steer", count, workers, times);
+            if (!alone && workers == 0)
+            {
+                Print("near", count, workers, questions);
+            }
         }
     }
 }

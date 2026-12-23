@@ -194,6 +194,10 @@ namespace N2Engine::Scripting::Bindings
             "GetTurnSpeed", Getter(&NavAgent::turnSpeed),
             "SetStoppingDistance", Setter(&NavAgent::stoppingDistance, "NavAgent:SetStoppingDistance", 0, 1000),
             "GetStoppingDistance", Getter(&NavAgent::stoppingDistance),
+            "SetRadius", Setter(&NavAgent::radius, "NavAgent:SetRadius", 0, 1000),
+            "GetRadius", Getter(&NavAgent::radius),
+            "SetLookAhead", Setter(&NavAgent::lookAhead, "NavAgent:SetLookAhead", 0, 10),
+            "GetLookAhead", Getter(&NavAgent::lookAhead),
             "SetHeightOffset", Setter(&NavAgent::heightOffset, "NavAgent:SetHeightOffset", -1000, 1000),
             "GetHeightOffset", Getter(&NavAgent::heightOffset));
     }

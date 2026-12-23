@@ -15,6 +15,7 @@
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/ecs/EntityPrefab.hpp"
+#include "engine/ecs/EntityQueries.hpp"
 #include "engine/io/AssetIds.hpp"
 #include "engine/plugins/PluginWorld.hpp"
 #include "engine/rendering/Crowd.hpp"
@@ -299,6 +300,100 @@ namespace N2Engine::Plugins
             });
         }
 
+        /// The components of these numbers; false when one is nobody's
+        bool ReadTypes(const n2_entity_type *types, const std::uint32_t count, std::vector<ComponentId> &out)
+        {
+            for (const n2_entity_type type : std::span(types, count))
+            {
+                if (Describe(type) == nullptr)
+                {
+                    return false;
+                }
+                out.push_back({type});
+            }
+            return true;
+        }
+
+        ECS::Position PointOf(const double *point)
+        {
+            return {static_cast<float>(point[0]), static_cast<float>(point[1]), static_cast<float>(point[2])};
+        }
+
+        int FindEntitiesNear(void *, const n2_object beside, const double *point, const double radius, const n2_entity_type *types,
+                             const std::uint32_t typeCount, n2_near_entity *found, const std::uint64_t capacity, std::uint64_t *count)
+        {
+            Scene *scene = nullptr;
+            if (const int code = ResolveScene("find_entities_near", beside, scene); code != N2_OK)
+            {
+                return code;
+            }
+            if (point == nullptr || count == nullptr || !(radius >= 0.0) || (typeCount > 0 && types == nullptr) ||
+                (capacity > 0 && found == nullptr))
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("find_entities_near", [&]
+            {
+                std::vector<ComponentId> wanted;
+                if (!ReadTypes(types, typeCount, wanted))
+                {
+                    return N2_BAD_VALUE;
+                }
+                *count = 0;
+                if (const ECS::Entities *const store = scene->GetEntities())
+                {
+                    const auto all = ECS::Near(*store, PointOf(point), static_cast<float>(radius), wanted);
+                    *count = all.size();
+                    for (std::size_t i = 0; i < all.size() && i < capacity; ++i)
+                    {
+                        found[i] = {{all[i].entity.slot, all[i].entity.generation}, all[i].distance};
+                    }
+                }
+                return N2_OK;
+            });
+        }
+
+        int RaycastEntities(void *, const n2_object beside, const double *from, const double *direction, const double maxDistance,
+                            const n2_entity_type *types, const std::uint32_t typeCount, n2_entity *entity, double *distance,
+                            double *point)
+        {
+            Scene *scene = nullptr;
+            if (const int code = ResolveScene("raycast_entities", beside, scene); code != N2_OK)
+            {
+                return code;
+            }
+            if (from == nullptr || direction == nullptr || entity == nullptr || !(maxDistance >= 0.0) ||
+                (typeCount > 0 && types == nullptr))
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("raycast_entities", [&]
+            {
+                std::vector<ComponentId> wanted;
+                if (!ReadTypes(types, typeCount, wanted))
+                {
+                    return N2_BAD_VALUE;
+                }
+                const ECS::Entities *const store = scene->GetEntities();
+                const auto hit = store != nullptr ? ECS::Raycast(*store, PointOf(from), PointOf(direction),
+                                                                 static_cast<float>(maxDistance), wanted)
+                                                  : std::nullopt;
+                const ECS::EntityRayHit met = hit.value_or(ECS::EntityRayHit{});
+                *entity = {met.entity.slot, met.entity.generation};
+                if (distance != nullptr)
+                {
+                    *distance = met.distance;
+                }
+                if (point != nullptr)
+                {
+                    point[0] = met.point.x;
+                    point[1] = met.point.y;
+                    point[2] = met.point.z;
+                }
+                return N2_OK;
+            });
+        }
+
         // ----- crowds -----
 
         int ResolveCrowd(const char *function, const n2_component_handle handle, Rendering::Crowd *&crowd)
@@ -420,6 +515,8 @@ namespace N2Engine::Plugins
         world.spawn_entities = &SpawnEntities;
         world.count_entities = &CountEntities;
         world.find_entities = &FindEntities;
+        world.find_entities_near = &FindEntitiesNear;
+        world.raycast_entities = &RaycastEntities;
         world.crowd_spawn = &CrowdSpawn;
         world.crowd_clear = &CrowdClear;
         world.crowd_count = &CrowdCount;

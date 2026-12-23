@@ -2,8 +2,10 @@
 
 #include <cstddef>
 #include <cstring>
+#include <utility>
 
 #include "engine/ecs/Entities.hpp"
+#include "engine/ecs/Steering.hpp"
 
 namespace N2Engine::ECS
 {
@@ -285,11 +287,16 @@ namespace N2Engine::ECS
         static_cast<void>(IdOf<Sprite>());
         static_cast<void>(IdOf<Parent>());
         static_cast<void>(IdOf<Networked>());
+        static_cast<void>(IdOf<Body>());
+        static_cast<void>(IdOf<Steering>());
+        static_cast<void>(IdOf<Seek>());
+        static_cast<void>(IdOf<Flee>());
     }
 
-    void AddBuiltInSystems(Entities &entities)
+    void AddBuiltInSystems(Entities &entities, SteerGuests guests)
     {
         RegisterBuiltInTypes();
+        AddSteerSystem(entities, std::move(guests));
         entities.AddSystem({
             .name = "MoveSystem",
             .order = EntitySystem::kEngineOrder,
