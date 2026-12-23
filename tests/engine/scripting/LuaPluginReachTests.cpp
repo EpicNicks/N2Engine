@@ -115,7 +115,7 @@ namespace
                     health = 100,
                     label = "unit",
                     fast = false,
-                    home = Vector3.new(1, 2, 3),
+                    home = { default = Vector3(1, 2, 3) },
                     target = { type = "GameObject" },
                 }
                 function Unit:OnUpdate()
@@ -234,8 +234,9 @@ TEST_F(LuaPluginReachTest, ReadsAndSetsAScriptsFieldsAsTheScriptHasThem)
         EXPECT_EQ(CodeOf([&] { static_cast<void>(unit.Get<double>("mana")); }), N2_NO_FIELD);
     });
     script->OnUpdate();
+    // (asked first: making a sol::table of nil throws, and leaves the Lua stack uneven for the tests after this one)
+    ASSERT_EQ(Scripting::LuaRuntime::Instance().GetState()["reachtest_seen"].get_type(), sol::type::table);
     sol::table seen = Scripting::LuaRuntime::Instance().GetState()["reachtest_seen"];
-    ASSERT_TRUE(seen.valid());
     EXPECT_EQ(seen.get<std::string>(1), "scout");
     EXPECT_TRUE(seen.get<bool>(2));
     EXPECT_FLOAT_EQ(seen.get<float>(3), 9.0f);
