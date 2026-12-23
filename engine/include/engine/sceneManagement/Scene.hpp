@@ -46,10 +46,18 @@ namespace N2Engine
         std::vector<std::shared_ptr<GameObject>> _rootGameObjects;
         // Raw views of components owned by GameObjects. Every path that removes a component or
         // object from this scene goes through DetachComponent, so these never hold freed pointers.
-        // mutable: OnAllActiveComponents (const) compacts entries detached while it was iterating
+        // DetachComponent nulls an entry (the component knows its index: Component::_sceneSlot), and CompactComponents
+        // closes the gaps later, keeping the order: the update order is the order the components attached in.
+        // mutable: OnAllActiveComponents (const) compacts once it is done
         mutable std::vector<Component*> _components;
+        // The per-frame callbacks of the component at the same index, 0 for a nulled entry: a pass reads these bytes and
+        // touches only the components it calls
+        mutable std::vector<FrameCallbacks> _componentCallbacks;
+        mutable bool _componentsHaveGaps = false;
         mutable int _componentIterationDepth = 0;
-        std::vector<Component*> _attachQueue; // vector, not queue, so pending entries can be removed
+        // Read from _attachHead on; entries taken or removed are null (Component::_attachSlot is the index)
+        std::vector<Component*> _attachQueue;
+        std::size_t _attachHead = 0;
         std::vector<Component*> _attaching; // components in OnAttach, innermost last; DetachComponent nulls them
         std::vector<Rendering::Light*> _sceneLights;
 
@@ -212,17 +220,22 @@ namespace N2Engine
                                                 std::vector<IRenderable *> &out, const GameObject *hidden = nullptr);
         static void CollectLightsRecursive(const std::shared_ptr<GameObject> &gameObject,
                                            std::vector<Rendering::Light *> &out);
-        void TraverseGameObjectRecursive(std::shared_ptr<GameObject> gameObject,
-                                         std::function<void(std::shared_ptr<GameObject>)> callback,
-                                         bool onlyActive = false) const;
-        bool TraverseGameObjectUntil(std::shared_ptr<GameObject> gameObject,
-                                     std::function<bool(std::shared_ptr<GameObject>)> callback) const;
+        static void TraverseGameObjectRecursive(std::shared_ptr<GameObject> gameObject,
+                                                const std::function<void(std::shared_ptr<GameObject>)> &callback,
+                                                bool onlyActive = false);
+        static bool TraverseGameObjectUntil(std::shared_ptr<GameObject> gameObject,
+                                            const std::function<bool(std::shared_ptr<GameObject>)> &callback);
         void AddComponentToAttachQueue(Component *component);
         /// Forgets a component: drops it from _components, _sceneLights and the attach queue.
         /// Called before a component is freed or leaves this scene (RemoveComponent, SetScene, Clear).
         void DetachComponent(Component *component);
 
-        void OnAllActiveComponents(const std::function<void(Component *)> &callback) const;
+        /// Calls `method` on every active component that has one of `callbacks`, in attach order
+        void OnAllActiveComponents(FrameCallbacks callbacks, void (Component::*method)()) const;
+        /// Whether the component attached to this scene (got OnAttach here) and is still registered
+        [[nodiscard]] bool IsAttachedHere(const Component *component) const;
+        /// Closes the gaps DetachComponent left in _components. Does nothing while a pass over them runs.
+        void CompactComponents() const;
 
         /// Clear(); attachedOnly: only components that attached to this scene (are in _components) get
         /// OnDisable/OnDestroy, the rest are released without callbacks (a scene dropped unloaded)
@@ -233,6 +246,6 @@ namespace N2Engine
         void MarkHierarchyForDestruction(std::shared_ptr<GameObject> gameObject,
                                          std::vector<std::shared_ptr<GameObject>> &markedObjects);
         void CallOnDestroyForGameObject(std::shared_ptr<GameObject> gameObject, bool attachedOnly = false);
-        void PurgeMarkedGameObject(std::shared_ptr<GameObject> gameObject);
+        static void PurgeMarkedGameObject(const std::shared_ptr<GameObject> &gameObject);
     };
 }
