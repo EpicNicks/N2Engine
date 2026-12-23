@@ -342,17 +342,14 @@ namespace N2Engine::Plugins
 
         json ReferenceTo(const FieldInfo &field, const std::optional<Math::UUID> &uuid)
         {
-            if (!uuid)
-            {
-                return nullptr;
-            }
+            const json reference = uuid ? json(uuid->ToString()) : json(nullptr);
             // A prefab's UUID is a plain string, also in a container (FieldKind::PrefabRef)
             if (field.container.empty() || field.kind == FieldKind::PrefabRef)
             {
-                return uuid->ToString();
+                return reference;
             }
             json wrapped = json::object();
-            wrapped["$ref"] = uuid->ToString();
+            wrapped["$ref"] = reference; // null for none
             return wrapped;
         }
 
@@ -636,7 +633,7 @@ namespace N2Engine::Plugins
             {
                 if (value.integer == 0)
                 {
-                    taken = nullptr;
+                    taken = ReferenceTo(info, std::nullopt);
                     return N2_OK;
                 }
                 const GameObject::Ptr object = ObjectOf(static_cast<n2_object>(value.integer));
@@ -652,7 +649,7 @@ namespace N2Engine::Plugins
             {
                 if (value.integer == 0)
                 {
-                    taken = nullptr;
+                    taken = ReferenceTo(info, std::nullopt);
                     return N2_OK;
                 }
                 Component *const target = ComponentOf(static_cast<n2_component_handle>(value.integer));
