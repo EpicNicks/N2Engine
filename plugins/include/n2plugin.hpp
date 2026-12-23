@@ -1,0 +1,1405 @@
+/*
+ * Component types for N2Engine written as C++ classes (docs/scripting-lua.html#native-cpp, issue #563). A layer over
+ * n2plugin.h in this one header: a plugin that uses it still links nothing of the engine, and the C interface is what
+ * crosses the boundary, so the plugin and the engine may be built with different compilers. C++20, with exceptions.
+ *
+ *   #include <n2plugin.hpp>
+ *
+ *   namespace mine
+ *   {
+ *       struct Turner final : n2::Component
+ *       {
+ *           static constexpr const char *Name = "Turner";      // the component type "mine.Turner"
+ *
+ *           double speed = 90.0;                               // the initial values are the fields' defaults
+ *           double angle = 0.0;
+ *
+ *           static void Describe(n2::Fields<Turner> &fields)
+ *           {
+ *               fields.Add("speed", &Turner::speed).Range(0.0, 3600.0).Tooltip("Degrees a second");
+ *               fields.Add("angle", &Turner::angle).Replicated();
+ *           }
+ *
+ *           void OnUpdate(double deltaTime) { angle += speed * deltaTime; }
+ *       };
+ *   }
+ *
+ *   N2_PLUGIN_ENTRY(mine)
+ *   {
+ *       return n2::RegisterPlugin(host, info, error, error_capacity, "mine", "1.0",
+ *                                 [](n2::Plugin &plugin) { plugin.Add<mine::Turner>(); });
+ *   }
+ *
+ * The rules:
+ *   - The engine owns the values of the fields. They are copied into the members before each callback and the changed ones
+ *     back after it, so a member that is a field is only current inside a callback, and not in the constructor: use OnAttach.
+ *   - A callback is a public member function with one of the names below. One with another signature does not compile; a
+ *     private one is not seen.
+ *   - An exception that leaves a callback is the callback's failure: the engine logs the first of each component and drops
+ *     what it wrote to the fields. Changes made to other members stay.
+ *   - Members that are not fields are the component's own. They are in rollback snapshots only through SaveState and
+ *     LoadState (docs/netcode.html#component-state).
+ *   - Everything here is for the engine's main thread, and Object's functions for the time a callback runs.
+ *   - A plugin that is linked into a player (the web, iOS) shares one program with other plugins: keep its classes in a
+ *     namespace of its own.
+ *
+ * The callbacks, all optional:
+ *   OnAttach(), OnEnable(), OnDisable(), OnDestroy()
+ *   OnUpdate(double), OnFixedUpdate(double), OnLateUpdate(double)          seconds
+ *   OnCollisionEnter, OnCollisionStay, OnCollisionExit, OnTriggerEnter, OnTriggerStay, OnTriggerExit, and the same six
+ *   with 2D at the end                                                     (const n2::Contact &)
+ *   OnMouseEnter(), OnMouseExit(), OnMouseDown(), OnMouseUp(), OnMouseUpAsButton()
+ *   SaveState(n2::StateWriter &) const with LoadState(n2::StateReader &), and std::uint64_t HashState() const
+ */
+#ifndef N2PLUGIN_HPP
+#define N2PLUGIN_HPP
+
+#if (defined(_MSVC_LANG) ? _MSVC_LANG : __cplusplus) < 202002L
+#error "n2plugin.hpp needs C++20 (n2plugin.h works from C)"
+#endif
+
+#include "n2plugin.h"
+
+#include <bit>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <exception>
+#include <initializer_list>
+#include <limits>
+#include <memory>
+#include <new>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace n2
+{
+    // ----- values -----
+
+    struct Vector2
+    {
+        double x = 0.0, y = 0.0;
+        friend constexpr bool operator==(const Vector2 &, const Vector2 &) = default;
+        friend constexpr Vector2 operator+(const Vector2 &a, const Vector2 &b) { return {a.x + b.x, a.y + b.y}; }
+        friend constexpr Vector2 operator-(const Vector2 &a, const Vector2 &b) { return {a.x - b.x, a.y - b.y}; }
+        friend constexpr Vector2 operator*(const Vector2 &a, const double s) { return {a.x * s, a.y * s}; }
+    };
+
+    struct Vector3
+    {
+        double x = 0.0, y = 0.0, z = 0.0;
+        friend constexpr bool operator==(const Vector3 &, const Vector3 &) = default;
+        friend constexpr Vector3 operator+(const Vector3 &a, const Vector3 &b)
+        {
+            return {a.x + b.x, a.y + b.y, a.z + b.z};
+        }
+        friend constexpr Vector3 operator-(const Vector3 &a, const Vector3 &b)
+        {
+            return {a.x - b.x, a.y - b.y, a.z - b.z};
+        }
+        friend constexpr Vector3 operator*(const Vector3 &a, const double s) { return {a.x * s, a.y * s, a.z * s}; }
+    };
+
+    struct Vector4
+    {
+        double x = 0.0, y = 0.0, z = 0.0, w = 0.0;
+        friend constexpr bool operator==(const Vector4 &, const Vector4 &) = default;
+    };
+
+    /// The identity unless told otherwise
+    struct Quaternion
+    {
+        double x = 0.0, y = 0.0, z = 0.0, w = 1.0;
+        friend constexpr bool operator==(const Quaternion &, const Quaternion &) = default;
+    };
+
+    /// White unless told otherwise
+    struct Color
+    {
+        double r = 1.0, g = 1.0, b = 1.0, a = 1.0;
+        friend constexpr bool operator==(const Color &, const Color &) = default;
+    };
+
+    /// What a function of this header throws when the engine refuses it. Left to leave a callback, it is that callback's
+    /// failure.
+    class Error : public std::runtime_error
+    {
+    public:
+        Error(const int code, const std::string &message) : std::runtime_error(message), _code(code) {}
+        /// The N2_* code (N2_GONE, N2_NO_TRANSFORM, ...), or -1 for a failure that has none
+        [[nodiscard]] int Code() const noexcept { return _code; }
+
+    private:
+        int _code;
+    };
+
+    // ----- the member types a field can have -----
+
+    /**
+     * How a member type is a field: its kind, and its value from and to the engine's. Specialise it for a type of your
+     * own that is equality comparable, such as your math library's vector:
+     *
+     *   template <> struct n2::FieldTraits<glm::vec3>
+     *   {
+     *       static constexpr std::uint32_t Kind = N2_FIELD_VECTOR3;
+     *       static void Read(const n2_field_value &from, glm::vec3 &to);    // from.number[0..2]
+     *       static void Write(const glm::vec3 &from, n2_field_value &to);
+     *   };
+     */
+    template <typename T>
+    struct FieldTraits;
+
+    namespace detail
+    {
+        template <typename T>
+        concept Integer = std::integral<T> && !std::same_as<T, bool> && !std::same_as<T, char> &&
+                          !std::same_as<T, wchar_t> && !std::same_as<T, char8_t> && !std::same_as<T, char16_t> &&
+                          !std::same_as<T, char32_t>;
+        template <typename T>
+        concept Real = std::same_as<T, float> || std::same_as<T, double>;
+    }
+
+    template <>
+    struct FieldTraits<bool>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_BOOL;
+        static void Read(const n2_field_value &from, bool &to) { to = from.integer != 0; }
+        static void Write(const bool &from, n2_field_value &to) { to.integer = from ? 1 : 0; }
+    };
+
+    /// An integer smaller than the field's 64 bits is given the nearest value it can hold
+    template <detail::Integer T>
+    struct FieldTraits<T>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_INT;
+        static void Read(const n2_field_value &from, T &to) { to = Clamped<T>(from.integer); }
+        static void Write(const T &from, n2_field_value &to) { to.integer = Clamped<std::int64_t>(from); }
+
+    private:
+        template <typename To, typename From>
+        static To Clamped(const From value)
+        {
+            if (std::cmp_less(value, std::numeric_limits<To>::min()))
+            {
+                return std::numeric_limits<To>::min();
+            }
+            if (std::cmp_greater(value, std::numeric_limits<To>::max()))
+            {
+                return std::numeric_limits<To>::max();
+            }
+            return static_cast<To>(value);
+        }
+    };
+
+    template <detail::Real T>
+    struct FieldTraits<T>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_FLOAT;
+        static void Read(const n2_field_value &from, T &to) { to = static_cast<T>(from.number[0]); }
+        static void Write(const T &from, n2_field_value &to) { to.number[0] = static_cast<double>(from); }
+    };
+
+    /// An enum whose values are 0, 1, 2, ...: the indexes of the field's Options
+    template <typename T>
+        requires std::is_enum_v<T>
+    struct FieldTraits<T>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_ENUM;
+        static void Read(const n2_field_value &from, T &to)
+        {
+            to = static_cast<T>(static_cast<std::underlying_type_t<T>>(from.integer));
+        }
+        static void Write(const T &from, n2_field_value &to)
+        {
+            to.integer = static_cast<std::int64_t>(static_cast<std::underlying_type_t<T>>(from));
+        }
+    };
+
+    template <>
+    struct FieldTraits<Vector2>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_VECTOR2;
+        static void Read(const n2_field_value &from, Vector2 &to) { to = {from.number[0], from.number[1]}; }
+        static void Write(const Vector2 &from, n2_field_value &to)
+        {
+            to.number[0] = from.x;
+            to.number[1] = from.y;
+        }
+    };
+
+    template <>
+    struct FieldTraits<Vector3>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_VECTOR3;
+        static void Read(const n2_field_value &from, Vector3 &to)
+        {
+            to = {from.number[0], from.number[1], from.number[2]};
+        }
+        static void Write(const Vector3 &from, n2_field_value &to)
+        {
+            to.number[0] = from.x;
+            to.number[1] = from.y;
+            to.number[2] = from.z;
+        }
+    };
+
+    namespace detail
+    {
+        template <typename T, std::uint32_t FieldKind>
+        struct FourNumbers
+        {
+            static constexpr std::uint32_t Kind = FieldKind;
+            static void Read(const n2_field_value &from, T &to)
+            {
+                to = {from.number[0], from.number[1], from.number[2], from.number[3]};
+            }
+            static void Write(const T &from, n2_field_value &to)
+            {
+                const auto &[first, second, third, fourth] = from;
+                to.number[0] = first;
+                to.number[1] = second;
+                to.number[2] = third;
+                to.number[3] = fourth;
+            }
+        };
+    }
+
+    template <>
+    struct FieldTraits<Vector4> : detail::FourNumbers<Vector4, N2_FIELD_VECTOR4>
+    {
+    };
+    template <>
+    struct FieldTraits<Quaternion> : detail::FourNumbers<Quaternion, N2_FIELD_QUATERNION>
+    {
+    };
+    template <>
+    struct FieldTraits<Color> : detail::FourNumbers<Color, N2_FIELD_COLOR>
+    {
+    };
+
+    /// A string is a field too, handled apart: its bytes are in the engine's buffer
+    template <typename T>
+    concept FieldType = std::same_as<T, std::string> || requires(T &value, n2_field_value &raw) {
+        { FieldTraits<T>::Kind } -> std::convertible_to<std::uint32_t>;
+        FieldTraits<T>::Read(raw, value);
+        FieldTraits<T>::Write(value, raw);
+        { value == value } -> std::convertible_to<bool>;
+    };
+
+    // ----- the engine's tables -----
+
+    namespace detail
+    {
+        /// The tables of the plugin that is running: set at each entry, as plugins linked into one program share these.
+        /// Both stay valid until the process ends.
+        inline const n2_host *host = nullptr;
+        inline const n2_world *world = nullptr;
+        /// The table T was registered with
+        template <typename T>
+        inline const n2_host *hostOf = nullptr;
+
+        inline int Fail(char *error, const std::uint32_t capacity, const char *message) noexcept
+        {
+            if (error != nullptr && capacity != 0)
+            {
+                std::snprintf(error, capacity, "%s", message);
+            }
+            return 1;
+        }
+
+        [[noreturn]] inline void Refused(const int code, const char *what)
+        {
+            const char *why = "refused";
+            switch (code)
+            {
+            case N2_GONE:
+                why = "the object or component is gone";
+                break;
+            case N2_NO_TRANSFORM:
+                why = "the object has no transform";
+                break;
+            case N2_NO_FIELD:
+                why = "the component has no such field";
+                break;
+            case N2_BAD_VALUE:
+                why = "the value or index cannot be used";
+                break;
+            case N2_NOT_NOW:
+                why = "this can only be asked during a callback, on the engine's thread";
+                break;
+            default:
+                break;
+            }
+            throw Error(code, std::string(what) + ": " + why);
+        }
+
+        inline void Check(const int code, const char *what)
+        {
+            if (code != N2_OK)
+            {
+                Refused(code, what);
+            }
+        }
+
+        inline const n2_world &World(const char *what)
+        {
+            if (world == nullptr)
+            {
+                Refused(N2_NOT_NOW, what);
+            }
+            return *world;
+        }
+    }
+
+    /// Writes "Plugin <name>: <text>" to the engine's log (N2_LOG_INFO, N2_LOG_WARN or N2_LOG_ERROR)
+    inline void Log(const std::int32_t level, const std::string &text)
+    {
+        if (detail::host != nullptr)
+        {
+            detail::host->log(detail::host->context, level, text.c_str());
+        }
+    }
+
+    enum class Space : std::uint32_t
+    {
+        Local = N2_SPACE_LOCAL, ///< relative to the parent (the world's for a root object)
+        World = N2_SPACE_WORLD,
+    };
+
+    /**
+     * A component of some plugin, named by a handle that can be kept: every use checks it, and throws an Error (N2_GONE)
+     * once the component is gone. Empty when nothing was found.
+     */
+    class ComponentRef
+    {
+    public:
+        constexpr ComponentRef() = default;
+        explicit constexpr ComponentRef(const n2_component_handle handle) : _handle(handle) {}
+
+        [[nodiscard]] explicit constexpr operator bool() const { return _handle != 0; }
+        [[nodiscard]] constexpr n2_component_handle Handle() const { return _handle; }
+
+        /// The field's value. T is a type a member could have for it: a double or float for a FLOAT, and so on. Another
+        /// kind is an Error (N2_BAD_VALUE).
+        template <FieldType T>
+        [[nodiscard]] T Get(const char *field) const
+        {
+            const n2_world &world = Table();
+            n2_field_value value;
+            std::memset(&value, 0, sizeof(value));
+            std::uint32_t kind = 0;
+            detail::Check(world.get_field(world.context, _handle, field, &kind, &value), field);
+            T result{};
+            if constexpr (std::same_as<T, std::string>)
+            {
+                RequireKind(kind, N2_FIELD_STRING, field);
+                // The first call gave only the length
+                result.resize(value.text.length);
+                if (!result.empty())
+                {
+                    value.text.data = result.data();
+                    value.text.capacity = static_cast<std::uint32_t>(result.size());
+                    detail::Check(world.get_field(world.context, _handle, field, &kind, &value), field);
+                }
+            }
+            else
+            {
+                RequireKind(kind, FieldTraits<T>::Kind, field);
+                FieldTraits<T>::Read(value, result);
+            }
+            return result;
+        }
+
+        /// Sets the field as the editor does: clamped to its range; a read-only field, a value it cannot take or another
+        /// kind of value is an Error (N2_BAD_VALUE)
+        template <FieldType T>
+        void Set(const char *field, const T &value) const
+        {
+            const n2_world &world = Table();
+            n2_field_value raw;
+            std::memset(&raw, 0, sizeof(raw));
+            std::uint32_t kind = 0;
+            detail::Check(world.get_field(world.context, _handle, field, &kind, &raw), field);
+            if constexpr (std::same_as<T, std::string>)
+            {
+                RequireKind(kind, N2_FIELD_STRING, field);
+                std::string copy = value; // the table takes a pointer to non-const bytes
+                raw.text.data = copy.data();
+                raw.text.length = static_cast<std::uint32_t>(copy.size());
+                raw.text.capacity = raw.text.length;
+                detail::Check(world.set_field(world.context, _handle, field, &raw), field);
+            }
+            else
+            {
+                RequireKind(kind, FieldTraits<T>::Kind, field);
+                FieldTraits<T>::Write(value, raw);
+                detail::Check(world.set_field(world.context, _handle, field, &raw), field);
+            }
+        }
+
+    private:
+        static const n2_world &Table()
+        {
+            const n2_world &world = detail::World("a component's fields");
+            if (world.struct_size < offsetof(n2_world, set_field) + sizeof(world.set_field))
+            {
+                throw Error(-1, "the engine is older than access to another component's fields");
+            }
+            return world;
+        }
+
+        static void RequireKind(const std::uint32_t kind, const std::uint32_t wanted, const char *field)
+        {
+            if (kind != wanted)
+            {
+                throw Error(N2_BAD_VALUE, std::string(field) + ": the field is of another kind than the type asked for");
+            }
+        }
+
+        friend class Object;
+        n2_component_handle _handle = 0;
+    };
+
+    /**
+     * An object of the scene, named by a handle that can be kept across callbacks. Its functions ask the engine, so they
+     * work only while a callback runs, and throw an Error when the engine refuses: N2_GONE once the object is destroyed
+     * (ask IsAlive first when that can happen), N2_NO_TRANSFORM for a transform it does not have.
+     */
+    class Object
+    {
+    public:
+        constexpr Object() = default;
+        explicit constexpr Object(const n2_object handle) : _handle(handle) {}
+
+        /// Whether it names an object at all (a find that found none gives an empty one). See IsAlive.
+        [[nodiscard]] explicit constexpr operator bool() const { return _handle != 0; }
+        [[nodiscard]] constexpr n2_object Handle() const { return _handle; }
+        friend constexpr bool operator==(const Object &, const Object &) = default;
+
+        /// Whether the object is still there
+        [[nodiscard]] bool IsAlive() const
+        {
+            const n2_world &world = detail::World("IsAlive");
+            const int code = world.get_active(world.context, _handle, nullptr, nullptr);
+            if (code != N2_GONE)
+            {
+                detail::Check(code, "IsAlive");
+            }
+            return code == N2_OK;
+        }
+
+        [[nodiscard]] std::string Name() const { return Text(detail::World("Name").get_name, "Name"); }
+        [[nodiscard]] std::string Tag() const { return Text(detail::World("Tag").get_tag, "Tag"); }
+
+        /// The object's own active flag
+        [[nodiscard]] bool IsActive() const { return ActiveFlags().first; }
+        /// Whether it and all its parents are active
+        [[nodiscard]] bool IsActiveInHierarchy() const { return ActiveFlags().second; }
+        /// Takes effect when the callback returns
+        void SetActive(const bool active) const
+        {
+            const n2_world &world = detail::World("SetActive");
+            detail::Check(world.set_active(world.context, _handle, active ? 1 : 0), "SetActive");
+        }
+        /// Destroys it with its children at the end of the frame
+        void Destroy() const
+        {
+            const n2_world &world = detail::World("Destroy");
+            detail::Check(world.destroy(world.context, _handle), "Destroy");
+        }
+
+        /// Empty for a root object
+        [[nodiscard]] Object Parent() const
+        {
+            const n2_world &world = detail::World("Parent");
+            n2_object parent = 0;
+            detail::Check(world.get_parent(world.context, _handle, &parent), "Parent");
+            return Object(parent);
+        }
+        [[nodiscard]] std::uint32_t ChildCount() const
+        {
+            const n2_world &world = detail::World("ChildCount");
+            std::uint32_t count = 0;
+            detail::Check(world.get_child_count(world.context, _handle, &count), "ChildCount");
+            return count;
+        }
+        [[nodiscard]] Object Child(const std::uint32_t index) const
+        {
+            const n2_world &world = detail::World("Child");
+            n2_object child = 0;
+            detail::Check(world.get_child(world.context, _handle, index, &child), "Child");
+            return Object(child);
+        }
+        /// The first child of that name; with `recursive`, failing that, the first found among their descendants. Empty
+        /// when there is none.
+        [[nodiscard]] Object FindChild(const std::string &name, const bool recursive = false) const
+        {
+            const n2_world &world = detail::World("FindChild");
+            n2_object child = 0;
+            detail::Check(world.find_child(world.context, _handle, name.c_str(), recursive ? 1 : 0, &child), "FindChild");
+            return Object(child);
+        }
+        /// The first object of that name in this object's scene, or an empty one
+        [[nodiscard]] Object FindInScene(const std::string &name) const
+        {
+            const n2_world &world = detail::World("FindInScene");
+            n2_object found = 0;
+            detail::Check(world.find_object(world.context, _handle, name.c_str(), &found), "FindInScene");
+            return Object(found);
+        }
+        /// The first object with that tag in this object's scene, or an empty one
+        [[nodiscard]] Object FindInSceneWithTag(const std::string &tag) const
+        {
+            const n2_world &world = detail::World("FindInSceneWithTag");
+            n2_object found = 0;
+            detail::Check(world.find_object_with_tag(world.context, _handle, tag.c_str(), &found), "FindInSceneWithTag");
+            return Object(found);
+        }
+
+        [[nodiscard]] bool HasTransform() const
+        {
+            const n2_world &world = detail::World("HasTransform");
+            double xyz[3];
+            const int code = world.get_position(world.context, _handle, N2_SPACE_LOCAL, xyz);
+            if (code != N2_NO_TRANSFORM)
+            {
+                detail::Check(code, "HasTransform");
+            }
+            return code == N2_OK;
+        }
+        [[nodiscard]] Vector3 Position(const Space space = Space::World) const
+        {
+            return Read3(detail::World("Position").get_position, space, "Position");
+        }
+        void SetPosition(const Vector3 &position, const Space space = Space::World) const
+        {
+            Write3(detail::World("SetPosition").set_position, space, position, "SetPosition");
+        }
+        [[nodiscard]] Vector3 Scale(const Space space = Space::World) const
+        {
+            return Read3(detail::World("Scale").get_scale, space, "Scale");
+        }
+        void SetScale(const Vector3 &scale, const Space space = Space::World) const
+        {
+            Write3(detail::World("SetScale").set_scale, space, scale, "SetScale");
+        }
+        [[nodiscard]] Quaternion Rotation(const Space space = Space::World) const
+        {
+            const n2_world &world = detail::World("Rotation");
+            double xyzw[4] = {0.0, 0.0, 0.0, 1.0};
+            detail::Check(world.get_rotation(world.context, _handle, static_cast<std::uint32_t>(space), xyzw), "Rotation");
+            return {xyzw[0], xyzw[1], xyzw[2], xyzw[3]};
+        }
+        /// Normalised by the engine
+        void SetRotation(const Quaternion &rotation, const Space space = Space::World) const
+        {
+            const n2_world &world = detail::World("SetRotation");
+            const double xyzw[4] = {rotation.x, rotation.y, rotation.z, rotation.w};
+            detail::Check(world.set_rotation(world.context, _handle, static_cast<std::uint32_t>(space), xyzw), "SetRotation");
+        }
+
+        /// The object's first component of a plugin's type ("<plugin>.<component>"), or an empty one. The engine's own
+        /// components are not reachable.
+        [[nodiscard]] ComponentRef FindComponent(const char *typeName) const
+        {
+            const n2_world &world = ComponentRef::Table();
+            n2_component_handle found = 0;
+            detail::Check(world.find_component(world.context, _handle, typeName, &found), "FindComponent");
+            return ComponentRef(found);
+        }
+
+    private:
+        std::string Text(int (*get)(void *, n2_object, char *, std::uint32_t, std::uint32_t *), const char *what) const
+        {
+            void *context = detail::World(what).context;
+            char small[128];
+            std::uint32_t length = 0;
+            detail::Check(get(context, _handle, small, sizeof(small), &length), what);
+            if (length < sizeof(small))
+            {
+                return std::string(small, length);
+            }
+            std::string text(static_cast<std::size_t>(length) + 1, '\0');
+            detail::Check(get(context, _handle, text.data(), length + 1, &length), what);
+            text.resize(length);
+            return text;
+        }
+
+        std::pair<bool, bool> ActiveFlags() const
+        {
+            const n2_world &world = detail::World("IsActive");
+            std::int32_t self = 0;
+            std::int32_t inHierarchy = 0;
+            detail::Check(world.get_active(world.context, _handle, &self, &inHierarchy), "IsActive");
+            return {self != 0, inHierarchy != 0};
+        }
+
+        Vector3 Read3(int (*get)(void *, n2_object, std::uint32_t, double *), const Space space, const char *what) const
+        {
+            double xyz[3] = {0.0, 0.0, 0.0};
+            detail::Check(get(detail::World(what).context, _handle, static_cast<std::uint32_t>(space), xyz), what);
+            return {xyz[0], xyz[1], xyz[2]};
+        }
+
+        void Write3(int (*set)(void *, n2_object, std::uint32_t, const double *), const Space space, const Vector3 &value,
+                    const char *what) const
+        {
+            const double xyz[3] = {value.x, value.y, value.z};
+            detail::Check(set(detail::World(what).context, _handle, static_cast<std::uint32_t>(space), xyz), what);
+        }
+
+        n2_object _handle = 0;
+    };
+
+    /// What a collision or trigger callback is told, from this object's side (n2_contact)
+    struct Contact
+    {
+        Object other;                 ///< empty when the engine names none
+        std::uint32_t pointCount = 0; ///< 0 for a trigger and for an exit
+        Vector3 point;                ///< the first point, in world space
+        Vector3 normal;               ///< there, from the other collider to this one
+        Vector3 relativeVelocity;     ///< this body's minus the other's
+    };
+
+    // ----- a component's own state (rollback snapshots) -----
+
+    /// Collects what SaveState writes. Numbers are little-endian, so every platform writes the same bytes: use types whose
+    /// size is fixed (std::int32_t, not long).
+    class StateWriter
+    {
+    public:
+        template <typename T>
+            requires(std::integral<T> || detail::Real<T> || std::is_enum_v<T>)
+        void Write(const T value)
+        {
+            if constexpr (std::is_enum_v<T>)
+            {
+                Write(static_cast<std::underlying_type_t<T>>(value));
+            }
+            else if constexpr (std::same_as<T, float>)
+            {
+                Write(std::bit_cast<std::uint32_t>(value));
+            }
+            else if constexpr (std::same_as<T, double>)
+            {
+                Write(std::bit_cast<std::uint64_t>(value));
+            }
+            else
+            {
+                const auto bits = static_cast<std::uint64_t>(value);
+                for (std::size_t i = 0; i < sizeof(T); ++i)
+                {
+                    _bytes.push_back(static_cast<unsigned char>((bits >> (8 * i)) & 0xFFu));
+                }
+            }
+        }
+        /// Its length (32 bits), then its bytes
+        void Write(const std::string &text)
+        {
+            Write(static_cast<std::uint32_t>(text.size()));
+            _bytes.insert(_bytes.end(), text.begin(), text.end());
+        }
+
+        void Clear() { _bytes.clear(); }
+        [[nodiscard]] const std::vector<unsigned char> &Bytes() const { return _bytes; }
+
+    private:
+        std::vector<unsigned char> _bytes;
+    };
+
+    /// Reads it back in the same order. The bytes may come from another player: reading past the end is an Error, and
+    /// LoadState must check the values it takes.
+    class StateReader
+    {
+    public:
+        StateReader(const void *data, const std::uint64_t size)
+            : _data(static_cast<const unsigned char *>(data)), _size(data == nullptr ? 0 : size)
+        {
+        }
+
+        template <typename T>
+            requires(std::integral<T> || detail::Real<T> || std::is_enum_v<T>)
+        [[nodiscard]] T Read()
+        {
+            if constexpr (std::is_enum_v<T>)
+            {
+                return static_cast<T>(Read<std::underlying_type_t<T>>());
+            }
+            else if constexpr (std::same_as<T, float>)
+            {
+                return std::bit_cast<float>(Read<std::uint32_t>());
+            }
+            else if constexpr (std::same_as<T, double>)
+            {
+                return std::bit_cast<double>(Read<std::uint64_t>());
+            }
+            else
+            {
+                const unsigned char *bytes = Take(sizeof(T));
+                std::uint64_t bits = 0;
+                for (std::size_t i = 0; i < sizeof(T); ++i)
+                {
+                    bits |= static_cast<std::uint64_t>(bytes[i]) << (8 * i);
+                }
+                return static_cast<T>(bits);
+            }
+        }
+        [[nodiscard]] std::string ReadString()
+        {
+            const auto length = Read<std::uint32_t>();
+            const unsigned char *bytes = Take(length);
+            return std::string(reinterpret_cast<const char *>(bytes), length);
+        }
+        [[nodiscard]] std::uint64_t Remaining() const { return _size - _at; }
+
+    private:
+        const unsigned char *Take(const std::uint64_t count)
+        {
+            if (count > Remaining())
+            {
+                throw Error(-1, "the saved state is too short");
+            }
+            const unsigned char *from = _data + _at;
+            _at += count;
+            return from;
+        }
+
+        const unsigned char *_data;
+        std::uint64_t _size;
+        std::uint64_t _at = 0;
+    };
+
+    // ----- components -----
+
+    namespace detail
+    {
+        struct Access;
+    }
+
+    /// The base of a component class
+    class Component
+    {
+    protected:
+        Component() = default;
+        ~Component() = default;
+
+        /// The object the component is on, in a callback
+        [[nodiscard]] Object Self() const { return _self; }
+
+    private:
+        friend struct detail::Access;
+        Object _self;
+    };
+
+    /// One field's description, given by Fields::Add: each function returns it, to be chained
+    class Field
+    {
+    public:
+        explicit Field(std::string name, const std::uint32_t kind) : _name(std::move(name))
+        {
+            std::memset(&_raw, 0, sizeof(_raw));
+            _raw.kind = kind;
+        }
+
+        /// Integers and floating-point fields: the inspector keeps the value in it, and replication clamps to it
+        Field &Range(const double minimum, const double maximum)
+        {
+            _raw.flags |= N2_FIELD_RANGE;
+            _raw.minimum = minimum;
+            _raw.maximum = maximum;
+            return *this;
+        }
+        /// A network server sends it to its clients; with `step`, floating-point fields and vectors as whole steps
+        Field &Replicated(const double step = 0.0)
+        {
+            _raw.flags |= N2_FIELD_REPLICATED;
+            _raw.replication_step = step;
+            return *this;
+        }
+        /// Shown by the inspector, not editable there
+        Field &ReadOnly()
+        {
+            _raw.flags |= N2_FIELD_READ_ONLY;
+            return *this;
+        }
+        /// Saved, but not shown by the inspector
+        Field &Hidden()
+        {
+            _raw.flags |= N2_FIELD_HIDDEN;
+            return *this;
+        }
+        Field &Tooltip(std::string text)
+        {
+            _tooltip = std::move(text);
+            return *this;
+        }
+        /// An enum's names, in the order of its values from 0: what is saved and shown. Every enum field needs them.
+        Field &Options(const std::initializer_list<const char *> names)
+        {
+            _options.assign(names.begin(), names.end());
+            return *this;
+        }
+        /// The most bytes a string holds (without it 256, or the default's length when that is more; at most 4096)
+        Field &Capacity(const std::uint32_t bytes)
+        {
+            _capacity = bytes;
+            return *this;
+        }
+
+    private:
+        friend struct detail::Access;
+
+        n2_field _raw;
+        std::string _name;
+        std::string _tooltip;
+        std::vector<std::string> _options;
+        std::vector<const char *> _optionPointers;
+        std::uint32_t _capacity = 0;
+    };
+
+    template <typename T>
+    class Fields;
+
+    namespace detail
+    {
+        /// A field and the member of T that holds it
+        template <typename T>
+        struct Binding
+        {
+            Field field;
+
+            explicit Binding(Field description) : field(std::move(description)) {}
+            Binding(const Binding &) = delete;
+            Binding &operator=(const Binding &) = delete;
+            virtual ~Binding() = default;
+
+            /// The engine's value into the member
+            virtual void Load(T &component, const n2_field_value &from) const = 0;
+            /// The member into the engine's value, when it is not what Load read from it
+            virtual void Store(const T &component, n2_field_value &to) const = 0;
+            /// The member of a new component as the field's default
+            virtual void Default(T &prototype, n2_field_value &to, std::uint32_t capacity) const = 0;
+        };
+
+        template <typename T, typename Member>
+        struct MemberBinding final : Binding<T>
+        {
+            Member T::*member;
+
+            MemberBinding(Field description, Member T::*pointer) : Binding<T>(std::move(description)), member(pointer) {}
+
+            void Load(T &component, const n2_field_value &from) const override
+            {
+                if constexpr (std::same_as<Member, std::string>)
+                {
+                    if (from.text.length == 0)
+                    {
+                        (component.*member).clear();
+                    }
+                    else
+                    {
+                        (component.*member).assign(from.text.data, from.text.length);
+                    }
+                }
+                else
+                {
+                    FieldTraits<Member>::Read(from, component.*member);
+                }
+            }
+
+            void Store(const T &component, n2_field_value &to) const override
+            {
+                const Member &value = component.*member;
+                if constexpr (std::same_as<Member, std::string>)
+                {
+                    if (value.size() <= to.text.capacity)
+                    {
+                        if (!value.empty())
+                        {
+                            std::memcpy(to.text.data, value.data(), value.size());
+                        }
+                        to.text.length = static_cast<std::uint32_t>(value.size());
+                    }
+                    else
+                    {
+                        // Too long: the engine sees the length, keeps the old text and says so
+                        to.text.length = to.text.capacity + 1;
+                    }
+                }
+                else
+                {
+                    // Left alone when the member still is what was read: a float member of a field that holds a double
+                    // would round it, and so change a field nobody touched
+                    Member given = value;
+                    FieldTraits<Member>::Read(to, given);
+                    if (!(given == value))
+                    {
+                        FieldTraits<Member>::Write(value, to);
+                    }
+                }
+            }
+
+            void Default(T &prototype, n2_field_value &to, const std::uint32_t capacity) const override
+            {
+                if constexpr (std::same_as<Member, std::string>)
+                {
+                    std::string &text = prototype.*member;
+                    to.text.data = text.data();
+                    to.text.length = static_cast<std::uint32_t>(text.size());
+                    to.text.capacity = capacity != 0 ? capacity
+                                       : text.size() > N2_PLUGIN_DEFAULT_TEXT ? to.text.length
+                                                                              : 0;
+                }
+                else
+                {
+                    static_cast<void>(capacity);
+                    FieldTraits<Member>::Write(prototype.*member, to);
+                }
+            }
+        };
+
+        template <typename T>
+        using Bindings = std::vector<std::unique_ptr<Binding<T>>>;
+
+        /// T's fields, in the order they were declared: the order of n2_component_call.fields
+        template <typename T>
+        inline Bindings<T> bindings;
+
+        /// What the classes above keep to themselves
+        struct Access
+        {
+            static void SetSelf(Component &component, const Object self) { component._self = self; }
+
+            template <typename T>
+            static Bindings<T> Take(Fields<T> &fields)
+            {
+                return std::move(fields._bindings);
+            }
+
+            /// The C description, which points into the binding's strings and into `prototype`
+            template <typename T>
+            static n2_field Describe(Binding<T> &binding, T &prototype)
+            {
+                Field &field = binding.field;
+                field._raw.name = field._name.c_str();
+                field._raw.tooltip = field._tooltip.empty() ? nullptr : field._tooltip.c_str();
+                field._optionPointers.clear();
+                for (const std::string &option : field._options)
+                {
+                    field._optionPointers.push_back(option.c_str());
+                }
+                field._raw.options = field._optionPointers.empty() ? nullptr : field._optionPointers.data();
+                field._raw.option_count = static_cast<std::uint32_t>(field._optionPointers.size());
+                binding.Default(prototype, field._raw.default_value, field._capacity);
+                return field._raw;
+            }
+        };
+    }
+
+    /// What T::Describe adds the fields to
+    template <typename T>
+    class Fields
+    {
+    public:
+        /// `name` is the key in saved data, and what the inspector shows ("maxSpeed" as "Max Speed"). The member may be
+        /// one of a base class of T.
+        template <typename Member, typename Owner>
+            requires std::derived_from<T, Owner>
+        Field &Add(std::string name, Member Owner::*member)
+        {
+            static_assert(FieldType<Member>,
+                          "a field is a bool, an integer, a float or double, a std::string, an enum, an n2 vector, "
+                          "quaternion or colour, or a type with an n2::FieldTraits");
+            std::uint32_t kind = N2_FIELD_STRING;
+            if constexpr (!std::same_as<Member, std::string>)
+            {
+                kind = FieldTraits<Member>::Kind;
+            }
+            _bindings.push_back(
+                std::make_unique<detail::MemberBinding<T, Member>>(Field(std::move(name), kind), member));
+            return _bindings.back()->field;
+        }
+
+    private:
+        friend struct detail::Access;
+        detail::Bindings<T> _bindings;
+    };
+
+    namespace detail
+    {
+        /// One callback: the fields into the members, the class's function, the changed members back
+        template <typename T, typename Body>
+        int Invoke(void *instance, const n2_component_call *call, char *error, const std::uint32_t capacity,
+                   const Body &body) noexcept
+        {
+            try
+            {
+                T &component = *static_cast<T *>(instance);
+                const Bindings<T> &fields = bindings<T>;
+                if (call->field_count != fields.size())
+                {
+                    return Fail(error, capacity, "the engine gave another number of fields than were declared");
+                }
+                host = hostOf<T>;
+                world = call->world;
+                Access::SetSelf(component, Object(call->self));
+                for (std::size_t i = 0; i < fields.size(); ++i)
+                {
+                    fields[i]->Load(component, call->fields[i]);
+                }
+                body(component);
+                for (std::size_t i = 0; i < fields.size(); ++i)
+                {
+                    fields[i]->Store(component, call->fields[i]);
+                }
+                return 0;
+            }
+            catch (const std::exception &e)
+            {
+                return Fail(error, capacity, e.what());
+            }
+            catch (...)
+            {
+                return Fail(error, capacity, "an exception that is no std::exception");
+            }
+        }
+
+        inline Contact ReadContact(const n2_contact &from)
+        {
+            const auto vector = [](const double(&v)[3]) { return Vector3{v[0], v[1], v[2]}; };
+            return {Object(from.other), from.point_count, vector(from.point), vector(from.normal),
+                    vector(from.relative_velocity)};
+        }
+
+        template <typename T>
+        void *Create(void *) noexcept
+        {
+            host = hostOf<T>;
+            try
+            {
+                return new T();
+            }
+            catch (const std::exception &e)
+            {
+                Log(N2_LOG_ERROR, std::string(T::Name) + ": its constructor threw: " + e.what());
+            }
+            catch (...)
+            {
+                Log(N2_LOG_ERROR, std::string(T::Name) + ": its constructor threw");
+            }
+            return nullptr;
+        }
+
+        template <typename T>
+        void Free(void *instance, void *) noexcept
+        {
+            host = hostOf<T>;
+            delete static_cast<T *>(instance);
+        }
+
+        template <typename T>
+        int Save(void *instance, void *, const n2_state_write_function write, void *to, char *error,
+                 const std::uint32_t capacity) noexcept
+        {
+            host = hostOf<T>;
+            try
+            {
+                // Kept between saves, which run every tick of a rollback session on the one thread there is
+                static StateWriter writer;
+                writer.Clear();
+                static_cast<const T *>(instance)->SaveState(writer);
+                const std::vector<unsigned char> &bytes = writer.Bytes();
+                if (!bytes.empty() && write(to, bytes.data(), bytes.size()) != 0)
+                {
+                    return Fail(error, capacity, "the engine refused the saved state");
+                }
+                return 0;
+            }
+            catch (const std::exception &e)
+            {
+                return Fail(error, capacity, e.what());
+            }
+            catch (...)
+            {
+                return Fail(error, capacity, "an exception that is no std::exception");
+            }
+        }
+
+        template <typename T>
+        int Load(void *instance, void *, const void *data, const std::uint64_t size, char *error,
+                 const std::uint32_t capacity) noexcept
+        {
+            host = hostOf<T>;
+            try
+            {
+                StateReader reader(data, size);
+                static_cast<T *>(instance)->LoadState(reader);
+                if (reader.Remaining() != 0)
+                {
+                    return Fail(error, capacity, "LoadState left bytes of the saved state unread");
+                }
+                return 0;
+            }
+            catch (const std::exception &e)
+            {
+                return Fail(error, capacity, e.what());
+            }
+            catch (...)
+            {
+                return Fail(error, capacity, "an exception that is no std::exception");
+            }
+        }
+
+        template <typename T>
+        int Hash(void *instance, void *, std::uint64_t *hash, char *error, const std::uint32_t capacity) noexcept
+        {
+            host = hostOf<T>;
+            try
+            {
+                *hash = static_cast<const T *>(instance)->HashState();
+                return 0;
+            }
+            catch (const std::exception &e)
+            {
+                return Fail(error, capacity, e.what());
+            }
+            catch (...)
+            {
+                return Fail(error, capacity, "an exception that is no std::exception");
+            }
+        }
+
+        template <typename T>
+        concept HasSave = requires(const T &component, StateWriter &writer) { component.SaveState(writer); };
+        template <typename T>
+        concept HasLoad = requires(T &component, StateReader &reader) { component.LoadState(reader); };
+        template <typename T>
+        concept HasHash = requires(const T &component) {
+            { component.HashState() } -> std::convertible_to<std::uint64_t>;
+        };
+
+/* Sets `slot` to a function that calls T::Method when T has one. A Method that cannot be called this way is refused. */
+#define N2_DETAIL_CALLBACK(slot, Method, Signature)                                                                    \
+    if constexpr (requires(T & component) { component.Method(); })                                                     \
+    {                                                                                                                  \
+        description.slot = [](void *instance, const n2_component_call *call, char *error, std::uint32_t capacity) {    \
+            return Invoke<T>(instance, call, error, capacity, [](T &component) { component.Method(); });               \
+        };                                                                                                             \
+    }                                                                                                                  \
+    else                                                                                                               \
+    {                                                                                                                  \
+        static_assert(!requires { &T::Method; }, Signature);                                                           \
+    }
+#define N2_DETAIL_TIMED_CALLBACK(slot, Method, Signature)                                                              \
+    if constexpr (requires(T & component, double seconds) { component.Method(seconds); })                              \
+    {                                                                                                                  \
+        description.slot = [](void *instance, const n2_component_call *call, char *error, std::uint32_t capacity) {    \
+            return Invoke<T>(instance, call, error, capacity,                                                          \
+                             [call](T &component) { component.Method(call->delta_time); });                            \
+        };                                                                                                             \
+    }                                                                                                                  \
+    else                                                                                                               \
+    {                                                                                                                  \
+        static_assert(!requires { &T::Method; }, Signature);                                                           \
+    }
+#define N2_DETAIL_CONTACT_CALLBACK(slot, Method, Signature)                                                            \
+    if constexpr (requires(T & component, const Contact &contact) { component.Method(contact); })                      \
+    {                                                                                                                  \
+        needed |= N2_FEATURE_EVENTS;                                                                                   \
+        description.slot = [](void *instance, const n2_component_call *call, const n2_contact *contact, char *error,   \
+                              std::uint32_t capacity) {                                                                \
+            return Invoke<T>(instance, call, error, capacity,                                                          \
+                             [contact](T &component) { component.Method(ReadContact(*contact)); });                    \
+        };                                                                                                             \
+    }                                                                                                                  \
+    else                                                                                                               \
+    {                                                                                                                  \
+        static_assert(!requires { &T::Method; }, Signature);                                                           \
+    }
+
+        /// Fills in T's callbacks and adds the features they need to `needed`
+        template <typename T>
+        void DescribeCallbacks(n2_component &description, std::uint64_t &needed)
+        {
+            N2_DETAIL_CALLBACK(on_attach, OnAttach, "OnAttach takes no argument")
+            N2_DETAIL_CALLBACK(on_enable, OnEnable, "OnEnable takes no argument")
+            N2_DETAIL_CALLBACK(on_disable, OnDisable, "OnDisable takes no argument")
+            N2_DETAIL_CALLBACK(on_destroy, OnDestroy, "OnDestroy takes no argument")
+            N2_DETAIL_TIMED_CALLBACK(on_update, OnUpdate, "OnUpdate takes the seconds: OnUpdate(double)")
+            N2_DETAIL_TIMED_CALLBACK(on_fixed_update, OnFixedUpdate, "OnFixedUpdate takes the seconds: OnFixedUpdate(double)")
+            N2_DETAIL_TIMED_CALLBACK(on_late_update, OnLateUpdate, "OnLateUpdate takes the seconds: OnLateUpdate(double)")
+
+            N2_DETAIL_CONTACT_CALLBACK(on_collision_enter, OnCollisionEnter, "OnCollisionEnter takes a const n2::Contact &")
+            N2_DETAIL_CONTACT_CALLBACK(on_collision_stay, OnCollisionStay, "OnCollisionStay takes a const n2::Contact &")
+            N2_DETAIL_CONTACT_CALLBACK(on_collision_exit, OnCollisionExit, "OnCollisionExit takes a const n2::Contact &")
+            N2_DETAIL_CONTACT_CALLBACK(on_trigger_enter, OnTriggerEnter, "OnTriggerEnter takes a const n2::Contact &")
+            N2_DETAIL_CONTACT_CALLBACK(on_trigger_stay, OnTriggerStay, "OnTriggerStay takes a const n2::Contact &")
+            N2_DETAIL_CONTACT_CALLBACK(on_trigger_exit, OnTriggerExit, "OnTriggerExit takes a const n2::Contact &")
+            N2_DETAIL_CONTACT_CALLBACK(on_collision_enter_2d, OnCollisionEnter2D,
+                                       "OnCollisionEnter2D takes a const n2::Contact &")
+            N2_DETAIL_CONTACT_CALLBACK(on_collision_stay_2d, OnCollisionStay2D,
+                                       "OnCollisionStay2D takes a const n2::Contact &")
+            N2_DETAIL_CONTACT_CALLBACK(on_collision_exit_2d, OnCollisionExit2D,
+                                       "OnCollisionExit2D takes a const n2::Contact &")
+            N2_DETAIL_CONTACT_CALLBACK(on_trigger_enter_2d, OnTriggerEnter2D,
+                                       "OnTriggerEnter2D takes a const n2::Contact &")
+            N2_DETAIL_CONTACT_CALLBACK(on_trigger_stay_2d, OnTriggerStay2D,
+                                       "OnTriggerStay2D takes a const n2::Contact &")
+            N2_DETAIL_CONTACT_CALLBACK(on_trigger_exit_2d, OnTriggerExit2D,
+                                       "OnTriggerExit2D takes a const n2::Contact &")
+
+            N2_DETAIL_CALLBACK(on_mouse_enter, OnMouseEnter, "OnMouseEnter takes no argument")
+            N2_DETAIL_CALLBACK(on_mouse_exit, OnMouseExit, "OnMouseExit takes no argument")
+            N2_DETAIL_CALLBACK(on_mouse_down, OnMouseDown, "OnMouseDown takes no argument")
+            N2_DETAIL_CALLBACK(on_mouse_up, OnMouseUp, "OnMouseUp takes no argument")
+            N2_DETAIL_CALLBACK(on_mouse_up_as_button, OnMouseUpAsButton, "OnMouseUpAsButton takes no argument")
+            if (description.on_mouse_enter != nullptr || description.on_mouse_exit != nullptr ||
+                description.on_mouse_down != nullptr || description.on_mouse_up != nullptr ||
+                description.on_mouse_up_as_button != nullptr)
+            {
+                needed |= N2_FEATURE_EVENTS;
+            }
+
+            static_assert(HasSave<T> == HasLoad<T>,
+                          "SaveState(n2::StateWriter &) const and LoadState(n2::StateReader &) come together");
+            static_assert(HasSave<T> || !HasHash<T>, "HashState needs SaveState and LoadState");
+            if constexpr (HasSave<T> && HasLoad<T>)
+            {
+                needed |= N2_FEATURE_COMPONENT_STATE;
+                description.save_instance = &Save<T>;
+                description.load_instance = &Load<T>;
+                if constexpr (HasHash<T>)
+                {
+                    description.hash_instance = &Hash<T>;
+                }
+            }
+        }
+
+#undef N2_DETAIL_CALLBACK
+#undef N2_DETAIL_TIMED_CALLBACK
+#undef N2_DETAIL_CONTACT_CALLBACK
+    }
+
+    // ----- the plugin -----
+
+    /// What RegisterPlugin hands to its function
+    class Plugin
+    {
+    public:
+        explicit Plugin(const n2_host &host) : _host(host) {}
+        Plugin(const Plugin &) = delete;
+        Plugin &operator=(const Plugin &) = delete;
+
+        /// The C table, for what this header does not cover: register_function (functions Lua calls), register_state
+        [[nodiscard]] const n2_host &Host() const { return _host; }
+
+        /// Whether the engine offers all of these N2_FEATURE_* bits
+        [[nodiscard]] bool Offers(const std::uint64_t features) const
+        {
+            return (_host.engine_features & features) == features;
+        }
+
+        /**
+         * Registers the component type "<plugin>.<T::Name>". T is an n2::Component with a public default constructor, a
+         * `static constexpr const char *Name`, and as it needs them `static void Describe(n2::Fields<T> &)`,
+         * `static constexpr bool Singleton = true` (at most one on an object) and the callbacks. Throws when the engine
+         * refuses it (it logs the reason) or lacks a feature the callbacks need: the plugin then does not load.
+         */
+        template <typename T>
+        void Add()
+        {
+            static_assert(std::derived_from<T, Component>, "a component class derives from n2::Component");
+            static_assert(std::is_default_constructible_v<T>, "a component class needs a public default constructor");
+
+            n2_component description;
+            std::memset(&description, 0, sizeof(description));
+            description.struct_size = static_cast<std::uint32_t>(sizeof(description));
+            description.field_size = static_cast<std::uint32_t>(sizeof(n2_field));
+            description.name = T::Name;
+            if constexpr (requires { T::Singleton; })
+            {
+                description.flags = T::Singleton ? N2_COMPONENT_SINGLETON : 0u;
+            }
+
+            std::uint64_t needed = N2_FEATURE_WORLD;
+            detail::DescribeCallbacks<T>(description, needed);
+            if (!Offers(needed))
+            {
+                throw Error(-1, std::string("the engine is older than what component ") + T::Name + " needs");
+            }
+
+            Fields<T> fields;
+            if constexpr (requires { T::Describe(fields); })
+            {
+                T::Describe(fields);
+            }
+            else
+            {
+                static_assert(!requires { &T::Describe; }, "Describe is: static void Describe(n2::Fields<T> &)");
+            }
+            // The defaults are those of a new T; strings point into it until the engine has copied the description
+            T prototype;
+            detail::Bindings<T> bindings = detail::Access::Take(fields);
+            std::vector<n2_field> described;
+            described.reserve(bindings.size());
+            for (const auto &binding : bindings)
+            {
+                described.push_back(detail::Access::Describe<T>(*binding, prototype));
+            }
+            description.fields = described.empty() ? nullptr : described.data();
+            description.field_count = static_cast<std::uint32_t>(described.size());
+            description.create_instance = &detail::Create<T>;
+            description.free_instance = &detail::Free<T>;
+            if (_host.register_component(_host.context, &description) != 0)
+            {
+                throw Error(-1, std::string("component ") + T::Name + " was refused");
+            }
+            detail::bindings<T> = std::move(bindings);
+            detail::hostOf<T> = &_host;
+        }
+
+    private:
+        const n2_host &_host;
+    };
+
+    /**
+     * The body of N2_PLUGIN_ENTRY: checks the engine, names the plugin (see n2_plugin_info: both are string literals, and
+     * `version` may be null) and runs `add(n2::Plugin &)`. An exception out of it refuses to load, with its message.
+     */
+    template <typename AddComponents>
+    int RegisterPlugin(const n2_host *host, n2_plugin_info *info, char *error, const std::uint32_t errorCapacity,
+                       const char *name, const char *version, const AddComponents &add) noexcept
+    {
+        if (host->abi < N2_PLUGIN_ABI ||
+            host->struct_size < offsetof(n2_host, engine_features) + sizeof(host->engine_features))
+        {
+            return detail::Fail(error, errorCapacity, "the engine is older than this plugin");
+        }
+        info->abi = N2_PLUGIN_ABI;
+        info->name = name;
+        info->version = version;
+        detail::host = host;
+        try
+        {
+            Plugin plugin(*host);
+            add(plugin);
+            return 0;
+        }
+        catch (const std::exception &e)
+        {
+            return detail::Fail(error, errorCapacity, e.what());
+        }
+        catch (...)
+        {
+            return detail::Fail(error, errorCapacity, "an exception that is no std::exception");
+        }
+    }
+}
+
+#endif /* N2PLUGIN_HPP */
