@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Navigation · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<details class="nav-section">
+<summary><h2>Start</h2></summary>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Core</h2></summary>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html">Entities &amp; jobs</a></li>
+</ul>
+</details>
+<details class="nav-section" open>
+<summary><h2>Systems</h2></summary>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="navigation.html" aria-current="page">Navigation</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Scripting</h2></summary>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Editor</h2></summary>
+<ul>
+<li><a href="editor/manual.html">Editor manual</a></li>
+<li><a href="editor/get-started.html">Get started</a></li>
+<li><a href="editor/window.html">The editor window</a></li>
+<li><a href="editor/projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor/inspector.html">Inspector and components</a></li>
+<li><a href="editor/scripting.html">Scripting in the editor</a></li>
+<li><a href="editor/play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor/remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor/building.html">Building and packaging</a></li>
+<li><a href="editor/remote-builds.html">Remote builds</a></li>
+<li><a href="editor/agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor/settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor/troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor/glossary.html">Glossary</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Tooling</h2></summary>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</details>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Navigation</li></ol></nav>
+<!--/gen:trail-->
+<h1>Navigation</h1>
+<!--gen:meta-->
+<p class="page-meta">6 min read</p>
+<!--/gen:meta-->
+<p class="lead">Characters find their way with a <em>navigation mesh</em>: the ground that an agent of one size can walk on, worked out from the scene. This page covers how it is baked, how an agent walks on it, what scripts can ask, and what it costs.</p>
+
+<h2 id="start">In short</h2>
+<ol>
+<li>Put a <code>NavMeshSurface</code> on any object of the scene. It takes the meshes and colliders that stand still as ground and walls.</li>
+<li>Put a <code>NavAgent</code> on whoever should walk.</li>
+<li>Tell it where to go:</li>
+</ol>
+<pre class="lang-lua"><code>local agent = self.gameObject:GetComponent("NavAgent")
+if agent:SetDestination(player:GetPositionable():GetPosition()) then
+    -- it is on its way; agent:IsMoving() is false once it has arrived
+end</code></pre>
+
+<h2 id="surface">The ground: NavMeshSurface</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>agentRadius</code></td><td>0.5</td><td>agents keep this far from walls and edges. The mesh is only right for agents of this size: use a second surface for much bigger ones</td></tr>
+<tr><td><code>agentHeight</code></td><td>2</td><td>where there is less room above, they do not go</td></tr>
+<tr><td><code>maxSlope</code></td><td>45</td><td>the steepest ground, in degrees</td></tr>
+<tr><td><code>maxStep</code></td><td>0.4</td><td>the tallest step</td></tr>
+<tr><td><code>cellSize</code></td><td>0</td><td>how finely the ground is measured. 0 is a third of the radius. Narrow doors may need less; half of it takes about four times as long</td></tr>
+<tr><td><code>minArea</code></td><td>2</td><td>smaller pieces of ground are left out, in square units: table tops</td></tr>
+<tr><td><code>source</code></td><td><code>Both</code></td><td><code>Meshes</code>: what <code>MeshRenderer</code>s draw. <code>Colliders</code>: boxes, spheres and capsules that are not triggers</td></tr>
+<tr><td><code>layerMask</code></td><td>-1</td><td>the layers it takes, a bit for each</td></tr>
+<tr><td><code>area</code></td><td>0, 0, 0</td><td>half the size of a box around the object, along the world&rsquo;s axes: only what is in it is baked. 0 on an axis takes all</td></tr>
+<tr><td><code>navMesh</code></td><td>none</td><td>a baked <code>.navmesh</code> file, used instead of baking</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>What stands still:</strong> active objects, without those that move and what is under them. An object moves when it has a <code>Rigidbody</code> that is not <code>Static</code>, a <code>CharacterController</code> or a <code>NavAgent</code>. A collider is not scaled with its object, here as in physics.</li>
+<li><strong>When it is baked:</strong> without a file, at the first question or the first tick, and once. A script that builds or changes the level calls <code>surface:Bake()</code> after it. That takes the whole surface again, so do not call it every frame. <code>Bake</code> says why when there is nothing to walk on; the old mesh then stays.</li>
+<li><strong>Several surfaces</strong> of a scene do not join up. A question goes to the one with ground nearest to its first point.</li>
+<li>It is baked from a grid, so the edges are right to about a cell (<code>cellSize</code>), and heights on slopes to about half of one.</li>
+</ul>
+
+<h2 id="agents">Who walks: NavAgent</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>speed</code></td><td>3.5</td><td>units a second</td></tr>
+<tr><td><code>acceleration</code></td><td>20</td><td>units a second, a second, also for slowing down at the goal; 0 is full speed at once</td></tr>
+<tr><td><code>turnSpeed</code></td><td>360</td><td>degrees a second towards where it goes, with +Z in front; 0 leaves the rotation alone</td></tr>
+<tr><td><code>stoppingDistance</code></td><td>0.1</td><td>it has arrived this far from its goal</td></tr>
+<tr><td><code>heightOffset</code></td><td>0</td><td>how high the object&rsquo;s origin is above the ground: 1 for a capsule of height 2. Not used with a <code>CharacterController</code></td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>With a <a href="physics.html#character-controller"><code>CharacterController</code></a></strong> on the same object the agent sets its input, so it collides, falls and climbs as if a player moved it. <strong>Without</strong>, the agent moves the object itself, along the mesh, and nothing else stops it.</li>
+<li>It walks in fixed ticks. The time scale slows it down, and a paused game stops it.</li>
+<li>A goal that cannot be reached is no error: it walks to the nearest place that can, and <code>GetPathStatus()</code> says <code>"Partial"</code>. <code>SetDestination</code> is false when the goal or the agent is more than 2 units from the mesh.</li>
+<li>Pushed aside by more than its radius, it finds a new way from there. A new <code>Bake</code> counts from the next <code>SetDestination</code>.</li>
+<li><strong>Agents do not see each other yet</strong> and may walk through one another. Avoidance is the next step of issue #563.</li>
+</ul>
+
+<h2 id="lua">Questions from scripts</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Function</th><th>Answer</th></tr></thead>
+<tbody>
+<tr><td><code>NavMesh.FindPath(from, to, reach?)</code></td><td>the corners of the shortest way, first the start and last the end, and whether it gets there. <code>nil</code> when one of the two is not within <code>reach</code> (2) of the mesh</td></tr>
+<tr><td><code>NavMesh.NearestPoint(point, reach?)</code></td><td>the nearest place to stand on, or <code>nil</code></td></tr>
+<tr><td><code>NavMesh.Raycast(from, to)</code></td><td>where the edge of the mesh stops a straight walk, or <code>nil</code> when nothing does. It looks along the ground, not at the height of <code>to</code></td></tr>
+<tr><td><code>NavMesh.RandomPoint()</code></td><td>a place on the first surface, every one as likely</td></tr>
+</tbody></table></div>
+<p>In C++ the same is on <code>AI::NavMesh</code>, whose questions may be asked from any thread, and <code>AI::MeshAt(scene, point)</code> finds the mesh.</p>
+
+<h2 id="network">In network games</h2>
+<ul>
+<li><strong>Server and clients:</strong> the server&rsquo;s agents walk, and a <code>NetworkTransform</code> brings their places to the clients. There, an agent whose object has a <code>NetworkObject</code> does nothing.</li>
+<li><strong><a href="netcode.html#rollback">Rollback</a> and lockstep:</strong> an agent&rsquo;s goal, the place it started from, its next corner and its pace are replicated fields, so a snapshot has them. The way follows from the two places.</li>
+<li><strong>Use a baked file there.</strong> The way through a given file is the same on every machine. Baking is not promised to be: two machines may get slightly different meshes, and the game would drift apart.</li>
+</ul>
+
+<h2 id="file">The .navmesh file</h2>
+<p>A <code>.navmesh</code> asset holds the settings and the polygons, in tiles of 128 by 128 cells, in a format of the engine&rsquo;s own (version 1) with a checksum. In C++ <code>NavMesh::ToBytes()</code> makes the bytes. There is no command in the editor for it yet.</p>
+<div class="callout guarantee">
+<p class="callout-title">Guarantee: a damaged file is refused</p>
+<p>All that the search relies on is checked when a file is loaded. A file that someone altered, checksum included, is refused, or gives a wrong mesh; it does not make the engine read outside of its memory or hang.</p>
+<p class="src">Tests: <code>NavMeshTest.AFileGivesTheSameMeshAndADamagedOneIsRefused</code> (20,000 altered files on every run; ten million were tried once)</p>
+</div>
+
+<h2 id="cost">What it costs</h2>
+<p>On the desktop machine this was written on, for a ground of 400 by 400 units with 2,000 boxes, at the default cell size (361 tiles, 12,513 polygons, a file of 1.3 MB):</p>
+<div class="table-wrap"><table>
+<thead><tr><th>What</th><th>Time</th></tr></thead>
+<tbody>
+<tr><td>bake, with eight workers</td><td>0.24 s</td></tr>
+<tr><td>bake, on one thread (as on the web)</td><td>1.7 s</td></tr>
+<tr><td>load the file</td><td>9 ms</td></tr>
+<tr><td>a way to somewhere 10, 50 or up to 380 units off</td><td>4, 10 and 160 &micro;s</td></tr>
+<tr><td>a step along the mesh</td><td>1 &micro;s</td></tr>
+</tbody></table></div>
+<p>A way is found when an agent gets a goal or is pushed aside, not every tick. The search looks at no more than 16,384 polygons; a longer way comes out <code>Partial</code>.</p>
+
+<h2 id="module">Leaving it out of a game</h2>
+<p><code>"navigation": false</code> in <a href="project-modules.html">build.modules</a>, or <code>N2ENGINE_USE_NAVIGATION=OFF</code>, leaves out the baking and the search with the libraries behind them. The components keep their settings, nothing is baked or loaded, and nobody walks.</p>
+<p>The libraries are <a href="https://github.com/recastnavigation/recastnavigation">Recast and Detour</a> 1.6.0 (zlib licence), vendored in <code>external/recastnavigation</code>.</p>
+
+<h2 id="not-yet">Not there yet</h2>
+<ul>
+<li>Baking to a file in the editor, and showing the mesh there.</li>
+<li>Avoidance between agents, and entities that find their way.</li>
+<li>Kinds of ground with a cost of their own, links for jumps and ladders, and obstacles that move and cut the mesh.</li>
+<li>A function table for native plugins. They can add the components and set their fields.</li>
+</ul>
+<p class="src">Source: <code>engine/include/engine/navigation/</code>, <code>engine/src/navigation/</code>, <code>LuaNavigationBindings.cpp</code>; tests: <code>NavMeshTest</code>, <code>NavComponentTest</code>, <code>NavAgentPhysicsTest</code></p>
+
+<div class="page-footer">
+<span>Describes navigation meshes as of issue #563 (A1).</span>
+<a href="index.html">Back to overview</a>
+</div>
+
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="physics2d.html"><span>Previous</span>2D physics</a>
+<a class="pager-next" rel="next" href="input.html"><span>Next</span>Input</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Navigation&amp;body=Page%3A%20navigation.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
+</div>
+</main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<details class="outline-details" open>
+<summary class="outline-title">On this page</summary>
+<ol>
+<li><a href="#start">In short</a></li>
+<li><a href="#surface">The ground: NavMeshSurface</a></li>
+<li><a href="#agents">Who walks: NavAgent</a></li>
+<li><a href="#lua">Questions from scripts</a></li>
+<li><a href="#network">In network games</a></li>
+<li><a href="#file">The .navmesh file</a></li>
+<li><a href="#cost">What it costs</a></li>
+<li><a href="#module">Leaving it out of a game</a></li>
+<li><a href="#not-yet">Not there yet</a></li>
+</ol>
+</details>
+</aside>
+<!--/gen:outline-->
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

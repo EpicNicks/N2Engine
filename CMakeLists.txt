@@ -49,6 +49,9 @@ option(N2ENGINE_USE_BOX2D "Build the vendored Box2D library" ON)
 option(N2ENGINE_USE_PARTICLES "Build the particle simulation (ParticleSystem)" ON)
 option(N2ENGINE_USE_SOFTBODIES "Build the soft-body simulation (SoftBody)" ON)
 message(STATUS "Engine modules: particles ${N2ENGINE_USE_PARTICLES}, softbodies ${N2ENGINE_USE_SOFTBODIES}")
+# OFF leaves out the baking and searching of navigation meshes, with the vendored Recast and Detour (external/recastnavigation,
+# cmake/recast): NavMeshSurface and NavAgent stay registered and keep their data, and nobody walks. The key is "navigation".
+option(N2ENGINE_USE_NAVIGATION "Build navigation meshes (NavMeshSurface, NavAgent)" ON)
 # OFF leaves sound out: no OpenAL Soft is fetched or built (a no-op OpenAL stands in, external/web-stubs/openal_stub.c, on every
 # platform; on the web it is N2ENGINE_WEB_AUDIO=stub), clip loads fail (the decoders stay for the editor server),
 # and the audio system never starts. OFF for UI leaves out its layout, drawing and pointer hits: canvases draw nothing and are
@@ -403,6 +406,11 @@ endif()
 # == Box2D (vendored) ==
 if(N2ENGINE_USE_BOX2D)
     add_subdirectory(cmake/box2d)
+endif()
+
+# == Recast and Detour (vendored) ==
+if(N2ENGINE_USE_NAVIGATION)
+    add_subdirectory(cmake/recast)
 endif()
 
 # == Runtime shader compiler (user shaders, stage 7) ==

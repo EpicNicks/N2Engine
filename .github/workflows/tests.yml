@@ -604,6 +604,10 @@ jobs:
       - name: Check the vendored Box2D tree
         run: bash scripts/check-box2d-vendor.sh
 
+      # Recast and Detour are exactly upstream's v1.6.0 (the SHA-256 of every file, no extra file)
+      - name: Check the vendored Recast and Detour
+        run: bash scripts/check-recast-vendor.sh
+
       # The vendored Jolt Physics (N2ENGINE_USE_JOLT): its smoke test (the library alone) run directly, because ctest
       # hides a passing test's output, so this leg's [JOLT-DETERMINISM] line (the state hash every leg must produce, the
       # first cross-platform determinism data point) is in this job's log and summary

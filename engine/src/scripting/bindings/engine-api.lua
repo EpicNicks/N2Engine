@@ -917,7 +917,7 @@ function GameObject:Destroy() end
 ---Types: "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "CharacterController", "Joint", "Rigidbody2D", "BoxCollider2D",
 ---"CircleCollider2D", "PolygonCollider2D", "Joint2D", "CubeRenderer",
 ---"SphereRenderer", "QuadRenderer", "Sprite2D", "MeshRenderer", "TextRenderer", "ParticleSystem", "LineRenderer", "TrailRenderer", "MeshRenderer2D",
----"Crowd", "SoftBody", "Light", "AudioSource", "AudioListener",
+---"Crowd", "NavMeshSurface", "NavAgent", "SoftBody", "Light", "AudioSource", "AudioListener",
 ---"LuaComponent", "RectTransform", "Canvas", "Image", "UIText", "Button", "RectMask", "ScrollView", "Slider", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup",
 ---"LayoutElement", "ContentSizeFitter". Unknown names raise an error.
 ---@param typeName string
@@ -3574,6 +3574,134 @@ function LineRenderer:GetBlendMode() end
 function LineRenderer:SetSortingOrder(order) end
 ---@return integer
 function LineRenderer:GetSortingOrder() end
+
+---The ground of the current scene's NavMeshSurfaces (docs/navigation.html). A point counts as on it when it is within `reach`,
+---2 units unless you say otherwise. With several surfaces the one nearest to the first point answers.
+NavMesh = {}
+---The shortest way from one point to another: the corners to walk to in turn, first the start and last the end
+---@param from Vector3
+---@param to Vector3
+---@param reach number|nil
+---@return Vector3[]|nil corners nil when one of the two is not near the ground
+---@return boolean complete false when the goal cannot be reached: the way then ends at the nearest place that can
+function NavMesh.FindPath(from, to, reach) end
+---The nearest place to stand on
+---@param point Vector3
+---@param reach number|nil
+---@return Vector3|nil
+function NavMesh.NearestPoint(point, reach) end
+---Where the edge of the ground stops a straight walk
+---@param from Vector3
+---@param to Vector3
+---@return Vector3|nil hit nil when nothing does
+function NavMesh.Raycast(from, to) end
+---A place on the ground, every one as likely, from the engine's random numbers
+---@return Vector3|nil
+function NavMesh.RandomPoint() end
+
+---Where agents of one size can walk in the scene, baked from what stands still (docs/navigation.html). Settings count from the
+---next Bake.
+---@class NavMeshSurface : Component
+NavMeshSurface = {}
+---Bakes what stands in the scene now: after your script has built or changed the level
+---@return boolean baked
+---@return string|nil why not; the ground stays what it was then
+function NavMeshSurface:Bake() end
+---@return boolean
+function NavMeshSurface:HasMesh() end
+---Uses a baked file; nil goes back to baking by itself
+---@param path string|nil "res://levels/one.navmesh"
+function NavMeshSurface:SetNavMesh(path) end
+---@param source "Both"|"Meshes"|"Colliders"
+function NavMeshSurface:SetSource(source) end
+---@return "Both"|"Meshes"|"Colliders"
+function NavMeshSurface:GetSource() end
+---@param mask integer a bit for each layer; -1 is every layer
+function NavMeshSurface:SetLayerMask(mask) end
+---@return integer
+function NavMeshSurface:GetLayerMask() end
+---@param half Vector3 half the size of the box around the object that is baked; 0 on an axis takes all
+function NavMeshSurface:SetArea(half) end
+---@return Vector3
+function NavMeshSurface:GetArea() end
+---Agents keep this far from walls and edges
+---@param value number 0 to 100 (default 0.5)
+function NavMeshSurface:SetAgentRadius(value) end
+---@return number
+function NavMeshSurface:GetAgentRadius() end
+---Where there is less room above, they do not go
+---@param value number 0.01 to 1000 (default 2)
+function NavMeshSurface:SetAgentHeight(value) end
+---@return number
+function NavMeshSurface:GetAgentHeight() end
+---The steepest ground they walk on
+---@param value number degrees, 0 to 85 (default 45)
+function NavMeshSurface:SetMaxSlope(value) end
+---@return number
+function NavMeshSurface:GetMaxSlope() end
+---The tallest step they walk up
+---@param value number 0 to 100 (default 0.4)
+function NavMeshSurface:SetMaxStep(value) end
+---@return number
+function NavMeshSurface:GetMaxStep() end
+---How finely the ground is measured
+---@param value number 0 to 100 (default 0: a third of the radius)
+function NavMeshSurface:SetCellSize(value) end
+---@return number
+function NavMeshSurface:GetCellSize() end
+---Smaller pieces of ground are left out
+---@param value number square units, 0 to 1,000,000 (default 2)
+function NavMeshSurface:SetMinArea(value) end
+---@return number
+function NavMeshSurface:GetMinArea() end
+
+---Walks its object along the ground of a NavMeshSurface, in fixed ticks; with a CharacterController on the object it steers that
+---(docs/navigation.html#agents)
+---@class NavAgent : Component
+NavAgent = {}
+---Starts to walk there, or to the nearest place that can be reached
+---@param goal Vector3
+---@return boolean started false when the goal or the agent is not near the ground: it goes on with what it was doing
+function NavAgent:SetDestination(goal) end
+---Stands still and forgets the goal
+function NavAgent:Stop() end
+---@return boolean false once it has arrived
+function NavAgent:IsMoving() end
+---@return Vector3
+function NavAgent:GetDestination() end
+---@return "None"|"Partial"|"Complete" Partial: it cannot reach the goal itself
+function NavAgent:GetPathStatus() end
+---@return number
+function NavAgent:GetRemainingDistance() end
+---@return Vector3[] the corners it still has to pass, the next one first
+function NavAgent:GetCorners() end
+---@return Vector3 units a second
+function NavAgent:GetVelocity() end
+---Units a second
+---@param value number 0 to 1000 (default 3.5)
+function NavAgent:SetSpeed(value) end
+---@return number
+function NavAgent:GetSpeed() end
+---Units a second, a second, also for slowing down at the goal
+---@param value number 0 to 100,000 (default 20); 0: at full speed at once
+function NavAgent:SetAcceleration(value) end
+---@return number
+function NavAgent:GetAcceleration() end
+---Degrees a second towards where it goes, +Z in front
+---@param value number 0 to 100,000 (default 360); 0: it does not turn
+function NavAgent:SetTurnSpeed(value) end
+---@return number
+function NavAgent:GetTurnSpeed() end
+---It has arrived this far from its goal
+---@param value number 0 to 1000 (default 0.1)
+function NavAgent:SetStoppingDistance(value) end
+---@return number
+function NavAgent:GetStoppingDistance() end
+---How high the object's origin is above the ground; a CharacterController knows itself
+---@param value number -1000 to 1000 (default 0)
+function NavAgent:SetHeightOffset(value) end
+---@return number
+function NavAgent:GetHeightOffset() end
 
 ---@alias CrowdFacingName "Camera"|"Upright"|"Ground"
 ---@alias CrowdBlendName "Cutout"|"Alpha"|"Additive"
