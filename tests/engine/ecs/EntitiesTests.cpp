@@ -1,0 +1,475 @@
+// Issue #563: the entity store (docs/entities.html). What a store holds is a function of the calls made on it, whatever
+// the number of workers; a stale handle never reaches another entity; a system cannot touch what it did not name.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <random>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
+#include "engine/jobs/WorkerPool.hpp"
+
+using namespace N2Engine::ECS;
+using N2Engine::Jobs::WorkerPool;
+
+namespace
+{
+    struct Health
+    {
+        std::int32_t points = 100;
+        bool shielded = true;
+        Entity target;
+        static ComponentDesc Describe()
+        {
+            return {.name = "EntitiesTest.Health",
+                    .fields = {{"points", FieldKind::Int, offsetof(Health, points)},
+                               {"shielded", FieldKind::Bool, offsetof(Health, shielded)},
+                               {"target", FieldKind::Entity, offsetof(Health, target)}}};
+        }
+    };
+
+    struct Large
+    {
+        float values[256] = {};
+        static ComponentDesc Describe() { return {.name = "EntitiesTest.Large"}; }
+    };
+
+    struct alignas(16) Aligned
+    {
+        float x = 1.0f, y = 2.0f, z = 3.0f, w = 4.0f;
+        static ComponentDesc Describe() { return {.name = "EntitiesTest.Aligned", .fields = {{"v", FieldKind::Vector4, 0}}}; }
+    };
+
+    ComponentDesc Plain(const char *name)
+    {
+        return {.name = name, .size = 8, .alignment = 4, .fields = {{"a", FieldKind::Float, 0}, {"b", FieldKind::Float, 4}}};
+    }
+
+    // Every entity a system sees, with its place: the order is part of what must not change
+    std::vector<std::pair<Entity, float>> Positions(Entities &entities)
+    {
+        std::vector<std::pair<Entity, float>> all;
+        entities.AddSystem({.name = "EntitiesTest.Collect",
+                            .stage = SystemStage::Frame,
+                            .reads = {IdOf<Position>()},
+                            .update =
+                                [&all](const ChunkView &chunk)
+                            {
+                                for (std::size_t i = 0; i < chunk.Count(); ++i)
+                                {
+                                    all.emplace_back(chunk.Handles()[i], chunk.Read<Position>()[i].x);
+                                }
+                            },
+                            .serial = true});
+        WorkerPool none(0);
+        entities.Run(SystemStage::Frame, 0.0f, none);
+        entities.RemoveSystem("EntitiesTest.Collect");
+        return all;
+    }
+}
+
+TEST(EntityTypesTest, AWrongDescriptionIsRefusedAndTheSameOneAgainIsNot)
+{
+    const ComponentId id = ComponentTypes::Register(Plain("EntityTypesTest.Same"));
+    EXPECT_TRUE(id.IsValid());
+    EXPECT_EQ(ComponentTypes::Register(Plain("EntityTypesTest.Same")), id);
+    EXPECT_EQ(ComponentTypes::Find("EntityTypesTest.Same"), id);
+    EXPECT_FALSE(ComponentTypes::Find("EntityTypesTest.Nobody").IsValid());
+    EXPECT_EQ(ComponentTypes::Get(id).defaults, std::vector<std::byte>(8));
+    EXPECT_THROW(static_cast<void>(ComponentTypes::Get(ComponentId{})), std::out_of_range);
+
+    const auto refused = [](const auto &change)
+    {
+        ComponentDesc desc = Plain("EntityTypesTest.Wrong");
+        change(desc);
+        EXPECT_THROW(ComponentTypes::Register(desc), std::invalid_argument);
+        EXPECT_FALSE(ComponentTypes::Find("EntityTypesTest.Wrong").IsValid());
+    };
+    refused([](ComponentDesc &d) { d.name = "EntityTypesTest.Same"; d.fields[0].name = "other"; });
+    refused([](ComponentDesc &d) { d.name.clear(); });
+    refused([](ComponentDesc &d) { d.size = 0; });
+    refused([](ComponentDesc &d) { d.size = ComponentTypes::kMaxSize + 4; });
+    refused([](ComponentDesc &d) { d.alignment = 3; });
+    refused([](ComponentDesc &d) { d.alignment = 32; d.size = 32; });
+    refused([](ComponentDesc &d) { d.alignment = 16; });
+    refused([](ComponentDesc &d) { d.defaults.resize(4); });
+    refused([](ComponentDesc &d) { d.fields[1].offset = 6; });
+    refused([](ComponentDesc &d) { d.fields[1].offset = 8; });
+    refused([](ComponentDesc &d) { d.fields[1].offset = static_cast<std::size_t>(-4); });
+    refused([](ComponentDesc &d) { d.fields[1].offset = 0; });
+    refused([](ComponentDesc &d) { d.fields[1].name = "a"; });
+    refused([](ComponentDesc &d) { d.fields[1].name.clear(); });
+}
+
+TEST(EntitiesTest, AnEntityHasTheValuesItWasMadeWith)
+{
+    Entities entities;
+    const Entity plain = entities.Create(EntityTemplate().With<Position>({1, 2, 3}).With<Health>().With<Aligned>());
+    ASSERT_TRUE(entities.IsAlive(plain));
+    EXPECT_EQ(entities.Get<Position>(plain)->z, 3.0f);
+    EXPECT_EQ(entities.Get<Health>(plain)->points, 100);
+    EXPECT_TRUE(entities.Get<Health>(plain)->shielded);
+    EXPECT_EQ(entities.Get<Aligned>(plain)->w, 4.0f);
+    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(entities.Get<Aligned>(plain)) % alignof(Aligned), 0u);
+    EXPECT_EQ(entities.Get<Velocity>(plain), nullptr);
+
+    // Defaults by id, as a caller with no C++ type has them; and bytes no field covers are zero
+    const Entity byId = entities.Create(EntityTemplate().With(IdOf<Rotation>()).With(IdOf<Health>()));
+    EXPECT_EQ(entities.Get<Rotation>(byId)->w, 1.0f);
+    EXPECT_EQ(entities.Get<Health>(byId)->points, 100);
+    std::byte gap[3];
+    std::memcpy(gap, static_cast<const std::byte *>(entities.Get(byId, IdOf<Health>())) + offsetof(Health, shielded) + 1, 3);
+    EXPECT_TRUE(std::ranges::all_of(gap, [](const std::byte b) { return b == std::byte{0}; }));
+
+    EXPECT_TRUE(entities.IsAlive(entities.Create({}))) << "an entity may have no component";
+    EXPECT_THROW(EntityTemplate().With(IdOf<Position>(), std::vector<std::byte>(4)), std::invalid_argument);
+}
+
+TEST(EntitiesTest, AStaleHandleNamesNobody)
+{
+    Entities entities;
+    const Entity first = entities.Create(EntityTemplate().With<Position>());
+    EXPECT_FALSE(entities.IsAlive({}));
+    EXPECT_FALSE(entities.IsAlive({99, 1}));
+    EXPECT_TRUE(entities.Destroy(first));
+    EXPECT_FALSE(entities.Destroy(first));
+    const Entity second = entities.Create(EntityTemplate().With<Position>());
+    EXPECT_EQ(second.slot, first.slot);
+    EXPECT_NE(second, first);
+    EXPECT_FALSE(entities.IsAlive(first));
+    EXPECT_EQ(entities.Get<Position>(first), nullptr);
+    EXPECT_FALSE(entities.Set(first, Position{}));
+    EXPECT_FALSE(entities.Remove<Position>(first));
+
+    entities.Clear();
+    EXPECT_EQ(entities.Count(), 0u);
+    EXPECT_FALSE(entities.IsAlive(second));
+    const Entity third = entities.Create({});
+    EXPECT_NE(third, first);
+    EXPECT_NE(third, second);
+}
+
+TEST(EntitiesTest, AddingAndRemovingAComponentKeepsTheOthers)
+{
+    Entities entities;
+    std::vector<Entity> all;
+    entities.Create(EntityTemplate().With<Position>().With<Velocity>(), 5, &all);
+    for (std::size_t i = 0; i < all.size(); ++i)
+    {
+        entities.Get<Position>(all[i])->x = static_cast<float>(i);
+    }
+    EXPECT_TRUE(entities.Set(all[1], Lifetime{7}));
+    EXPECT_TRUE(entities.Remove<Velocity>(all[3]));
+    EXPECT_FALSE(entities.Remove<Velocity>(all[3]));
+    EXPECT_TRUE(entities.Set(all[4], Position{40, 0, 0}));
+    // From a row of the store itself, which moves
+    EXPECT_TRUE(entities.Set(all[0], IdOf<Scale>(), std::as_bytes(std::span<const Position, 1>(entities.Get<Position>(all[4]), 1))));
+
+    EXPECT_EQ(entities.Get<Lifetime>(all[1])->seconds, 7.0f);
+    EXPECT_EQ(entities.Get<Scale>(all[0])->x, 40.0f);
+    const std::vector<float> expected{0, 1, 2, 3, 40};
+    for (std::size_t i = 0; i < all.size(); ++i)
+    {
+        EXPECT_EQ(entities.Get<Position>(all[i])->x, expected[i]);
+        EXPECT_EQ(entities.Has<Velocity>(all[i]), i != 3);
+    }
+    EXPECT_EQ(entities.Count(), 5u);
+}
+
+TEST(EntitiesTest, RandomChangesAgreeWithAPlainMap)
+{
+    struct Known
+    {
+        std::map<ComponentId, float> values; // the first float of each component
+    };
+    Entities entities;
+    std::vector<std::pair<Entity, Known>> known;
+    std::vector<Entity> gone;
+    std::mt19937 random(563);
+    const auto pick = [&random](const std::size_t below) { return static_cast<std::size_t>(random() % below); };
+    const auto change = [&](Entity entity, Known &of, const auto &value, const float first)
+    {
+        using T = std::remove_cvref_t<decltype(value)>;
+        ASSERT_TRUE(entities.Set(entity, value));
+        of.values[IdOf<T>()] = first;
+    };
+    for (int step = 0; step < 20000; ++step)
+    {
+        const float number = static_cast<float>(step);
+        const std::size_t what = pick(10);
+        if (known.empty() || what < 3)
+        {
+            Known fresh;
+            fresh.values[IdOf<Position>()] = number;
+            known.emplace_back(entities.Create(EntityTemplate().With<Position>({number, 0, 0})), fresh);
+            continue;
+        }
+        const std::size_t index = pick(known.size());
+        auto &[entity, of] = known[index];
+        if (what < 5)
+        {
+            ASSERT_TRUE(entities.Destroy(entity));
+            gone.push_back(entity);
+            known.erase(known.begin() + static_cast<std::ptrdiff_t>(index));
+        }
+        else if (what == 5)
+        {
+            change(entity, of, Velocity{number, 0, 0}, number);
+        }
+        else if (what == 6)
+        {
+            change(entity, of, Scale{number, 0, 0}, number);
+        }
+        else if (what == 7)
+        {
+            Large large;
+            large.values[0] = number;
+            change(entity, of, large, number);
+        }
+        else
+        {
+            const ComponentId type = what == 8 ? IdOf<Velocity>() : IdOf<Position>();
+            ASSERT_EQ(entities.Remove(entity, type), of.values.erase(type) == 1);
+        }
+    }
+    ASSERT_EQ(entities.Count(), known.size());
+    std::set<Entity> distinct;
+    for (const auto &[entity, of] : known)
+    {
+        ASSERT_TRUE(distinct.insert(entity).second);
+        for (const ComponentId type : {IdOf<Position>(), IdOf<Velocity>(), IdOf<Scale>(), IdOf<Large>()})
+        {
+            const auto *value = static_cast<const float *>(entities.Get(entity, type));
+            const auto it = of.values.find(type);
+            ASSERT_EQ(value != nullptr, it != of.values.end());
+            if (value != nullptr)
+            {
+                ASSERT_EQ(*value, it->second);
+            }
+        }
+    }
+    for (const Entity entity : gone)
+    {
+        ASSERT_FALSE(entities.IsAlive(entity));
+    }
+}
+
+TEST(EntitiesTest, MemoryIsGivenBackWhenEntitiesGo)
+{
+    Entities entities;
+    std::vector<Entity> all;
+    entities.Create(EntityTemplate().With<Position>().With<Velocity>(), 10000, &all);
+    // 32 bytes each
+    EXPECT_LT(entities.MemoryBytes(), std::size_t{10000} * 32 + 2 * Entities::kChunkBytes);
+    for (const Entity entity : all)
+    {
+        entities.Destroy(entity);
+    }
+    EXPECT_LE(entities.MemoryBytes(), Entities::kChunkBytes);
+}
+
+TEST(EntitySystemTest, ASystemSeesExactlyTheEntitiesItAskedFor)
+{
+    Entities entities;
+    const Entity moving = entities.Create(EntityTemplate().With<Position>().With<Velocity>());
+    const Entity still = entities.Create(EntityTemplate().With<Position>());
+    const Entity dying = entities.Create(EntityTemplate().With<Position>().With<Velocity>().With<Lifetime>());
+    std::vector<Entity> seen;
+    const auto see = [&seen](const ChunkView &chunk) { seen.insert(seen.end(), chunk.Handles().begin(), chunk.Handles().end()); };
+    entities.AddSystem({.name = "with", .reads = {IdOf<Position>(), IdOf<Velocity>()}, .update = see, .serial = true});
+    WorkerPool pool(2);
+    entities.Run(SystemStage::Fixed, 0.1f, pool);
+    EXPECT_EQ(seen, (std::vector{moving, dying}));
+
+    seen.clear();
+    EXPECT_TRUE(entities.RemoveSystem("with"));
+    EXPECT_FALSE(entities.RemoveSystem("with"));
+    entities.AddSystem({.name = "without", .reads = {IdOf<Position>()}, .without = {IdOf<Lifetime>()}, .update = see, .serial = true});
+    entities.Run(SystemStage::Frame, 0.1f, pool);
+    EXPECT_TRUE(seen.empty()) << "another stage";
+    entities.Run(SystemStage::Fixed, 0.1f, pool);
+    EXPECT_EQ(seen, (std::vector{moving, still}));
+}
+
+TEST(EntitySystemTest, SystemsRunByOrderThenAsAdded)
+{
+    Entities entities;
+    entities.Create(EntityTemplate().With<Position>());
+    AddBuiltInSystems(entities);
+    std::string ran;
+    const auto add = [&](const char *name, const int order)
+    {
+        entities.AddSystem({.name = name, .order = order, .reads = {IdOf<Position>()},
+                            .update = [&ran, name](const ChunkView &) { ran += name; }, .serial = true});
+    };
+    add("b", 0);
+    add("c", 0);
+    add("a", -1);
+    add("z", 2000);
+    WorkerPool none(0);
+    entities.Run(SystemStage::Fixed, 0.1f, none);
+    EXPECT_EQ(ran, "abcz");
+    EXPECT_EQ(entities.SystemNames(SystemStage::Fixed),
+              (std::vector<std::string>{"a", "b", "c", "MoveSystem", "LifetimeSystem", "z"}));
+    EXPECT_TRUE(entities.SystemNames(SystemStage::Frame).empty());
+}
+
+TEST(EntitySystemTest, AWrongSystemIsRefused)
+{
+    Entities entities;
+    const auto nothing = [](const ChunkView &) {};
+    const auto position = IdOf<Position>();
+    entities.AddSystem({.name = "taken", .reads = {position}, .update = nothing});
+    EXPECT_THROW(entities.AddSystem({.name = "taken", .reads = {position}, .update = nothing}), std::invalid_argument);
+    EXPECT_THROW(entities.AddSystem({.name = "", .reads = {position}, .update = nothing}), std::invalid_argument);
+    EXPECT_THROW(entities.AddSystem({.name = "x", .reads = {position}, .update = {}}), std::invalid_argument);
+    EXPECT_THROW(entities.AddSystem({.name = "x", .without = {position}, .update = nothing}), std::invalid_argument);
+    EXPECT_THROW(entities.AddSystem({.name = "x", .writes = {position}, .reads = {position}, .update = nothing}), std::invalid_argument);
+    EXPECT_THROW(entities.AddSystem({.name = "x", .reads = {ComponentId{}}, .update = nothing}), std::out_of_range);
+}
+
+TEST(EntitySystemTest, ASystemCannotTouchWhatItDidNotNameNorTheStore)
+{
+    Entities entities;
+    const Entity entity = entities.Create(EntityTemplate().With<Position>().With<Velocity>().With<Scale>());
+    WorkerPool pool(2);
+    const auto fails = [&](std::function<void(const ChunkView &)> update)
+    {
+        entities.AddSystem({.name = "wrong", .writes = {IdOf<Position>()}, .reads = {IdOf<Velocity>()}, .update = std::move(update)});
+        EXPECT_THROW(entities.Run(SystemStage::Fixed, 0.1f, pool), std::logic_error);
+        entities.RemoveSystem("wrong");
+    };
+    fails([](const ChunkView &chunk) { static_cast<void>(chunk.Write<Velocity>()); });
+    fails([](const ChunkView &chunk) { static_cast<void>(chunk.Read<Scale>()); });
+    fails([&](const ChunkView &) { entities.Create({}); });
+    fails([&](const ChunkView &) { entities.Destroy(entity); });
+    fails([&](const ChunkView &) { entities.Clear(); });
+    // Its commands are dropped with it, and the store goes on
+    fails([](const ChunkView &chunk)
+    {
+        chunk.Commands().Destroy(chunk.Handles()[0]);
+        throw std::logic_error("on purpose");
+    });
+    EXPECT_TRUE(entities.IsAlive(entity));
+    EXPECT_EQ(entities.Count(), 1u);
+    AddBuiltInSystems(entities);
+    entities.Run(SystemStage::Fixed, 0.1f, pool);
+}
+
+TEST(EntitySystemTest, CommandsRunAfterTheSystemAndSkipWhatIsGone)
+{
+    Entities entities;
+    std::vector<Entity> all;
+    entities.Create(EntityTemplate().With<Position>(), 3, &all);
+    entities.AddSystem({.name = "commands",
+                        .reads = {IdOf<Position>()},
+                        .update =
+                            [&](const ChunkView &chunk)
+                        {
+                            EntityCommands &commands = chunk.Commands();
+                            commands.Destroy(all[0]);
+                            commands.Destroy(all[0]);
+                            commands.Set(all[0], Lifetime{1});
+                            commands.Set(all[1], Lifetime{2});
+                            commands.Set(all[1], Lifetime{3});
+                            commands.Remove<Position>(all[2]);
+                            commands.Create(EntityTemplate().With<Scale>({5, 5, 5}), 4);
+                            EXPECT_EQ(entities.Count(), 3u);
+                        }});
+    WorkerPool pool(1);
+    entities.Run(SystemStage::Fixed, 0.1f, pool);
+    EXPECT_FALSE(entities.IsAlive(all[0]));
+    EXPECT_EQ(entities.Get<Lifetime>(all[1])->seconds, 3.0f);
+    EXPECT_FALSE(entities.Has<Position>(all[2]));
+    EXPECT_EQ(entities.Count(), 6u);
+}
+
+TEST(EntitySystemTest, BuiltInSystemsMoveAndExpire)
+{
+    Entities entities;
+    AddBuiltInSystems(entities);
+    const Entity entity = entities.Create(EntityTemplate().With<Position>({1, 0, 0}).With<Velocity>({2, 4, -8}).With<Lifetime>({0.75f}));
+    const Entity forever = entities.Create(EntityTemplate().With<Position>());
+    WorkerPool none(0);
+    entities.Run(SystemStage::Fixed, 0.25f, none);
+    entities.Run(SystemStage::Fixed, 0.25f, none);
+    ASSERT_TRUE(entities.IsAlive(entity));
+    EXPECT_EQ(entities.Get<Position>(entity)->x, 2.0f);
+    EXPECT_EQ(entities.Get<Position>(entity)->y, 2.0f);
+    EXPECT_EQ(entities.Get<Position>(entity)->z, -4.0f);
+    entities.Run(SystemStage::Fixed, 0.25f, none);
+    EXPECT_FALSE(entities.IsAlive(entity));
+    EXPECT_TRUE(entities.IsAlive(forever));
+}
+
+// The guarantee the rest builds on: entities, their order, their handles and every value are the same with any number of
+// workers, with systems that move, spawn, kill and change what entities have
+TEST(EntitySystemTest, AnyNumberOfWorkersGivesTheSameStore)
+{
+    const auto simulate = [](const unsigned workers)
+    {
+        WorkerPool pool(workers, std::chrono::nanoseconds(0)); // shares out every loop
+        Entities entities;
+        AddBuiltInSystems(entities);
+        for (int i = 0; i < 6000; ++i)
+        {
+            const float f = static_cast<float>(i);
+            EntityTemplate with;
+            with.With<Position>({f, 0, 0}).With<Velocity>({f * 0.37f, 1, 0});
+            if (i % 3 == 0)
+            {
+                with.With<Lifetime>({0.1f + static_cast<float>(i % 40) * 0.05f});
+            }
+            entities.Create(with);
+        }
+        entities.AddSystem({.name = "split",
+                            .writes = {IdOf<Velocity>()},
+                            .reads = {IdOf<Position>()},
+                            .update =
+                                [](const ChunkView &chunk)
+                            {
+                                const auto velocities = chunk.Write<Velocity>();
+                                const auto positions = chunk.Read<Position>();
+                                for (std::size_t i = 0; i < chunk.Count(); ++i)
+                                {
+                                    velocities[i].x = velocities[i].x * 0.99f - positions[i].x * 0.01f;
+                                    const Entity entity = chunk.Handles()[i];
+                                    if (entity.slot % 97 == 0)
+                                    {
+                                        chunk.Commands().Create(EntityTemplate().With(positions[i]).With(velocities[i]).With<Lifetime>({0.3f}));
+                                    }
+                                    else if (entity.slot % 89 == 0)
+                                    {
+                                        chunk.Commands().Remove<Velocity>(entity);
+                                    }
+                                    else if (entity.slot % 83 == 0)
+                                    {
+                                        chunk.Commands().Set(entity, Lifetime{0.2f});
+                                    }
+                                }
+                            }});
+        for (int tick = 0; tick < 60; ++tick)
+        {
+            entities.Run(SystemStage::Fixed, 1.0f / 60.0f, pool);
+        }
+        return Positions(entities);
+    };
+    const auto alone = simulate(0);
+    ASSERT_GT(alone.size(), 1000u);
+    EXPECT_NE(alone.size(), 6000u);
+    for (const unsigned workers : {1u, 3u, 8u})
+    {
+        EXPECT_EQ(simulate(workers), alone) << workers << " workers";
+    }
+}
