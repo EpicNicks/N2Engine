@@ -19,6 +19,9 @@
 // `<div class="content">`, the outline after `</main>`). Page prose is never touched, and each file keeps its own line
 // endings. A page not listed in nav.json (the hardware checklists) gets the sidebar, the outline and the footer's feedback
 // links, but no marked entry, no pager and a trail without a section.
+// It also writes docs/llms.txt, the same table of contents for AI agents: one line per page, with its absolute address and the
+// first sentence of its lead (https://llmstxt.org).
+//
 // Plain Node 16 or later, no npm packages. Run build-search-index.mjs after it (the search ignores every generated region).
 import { readFileSync, writeFileSync, readdirSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
@@ -26,6 +29,8 @@ import { fileURLToPath } from "node:url"
 
 const docs = join(dirname(fileURLToPath(import.meta.url)), "..")
 const Repository = "https://github.com/EpicNicks/N2Engine"
+const Site = "https://n2engine-docs.vercel.app"
+const ApiFile = "https://raw.githubusercontent.com/EpicNicks/N2Engine/master/engine/src/scripting/bindings/engine-api.lua"
 const WordsPerMinute = 200
 const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 
@@ -166,6 +171,43 @@ function footerHtml(nav, file, title) {
   return lines.join("\n")
 }
 
+const Entities = { "&lt;": "<", "&gt;": ">", "&amp;": "&", "&quot;": '"', "&nbsp;": " ", "&rsquo;": "’", "&mdash;": "—", "&ndash;": "–", "&minus;": "−" }
+
+/** The first sentence of a page's lead paragraph as plain text; "" when it has none */
+export function leadSentence(html) {
+  const lead = /<p class="lead">([\s\S]*?)<\/p>/.exec(html)
+  if (!lead) return ""
+  const text = textOf(lead[1].replace(/<span class="badge">[\s\S]*?<\/span>/g, "")).replace(/&\w+;/g, (e) => Entities[e] ?? e)
+  // A full stop inside a name ("Box2D v3.", ".n2shader") ends no sentence: only one before a space and a capital does
+  const end = /[.!?](?= [A-Z])/.exec(text)
+  return end ? text.slice(0, end.index + 1) : text
+}
+
+/** docs/llms.txt: every page of `nav`, with `read(file)` giving its HTML */
+export function llmsText(nav, read) {
+  const lines = [
+    "# N2Engine",
+    "",
+    "> A C++23 game engine with a GameObject and component model, Lua scripting, physics, netcode and an editor. These pages describe how it behaves: guarantees, order, limits and errors.",
+    "",
+    "Scripts are Lua 5.4 files. The whole script API, as annotated declarations, is one file: see the first link.",
+    "",
+    "## Script API",
+    "",
+    `- [engine-api.lua](${ApiFile}): Every class, function and constant a game script can use, with types and comments.`,
+  ]
+  for (const section of nav.sections) {
+    lines.push("", `## ${section.title}`, "")
+    for (const page of section.pages) {
+      const sentence = leadSentence(read(page.file))
+      // The site serves pages without ".html" (cleanUrls)
+      const address = page.file === "index.html" ? `${Site}/` : `${Site}/${page.file.replace(/\.html$/, "")}`
+      lines.push(`- [${page.title}](${address})${sentence ? `: ${sentence}` : ""}`)
+    }
+  }
+  return lines.join("\n") + "\n"
+}
+
 /** What `html` becomes with every generated part made again; null when it has no sidebar or no main */
 export function generatePage(html, nav, file) {
   const crlf = html.includes("\r\n")
@@ -213,12 +255,21 @@ function main() {
       if (!check) writeFileSync(path, next)
     }
   }
+  if (problems.length === 0) {
+    const path = join(docs, "llms.txt")
+    const old = readableFile("llms.txt") ? readFileSync(path, "utf8") : ""
+    const next = llmsText(nav, (file) => readFileSync(join(docs, file), "utf8"))
+    if (old.replace(/\r\n/g, "\n") !== next) {
+      stale.push("llms.txt")
+      if (!check) writeFileSync(path, next)
+    }
+  }
   for (const p of problems) console.error(p)
   if (check && stale.length > 0) {
     console.error(`These pages are out of date: ${stale.join(", ")}\nRun: node docs/tools/build-docs.mjs`)
   }
   if (problems.length > 0 || (check && stale.length > 0)) process.exit(1)
-  console.log(check ? "Generated parts are up to date" : `Generated parts written (${stale.length} of ${files.length} pages changed)`)
+  console.log(check ? "Generated parts are up to date" : `Generated parts written (${stale.length} of ${files.length + 1} files changed)`)
 }
 
 function readableFile(file) {
