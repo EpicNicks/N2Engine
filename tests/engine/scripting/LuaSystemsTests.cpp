@@ -203,13 +203,16 @@ TEST_F(LuaSystemsTest, AnEntityFollowsItsParent)
         local ok, why = pcall(Entities.Set, ship, 'Parent', { entity = shell })
         assert(not ok and why:find('ancestors', 1, true) and Entities.Get(ship, 'Parent') == nil, why)
     )"), "");
+    errors.clear(); // a debug build of sol2 also prints what a script catches
     scene.RunEntitySystems(SystemStage::Fixed, 0.5f);
+    EXPECT_TRUE(errors.empty()) << errors.front();
     EXPECT_EQ(Run(R"(
         assert(Entities.Get(shell, 'Position').x == 6 and Entities.Get(shell, 'Position').y == 1)
         Entities.Destroy(ship)
         local ok, why = pcall(Entities.Create, { Parent = { entity = ship } })
         assert(not ok and why:find('its parent is gone', 1, true), why)
     )"), "");
+    errors.clear();
     scene.RunEntitySystems(SystemStage::Fixed, 0.01f);
     EXPECT_EQ(Run("assert(Entities.Count() == 0)"), "");
     EXPECT_TRUE(errors.empty()) << errors.front();
