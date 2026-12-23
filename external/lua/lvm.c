@@ -1140,7 +1140,13 @@ void luaV_finishOp (lua_State *L) {
 /* fetch an instruction and prepare its execution */
 #define vmfetch()	{ \
   if (l_unlikely(trap)) {  /* stack reallocation or hooks? */ \
-    trap = luaG_traceexec(L, pc);  /* handle hooks */ \
+    /* N2Engine local patch: the script budget is a count hook that is always \
+       set, and luaG_traceexec would be called for every instruction. While \
+       only counting and nothing is due, its decrement is all it would do. */ \
+    if (l_likely(L->hookmask == LUA_MASKCOUNT && L->hookcount > 1)) \
+      L->hookcount--; \
+    else \
+      trap = luaG_traceexec(L, pc);  /* handle hooks */ \
     updatebase(ci);  /* correct stack */ \
   } \
   i = *(pc++); \
