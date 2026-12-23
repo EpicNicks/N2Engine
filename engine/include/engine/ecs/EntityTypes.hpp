@@ -104,6 +104,8 @@ namespace N2Engine::ECS
         /// defaults replace those there are. With other fields it becomes another type: the name means that one from then
         /// on, and entities that have the old one keep it under its old id. Not while systems run.
         ComponentId Redefine(ComponentDesc desc);
+        /// How often Redefine changed something: whoever keeps values of a type by name asks whether they are still right
+        [[nodiscard]] std::uint64_t Redefinitions();
         /// The description, which never moves. Throws std::out_of_range for an id that Register did not give.
         [[nodiscard]] const ComponentDesc &Get(ComponentId id);
     }

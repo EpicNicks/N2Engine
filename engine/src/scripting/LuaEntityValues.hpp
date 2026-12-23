@@ -34,7 +34,8 @@ namespace N2Engine::Scripting
     /// name or UUID as a string ("" for none), an engine value of the kind, or a table of its letters or of its numbers in order. False for anything else, writing nothing.
     [[nodiscard]] bool ReadFieldValue(lua_State *L, int index, ECS::FieldKind kind, std::byte *field);
 
-    /// A table of components by name, each a value ReadComponentValue takes, over the types' defaults; or what is wrong.
+    /// A table of components by name, each a value ReadComponentValue takes, over what `with` has of it, or the type's defaults;
+    /// or what is wrong.
     /// Raises no Lua error.
     [[nodiscard]] std::optional<std::string> ReadEntityTemplate(lua_State *L, int index, ECS::EntityTemplate &with);
 

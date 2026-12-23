@@ -141,6 +141,7 @@ namespace N2Engine::ECS
             std::shared_mutex mutex;
             std::deque<ComponentDesc> types; // a deque: a description never moves
             std::map<std::string, std::uint32_t, std::less<>> byName;
+            std::uint64_t redefinitions = 0;
         };
 
         Registry &TheRegistry()
@@ -246,6 +247,7 @@ namespace N2Engine::ECS
         desc.defaults.resize(desc.size);
         Registry &registry = TheRegistry();
         const std::unique_lock lock(registry.mutex);
+        ++registry.redefinitions;
         const auto it = registry.byName.find(desc.name);
         if (it != registry.byName.end() && SameLayout(registry.types[it->second], desc))
         {
@@ -257,6 +259,13 @@ namespace N2Engine::ECS
         registry.byName.insert_or_assign(desc.name, index);
         registry.types.push_back(std::move(desc));
         return ComponentId{index};
+    }
+
+    std::uint64_t ComponentTypes::Redefinitions()
+    {
+        Registry &registry = TheRegistry();
+        const std::shared_lock lock(registry.mutex);
+        return registry.redefinitions;
     }
 
     ComponentId ComponentTypes::Find(const std::string_view name)

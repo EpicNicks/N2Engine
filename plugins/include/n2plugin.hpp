@@ -385,7 +385,7 @@ namespace n2
         inline const n2_world &EntityWorld(const char *what)
         {
             const n2_world &table = World(what);
-            if (table.struct_size < offsetof(n2_world, find_entities) + sizeof(table.find_entities))
+            if (table.struct_size < offsetof(n2_world, spawn_entities) + sizeof(table.spawn_entities))
             {
                 throw Error(-1, std::string(what) + ": the engine is older than this function");
             }
@@ -2262,13 +2262,23 @@ namespace n2
             std::vector<n2_entity> created(count);
             detail::Check(world.create_entities(world.context, _object, values, static_cast<std::uint32_t>(sizeof...(T)),
                                                 count, created.data()), "Create");
-            std::vector<Entity> result;
-            result.reserve(count);
-            for (const n2_entity &entity : created)
-            {
-                result.push_back({entity.slot, entity.generation});
-            }
-            return result;
+            return Of(created);
+        }
+        /// The objects of a prefab, a res:// path or a UUID, as entities; gives the root's. `components` replace the root's.
+        template <detail::EntityData... T>
+        Entity Spawn(const std::string &prefab, const T &...components) const
+        {
+            return SpawnMany(1, prefab, components...).front();
+        }
+        template <detail::EntityData... T>
+        std::vector<Entity> SpawnMany(const std::uint32_t count, const std::string &prefab, const T &...components) const
+        {
+            const n2_world &world = detail::EntityWorld("Spawn");
+            const n2_entity_value values[sizeof...(T) + 1] = {detail::ValueOf(components)..., n2_entity_value{}};
+            std::vector<n2_entity> created(count);
+            detail::Check(world.spawn_entities(world.context, _object, prefab.c_str(), values,
+                                               static_cast<std::uint32_t>(sizeof...(T)), count, created.data()), "Spawn");
+            return Of(created);
         }
         /// False when it was gone already
         bool Destroy(const Entity entity) const
@@ -2322,13 +2332,7 @@ namespace n2
             detail::Check(world.find_entities(world.context, _object, types, typeCount, nullptr, 0, &count), "All");
             std::vector<n2_entity> found(static_cast<std::size_t>(count));
             detail::Check(world.find_entities(world.context, _object, types, typeCount, found.data(), count, &count), "All");
-            std::vector<Entity> result;
-            result.reserve(found.size());
-            for (const n2_entity &entity : found)
-            {
-                result.push_back({entity.slot, entity.generation});
-            }
-            return result;
+            return Of(found);
         }
         /// The first of them, or nothing: for the one player, the one boss
         template <detail::EntityData First, detail::EntityData... More>
@@ -2345,6 +2349,16 @@ namespace n2
 
     private:
         static n2_entity Raw(const Entity entity) { return {entity.slot, entity.generation}; }
+        static std::vector<Entity> Of(const std::vector<n2_entity> &raw)
+        {
+            std::vector<Entity> entities;
+            entities.reserve(raw.size());
+            for (const n2_entity &entity : raw)
+            {
+                entities.push_back({entity.slot, entity.generation});
+            }
+            return entities;
+        }
         static bool Found(const int code, const char *what)
         {
             if (code == N2_GONE || code == N2_NO_FIELD)

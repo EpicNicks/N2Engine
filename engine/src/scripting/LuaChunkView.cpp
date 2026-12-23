@@ -506,7 +506,8 @@ namespace N2Engine::Scripting
             if (!error)
             {
                 const ECS::ComponentDesc &desc = ECS::ComponentTypes::Get(type);
-                std::vector<std::byte> bytes = desc.defaults;
+                const auto there = with.Values().find(type);
+                std::vector<std::byte> bytes = there != with.Values().end() ? there->second : desc.defaults;
                 error = ReadComponentValue(L, -1, desc, bytes.data());
                 with.With(type, bytes);
             }

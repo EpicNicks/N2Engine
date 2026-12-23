@@ -2666,6 +2666,17 @@ function Entities.Create(components) end
 ---@param count integer 0 to 1000000
 ---@return integer[] entities
 function Entities.CreateMany(components, count) end
+---A prefab's objects as entities: the root and all that is under it, which follows it. Only the first call for a prefab
+---builds its objects.
+---@param prefab Prefab|string a Prefab, a res:// path or a UUID
+---@param components EntityComponents|nil changes to the root's: { Position = Vector3(0, 5, 0), Heat = { degrees = 80 } }
+---@return integer entity the root's
+function Entities.Spawn(prefab, components) end
+---@param prefab Prefab|string
+---@param components EntityComponents|nil
+---@param count integer 0 to 1000000
+---@return integer[] entities the roots
+function Entities.SpawnMany(prefab, components, count) end
 ---@param entity integer
 ---@return boolean destroyed false when it was gone already
 function Entities.Destroy(entity) end

@@ -7,6 +7,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -22,8 +23,12 @@
 #include "engine/ecs/Entities.hpp"
 #include "engine/ecs/EntitiesSnapshot.hpp"
 #include "engine/ecs/EntityJson.hpp"
+#include "engine/ecs/EntityPrefab.hpp"
+#include "engine/io/ResourceLoader.hpp"
 #include "engine/jobs/WorkerPool.hpp"
 #include "engine/network/NetworkObject.hpp"
+#include "engine/prefabs/PrefabFile.hpp"
+#include "engine/prefabs/PrefabSpawn.hpp"
 #include "engine/rendering/MeshRenderer.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 
@@ -37,8 +42,7 @@ namespace N2Engine::ECS
 
     namespace
     {
-        /// Something an object had that its entity has not, and the object it was first seen on
-        using NoteLoss = std::function<void(const std::string &what, const GameObject &object)>;
+        using NoteLoss = EntityPrefab::NoteLoss;
 
         Look LookOf(const Rendering::MeshRenderer &renderer, const NoteLoss &lost)
         {
@@ -142,6 +146,14 @@ namespace N2Engine::ECS
             return with;
         }
 
+        /// The first object of the tree with a NetworkObject, or null
+        const GameObject *FindNetworked(const std::vector<std::shared_ptr<GameObject>> &tree)
+        {
+            const auto found = std::ranges::find_if(
+                tree, [](const auto &one) { return one->template GetComponent<Network::NetworkObject>() != nullptr; });
+            return found != tree.end() ? found->get() : nullptr;
+        }
+
         /// Every object of the tree, parents before their children and children in their order
         std::vector<std::shared_ptr<GameObject>> TreeOf(const std::shared_ptr<GameObject> &root)
         {
@@ -156,6 +168,69 @@ namespace N2Engine::ECS
             }
             return all;
         }
+    }
+
+    EntityPrefab::EntityPrefab(const std::shared_ptr<GameObject> &root, const NoteLoss &lost)
+    {
+        // Made once, in a store of its own: TemplateOf places what is below by the entity above
+        Entities scratch;
+        struct Made
+        {
+            Entity entity;
+            std::size_t node = 0;
+        };
+        std::unordered_map<const GameObject *, Made> made;
+        for (const auto &object : TreeOf(root))
+        {
+            const auto above = object == root ? made.end() : made.find(object->GetParent().get());
+            if (object != root && (above == made.end() || !object->IsActiveInHierarchy()))
+            {
+                continue;
+            }
+            const bool hasParent = above != made.end();
+            EntityTemplate with = TemplateOf(*object, hasParent ? above->second.entity : Entity{}, scratch, lost);
+            const std::size_t parent = hasParent ? above->second.node : 0;
+            const Entity entity = scratch.Create(with);
+            made.emplace(object.get(), Made{entity, _nodes.size()});
+            _nodes.push_back({std::move(with), parent});
+        }
+    }
+
+    std::expected<std::vector<Entity>, AttachProblem> EntityPrefab::Spawn(Entities &store, EntityTemplate root,
+                                                                          const std::size_t count) const
+    {
+        if (const AttachProblem problem = Place(root, store); problem != AttachProblem::None)
+        {
+            return std::unexpected(problem);
+        }
+        std::vector<std::vector<Entity>> made(_nodes.size()); // of each node, one a copy
+        store.Create(root, count, &made.front());
+        for (std::size_t i = 1; i < _nodes.size() && count > 0; ++i)
+        {
+            const Node &node = _nodes[i];
+            const std::vector<Entity> &parents = made[node.parent];
+            // Every copy is at the same place, so the first one's is that of all
+            EntityTemplate with = node.with;
+            Parent link;
+            std::memcpy(&link, with.Values().at(IdOf<Parent>()).data(), sizeof(link));
+            link.entity = parents.front();
+            with.With(link);
+            if (const AttachProblem problem = Place(with, store); problem != AttachProblem::None)
+            {
+                // Too deep, with what the root's own Parent has above it
+                for (const std::vector<Entity> &some : made)
+                {
+                    std::ranges::for_each(some, [&store](const Entity one) { store.Destroy(one); });
+                }
+                return std::unexpected(problem);
+            }
+            store.Create(with, count, &made[i]);
+            for (std::size_t copy = 1; copy < count; ++copy)
+            {
+                store.Get<Parent>(made[i][copy])->entity = parents[copy];
+            }
+        }
+        return std::move(made.front());
     }
 }
 
@@ -193,12 +268,10 @@ namespace N2Engine
                 continue; // it goes with that one
             }
             auto tree = ECS::TreeOf(const_cast<GameObject *>(object)->shared_from_this());
-            const auto networked = std::ranges::find_if(
-                tree, [](const auto &one) { return one->template GetComponent<Network::NetworkObject>() != nullptr; });
-            if (networked != tree.end())
+            if (const GameObject *const networked = ECS::FindNetworked(tree))
             {
                 Logger::Error(std::format("EntityObject on '{}': '{}' has a NetworkObject, and entities are not replicated: they "
-                                          "stay objects (docs/entities.html#objects)", object->GetName(), (*networked)->GetName()));
+                                          "stay objects (docs/entities.html#objects)", object->GetName(), networked->GetName()));
                 continue;
             }
             trees.push_back(std::move(tree));
@@ -216,15 +289,7 @@ namespace N2Engine
             return;
         }
 
-        const ECS::NoteLoss lost = [this](const std::string &what, const GameObject &object)
-        {
-            if (_lostByEntities.insert(what).second)
-            {
-                Logger::Warn(std::format("'{}' became an entity without its {}: an entity takes over the transform, a MeshRenderer "
-                                         "and what EntityObject lists. Said once for each (docs/entities.html#objects)",
-                                         object.GetName(), what));
-            }
-        };
+        const auto lost = [this](const std::string &what, const GameObject &object) { NoteLostByEntity(what, object); };
         // Before anything attached they are the scene's own, which a network session begins with: those are made a second time,
         // in a store that is kept as a snapshot
         const bool areAuthored = !_hasAttached && !_authoredEntities;
@@ -287,6 +352,51 @@ namespace N2Engine
         }
         ForgetObjects(gone);
         PurgeMarked(gone);
+    }
+
+    void Scene::NoteLostByEntity(const std::string &what, const GameObject &object)
+    {
+        if (_lostByEntities.insert(what).second)
+        {
+            Logger::Warn(std::format("'{}' became an entity without its {}: an entity takes over the transform, a MeshRenderer "
+                                     "and what EntityObject lists. Said once for each (docs/entities.html#objects)",
+                                     object.GetName(), what));
+        }
+    }
+
+    std::shared_ptr<const ECS::EntityPrefab> Scene::GetEntityPrefab(const std::string &pathOrUuid, const std::string_view caller)
+    {
+        (void)GetOrCreateEntities(); // it loads the systems' component types
+        const IO::AssetMetadata meta = PrefabSpawn::Resolve(pathOrUuid, caller);
+        // A file that was loaded again is another asset, and types can change with a hot reload
+        const auto file = IO::ResourceLoader::Instance().LoadByUUID<PrefabFile>(meta.uuid);
+        const std::uint64_t types = ECS::ComponentTypes::Redefinitions();
+        auto at = std::ranges::find(_entityPrefabs, meta.uuid, &KeptPrefab::uuid);
+        if (at == _entityPrefabs.end())
+        {
+            at = _entityPrefabs.insert(at, KeptPrefab{.uuid = meta.uuid});
+        }
+        KeptPrefab &kept = *at;
+        if (kept.prefab == nullptr || kept.file != file || kept.types != types)
+        {
+            kept.prefab = nullptr; // should the new one fail
+            const std::shared_ptr<GameObject> root = PrefabSpawn::Build(meta, caller);
+            if (ECS::FindNetworked(ECS::TreeOf(root)) != nullptr)
+            {
+                throw std::runtime_error(std::format("{}: prefab '{}' has a NetworkObject, and entities are not replicated", caller,
+                                                     meta.resourcePath.ToString()));
+            }
+            if (!root->IsActiveInHierarchy())
+            {
+                throw std::runtime_error(std::format("{}: prefab '{}' is switched off, so it makes no entity", caller,
+                                                     meta.resourcePath.ToString()));
+            }
+            kept.prefab = std::make_shared<const ECS::EntityPrefab>(
+                root, [this](const std::string &what, const GameObject &object) { NoteLostByEntity(what, object); });
+            kept.file = file;
+            kept.types = types;
+        }
+        return kept.prefab;
     }
 
     std::size_t Scene::CountAuthoredEntities() const

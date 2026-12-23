@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <math/Quaternion.hpp>
 #include <math/Vector3.hpp>
@@ -25,7 +27,12 @@ namespace N2Engine
         inline constexpr std::size_t MaxObjects = 10000;
 
         /// The prefab asset a res:// path or a UUID names. Copied, because a spawn loads assets, which can move the index.
-        [[nodiscard]] IO::AssetMetadata Resolve(const std::string &pathOrUuid);
+        /// `caller` begins the message of a failure.
+        [[nodiscard]] IO::AssetMetadata Resolve(const std::string &pathOrUuid, std::string_view caller = "Prefab.Instantiate");
+
+        /// The prefab's objects, new ones, in no scene: what Spawn places. `levelsAbove`: how deep they will be.
+        [[nodiscard]] std::shared_ptr<GameObject> Build(const IO::AssetMetadata &prefab, std::string_view caller,
+                                                        std::size_t levelsAbove = 0);
 
         struct Placement
         {
