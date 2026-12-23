@@ -141,6 +141,7 @@ TEST_F(EntityLooksTest, BlendedOnesAreDrawnBackToFrontAmongTheOthers)
     const auto addObject = [&](const float z)
     {
         const auto object = GameObject::Create("Glass");
+        object->CreatePositionable();
         auto *mesh = object->AddComponent<MeshRenderer>();
         mesh->SetMesh(Mesh::GetBuiltin(BuiltinMesh::Sphere));
         mesh->SetMaterial(0, IO::Resources::Instance().GetAsset<Material>(glass));
@@ -218,6 +219,7 @@ TEST_F(EntityLooksTest, ThePictureIsThatOfMeshRenderers)
         const float x = i % 7 == 0 ? -0.8f : 0.8f;
 
         const auto object = GameObject::Create("Mesh");
+        object->CreatePositionable();
         auto *component = object->AddComponent<MeshRenderer>();
         component->SetMesh(Mesh::GetBuiltin(mesh));
         component->SetMaterial(0, i < 30 ? IO::Resources::Instance().GetAsset<Material>(orange) : nullptr);
