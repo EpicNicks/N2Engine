@@ -304,7 +304,7 @@ typedef uint32_t n2_entity_type;
 #define N2_NO_ENTITY_TYPE 0xFFFFFFFFu
 
 /* The engine's entity component types, as they lie in memory, by the names "Position", "Rotation", "Scale", "Velocity",
- * "Lifetime", "Tint", "Parent" and "Look" */
+ * "Lifetime", "Tint", "Parent", "Look" and "Sprite" (the last from an engine that has it: find_entity_type says) */
 typedef struct n2_position
 {
     float x, y, z; /* in the world, also with a parent */
@@ -349,6 +349,20 @@ typedef struct n2_look
     n2_asset_id mesh;
     n2_asset_id materials[4]; /* of the mesh's first four submeshes */
 } n2_look;
+/* The entity is drawn as a flat picture in its x, y plane, in its tint: an image, or zeros for a plain shape */
+typedef struct n2_sprite
+{
+    n2_asset_id texture;
+    float size[2];          /* 1, 1 */
+    float pivot[2];         /* 0.5, 0.5: where the entity's position is within the size */
+    float region_offset[2]; /* the part of the texture shown, in uv with v up: its lower left corner */
+    float region_size[2];   /* 1, 1 */
+    int32_t sorting_order;  /* lower draws first */
+    uint8_t flip_x;
+    uint8_t flip_y;
+    uint8_t additive; /* 1: added to what is behind it, for glows */
+    uint8_t circle;   /* 1: a circle of that size instead of a rectangle */
+} n2_sprite;
 
 /* A component and its value, for a new entity: `value` has the type's bytes, or null for its defaults */
 typedef struct n2_entity_value

@@ -26,6 +26,7 @@
 #include "engine/ecs/EntityObject.hpp"
 #include "engine/network/NetworkObject.hpp"
 #include "engine/rendering/MeshRenderer.hpp"
+#include "engine/rendering/Sprite2D.hpp"
 #include "engine/serialization/ComponentSerializer.hpp"
 
 using namespace N2Engine;
@@ -169,6 +170,44 @@ TEST_F(EntityObjectTest, AnObjectAndWhatIsUnderItBecomeEntities)
     store.Destroy(bodyEntity);
     scene->RunEntitySystems(SystemStage::Fixed, 0.0f);
     EXPECT_EQ(store.Count(), 0u);
+}
+
+TEST_F(EntityObjectTest, ASprite2DBecomesASprite)
+{
+    const auto bird = NewEntityObject("Bird", {}, {{"Kiln", {{"degrees", 1}}}, {"Sprite", {{"circle", true}}}});
+    auto *const flat = bird->AddComponent<Rendering::Sprite2D>();
+    flat->SetSize({2, 3});
+    flat->SetPivot({0, 1});
+    flat->SetRegion({0.5f, 0}, {0.25f, 1});
+    flat->SetColor(Common::Color{1.0f, 0.5f, 0.0f, 1.0f});
+    flat->SetSortingOrder(-4);
+    flat->SetFlipY(true);
+    flat->SetBlendMode(Rendering::SpriteBlend::Additive);
+    const auto star = NewEntityObject("Star", {}, {{"Kiln", {{"degrees", 2}}}});
+    auto *const other = star->AddComponent<Rendering::Sprite2D>();
+    other->SetShape(Rendering::Shape2D::Triangle);
+    other->SetSaturation(0.0f);
+    scene->AddRootGameObjects({bird, star});
+    const WarningCapture warnings;
+    scene->ProcessAttachQueue();
+
+    const Entities &store = *scene->GetEntities();
+    const auto *const sprite = store.Get<Sprite>(With(1));
+    ASSERT_NE(sprite, nullptr);
+    EXPECT_FLOAT_EQ(sprite->size.y, 3.0f);
+    EXPECT_FLOAT_EQ(sprite->pivot.y, 1.0f);
+    EXPECT_FLOAT_EQ(sprite->regionOffset.x, 0.5f);
+    EXPECT_FLOAT_EQ(sprite->regionSize.x, 0.25f);
+    EXPECT_EQ(sprite->sortingOrder, -4);
+    EXPECT_FALSE(sprite->flipX);
+    EXPECT_TRUE(sprite->flipY);
+    EXPECT_TRUE(sprite->additive);
+    EXPECT_TRUE(sprite->circle) << "from the EntityObject, field by field";
+    EXPECT_FLOAT_EQ(store.Get<Tint>(With(1))->g, 0.5f);
+    EXPECT_TRUE(store.Has<Sprite>(With(2)));
+    EXPECT_EQ(warnings.messages.size(), 2u);
+    EXPECT_TRUE(warnings.Mentions("'Star' became an entity without its Sprite2D's shape"));
+    EXPECT_TRUE(warnings.Mentions("without its Sprite2D's saturation and flash"));
 }
 
 TEST_F(EntityObjectTest, WhatIsLostIsSaidOnceForEachKind)

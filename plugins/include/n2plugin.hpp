@@ -1984,6 +1984,23 @@ namespace n2
         AssetId material4{};
     };
 
+    /// The entity is drawn as a flat picture in its x, y plane, in the colour of its Tint: an image, or a plain shape without one
+    struct Sprite
+    {
+        static constexpr const char *Name = "Sprite";
+        AssetId texture{};
+        Float2 size{1.0f, 1.0f};
+        Float2 pivot{0.5f, 0.5f}; ///< where the entity's position is within the size
+        Float2 regionOffset{};    ///< the part of the texture shown, in uv with v up: its lower left corner, and its size
+        Float2 regionSize{1.0f, 1.0f};
+        std::int32_t sortingOrder = 0; ///< lower draws first
+        bool flipX = false;
+        bool flipY = false;
+        bool additive = false; ///< added to what is behind it, for glows
+        bool circle = false;   ///< a circle of that size instead of a rectangle
+    };
+    static_assert(sizeof(Sprite) == sizeof(n2_sprite));
+
     /// The kind of an entity component's member. Specialise it for a type of your own of the same layout (floats).
     template <typename T>
     struct EntityFieldTraits;

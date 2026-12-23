@@ -30,6 +30,7 @@
 #include "engine/prefabs/PrefabFile.hpp"
 #include "engine/prefabs/PrefabSpawn.hpp"
 #include "engine/rendering/MeshRenderer.hpp"
+#include "engine/rendering/Sprite2D.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 
 namespace N2Engine::ECS
@@ -50,11 +51,39 @@ namespace N2Engine::ECS
             const auto &materials = renderer.GetMaterials();
             if (materials.size() > Look::kMaterials)
             {
-                lost("the materials after the fourth", renderer.GetGameObject());
+                lost("materials after the fourth", renderer.GetGameObject());
             }
             const auto material = [&](const std::size_t slot)
             { return slot < materials.size() ? id(materials[slot]) : Math::UUID::ZERO; };
             return {id(renderer.GetMesh()), material(0), material(1), material(2), material(3)};
+        }
+
+        Sprite SpriteOf(const Rendering::Sprite2D &from, const NoteLoss &lost)
+        {
+            const auto notKept = [&](const bool there, const char *what)
+            {
+                if (there)
+                {
+                    lost(std::format("Sprite2D's {}", what), from.GetGameObject());
+                }
+            };
+            const bool circle = from.GetShape() == Rendering::Shape2D::Circle;
+            notKept(!circle && from.GetShape() != Rendering::Shape2D::Rect, "shape (a Sprite is a rectangle or a circle)");
+            notKept(from.GetOutline() > 0.0f, "outline");
+            notKept(from.GetSaturation() != 1.0f || from.GetFlash().a > 0.0f, "saturation and flash");
+            notKept(from.GetBlendMode() == Rendering::SpriteBlend::Multiply, "Multiply blending");
+            notKept(from.GetShader() != nullptr, "shader");
+            const auto two = [](const Math::Vector2 &v) { return Sprite::Two{v.x, v.y}; };
+            return {.texture = from.GetTexture() ? from.GetTexture()->GetUUID() : Math::UUID::ZERO,
+                    .size = two(from.GetSize()),
+                    .pivot = two(from.GetPivot()),
+                    .regionOffset = two(from.GetRegionOffset()),
+                    .regionSize = two(from.GetRegionSize()),
+                    .sortingOrder = from.GetSortingOrder(),
+                    .flipX = from.GetFlipX(),
+                    .flipY = from.GetFlipY(),
+                    .additive = from.GetBlendMode() == Rendering::SpriteBlend::Additive,
+                    .circle = circle};
         }
 
         void AddFromJson(EntityTemplate &with, const EntityObject &from)
@@ -81,7 +110,7 @@ namespace N2Engine::ECS
                     continue;
                 }
                 const ComponentDesc &desc = ComponentTypes::Get(type);
-                const auto there = with.Values().find(type); // a Look, from the MeshRenderer
+                const auto there = with.Values().find(type); // a Look or Sprite, from the object's component
                 std::vector<std::byte> bytes = there != with.Values().end() ? there->second : desc.defaults;
                 bytes.resize(desc.size);
                 for (const std::string &wrong : SetFromJson(desc, value, bytes))
@@ -117,6 +146,7 @@ namespace N2Engine::ECS
 
             const EntityObject *own = nullptr;
             bool looks = false;
+            bool sprite = false;
             for (const auto &component : object.GetAllComponents())
             {
                 if (const EntityObject *const found = component->AsEntityObject())
@@ -135,6 +165,13 @@ namespace N2Engine::ECS
                     {
                         with.With(LookOf(*renderer, lost));
                     }
+                    continue;
+                }
+                if (const auto *const flat = dynamic_cast<const Rendering::Sprite2D *>(component.get()); flat && !sprite)
+                {
+                    sprite = true;
+                    const Common::Color &color = flat->GetColor();
+                    with.With(SpriteOf(*flat, lost)).With(Tint{color.r, color.g, color.b, color.a});
                     continue;
                 }
                 lost(component->GetTypeName(), object);
@@ -358,8 +395,8 @@ namespace N2Engine
     {
         if (_lostByEntities.insert(what).second)
         {
-            Logger::Warn(std::format("'{}' became an entity without its {}: an entity takes over the transform, a MeshRenderer "
-                                     "and what EntityObject lists. Said once for each (docs/entities.html#objects)",
+            Logger::Warn(std::format("'{}' became an entity without its {}: an entity takes over the transform, a MeshRenderer, "
+                                     "a Sprite2D and what EntityObject lists. Said once for each (docs/entities.html#objects)",
                                      object.GetName(), what));
         }
     }

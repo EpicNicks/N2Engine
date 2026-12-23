@@ -99,6 +99,10 @@ namespace N2Engine::ECS
             {
                 info.assetType = field.name == "mesh" ? "Mesh" : "Material";
             }
+            if (field.kind == FieldKind::Asset && desc.name == "Sprite")
+            {
+                info.assetType = "Texture";
+            }
             fields.push_back(info.ToJson());
         }
         return {{"typeName", desc.name},

@@ -20,7 +20,9 @@
 #include "engine/jobs/WorkerPool.hpp"
 #include "engine/rendering/Crowd.hpp"
 #include "engine/rendering/EntityLooks.hpp"
+#include "engine/rendering/EntitySprites.hpp"
 #include "engine/rendering/Mesh.hpp"
+#include "engine/rendering/SpriteBatcher.hpp"
 
 using namespace N2Engine::ECS;
 using N2Engine::Jobs::WorkerPool;
@@ -199,6 +201,52 @@ TEST_P(EntitiesBenchTest, Looks)
     }
     ASSERT_EQ(N2Engine::Rendering::EntityLooks::GetFrameStats(&renderer).entities, static_cast<std::uint32_t>(count));
     Print("looks", count, WorkerPool::Shared().WorkerCount(), times);
+}
+
+// Drawing the entities with a Sprite, up to the renderer: a 2D game's, all at one depth, and those of a scene with depth, which
+// have to be sorted. In four textures.
+TEST_P(EntitiesBenchTest, Sprites)
+{
+    const int count = GetParam();
+    for (const bool deep : {false, true})
+    {
+        Entities entities;
+        std::vector<N2Engine::Math::UUID> textures(4);
+        std::ranges::generate(textures, [] { return N2Engine::Math::UUID::Random(); });
+        for (int i = 0; i < count; ++i)
+        {
+            entities.Create(EntityTemplate()
+                                .With<Position>({0, 0, deep ? -10.0f - static_cast<float>(i * 7919 % count) * 0.0005f : -10.0f})
+                                .With(Sprite{.texture = textures[static_cast<std::size_t>(i / 100 % 4)]}));
+        }
+        MeshTestSupport::RecordingMeshRenderer renderer;
+        N2Engine::Camera camera;
+        camera.SetPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+        N2Engine::Rendering::EntitySprites sprites;
+        N2Engine::Rendering::SpriteBatcher batcher;
+        std::vector<double> gather;
+        std::vector<double> draw;
+        for (int i = 0; i < 20; ++i)
+        {
+            gather.push_back(Microseconds([&] { sprites.Begin(renderer, camera, entities); }));
+            if (deep)
+            {
+                continue; // a draw for nearly each one: nothing to measure here
+            }
+            draw.push_back(Microseconds([&]
+            {
+                batcher.BeginPass(renderer, Renderer::Common::RenderState::Transparent());
+                sprites.DrawRest(batcher);
+                batcher.EndPass();
+            }));
+        }
+        ASSERT_EQ(N2Engine::Rendering::EntitySprites::GetFrameStats(&renderer).drawn, static_cast<std::uint32_t>(count));
+        Print(deep ? "sprites_deep" : "sprites", count, WorkerPool::Shared().WorkerCount(), gather);
+        if (!deep)
+        {
+            Print("sprites_draw", count, WorkerPool::Shared().WorkerCount(), draw);
+        }
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(Counts, EntitiesBenchTest, ::testing::Values(10000, 100000));

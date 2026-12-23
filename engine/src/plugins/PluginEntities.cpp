@@ -34,6 +34,10 @@ namespace N2Engine::Plugins
                       offsetof(n2_parent, scale) == offsetof(ECS::Parent, scale));
         static_assert(sizeof(n2_asset_id) == sizeof(Math::UUID) && sizeof(n2_look) == sizeof(ECS::Look) &&
                       offsetof(n2_look, materials) == offsetof(ECS::Look, material));
+        static_assert(sizeof(n2_sprite) == sizeof(ECS::Sprite) && offsetof(n2_sprite, size) == offsetof(ECS::Sprite, size) &&
+                      offsetof(n2_sprite, region_size) == offsetof(ECS::Sprite, regionSize) &&
+                      offsetof(n2_sprite, sorting_order) == offsetof(ECS::Sprite, sortingOrder) &&
+                      offsetof(n2_sprite, circle) == offsetof(ECS::Sprite, circle) && sizeof(bool) == 1);
         static_assert(N2_NO_ENTITY_TYPE == ComponentId{}.index);
         static_assert(N2_PLUGIN_MAX_ENTITY_TYPES > 0 && N2_PLUGIN_MAX_SYSTEMS > 0);
 

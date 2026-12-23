@@ -24,7 +24,7 @@ namespace N2Engine::Rendering
     /// What the sprites of one frame cost (issue #445, docs/sprite2d.html#batching): counted over every Scene::Render of the frame
     struct SpriteBatchStats
     {
-        /// Sprite2D components drawn (batched or alone; one that cannot be drawn is not counted)
+        /// Sprite2D components and entities with a Sprite drawn (batched or alone; one that cannot be drawn is not counted)
         std::uint32_t sprites = 0;
         /// Draw calls the sprites made: one per batch, one per sprite drawn alone
         std::uint32_t drawCalls = 0;
@@ -65,6 +65,9 @@ namespace N2Engine::Rendering
         bool Submit(IRenderable &renderable);
         /// Draws the pending batch, if any
         void Flush();
+        /// Draws what is pending, then `sprites` sprites that are no Sprite2D as one batch: their shapes in the world, with their
+        /// colours in the vertices, and the texture, blend mode and colour effects of `look` (EntitySprites)
+        void DrawShapes(Renderer::Common::MeshData &&shapes, const Material &look, std::uint32_t sprites);
         /// Draws what is pending and ends the pass
         void EndPass();
 
@@ -90,8 +93,10 @@ namespace N2Engine::Rendering
             MeshDrawing::DrawResources resources;
         };
 
-        /// Draws `_pending` as one batch in the next slot
+        /// Draws `_pending` as one batch
         void DrawBatch();
+        /// Draws a batch in the next slot
+        void DrawInSlot(Renderer::Common::MeshData &&data, const Material &look);
         /// The frame's counters, started again when a new frame begins
         static SpriteBatchStats &CurrentStats();
 

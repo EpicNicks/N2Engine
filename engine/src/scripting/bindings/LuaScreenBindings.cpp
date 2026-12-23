@@ -14,6 +14,7 @@
 #include "engine/Application.hpp"
 #include "engine/common/Color.hpp"
 #include "engine/rendering/EntityLooks.hpp"
+#include "engine/rendering/EntitySprites.hpp"
 #include "engine/rendering/MeshPass.hpp"
 #include "engine/rendering/PostProcessStack.hpp"
 #include "engine/rendering/RenderTexture.hpp"
@@ -380,6 +381,7 @@ namespace N2Engine::Scripting::Bindings
                 stats["spriteDrawCalls"] = sprites.drawCalls;
                 stats["spriteBatches"] = sprites.batches;
                 stats["batchedSprites"] = sprites.batchedSprites;
+                stats["culledSprites"] = Rendering::EntitySprites::GetFrameStats(renderer).culled;
                 const Rendering::MeshPassStats meshes = Rendering::MeshPass::GetFrameStats(renderer);
                 stats["meshes"] = meshes.meshes;
                 stats["culledMeshes"] = meshes.culled;

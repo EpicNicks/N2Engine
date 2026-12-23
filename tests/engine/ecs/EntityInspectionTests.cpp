@@ -75,6 +75,11 @@ TEST(EntityInspectionTest, ATypeIsDescribedAsAnInspectorShowsIt)
     EXPECT_EQ(look.at("fields")[0].at("assetType"), "Mesh");
     EXPECT_EQ(look.at("fields")[1].at("assetType"), "Material");
 
+    const Json sprite = TypeCalled(types, "Sprite");
+    ASSERT_TRUE(sprite.is_object());
+    EXPECT_EQ(sprite.at("fields")[0].at("assetType"), "Texture");
+    EXPECT_EQ(sprite.at("defaults").at("size"), (Json{{"x", 1.0}, {"y", 1.0}}));
+
     const Json boiler = TypeCalled(types, "Boiler");
     ASSERT_TRUE(boiler.is_object());
     EXPECT_EQ(boiler.at("whole"), false);

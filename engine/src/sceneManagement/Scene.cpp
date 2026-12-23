@@ -19,6 +19,7 @@
 #include "engine/GameObjectScene.hpp"
 #include "engine/rendering/Light.hpp"
 #include "engine/rendering/EntityLooks.hpp"
+#include "engine/rendering/EntitySprites.hpp"
 #include "engine/rendering/MeshPass.hpp"
 #include "engine/rendering/MeshRenderer.hpp"
 #include "engine/rendering/RenderCamera.hpp"
@@ -185,7 +186,9 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
         if (!_entityLooks)
         {
             _entityLooks = std::make_unique<Rendering::EntityLooks>();
+            _entitySprites = std::make_unique<Rendering::EntitySprites>();
         }
+        _entitySprites->Begin(*renderer, camera, *_entities);
         _entityLooks->Begin(*renderer, camera, *_entities);
         for (const Rendering::EntityLooks::Blended &look : _entityLooks->GetBlended())
         {
@@ -195,6 +198,7 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
     else
     {
         Rendering::EntityLooks::BeginWithout(*renderer);
+        Rendering::EntitySprites::BeginWithout(*renderer);
     }
 
     // Lower sort keys first; within a key, back to front
@@ -229,6 +233,10 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
     _spriteBatcher->BeginPass(*renderer, Renderer::Common::RenderState::Transparent());
     for (const TransparentEntry &entry : transparent)
     {
+        if (drawsEntities)
+        {
+            _entitySprites->DrawBefore(*_spriteBatcher, entry.sortKey, entry.depth);
+        }
         if (entry.renderable == nullptr)
         {
             _spriteBatcher->Flush();
@@ -241,6 +249,10 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
         }
         entry.renderable->RenderInQueue(renderer, Renderer::Common::RenderState::Transparent(),
                                         RenderQueue::Transparent);
+    }
+    if (drawsEntities)
+    {
+        _entitySprites->DrawRest(*_spriteBatcher);
     }
     _spriteBatcher->EndPass();
 }
@@ -765,7 +777,8 @@ void Scene::ClearImpl(const bool attachedOnly)
     _authoredEntities.reset();
     _entityPrefabs.clear();
     _entities.reset();       // after every OnDestroy, which may still use it
-    _entityLooks.reset();    // it holds the assets they were drawn with
+    _entityLooks.reset();    // they hold the assets they were drawn with
+    _entitySprites.reset();
 }
 
 std::shared_ptr<Physics2D::Physics2DWorld> Scene::GetOrCreatePhysics2DWorld()
