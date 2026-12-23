@@ -451,7 +451,7 @@ namespace n2
                                       "Type");
         }
         [[nodiscard]] inline Object Owner() const;
-        /// Its own active flag, the tick beside it in the inspector
+        /// Its own active flag, the tick beside it in the inspector. A change calls no OnEnable or OnDisable.
         [[nodiscard]] bool IsActive() const
         {
             const n2_world &world = detail::NewerWorld("IsActive");
@@ -478,8 +478,8 @@ namespace n2
             SetHandle(field, N2_FIELD_COMPONENT, value.Handle());
         }
 
-        /// The field's value. T is a type a member could have for it: a double or float for a FLOAT, and so on. Another
-        /// kind is an Error (N2_BAD_VALUE). A std::string also reads an ENUM as its option's name, an asset as its UUID
+        /// The field's value. T is a type a member could have for it: a double or float for a FLOAT, and so on. An INT can
+        /// be read as a double too (a script's `health = 100` is one). Another kind is an Error (N2_BAD_VALUE). A std::string also reads an ENUM as its option's name, an asset as its UUID
         /// (empty for none), and a list or anything else as the JSON a scene saves for it.
         template <FieldType T>
         [[nodiscard]] T Get(const char *field) const
@@ -508,6 +508,13 @@ namespace n2
             }
             else
             {
+                if constexpr (detail::Real<T>)
+                {
+                    if (kind == N2_FIELD_INT)
+                    {
+                        return static_cast<T>(value.integer);
+                    }
+                }
                 RequireKind(kind, FieldTraits<T>::Kind, field);
                 FieldTraits<T>::Read(value, result);
             }
@@ -515,7 +522,7 @@ namespace n2
         }
 
         /// Sets the field as the editor does: clamped to its range; a read-only field, a value it cannot take or another
-        /// kind of value is an Error (N2_BAD_VALUE). A std::string is taken as Get gives it, and an asset by its res:// path
+        /// kind of value is an Error (N2_BAD_VALUE), but a FLOAT takes a whole number. A std::string is taken as Get gives it, and an asset by its res:// path
         /// too. The physics and audio components pass the change on at once to a body or sound that is running.
         template <FieldType T>
         void Set(const char *field, const T &value) const
@@ -542,6 +549,15 @@ namespace n2
             }
             else
             {
+                if constexpr (detail::Integer<T>)
+                {
+                    if (kind == N2_FIELD_FLOAT)
+                    {
+                        raw.number[0] = static_cast<double>(value);
+                        detail::Check(world.set_field(world.context, _handle, field, &raw), field);
+                        return;
+                    }
+                }
                 RequireKind(kind, FieldTraits<T>::Kind, field);
                 FieldTraits<T>::Write(value, raw);
                 detail::Check(world.set_field(world.context, _handle, field, &raw), field);
@@ -1231,12 +1247,12 @@ namespace n2
         bool exists = false;   ///< whether there is such an action; without one the rest is all nothing
         bool started = false;  ///< it began this frame: a button went down
         bool active = false;   ///< it is in effect: a button is held
-        bool canceled = false; ///< it ended this frame: a button went up
+        bool ended = false;    ///< it ended this frame: a button went up (not when its map was disabled or switched)
         double value = 0.0;    ///< 0 or 1, an axis, or a stick's length
         Vector2 direction;     ///< a stick; for anything else, the value in x
     };
 
-    /// An action of the current action map, or of the one named. For OnUpdate: started and canceled are of the frame.
+    /// An action of the current action map, or of the one named. For OnUpdate: started and ended are of the frame.
     [[nodiscard]] inline InputState Input(const char *action, const char *map = nullptr)
     {
         const n2_world &world = detail::NewerWorld("Input");
@@ -1250,7 +1266,7 @@ namespace n2
         }
         detail::Check(code, "Input");
         return {true, (state.flags & N2_ACTION_STARTED) != 0, (state.flags & N2_ACTION_ACTIVE) != 0,
-                (state.flags & N2_ACTION_CANCELLED) != 0, state.number, {state.x, state.y}};
+                (state.flags & N2_ACTION_ENDED) != 0, state.number, {state.x, state.y}};
     }
 
     /// What a collision or trigger callback is told, from this object's side (n2_contact)

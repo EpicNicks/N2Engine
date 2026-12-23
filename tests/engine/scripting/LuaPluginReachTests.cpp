@@ -219,6 +219,7 @@ TEST_F(LuaPluginReachTest, ReadsAndSetsAScriptsFieldsAsTheScriptHasThem)
         const n2::ComponentRef unit = self.FindComponent("LuaComponent");
         ASSERT_TRUE(unit);
         EXPECT_EQ(unit.Get<double>("health"), 99.0) << "the live value, not the saved one";
+        EXPECT_EQ(unit.Get<int>("health"), 99);
         EXPECT_EQ(unit.Get<std::string>("label"), "unit");
         EXPECT_FALSE(unit.Get<bool>("fast"));
         EXPECT_EQ(unit.Get<n2::Vector3>("home"), (n2::Vector3{1.0, 2.0, 3.0}));
