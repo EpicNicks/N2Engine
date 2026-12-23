@@ -215,6 +215,44 @@ TEST_F(LuaSystemsTest, AnEntityFollowsItsParent)
     EXPECT_TRUE(errors.empty()) << errors.front();
 }
 
+TEST_F(LuaSystemsTest, ALookNamesAssets)
+{
+    Write("skins", R"(return { reads = { "Look" }, writes = { "Skin" }, parallel = false,
+        components = { Skin = { of = { type = "asset", default = "Sphere" }, worn = 0 } },
+        update = function(chunk)
+            local worn = chunk.Skin.worn
+            for i = 1, chunk.count do
+                worn[i] = worn[i] + 1
+                chunk:Set(chunk.entities[i], "Look", { mesh = "Quad" })
+            end
+            found, why = pcall(function() return chunk.Look.mesh end)
+        end })");
+    Write("threads", R"(return { reads = { "Look", "Skin" }, writes = { "Tint" }, parallel = true, order = 1,
+        update = function(chunk)
+            chunk:Set(chunk.entities[1], "Look", { mesh = "" })
+            chunk:Set(chunk.entities[1], "Look", { mesh = "Cube" })
+        end })");
+    Scene &scene = Start();
+    EXPECT_EQ(Run(R"(
+        thing = Entities.Create({ Position = true, Look = { mesh = "Cube" }, Skin = true })
+        local look = Entities.Get(thing, 'Look')
+        assert(look.mesh == 'Cube' and look.material == '' and Entities.Get(thing, 'Skin').of == 'Sphere')
+        local ok, why = pcall(Entities.Set, thing, 'Look', { mesh = 'res://nobody.obj' })
+        assert(not ok and why:find('Look.mesh cannot be that value: it takes the path', 1, true), why)
+        ok = pcall(Entities.Set, thing, 'Look', { mesh = 3 })
+        assert(not ok and Entities.Get(thing, 'Look').mesh == 'Cube')
+    )"), "");
+    scene.RunEntitySystems(SystemStage::Fixed, 0.5f);
+    EXPECT_EQ(Run(R"(
+        assert(Entities.Get(thing, 'Look').mesh == 'Quad' and Entities.Get(thing, 'Skin').worn == 1)
+        assert(not found and why:find('Look.mesh is an asset', 1, true), why)
+    )"), "");
+    EXPECT_FALSE(Logged("entity-systems.skins"));
+    Run("Entities.Set(thing, 'Tint')");
+    scene.RunEntitySystems(SystemStage::Fixed, 0.5f);
+    EXPECT_TRUE(Logged("Look.mesh cannot be that value")) << "no path on a thread of its own, and \"\" was fine";
+}
+
 TEST_F(LuaSystemsTest, AWrongFileIsLeftOutWithItsReason)
 {
     const std::vector<std::pair<std::string, std::string>> wrong{

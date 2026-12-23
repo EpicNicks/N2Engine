@@ -117,9 +117,10 @@ namespace N2Engine::Scripting
         std::optional<ECS::FieldKind> KindCalled(const std::string_view name)
         {
             using enum ECS::FieldKind;
-            static constexpr std::array<std::pair<std::string_view, ECS::FieldKind>, 9> kinds{{
+            static constexpr std::array<std::pair<std::string_view, ECS::FieldKind>, 10> kinds{{
                 {"bool", Bool}, {"int", Int}, {"float", Float}, {"vector2", Vector2}, {"vector3", Vector3},
-                {"vector4", Vector4}, {"quaternion", Quaternion}, {"color", Color}, {"entity", Entity}}};
+                {"vector4", Vector4}, {"quaternion", Quaternion}, {"color", Color}, {"entity", Entity},
+                {"asset", Asset}}};
             const auto found = std::ranges::find(kinds, name, &std::pair<std::string_view, ECS::FieldKind>::first);
             return found != kinds.end() ? std::optional(found->second) : std::nullopt;
         }
@@ -183,14 +184,14 @@ namespace N2Engine::Scripting
                 {
                     Wrong(std::format("components.{}.{}: a field is a name with a number, a boolean, a vector, a colour or "
                                       "{{type = \"int\", default = 5}} (bool, int, float, vector2, vector3, vector4, "
-                                      "quaternion, color, entity)", name, field.name));
+                                      "quaternion, color, entity, asset)", name, field.name));
                 }
                 field.kind = *kind;
                 read.push_back(std::move(field));
             }
-            // Lua gives them in any order. By name, those of one byte last, so none is misaligned.
+            // Lua gives them in any order. By name, those without alignment last, so none is misaligned.
             std::ranges::sort(read, {}, [](const Field &field)
-                              { return std::pair(field.kind == ECS::FieldKind::Bool, std::string_view(field.name)); });
+                              { return std::pair(ECS::FieldAlignment(field.kind) == 1, std::string_view(field.name)); });
             ECS::ComponentDesc desc;
             desc.name = name;
             desc.alignment = 1;
@@ -241,7 +242,7 @@ namespace N2Engine::Scripting
             // The chunk's own names, and the engine's types
             static const std::set<std::string, std::less<>> taken{
                 "count", "entities", "Create", "Destroy", "Set", "Remove",
-                "Position", "Rotation", "Scale", "Velocity", "Lifetime", "Tint", "Parent"};
+                "Position", "Rotation", "Scale", "Velocity", "Lifetime", "Tint", "Parent", "Look"};
             for (const auto &[key, fields] : value.as<sol::table>())
             {
                 const std::string name = key.get_type() == sol::type::string ? key.as<std::string>() : std::string();

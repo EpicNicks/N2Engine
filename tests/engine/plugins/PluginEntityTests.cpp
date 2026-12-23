@@ -281,6 +281,16 @@ TEST_F(PluginEntityTest, AComponentMakesReadsAndCountsEntities)
         EXPECT_TRUE(store.Remove<n2ents::Heat>(many[0]));
         EXPECT_FALSE(store.Remove<n2ents::Heat>(many[0]));
 
+        // Assets by name
+        const std::optional<n2::AssetId> cube = n2::FindAsset("Cube");
+        ASSERT_TRUE(cube.has_value());
+        const n2::Entity seen = store.Create(n2::Position{}, n2::Look{.mesh = *cube});
+        EXPECT_EQ(store.Get<n2::Look>(seen)->mesh, *cube);
+        EXPECT_EQ(store.Get<n2::Look>(seen)->material, n2::AssetId{});
+        EXPECT_FALSE(n2::FindAsset("res://nobody.obj").has_value());
+        EXPECT_EQ(n2::FindAsset(""), n2::AssetId{});
+        EXPECT_TRUE(store.Destroy(seen));
+
         // With a Parent an entity is placed at once
         const n2::Entity follower = store.Create(n2::Parent{.entity = one, .position = {1.0f, 0.0f, 0.0f}});
         EXPECT_EQ(store.Get<n2::Position>(follower)->x, 2.0f);

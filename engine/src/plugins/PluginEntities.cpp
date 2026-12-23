@@ -32,6 +32,8 @@ namespace N2Engine::Plugins
                       offsetof(n2_parent, position) == offsetof(ECS::Parent, position) &&
                       offsetof(n2_parent, rotation) == offsetof(ECS::Parent, rotation) &&
                       offsetof(n2_parent, scale) == offsetof(ECS::Parent, scale));
+        static_assert(sizeof(n2_asset_id) == sizeof(Math::UUID) && sizeof(n2_look) == sizeof(ECS::Look) &&
+                      offsetof(n2_look, materials) == offsetof(ECS::Look, material));
         static_assert(N2_NO_ENTITY_TYPE == ComponentId{}.index);
         static_assert(N2_PLUGIN_MAX_ENTITY_TYPES > 0 && N2_PLUGIN_MAX_SYSTEMS > 0);
 
@@ -72,6 +74,8 @@ namespace N2Engine::Plugins
                 return ECS::FieldKind::Color;
             case N2_FIELD_ENTITY:
                 return ECS::FieldKind::Entity;
+            case N2_FIELD_ASSET_ID:
+                return ECS::FieldKind::Asset;
             default:
                 return std::nullopt;
             }

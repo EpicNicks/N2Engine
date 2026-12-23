@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <math/UUID.hpp>
+
 #include "engine/ecs/EntityTypes.hpp"
 
 namespace N2Engine::ECS
@@ -44,10 +46,31 @@ namespace N2Engine::ECS
         static ComponentDesc Describe();
     };
 
-    /// What a Crowd multiplies its colour by for this entity. (A Crowd multiplies its size by Scale's x and y.)
+    /// What a Crowd, or the drawing of a Look, multiplies the colour by for this entity. (A Crowd multiplies its size by Scale's x and y.)
     struct Tint
     {
         float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
+        static ComponentDesc Describe();
+    };
+
+    /**
+     * What an entity is drawn as, at its Position, Rotation and Scale (docs/entities.html#look): a mesh and the material of
+     * each of its first four submeshes. A null material, and every submesh past the fourth, is drawn lit white
+     * (Rendering::Material::GetDefault). Entities that look the same are drawn together.
+     */
+    struct Look
+    {
+        Math::UUID mesh{};
+        Math::UUID material{};
+        Math::UUID material2{};
+        Math::UUID material3{};
+        Math::UUID material4{};
+        static constexpr std::size_t kMaterials = 4;
+        [[nodiscard]] const Math::UUID &Material(const std::size_t submesh) const
+        {
+            return submesh == 0 ? material : submesh == 1 ? material2 : submesh == 2 ? material3 : material4;
+        }
+        bool operator==(const Look &) const = default;
         static ComponentDesc Describe();
     };
 

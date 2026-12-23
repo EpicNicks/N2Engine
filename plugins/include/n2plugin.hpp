@@ -385,7 +385,7 @@ namespace n2
         inline const n2_world &EntityWorld(const char *what)
         {
             const n2_world &table = World(what);
-            if (table.struct_size < offsetof(n2_world, crowd_set_value) + sizeof(table.crowd_set_value))
+            if (table.struct_size < offsetof(n2_world, find_asset) + sizeof(table.find_asset))
             {
                 throw Error(-1, std::string(what) + ": the engine is older than this function");
             }
@@ -1910,6 +1910,13 @@ namespace n2
         friend constexpr bool operator==(const Entity &, const Entity &) = default;
     };
 
+    /// An asset by its UUID, for a member of an entity component. FindAsset gives it; this one is none.
+    struct AssetId
+    {
+        std::uint8_t bytes[16] = {};
+        friend bool operator==(const AssetId &, const AssetId &) = default;
+    };
+
     /// Members for entity components, whose numbers are floats
     struct Float2
     {
@@ -1966,6 +1973,17 @@ namespace n2
         Scale scale{};
     };
 
+    /// The entity is drawn as this mesh, at its Position, Rotation and Scale. No material is lit white.
+    struct Look
+    {
+        static constexpr const char *Name = "Look";
+        AssetId mesh{};
+        AssetId material{}; ///< of the first submesh, and so on
+        AssetId material2{};
+        AssetId material3{};
+        AssetId material4{};
+    };
+
     /// The kind of an entity component's member. Specialise it for a type of your own of the same layout (floats).
     template <typename T>
     struct EntityFieldTraits;
@@ -2003,6 +2021,11 @@ namespace n2
     struct EntityFieldTraits<Entity>
     {
         static constexpr std::uint32_t Kind = N2_FIELD_ENTITY;
+    };
+    template <>
+    struct EntityFieldTraits<AssetId>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_ASSET_ID;
     };
 
     /**
@@ -2302,6 +2325,23 @@ namespace n2
 
         n2_object _object;
     };
+
+    /// The asset of that res:// path, or built-in mesh of that name ("Cube", "Sphere", "Quad"), which is loaded; nothing when
+    /// there is none. In a component's callbacks.
+    [[nodiscard]] inline std::optional<AssetId> FindAsset(const std::string &text)
+    {
+        const n2_world &world = detail::EntityWorld("FindAsset");
+        n2_asset_id found{};
+        const int code = world.find_asset(world.context, text.c_str(), &found);
+        if (code == N2_GONE)
+        {
+            return std::nullopt;
+        }
+        detail::Check(code, "FindAsset");
+        AssetId asset;
+        std::memcpy(asset.bytes, found.bytes, sizeof(asset.bytes));
+        return asset;
+    }
 
     /// A Crowd component, which draws the entities it makes: n2::Crowd(Self().FindComponent("Crowd"))
     class Crowd

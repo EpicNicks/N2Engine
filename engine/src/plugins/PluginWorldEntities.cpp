@@ -14,6 +14,7 @@
 #include "engine/GameObjectScene.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
+#include "engine/io/AssetIds.hpp"
 #include "engine/plugins/PluginWorld.hpp"
 #include "engine/rendering/Crowd.hpp"
 
@@ -304,10 +305,33 @@ namespace N2Engine::Plugins
                 return N2_OK;
             });
         }
+
+        int FindAsset(void *, const char *text, n2_asset_id *asset)
+        {
+            if (const int code = Now("find_asset"); code != N2_OK)
+            {
+                return code;
+            }
+            if (text == nullptr || asset == nullptr)
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("find_asset", [&]
+            {
+                const std::optional<Math::UUID> uuid = IO::AssetIdFromText(text);
+                if (!uuid)
+                {
+                    return N2_GONE;
+                }
+                std::memcpy(asset->bytes, uuid->GetBytes().data(), sizeof(asset->bytes));
+                return N2_OK;
+            });
+        }
     }
 
     void Detail::AddEntities(n2_world &world)
     {
+        world.find_asset = &FindAsset;
         world.create_entities = &CreateEntities;
         world.destroy_entity = &DestroyEntity;
         world.get_entity_value = &GetEntityValue;

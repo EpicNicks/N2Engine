@@ -17,6 +17,7 @@
 #include "engine/serialization/ReferenceResolver.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/rendering/Light.hpp"
+#include "engine/rendering/EntityLooks.hpp"
 #include "engine/rendering/MeshPass.hpp"
 #include "engine/rendering/MeshRenderer.hpp"
 #include "engine/rendering/RenderCamera.hpp"
@@ -122,9 +123,10 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
 
     struct TransparentEntry
     {
-        IRenderable *renderable;
+        IRenderable *renderable; // null for entities
         int sortKey;
         float depth; // distance in front of the camera, along its view direction
+        Rendering::EntityLooks::Blended entities{};
     };
 
     // MeshRenderers out of view are left out here, and the opaque ones that look alike share a draw below (issue #563)
@@ -169,7 +171,26 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
                 depth = 0.0f; // keeps the sort's ordering strict
             }
         }
-        transparent.push_back(TransparentEntry{renderable, key.sortKey, depth});
+        transparent.push_back(TransparentEntry{renderable, key.sortKey, depth, {}});
+    }
+
+    // The entities with a Look (issue #563, docs/entities.html#look): those blended among the others, by their depth
+    const bool drawsEntities = _entities != nullptr;
+    if (drawsEntities)
+    {
+        if (!_entityLooks)
+        {
+            _entityLooks = std::make_unique<Rendering::EntityLooks>();
+        }
+        _entityLooks->Begin(*renderer, camera, *_entities);
+        for (const Rendering::EntityLooks::Blended &look : _entityLooks->GetBlended())
+        {
+            transparent.push_back(TransparentEntry{nullptr, 0, look.depth, look});
+        }
+    }
+    else
+    {
+        Rendering::EntityLooks::BeginWithout(*renderer);
     }
 
     // Lower sort keys first; within a key, back to front
@@ -192,6 +213,10 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
         renderable->RenderInQueue(renderer, Renderer::Common::RenderState::Opaque(), RenderQueue::Opaque);
     }
     _meshPass->Finish();
+    if (drawsEntities)
+    {
+        _entityLooks->DrawOpaque();
+    }
     // Consecutive sprites that look alike are drawn as one batch (issue #445); everything else draws itself, in the same order
     if (!_spriteBatcher)
     {
@@ -200,6 +225,12 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
     _spriteBatcher->BeginPass(*renderer, Renderer::Common::RenderState::Transparent());
     for (const TransparentEntry &entry : transparent)
     {
+        if (entry.renderable == nullptr)
+        {
+            _spriteBatcher->Flush();
+            _entityLooks->DrawBlended(entry.entities);
+            continue;
+        }
         if (_spriteBatcher->Submit(*entry.renderable))
         {
             continue;
@@ -717,6 +748,7 @@ void Scene::ClearImpl(const bool attachedOnly)
     _markedForDestructionQueue = {};
     _physics2DWorld.reset(); // after every component let go of its body
     _entities.reset();       // after every OnDestroy, which may still use it
+    _entityLooks.reset();    // it holds the assets they were drawn with
 }
 
 std::shared_ptr<Physics2D::Physics2DWorld> Scene::GetOrCreatePhysics2DWorld()

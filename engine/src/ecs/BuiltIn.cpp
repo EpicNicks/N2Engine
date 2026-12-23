@@ -37,6 +37,16 @@ namespace N2Engine::ECS
         return {.name = "Tint", .fields = {{"value", FieldKind::Color, 0}}};
     }
 
+    ComponentDesc Look::Describe()
+    {
+        return {.name = "Look",
+                .fields = {{"mesh", FieldKind::Asset, offsetof(Look, mesh)},
+                           {"material", FieldKind::Asset, offsetof(Look, material)},
+                           {"material2", FieldKind::Asset, offsetof(Look, material2)},
+                           {"material3", FieldKind::Asset, offsetof(Look, material3)},
+                           {"material4", FieldKind::Asset, offsetof(Look, material4)}}};
+    }
+
     ComponentDesc Parent::Describe()
     {
         return {.name = "Parent",
@@ -247,6 +257,7 @@ namespace N2Engine::ECS
         static_cast<void>(IdOf<Velocity>());
         static_cast<void>(IdOf<Lifetime>());
         static_cast<void>(IdOf<Tint>());
+        static_cast<void>(IdOf<Look>());
         static_cast<void>(IdOf<Parent>());
     }
 

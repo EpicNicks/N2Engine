@@ -33,6 +33,7 @@ namespace N2Engine::ECS
         case FieldKind::Vector4:
         case FieldKind::Quaternion:
         case FieldKind::Color:
+        case FieldKind::Asset:
             return 16;
         }
         throw std::invalid_argument("not a field kind");
@@ -40,7 +41,7 @@ namespace N2Engine::ECS
 
     std::size_t FieldAlignment(const FieldKind kind)
     {
-        return kind == FieldKind::Bool ? 1 : 4;
+        return kind == FieldKind::Bool || kind == FieldKind::Asset ? 1 : 4;
     }
 
     std::size_t FieldNumbers(const FieldKind kind)
@@ -51,6 +52,7 @@ namespace N2Engine::ECS
         case FieldKind::Int:
             return 1;
         case FieldKind::Entity:
+        case FieldKind::Asset:
             return 0;
         default:
             return FieldSize(kind) / sizeof(float);

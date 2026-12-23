@@ -7,6 +7,7 @@
 #include "engine/Positionable.hpp"
 #include "engine/common/ScriptUtils.hpp"
 #include "engine/rendering/Shader.hpp"
+#include "InstanceModel.hpp"
 
 namespace N2Engine::Rendering
 {
@@ -180,18 +181,7 @@ namespace N2Engine::Rendering
             middle[row] = x * centre.x + y * centre.y + z * centre.z + world(row, 3);
             reach[row] = std::abs(x) * half.x + std::abs(y) * half.y + std::abs(z) * half.z;
         }
-        for (const Math::Vector4 &plane : frustum.planes)
-        {
-            const float towards = plane.x * middle[0] + plane.y * middle[1] + plane.z * middle[2];
-            const float extent = std::abs(plane.x) * reach[0] + std::abs(plane.y) * reach[1] + std::abs(plane.z) * reach[2];
-            // Rounding must not hide what just touches the edge; a NaN hides nothing (the comparison is false)
-            const float slack = 1e-5f * (std::abs(towards) + std::abs(plane.w) + extent);
-            if (towards + plane.w + extent < -slack)
-            {
-                return false;
-            }
-        }
-        return true;
+        return InstanceModel::MayBeInView(frustum, middle, reach);
     }
 
     std::optional<BoundingBox> MeshRenderer::GetWorldBounds() const

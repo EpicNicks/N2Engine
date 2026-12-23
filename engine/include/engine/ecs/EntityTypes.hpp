@@ -25,8 +25,9 @@ namespace N2Engine::ECS
     };
     static_assert(sizeof(Entity) == 8);
 
-    /// What a component's field holds. In memory: Bool is one byte, Int a std::int32_t, Entity an Entity, and the others
-    /// are 1 to 4 floats in the order of the letters.
+    /// What a component's field holds. In memory: Bool is one byte, Int a std::int32_t, Entity an Entity, Asset the 16
+    /// bytes of a UUID, and the others are 1 to 4 floats in the order of the letters. New kinds go last: a late joiner is sent
+    /// the number.
     enum class FieldKind : std::uint8_t
     {
         Bool,
@@ -38,13 +39,15 @@ namespace N2Engine::ECS
         Quaternion, ///< x, y, z, w
         Color,      ///< r, g, b, a
         Entity,
+        Asset, ///< an asset by its UUID, zeros for none (Math::UUID, IO::AssetIdFromText)
     };
     [[nodiscard]] std::size_t FieldSize(FieldKind kind);
     [[nodiscard]] std::size_t FieldAlignment(FieldKind kind);
 
-    /// How many numbers make up a field of the kind, 1 to 4; 0 for Entity
+    /// How many numbers make up a field of the kind, 1 to 4; 0 for Entity and Asset
     [[nodiscard]] std::size_t FieldNumbers(FieldKind kind);
-    /// A field as numbers, in the order of its letters (a Bool is 0 or 1). `field` points at the field itself. Not for Entity.
+    /// A field as numbers, in the order of its letters (a Bool is 0 or 1). `field` points at the field itself. Not for Entity and
+    /// Asset.
     void LoadField(FieldKind kind, const void *field, std::span<double, 4> numbers);
     /// Back again: an Int is cut to a whole number and to its range. Returns false, writing nothing, when a number is not
     /// finite as a float.

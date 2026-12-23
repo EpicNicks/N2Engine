@@ -18,6 +18,7 @@
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/jobs/WorkerPool.hpp"
 #include "engine/serialization/MathSerialization.hpp"
+#include "InstanceModel.hpp"
 
 namespace N2Engine::Rendering
 {
@@ -450,45 +451,19 @@ namespace N2Engine::Rendering
                              std::sqrt(0.5f * (1.0f + cosine))};
                     }
                 }
-                // The rotation of q whatever its length, as systems let it drift
-                const float square = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
-                const float s = square > 0.0f ? 2.0f / square : 0.0f;
-                const float rotation[9] = {
-                    1.0f - s * (q.y * q.y + q.z * q.z), s * (q.x * q.y - q.z * q.w), s * (q.x * q.z + q.y * q.w),
-                    s * (q.x * q.y + q.z * q.w), 1.0f - s * (q.x * q.x + q.z * q.z), s * (q.y * q.z - q.x * q.w),
-                    s * (q.x * q.z - q.y * q.w), s * (q.y * q.z + q.x * q.w), 1.0f - s * (q.x * q.x + q.y * q.y)};
-                const float scaling[3] = {scale.x, scale.y, scale.z};
-                const float place[3] = {at.x, at.y, at.z};
-                bool finite = true;
-                for (std::size_t row = 0; row < 3; ++row)
-                {
-                    float *out = instance->model + row * 4;
-                    for (std::size_t column = 0; column < 3; ++column)
-                    {
-                        out[column] = rotation[row * 3 + column] * scaling[column];
-                        finite = finite && std::isfinite(out[column]);
-                    }
-                    out[3] = place[row];
-                    finite = finite && std::isfinite(place[row]);
-                }
-                const ECS::Tint tint = tints.empty() ? ECS::Tint{} : tints[i];
-                instance->color[0] = tint.r;
-                instance->color[1] = tint.g;
-                instance->color[2] = tint.b;
-                instance->color[3] = tint.a;
+                const bool finite = InstanceModel::Write(at, q, scale, *instance);
+                InstanceModel::SetColor(*instance, tints.empty() ? ECS::Tint{} : tints[i]);
                 if (!finite)
                 {
-                    // Nothing to see, and nothing that spoils the box or the renderer's arithmetic
-                    std::ranges::fill(instance->model, 0.0f);
                     continue;
                 }
                 mirror = mirror || scale.x * scale.y * scale.z < 0.0f;
+                float middle[3];
+                float reach[3];
+                InstanceModel::WorldBox(*instance, centre, half, middle, reach);
                 for (std::size_t row = 0; row < 3; ++row)
                 {
-                    const float *m = instance->model + row * 4;
-                    const float middle = m[0] * centre[0] + m[1] * centre[1] + m[2] * centre[2] + m[3];
-                    const float reach = std::abs(m[0]) * half[0] + std::abs(m[1]) * half[1] + std::abs(m[2]) * half[2];
-                    box.Add(row, middle - reach, middle + reach);
+                    box.Add(row, middle[row] - reach[row], middle[row] + reach[row]);
                 }
             }
             boxes[range.chunk] = box;

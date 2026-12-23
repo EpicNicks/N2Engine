@@ -854,6 +854,8 @@ TEST(EntityTypesTest, FieldsGoToNumbersAndBack)
     back(FieldKind::Color, std::array{1.0f, 0.5f, 0.25f, 0.0f});
     EXPECT_EQ(FieldNumbers(FieldKind::Vector3), 3u);
     EXPECT_EQ(FieldNumbers(FieldKind::Entity), 0u);
+    EXPECT_EQ(FieldNumbers(FieldKind::Asset), 0u);
+    EXPECT_EQ(FieldSize(FieldKind::Asset), 16u);
 
     std::int32_t whole = 0;
     EXPECT_TRUE(StoreField(FieldKind::Int, &whole, std::array{-2.9, 0.0, 0.0, 0.0}));
