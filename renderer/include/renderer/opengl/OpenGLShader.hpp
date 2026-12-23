@@ -15,6 +15,8 @@ namespace Renderer::OpenGL
         GLint projectionLoc = -1;
         GLint textureLoc = -1;
         GLint colorLoc = -1;
+        /// uInstanced: declared by the built-in unlit and lit vertex shaders, true while a draw reads Common::MeshInstance
+        GLint instancedLoc = -1;
         /// uStageDim (RenderState::dim), declared by the built-in fragment shaders
         GLint stageDimLoc = -1;
         /// uTintSaturation, uTintInside and uTintCircle (RenderState::tint), declared by the built-in fragment shaders

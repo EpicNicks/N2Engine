@@ -8,6 +8,14 @@ layout(location = 2) in vec2 aTexCoord;
 layout(location = 3) in vec4 aColor;
 layout(location = 4) in vec4 aTangent;
 
+#ifdef N2_INSTANCED
+// Common::MeshInstance, one an instance: the model matrix's first three rows (uModel is not read) and a colour
+layout(location = 5) in vec4 iRow0;
+layout(location = 6) in vec4 iRow1;
+layout(location = 7) in vec4 iRow2;
+layout(location = 8) in vec4 iColor;
+#endif
+
 layout(set = 0, binding = 0, std140, row_major) uniform PerDraw {
     mat4 uModel;
     mat4 uView;
@@ -28,23 +36,32 @@ layout(location = 4) out vec4 fragTangent;
 layout(location = 5) out float fragStageDim;
 
 void main() {
-    vec4 worldPos = uModel * vec4(aPos, 1.0);
+#ifdef N2_INSTANCED
+    mat4 model = transpose(mat4(iRow0, iRow1, iRow2, vec4(0.0, 0.0, 0.0, 1.0)));
+#else
+    mat4 model = uModel;
+#endif
+    vec4 worldPos = model * vec4(aPos, 1.0);
     fragWorldPos = worldPos.xyz;
 
     // Transform normal to world space (proper method)
-    mat3 normalMatrix = transpose(inverse(mat3(uModel)));
+    mat3 normalMatrix = transpose(inverse(mat3(model)));
     fragNormal = normalize(normalMatrix * aNormal);
 
     // The tangent is a direction: it goes by the model matrix and is made unit length here, so a tiny model scale
     // can't shrink it below the fragment shader's test (a vertex with none, xyz = 0, stays 0). A mirroring model
     // matrix (negative determinant) flips the bitangent, so the handedness w too.
-    vec3 worldTangent = mat3(uModel) * aTangent.xyz;
+    vec3 worldTangent = mat3(model) * aTangent.xyz;
     float worldTangentLength = length(worldTangent);
     worldTangent = worldTangentLength > 0.0 ? worldTangent / worldTangentLength : vec3(0.0);
-    fragTangent = vec4(worldTangent, aTangent.w * (determinant(mat3(uModel)) < 0.0 ? -1.0 : 1.0));
+    fragTangent = vec4(worldTangent, aTangent.w * (determinant(mat3(model)) < 0.0 ? -1.0 : 1.0));
 
     fragTexCoord = aTexCoord;
+#ifdef N2_INSTANCED
+    fragColor = aColor * iColor;
+#else
     fragColor = aColor;
+#endif
     gl_Position = uProjection * uView * worldPos;
     // OpenGL clip space has z from -w to w, Vulkan's from 0 to w
     gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;

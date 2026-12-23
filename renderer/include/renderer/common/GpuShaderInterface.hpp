@@ -127,6 +127,12 @@ namespace Renderer::Gpu::ShaderInterface
     inline constexpr std::array<Attribute, 5> kLitAttributes{kPosition, kNormal, kTexCoord, kColor, kTangent};
     inline constexpr std::array<Attribute, 3> kTextAttributes{kPosition, kTexCoord, kColor};
 
+    /// Common::MeshInstance's fields, a second vertex buffer read once an instance, after the vertex's own locations: what
+    /// the instanced vertex stages of the unlit and lit shaders read as well (IRenderer::DrawMeshInstanced)
+    inline constexpr std::array<Attribute, 4> kInstanceAttributes{{
+        {"iRow0", 5, 4, 0}, {"iRow1", 6, 4, 16}, {"iRow2", 7, 4, 32}, {"iColor", 8, 4, 48}}};
+    static_assert(offsetof(Common::MeshInstance, model) == 0 && offsetof(Common::MeshInstance, color) == 48);
+
     // ---- Uniforms ---------------------------------------------------------------------------------------------------
     inline constexpr std::array<Uniform, 7> kPerDraw{{
         {"uModel", Block::PerDraw, 0, UniformType::Mat4, 64, 1},
@@ -390,6 +396,12 @@ namespace Renderer::Gpu::ShaderInterface
         case BuiltInShader::Text: return kTextAttributes;
         }
         return {};
+    }
+
+    /// Whether the shader has an instanced vertex stage
+    [[nodiscard]] constexpr bool HasInstances(const BuiltInShader shader)
+    {
+        return shader != BuiltInShader::Text;
     }
 
     [[nodiscard]] constexpr std::span<const Sampler> Samplers(const BuiltInShader shader)

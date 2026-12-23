@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <span>
 #include <vector>
 
 // Renderer.hpp first: it includes glad, which must come before GLFW's header (that one pulls in GL itself otherwise)
@@ -299,6 +300,11 @@ namespace Renderer
             /// instead)
             void DrawMesh(Common::IMesh* mesh, const float* modelMatrix, Common::IMaterial* material,
                           const Common::RenderState& state, const Common::IndexRange& range) override;
+            /// One vkCmdDrawIndexed for the unlit and lit shaders, the instances in the frame's ring buffer; one an
+            /// instance for text and user shaders
+            void DrawMeshInstanced(Common::IMesh* mesh, std::span<const Common::MeshInstance> instances,
+                                   Common::IMaterial* material, const Common::RenderState& state,
+                                   const Common::IndexRange& range) override;
             /// DrawMesh of each object's mesh, transform.model, material and state, in order
             void DrawObjects(const std::vector<Common::RenderObject>& objects) override;
             /// Like Resize, from a window's framebuffer-size callback (0x0 when it is minimised: the offscreen target is
@@ -544,8 +550,9 @@ namespace Renderer
             void BeginDrawFrame(uint32_t slot);
             void EndDrawFrame(uint32_t slot);
             VkPipeline GetPipelineLocked(ShaderInterface::BuiltInShader shader, const Common::RenderState& state,
-                                         bool wireframe);
-            VkPipeline GetPipelineLocked(const VulkanShader& shader, const Common::RenderState& state, bool wireframe);
+                                         bool wireframe, bool instanced = false);
+            VkPipeline GetPipelineLocked(const VulkanShader& shader, const Common::RenderState& state, bool wireframe,
+                                         bool instanced = false);
             /// Releases the retired user shaders (modules, pipelines) once the GPU is idle, and evicts the least recently
             /// used user pipelines past kMaxUserPipelines. Runs at the start of a frame, with _mutex held
             void CollectUserShadersLocked();
@@ -553,7 +560,8 @@ namespace Renderer
             bool AllocateRing(uint32_t slot, VkDeviceSize bytes, std::size_t& chunkIndex, VkDeviceSize& offset);
             VkDescriptorSet AllocateSet(uint32_t slot, VkDescriptorSetLayout layout);
             void DrawLocked(Common::IMesh* mesh, const float* modelMatrix, Common::IMaterial* material,
-                            const Common::RenderState& state, uint32_t first, uint32_t count, bool wholeMesh);
+                            const Common::RenderState& state, uint32_t first, uint32_t count, bool wholeMesh,
+                            std::span<const Common::MeshInstance> instances = {});
             /// The texture-making part of CreateTexture, without registering it (CreateTexture registers it; the
             /// default textures are kept by the draw state). Runs with _mutex held
             std::unique_ptr<VulkanTexture> MakeTextureLocked(const uint8_t* data, uint32_t width, uint32_t height,

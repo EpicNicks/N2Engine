@@ -12,6 +12,14 @@ layout(location = 3) in vec4 aColor;
 
 // The per-draw block (set 0, a dynamic offset per draw). The engine's matrices are row-major and GL uploads them
 // transposed (GL_TRUE); row_major here reads the same rows, so they are copied as they are.
+#ifdef N2_INSTANCED
+// Common::MeshInstance, one an instance: the model matrix's first three rows (uModel is not read) and a colour
+layout(location = 5) in vec4 iRow0;
+layout(location = 6) in vec4 iRow1;
+layout(location = 7) in vec4 iRow2;
+layout(location = 8) in vec4 iColor;
+#endif
+
 layout(set = 0, binding = 0, std140, row_major) uniform PerDraw {
     mat4 uModel;
     mat4 uView;
@@ -29,10 +37,19 @@ layout(location = 1) out vec4 fragColor;
 layout(location = 2) out float fragStageDim;
 
 void main() {
-    gl_Position = uProjection * uView * uModel * vec4(aPos, 1.0);
+#ifdef N2_INSTANCED
+    mat4 model = transpose(mat4(iRow0, iRow1, iRow2, vec4(0.0, 0.0, 0.0, 1.0)));
+#else
+    mat4 model = uModel;
+#endif
+    gl_Position = uProjection * uView * model * vec4(aPos, 1.0);
     // OpenGL clip space has z from -w to w, Vulkan's from 0 to w
     gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
     fragTexCoord = aTexCoord;
+#ifdef N2_INSTANCED
+    fragColor = aColor * iColor;
+#else
     fragColor = aColor;
+#endif
     fragStageDim = uStageDim;
 }

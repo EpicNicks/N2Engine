@@ -39,6 +39,39 @@ namespace N2Engine::Rendering
         {
             return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
         }
+
+        /// Around some points; none at first
+        struct Box
+        {
+            float low[3] = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
+                            std::numeric_limits<float>::max()};
+            float high[3] = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(),
+                             std::numeric_limits<float>::lowest()};
+
+            void Add(const std::size_t axis, const float from, const float to)
+            {
+                low[axis] = std::min(low[axis], from);
+                high[axis] = std::max(high[axis], to);
+            }
+        };
+
+        std::optional<BoundingBox> Around(const std::vector<Box> &boxes)
+        {
+            Box all;
+            for (const Box &box : boxes)
+            {
+                for (std::size_t axis = 0; axis < 3; ++axis)
+                {
+                    all.Add(axis, box.low[axis], box.high[axis]);
+                }
+            }
+            if (all.low[0] > all.high[0])
+            {
+                return std::nullopt;
+            }
+            return BoundingBox(Math::Vector3(all.low[0], all.low[1], all.low[2]),
+                               Math::Vector3(all.high[0], all.high[1], all.high[2]));
+        }
     }
 
     Crowd::Crowd(GameObject &gameObject) : IRenderable(gameObject)
@@ -52,9 +85,12 @@ namespace N2Engine::Rendering
         RegisterMember(NAMEOF(_lifetime), _lifetime).Range(0.0, 1'000'000.0).Tooltip("Seconds; 0 for ever");
         RegisterMember(NAMEOF(_components), _components).Tooltip("More entity components, by name, with commas between them");
         RegisterMember(NAMEOF(_seed), _seed).Tooltip("Another number gives another crowd");
+        RegisterAssetRef(NAMEOF(_mesh), _mesh);
+        RegisterAssetRefList(NAMEOF(_materials), _materials);
+        RegisterMember(NAMEOF(_faceVelocity), _faceVelocity).Tooltip("With a mesh: its front (+Z) goes the way it moves");
         RegisterAssetRef(NAMEOF(_texture), _texture);
         RegisterMember(NAMEOF(_color), _color);
-        RegisterMember(NAMEOF(_size), _size).Tooltip("Width and height");
+        RegisterMember(NAMEOF(_size), _size).Tooltip("Width and height of a sprite");
         RegisterMember(NAMEOF(_facing), _facing);
         RegisterMember(NAMEOF(_blendMode), _blendMode);
         RegisterMember(NAMEOF(_sortingOrder), _sortingOrder);
@@ -88,6 +124,7 @@ namespace N2Engine::Rendering
     {
         _group.Reset();
         CleanupRenderResources(_renderer);
+        CleanupRenderResources(_meshResources.GetRenderer());
     }
 
     void Crowd::Clear()
@@ -262,13 +299,6 @@ namespace N2Engine::Rendering
             normal = right.Cross(up);
         }
 
-        struct Box
-        {
-            float low[3] = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
-                            std::numeric_limits<float>::max()};
-            float high[3] = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(),
-                             std::numeric_limits<float>::lowest()};
-        };
         std::vector<Box> boxes(chunks.size());
         const float halfWidth = 0.5f * _size.x;
         const float halfHeight = 0.5f * _size.y;
@@ -315,8 +345,7 @@ namespace N2Engine::Rendering
                     {
                         for (std::size_t axis = 0; axis < 3; ++axis)
                         {
-                            box.low[axis] = std::min(box.low[axis], vertex->position[axis]);
-                            box.high[axis] = std::max(box.high[axis], vertex->position[axis]);
+                            box.Add(axis, vertex->position[axis], vertex->position[axis]);
                         }
                     }
                 }
@@ -324,39 +353,189 @@ namespace N2Engine::Rendering
             boxes[range.chunk] = box;
         });
 
-        Box all;
-        for (const Box &box : boxes)
+        _bounds = Around(boxes);
+    }
+
+    std::size_t Crowd::BuildInstances(std::vector<Renderer::Common::MeshInstance> &instances)
+    {
+        using Renderer::Common::MeshInstance;
+        const ECS::Entities *const store = _group.Store();
+        std::vector<ECS::ChunkView> chunks;
+        if (store != nullptr)
         {
-            for (std::size_t axis = 0; axis < 3; ++axis)
+            const std::array reads{ECS::IdOf<ECS::Position>()};
+            const std::array optional{ECS::IdOf<ECS::Rotation>(), ECS::IdOf<ECS::Scale>(), ECS::IdOf<ECS::Velocity>(),
+                                      ECS::IdOf<ECS::Tint>()};
+            chunks = store->Chunks(reads, optional, _group.Number());
+        }
+        std::vector<std::size_t> first(chunks.size());
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < chunks.size(); ++i)
+        {
+            first[i] = count;
+            count += chunks[i].Count();
+        }
+        instances.resize(count);
+
+        const BoundingBox meshBounds = _mesh ? _mesh->GetBounds() : BoundingBox(Math::Vector3::Zero, Math::Vector3::Zero);
+        const float centre[3] = {0.5f * (meshBounds.min.x + meshBounds.max.x), 0.5f * (meshBounds.min.y + meshBounds.max.y),
+                                 0.5f * (meshBounds.min.z + meshBounds.max.z)};
+        const float half[3] = {0.5f * (meshBounds.max.x - meshBounds.min.x), 0.5f * (meshBounds.max.y - meshBounds.min.y),
+                               0.5f * (meshBounds.max.z - meshBounds.min.z)};
+        std::vector<Box> boxes(chunks.size());
+        std::vector<char> mirrors(chunks.size(), 0); // whether a chunk has one whose scale mirrors
+        Jobs::WorkerPool::Shared().ParallelFor(chunks.size(), 1, [&](const Jobs::JobRange &range)
+        {
+            const ECS::ChunkView &chunk = chunks[range.chunk];
+            const auto positions = chunk.Read<ECS::Position>();
+            const auto rotations = chunk.TryRead<ECS::Rotation>();
+            const auto scales = chunk.TryRead<ECS::Scale>();
+            const auto velocities = _faceVelocity ? chunk.TryRead<ECS::Velocity>() : std::span<const ECS::Velocity>{};
+            const auto tints = chunk.TryRead<ECS::Tint>();
+            Box box;
+            bool mirror = false;
+            MeshInstance *instance = instances.data() + first[range.chunk];
+            for (std::size_t i = 0; i < positions.size(); ++i, ++instance)
             {
-                all.low[axis] = std::min(all.low[axis], box.low[axis]);
-                all.high[axis] = std::max(all.high[axis], box.high[axis]);
+                const ECS::Position &at = positions[i];
+                const ECS::Scale scale = scales.empty() ? ECS::Scale{} : scales[i];
+                ECS::Rotation q;
+                if (!rotations.empty())
+                {
+                    q = rotations[i];
+                }
+                else if (!velocities.empty())
+                {
+                    // About +Y by the angle from +Z to the velocity: the half-angle from the cosine alone
+                    const float x = velocities[i].x;
+                    const float z = velocities[i].z;
+                    if (const float length = std::sqrt(x * x + z * z); length > 1e-6f)
+                    {
+                        const float cosine = std::clamp(z / length, -1.0f, 1.0f);
+                        q = {0.0f, std::copysign(std::sqrt(0.5f * (1.0f - cosine)), x), 0.0f,
+                             std::sqrt(0.5f * (1.0f + cosine))};
+                    }
+                }
+                // The rotation of q whatever its length, as systems let it drift
+                const float square = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+                const float s = square > 0.0f ? 2.0f / square : 0.0f;
+                const float rotation[9] = {
+                    1.0f - s * (q.y * q.y + q.z * q.z), s * (q.x * q.y - q.z * q.w), s * (q.x * q.z + q.y * q.w),
+                    s * (q.x * q.y + q.z * q.w), 1.0f - s * (q.x * q.x + q.z * q.z), s * (q.y * q.z - q.x * q.w),
+                    s * (q.x * q.z - q.y * q.w), s * (q.y * q.z + q.x * q.w), 1.0f - s * (q.x * q.x + q.y * q.y)};
+                const float scaling[3] = {scale.x, scale.y, scale.z};
+                const float place[3] = {at.x, at.y, at.z};
+                bool finite = true;
+                for (std::size_t row = 0; row < 3; ++row)
+                {
+                    float *out = instance->model + row * 4;
+                    for (std::size_t column = 0; column < 3; ++column)
+                    {
+                        out[column] = rotation[row * 3 + column] * scaling[column];
+                        finite = finite && std::isfinite(out[column]);
+                    }
+                    out[3] = place[row];
+                    finite = finite && std::isfinite(place[row]);
+                }
+                const ECS::Tint tint = tints.empty() ? ECS::Tint{} : tints[i];
+                instance->color[0] = tint.r;
+                instance->color[1] = tint.g;
+                instance->color[2] = tint.b;
+                instance->color[3] = tint.a;
+                if (!finite)
+                {
+                    // Nothing to see, and nothing that spoils the box or the renderer's arithmetic
+                    std::ranges::fill(instance->model, 0.0f);
+                    continue;
+                }
+                mirror = mirror || scale.x * scale.y * scale.z < 0.0f;
+                for (std::size_t row = 0; row < 3; ++row)
+                {
+                    const float *m = instance->model + row * 4;
+                    const float middle = m[0] * centre[0] + m[1] * centre[1] + m[2] * centre[2] + m[3];
+                    const float reach = std::abs(m[0]) * half[0] + std::abs(m[1]) * half[1] + std::abs(m[2]) * half[2];
+                    box.Add(row, middle - reach, middle + reach);
+                }
+            }
+            boxes[range.chunk] = box;
+            mirrors[range.chunk] = mirror ? 1 : 0;
+        });
+        _bounds = Around(boxes);
+
+        if (std::ranges::find(mirrors, 1) == mirrors.end())
+        {
+            return count;
+        }
+        const auto others = std::ranges::stable_partition(instances, [](const MeshInstance &instance)
+        {
+            const float *m = instance.model;
+            return m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) +
+                       m[2] * (m[4] * m[9] - m[5] * m[8]) >= 0.0f;
+        });
+        return count - others.size();
+    }
+
+    void Crowd::SetMaterial(const std::size_t index, std::shared_ptr<Material> material)
+    {
+        if (index >= _materials.size())
+        {
+            if (!material)
+            {
+                return; // already empty
+            }
+            _materials.resize(index + 1);
+        }
+        _materials[index] = std::move(material);
+    }
+
+    std::shared_ptr<Material> Crowd::GetMaterial(const std::size_t index) const
+    {
+        return index < _materials.size() ? _materials[index] : nullptr;
+    }
+
+    bool Crowd::DrawsInQueue(const RenderQueue queue) const
+    {
+        if (!_mesh)
+        {
+            return queue == (_blendMode == CrowdBlend::Cutout ? RenderQueue::Opaque : RenderQueue::Transparent);
+        }
+        for (std::size_t i = 0; i < _mesh->GetSubmeshCount(); ++i)
+        {
+            const std::shared_ptr<Material> own = GetMaterial(i);
+            if (MeshDrawing::QueueFor(own ? *own : *Material::GetDefault()) == queue)
+            {
+                return true;
             }
         }
-        _bounds.reset();
-        if (all.low[0] <= all.high[0])
-        {
-            _bounds.emplace(Math::Vector3(all.low[0], all.low[1], all.low[2]),
-                            Math::Vector3(all.high[0], all.high[1], all.high[2]));
-        }
+        return false;
     }
 
     RenderQueueKey Crowd::GetRenderQueue() const
     {
+        if (_mesh)
+        {
+            const bool transparent = !DrawsInQueue(RenderQueue::Opaque) && DrawsInQueue(RenderQueue::Transparent);
+            return {transparent ? RenderQueue::Transparent : RenderQueue::Opaque, _sortingOrder};
+        }
         return {_blendMode == CrowdBlend::Cutout ? RenderQueue::Opaque : RenderQueue::Transparent, _sortingOrder};
     }
 
     void Crowd::Render(Renderer::Common::IRenderer *renderer)
     {
         using Renderer::Common::RenderState;
-        const RenderQueue queue = GetRenderQueue().queue;
-        RenderInQueue(renderer, queue == RenderQueue::Opaque ? RenderState::Opaque() : RenderState::Transparent(), queue);
+        for (const RenderQueue queue : {RenderQueue::Opaque, RenderQueue::Transparent})
+        {
+            if (DrawsInQueue(queue))
+            {
+                RenderInQueue(renderer, queue == RenderQueue::Opaque ? RenderState::Opaque() : RenderState::Transparent(),
+                              queue);
+            }
+        }
     }
 
     void Crowd::RenderInQueue(Renderer::Common::IRenderer *renderer, const Renderer::Common::RenderState &state,
                               const RenderQueue queue)
     {
-        static_cast<void>(queue); // only ever the one GetRenderQueue names
         if (renderer == nullptr)
         {
             return;
@@ -364,6 +543,11 @@ namespace N2Engine::Rendering
         if (_group.Count() == 0)
         {
             _bounds.reset();
+            return;
+        }
+        if (_mesh)
+        {
+            DrawMeshes(renderer, state, queue);
             return;
         }
         Renderer::Common::IShader *const shader = renderer->GetStandardUnlitShader();
@@ -400,15 +584,15 @@ namespace N2Engine::Rendering
 
         BuildQuads(_meshData, RenderCamera::Current());
         // In place, or made again where the renderer cannot
-        if (_mesh != nullptr && !renderer->UpdateMesh(_mesh, _meshData))
+        if (_quads != nullptr && !renderer->UpdateMesh(_quads, _meshData))
         {
-            renderer->DestroyMesh(_mesh);
-            _mesh = nullptr;
+            renderer->DestroyMesh(_quads);
+            _quads = nullptr;
         }
-        if (_mesh == nullptr)
+        if (_quads == nullptr)
         {
-            _mesh = renderer->CreateMesh(_meshData);
-            if (_mesh == nullptr)
+            _quads = renderer->CreateMesh(_meshData);
+            if (_quads == nullptr)
             {
                 WarnDraw("the renderer cannot make its mesh");
                 return;
@@ -418,7 +602,20 @@ namespace N2Engine::Rendering
         Renderer::Common::RenderState drawState = state;
         drawState.cull = Renderer::Common::CullMode::None; // seen from behind too: a mirrored view, the ground from below
         drawState.additive = _blendMode == CrowdBlend::Additive;
-        renderer->DrawMesh(_mesh, kIdentity, _material, drawState);
+        renderer->DrawMesh(_quads, kIdentity, _material, drawState);
+    }
+
+    void Crowd::DrawMeshes(Renderer::Common::IRenderer *renderer, const Renderer::Common::RenderState &state,
+                           const RenderQueue queue)
+    {
+        const std::size_t upright = BuildInstances(_instances);
+        const std::span<const Renderer::Common::MeshInstance> all = _instances;
+        _meshResources.Bind(renderer);
+        if (_meshResources.DrawInstanced(_mesh, _materials, Material::GetDefault(), all.first(upright),
+                                         all.subspan(upright), _color, queue, state) == 0)
+        {
+            WarnDraw("the renderer cannot make its mesh or its materials");
+        }
     }
 
     void Crowd::WarnDraw(const std::string_view why)
@@ -445,16 +642,16 @@ namespace N2Engine::Rendering
     {
         // A renderer that is gone freed everything itself
         callRenderer = callRenderer && _renderer != nullptr && !_rendererLifetime.expired();
-        if (callRenderer && _mesh != nullptr)
+        if (callRenderer && _quads != nullptr)
         {
-            _renderer->DestroyMesh(_mesh);
+            _renderer->DestroyMesh(_quads);
         }
         if (callRenderer && _material != nullptr)
         {
             _renderer->DestroyMaterial(_material);
         }
         _textureHandle.Release(callRenderer);
-        _mesh = nullptr;
+        _quads = nullptr;
         _material = nullptr;
         _renderer = nullptr;
         _rendererLifetime.reset();
@@ -470,6 +667,10 @@ namespace N2Engine::Rendering
         if (renderer != nullptr && renderer == _renderer)
         {
             ReleaseRenderResources(true);
+        }
+        if (renderer != nullptr && renderer == _meshResources.GetRenderer())
+        {
+            _meshResources.Release(true);
         }
     }
 }

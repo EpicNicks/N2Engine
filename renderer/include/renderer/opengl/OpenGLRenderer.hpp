@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <string>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace Renderer::OpenGL
@@ -92,6 +93,11 @@ namespace Renderer::OpenGL
         /// mesh's indices draws nothing.
         void DrawMesh(Common::IMesh* mesh, const float* modelMatrix, Common::IMaterial* material,
                       const Common::RenderState& state, const Common::IndexRange& range) override;
+        /// glDrawElementsInstanced for a shader with the uniform uInstanced (the built-in unlit and lit), one draw an
+        /// instance for any other
+        void DrawMeshInstanced(Common::IMesh* mesh, std::span<const Common::MeshInstance> instances,
+                               Common::IMaterial* material, const Common::RenderState& state,
+                               const Common::IndexRange& range) override;
         void DrawObjects(const std::vector<Common::RenderObject>& objects) override;
         void OnResize(int width, int height) override;
 
@@ -224,9 +230,13 @@ namespace Renderer::OpenGL
         void CreateStandardShaders();
         void DestroyOffscreenTarget();
         void ApplyRenderState(const Common::RenderState& state);
-        /// Both DrawMesh overloads: `indexCount` indices from `firstIndex`, already checked against the mesh
+        /// Every draw: `indexCount` indices from `firstIndex`, already checked against the mesh; once for each of
+        /// `instances` (`modelMatrix` is then not read), or once when there are none
         void DrawIndices(Common::IMesh* mesh, const float* modelMatrix, Common::IMaterial* material,
-                         const Common::RenderState& state, std::uint32_t firstIndex, std::uint32_t indexCount);
+                         const Common::RenderState& state, std::uint32_t firstIndex, std::uint32_t indexCount,
+                         std::span<const Common::MeshInstance> instances = {});
+        /// The instances of the draw being made; its storage is given anew by each instanced draw
+        GLuint m_instanceBuffer = 0;
     };
 
     std::unique_ptr<Common::IRenderer> CreateOpenGLRenderer();

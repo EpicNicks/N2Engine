@@ -42,6 +42,16 @@ namespace Renderer::Common
         friend constexpr bool operator==(const IndexRange &, const IndexRange &) = default;
     };
 
+    /// One copy in an instanced draw (IRenderer::DrawMeshInstanced), 64 bytes: the first three rows of its row-major
+    /// model matrix (the fourth is 0 0 0 1), and a colour that multiplies the vertex colour
+    struct MeshInstance
+    {
+        float model[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+        float color[4] = {1, 1, 1, 1};
+    };
+
+    static_assert(sizeof(MeshInstance) == 64, "the GPU backends copy an array of these into a vertex buffer as it is");
+
     struct Transform
     {
         float model[16];

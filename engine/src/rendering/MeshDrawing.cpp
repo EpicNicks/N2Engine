@@ -109,11 +109,11 @@ namespace N2Engine::Rendering::MeshDrawing
         return handle.GetMaterial();
     }
 
-    std::size_t DrawResources::Draw(const std::shared_ptr<const Mesh> &mesh,
-                                    const std::span<const std::shared_ptr<Material>> materials,
-                                    const std::shared_ptr<const Material> &fallback,
-                                    const Math::Matrix<float, 4, 4> &world, const Common::Color &tint,
-                                    const RenderQueue queue, const Renderer::Common::RenderState &queueState)
+    template <typename DrawSubmesh>
+    std::size_t DrawResources::DrawSubmeshes(const std::shared_ptr<const Mesh> &mesh,
+                                             const std::span<const std::shared_ptr<Material>> materials,
+                                             const std::shared_ptr<const Material> &fallback, const Common::Color &tint,
+                                             const RenderQueue queue, const DrawSubmesh &draw)
     {
         if (!_renderer || _rendererLifetime.expired() || !mesh || mesh->GetSubmeshCount() == 0)
         {
@@ -156,7 +156,6 @@ namespace N2Engine::Rendering::MeshDrawing
         }
         _materials.resize(submeshes.size());
 
-        const bool mirrored = IsMirrored(world);
         std::size_t drawn = 0;
         for (std::size_t i = 0; i < submeshes.size(); ++i)
         {
@@ -173,10 +172,52 @@ namespace N2Engine::Rendering::MeshDrawing
             }
             material->ApplyUniforms(*gpuMaterial, tint);
             const Submesh &submesh = submeshes[i];
-            _renderer->DrawMesh(gpuMesh, world.Data(), gpuMaterial, StateFor(*material, queueState, mirrored),
-                                Renderer::Common::IndexRange{submesh.firstIndex, submesh.indexCount});
-            ++drawn;
+            drawn += draw(gpuMesh, *material, gpuMaterial,
+                          Renderer::Common::IndexRange{submesh.firstIndex, submesh.indexCount});
         }
         return drawn;
+    }
+
+    std::size_t DrawResources::Draw(const std::shared_ptr<const Mesh> &mesh,
+                                    const std::span<const std::shared_ptr<Material>> materials,
+                                    const std::shared_ptr<const Material> &fallback,
+                                    const Math::Matrix<float, 4, 4> &world, const Common::Color &tint,
+                                    const RenderQueue queue, const Renderer::Common::RenderState &queueState)
+    {
+        const bool mirrored = IsMirrored(world);
+        return DrawSubmeshes(mesh, materials, fallback, tint, queue,
+                             [&](Renderer::Common::IMesh *gpuMesh, const Material &material,
+                                 Renderer::Common::IMaterial *gpuMaterial, const Renderer::Common::IndexRange &range)
+                             {
+                                 _renderer->DrawMesh(gpuMesh, world.Data(), gpuMaterial,
+                                                     StateFor(material, queueState, mirrored), range);
+                                 return std::size_t{1};
+                             });
+    }
+
+    std::size_t DrawResources::DrawInstanced(const std::shared_ptr<const Mesh> &mesh,
+                                             const std::span<const std::shared_ptr<Material>> materials,
+                                             const std::shared_ptr<const Material> &fallback,
+                                             const std::span<const Renderer::Common::MeshInstance> instances,
+                                             const std::span<const Renderer::Common::MeshInstance> mirrored,
+                                             const Common::Color &tint, const RenderQueue queue,
+                                             const Renderer::Common::RenderState &queueState)
+    {
+        return DrawSubmeshes(mesh, materials, fallback, tint, queue,
+                             [&](Renderer::Common::IMesh *gpuMesh, const Material &material,
+                                 Renderer::Common::IMaterial *gpuMaterial, const Renderer::Common::IndexRange &range)
+                             {
+                                 std::size_t drawn = 0;
+                                 for (const bool other : {false, true})
+                                 {
+                                     if (const auto these = other ? mirrored : instances; !these.empty())
+                                     {
+                                         _renderer->DrawMeshInstanced(gpuMesh, these, gpuMaterial,
+                                                                      StateFor(material, queueState, other), range);
+                                         ++drawn;
+                                     }
+                                 }
+                                 return drawn;
+                             });
     }
 }

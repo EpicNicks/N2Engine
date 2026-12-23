@@ -6,6 +6,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <glad/glad.h>
@@ -161,6 +162,20 @@ namespace Renderer::Common
                           << ": this renderer can't draw part of a mesh (an IndexRange); such draws are skipped"
                           << std::endl;
             }
+        }
+        /**
+         * Draws `range` of the mesh once for each of `instances`, in their order, all with one material and state. One
+         * draw call on OpenGL, Vulkan and WebGPU with the built-in unlit and lit shaders; one for each instance with any
+         * other shader and on the software renderer, with the same picture. An instance's colour counts with the unlit
+         * and lit shaders only. Every instance is wound the same way: one that mirrors (a negative determinant) needs a
+         * draw of its own with the opposite CullMode. The instances are copied, so the array may go afterwards.
+         *
+         * The default body draws them one by one, without their colours.
+         */
+        virtual void DrawMeshInstanced(IMesh *mesh, const std::span<const MeshInstance> instances, IMaterial *material,
+                                       const RenderState &state, const IndexRange &range)
+        {
+            DrawOneByOne(mesh, instances, material, state, range);
         }
         /// Draws each object with its own RenderObject::state, in order.
         virtual void DrawObjects(const std::vector<RenderObject> &objects) = 0;
@@ -438,11 +453,22 @@ namespace Renderer::Common
             m_frameCounters.vertices = 0;
         }
         /// One draw of `indexCount` indices of a mesh of `vertexCount` vertices reached the backend's draw call
-        void NoteDraw(const std::uint32_t indexCount, const std::uint32_t vertexCount)
+        void NoteDraw(const std::uint32_t indexCount, const std::uint32_t vertexCount, const std::uint32_t instances = 1)
         {
             ++m_frameCounters.drawCalls;
-            m_frameCounters.triangles += indexCount / 3;
-            m_frameCounters.vertices += vertexCount;
+            m_frameCounters.triangles += static_cast<decltype(m_frameCounters.triangles)>(indexCount / 3) * instances;
+            m_frameCounters.vertices += static_cast<decltype(m_frameCounters.vertices)>(vertexCount) * instances;
+        }
+        /// DrawMeshInstanced where the shader or the backend has no instances
+        void DrawOneByOne(IMesh *mesh, const std::span<const MeshInstance> instances, IMaterial *material,
+                          const RenderState &state, const IndexRange &range)
+        {
+            for (const MeshInstance &instance : instances)
+            {
+                float model[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+                std::copy_n(instance.model, 12, model);
+                DrawMesh(mesh, model, material, state, range);
+            }
         }
         /// The frame is finished: its counts become the last frame's
         void PublishRenderCounters()
