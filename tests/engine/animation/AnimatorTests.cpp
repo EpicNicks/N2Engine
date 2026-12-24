@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -481,6 +482,52 @@ TEST_F(AnimatorTest, AnEventReachesTheObjectsComponentsWhichMayDestroyIt)
     animator->Play("Walk");
     Animator::UpdateAll(*scene, 0.1f);
     EXPECT_EQ(listener->heard, (std::vector<std::string>{"begin", "end"}));
+    scene->Clear();
+}
+
+TEST_F(AnimatorTest, ASimulatedOneStepsInTheFixedStepAndPlaysOnlyItsOwnClips)
+{
+    const auto scene = Scene::Create("Simulated");
+    animator->SetSimulated(true);
+    animator->SetClips({Slide("Walk", 1, 0.0f, 10.0f)});
+    scene->AddRootGameObject(root);
+    scene->ProcessAttachQueue();
+    animator->Play("Walk");
+    Animator::UpdateAll(*scene, 0.1f, true);
+    Animator::UpdateAll(*scene, 0.5f);
+    EXPECT_FLOAT_EQ(HandX(), 0.0f) << "the frame's step is not for it";
+    Animator::UpdateAll(*scene, 0.5f, true);
+    EXPECT_FLOAT_EQ(HandX(), 5.0f);
+    {
+        const WarningCapture capture;
+        EXPECT_FALSE(animator->Play(Slide("Foreign", 1, 1.0f, 1.0f)));
+        EXPECT_EQ(capture.messages.size(), 1u);
+    }
+
+    std::vector<std::byte> state;
+    animator->SaveSimulationState(state);
+    // Every cut of it, and a clip that isn't there, is refused and changes nothing
+    for (std::size_t size = 0; size < state.size(); ++size)
+    {
+        EXPECT_FALSE(animator->LoadSimulationState(std::span(state).first(size)).has_value()) << size;
+    }
+    animator->SetClips({});
+    EXPECT_FALSE(animator->LoadSimulationState(state).has_value());
+    EXPECT_FLOAT_EQ(animator->GetTime(), 0.5f);
+    animator->SetClips({Slide("Walk", 1, 0.0f, 10.0f)});
+    ASSERT_TRUE(animator->LoadSimulationState(state).has_value());
+    EXPECT_FLOAT_EQ(HandX(), 5.0f);
+
+    // Where it was when it was attached, even if something moved it between two plays
+    animator->Stop();
+    EXPECT_FLOAT_EQ(HandX(), 7.0f);
+    hand->GetPositionable()->SetLocalPosition({1.0f, 2.0f, 3.0f});
+    ASSERT_TRUE(animator->ResetSimulationState().has_value());
+    EXPECT_FALSE(animator->IsPlaying());
+    animator->Play("Walk");
+    animator->Step(0.0f);
+    animator->Stop();
+    EXPECT_FLOAT_EQ(HandX(), 7.0f);
     scene->Clear();
 }
 

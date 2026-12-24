@@ -108,7 +108,7 @@
 <!--/gen:trail-->
 <h1>Animation</h1>
 <!--gen:meta-->
-<p class="page-meta">11 min read</p>
+<p class="page-meta">12 min read</p>
 <!--/gen:meta-->
 <p class="lead">An <code>Animator</code> plays the animations of a model file on the objects the model was made into. A <code>SkinnedMesh</code> bends a character's mesh to the objects that are its bones. This page covers which objects a clip moves and when, fades between clips, skinning and what it costs, and what scripts can call.</p>
 
@@ -193,8 +193,8 @@ end</code></pre>
 </ul>
 <p>An Animator that is not active, or whose object is not, stands still.</p>
 <div class="callout note" id="design-animation-visual">
-<p class="callout-title">Design decision: animation is presentation</p>
-<p>It runs once per frame and not per fixed step. Nothing of it is replicated or part of a rollback snapshot. A game that needs its hitboxes to follow a pose exactly the same way on every computer cannot take them from an Animator. Animation inside the simulation is planned as an option.</p>
+<p class="callout-title">Design decision: animation is presentation, unless a game asks for more</p>
+<p>By default it runs once per frame and not per fixed step, and nothing of it is replicated or part of a rollback snapshot. That is smooth at any frame rate and costs the network nothing. A game that decides something by the pose, such as a hitbox on a hand, makes the Animator <a href="#simulated">simulated</a>.</p>
 </div>
 <p class="src">Source: <code>engine/src/sceneManagement/Scene.cpp</code> &mdash; <code>Scene::LateUpdate</code>; test: <code>AnimatorTest.TheSceneMovesThemBeforeLateUpdateAndPlaysTheFirstClipAtTheStart</code></p>
 
@@ -225,6 +225,7 @@ end</code></pre>
 <tr><td><code>AddEvent(clip, seconds, name)</code>, <code>ClearEvents()</code></td><td><a href="#events">Events</a>.</td></tr>
 <tr><td><code>IsPlaying()</code>, <code>GetClip()</code>, <code>GetDuration()</code></td><td>Whether a clip plays that has not ended; the name of the last one, or <code>nil</code>; its length in seconds. These and the next two take a layer as the last argument.</td></tr>
 <tr><td><code>SetTime(seconds)</code>, <code>GetTime()</code></td><td>Where the clip is.</td></tr>
+<tr><td><code>IsSimulated()</code></td><td>Whether it is <a href="#simulated">part of the simulation</a>.</td></tr>
 <tr><td><code>GetClipNames()</code></td><td>The names that <code>Play</code> takes.</td></tr>
 <tr><td><code>SetSpeed</code>, <code>SetLoop</code>, <code>SetPlayOnStart</code>, and their getters</td><td>The fields. <code>SetLoop</code> is for the clips played from then on.</td></tr>
 </tbody>
@@ -236,6 +237,18 @@ end</code></pre>
 <h2 id="module">Leaving it out of a game</h2>
 <p><code>"animation": false</code> in <a href="project-modules.html">build.modules</a>, or <code>N2ENGINE_USE_ANIMATION=OFF</code>. The <code>Animator</code> keeps its settings; <code>Play</code> returns <code>false</code>, with one warning. A <code>SkinnedMesh</code> keeps its skin, and the mesh draws as the file has it. Models still import their skins and clips.</p>
 <p>The <a href="project-modules.html#scan">scan</a> looks for the names <code>Animator</code> and <code>SkinnedMesh</code> in scenes, prefabs and scripts. An instance that <code>Model.Instantiate</code> makes at run time is not a use by itself, since it plays nothing: a game that only moves a character's bones by script has to keep the module itself.</p>
+
+<h2 id="simulated">In the simulation <span class="badge">PR #SSS</span></h2>
+<p>The field <code>_simulated</code> of an <code>Animator</code> (off by default; <code>SetSimulated</code> in C++) makes what it plays part of the game's simulation. Turn it on when the game decides something by where a bone is.</p>
+<ul>
+<li><strong>When it steps.</strong> At the start of each fixed tick, before any <code>OnFixedUpdate</code>, by the fixed delta time. <code>OnAnimationEvent</code> comes in the tick as well. The pose changes only as often as the ticks, so on a faster display it looks less smooth than one that is not simulated.</li>
+<li><strong>Rollback.</strong> On the root of an object with a <code>NetworkObject</code>, what it plays is in every rollback snapshot, in the state hash, and in what a late joiner receives: the clips and where they are, fades, blends, layers with their masks and weights, the speed and the loop setting. A tick that runs again moves the bones exactly as before, on every platform, since the engine's own rounding rules and trigonometry are used. It takes the way of a <a href="netcode.html#component-state">plugin component's instance state</a>, about 40 bytes for a clip that plays and 100 for the component. The poses are not saved but worked out again.</li>
+<li><strong>Play it from the simulation.</strong> Call <code>Play</code>, <code>SetBlend</code> and the others from <code>OnFixedUpdate</code>, from what is replicated or from the inputs. A call from <code>Update</code> is not repeated when a tick runs again, and the peers then differ.</li>
+<li><strong>Its own clips only.</strong> It plays clips of its list, which is the same on every peer. Another one is refused with a warning. Events that are added by a script are not in a snapshot: add them when the object starts, on every peer.</li>
+<li><strong>Where the objects go back to.</strong> To where they were when the Animator was attached, not when it first played. Don't move an object of its clips by other means in the simulation: that is not in a snapshot.</li>
+</ul>
+<p>In a game without rollback the setting only moves the step into the fixed tick.</p>
+<p class="src">Source: <code>Animator::SaveSimulationState</code>, <code>LoadSimulationState</code>, <code>Capture</code>, <code>engine/src/network/InstanceState.cpp</code>; tests: <code>RollbackAnimationTest</code>, <code>AnimatorTest.ASimulatedOneStepsInTheFixedStepAndPlaysOnlyItsOwnClips</code></p>
 
 <h2 id="editor">In the editor <span class="badge">protocol 1.51.0</span></h2>
 <p>The inspector shows the fields of an <code>Animator</code> and a <code>SkinnedMesh</code> like those of any component. A client can also show a clip in the editor view while the scene is edited:</p>
@@ -287,6 +300,7 @@ end</code></pre>
 </li>
 <li><a href="#lua">From Lua</a></li>
 <li><a href="#module">Leaving it out of a game</a></li>
+<li><a href="#simulated">In the simulation</a></li>
 <li><a href="#editor">In the editor</a></li>
 <li><a href="#not-yet">Not there yet</a></li>
 </ol>

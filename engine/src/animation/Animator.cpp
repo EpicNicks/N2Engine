@@ -1,7 +1,9 @@
 #include "engine/animation/Animator.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <utility>
 
@@ -10,6 +12,7 @@
 #include "engine/Positionable.hpp"
 #include "engine/animation/Sampling.hpp"
 #include "engine/common/ScriptUtils.hpp"
+#include "engine/network/NetworkObject.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 
 namespace N2Engine::Animation
@@ -82,6 +85,8 @@ namespace N2Engine::Animation
         RegisterMember(NAMEOF(_playOnStart), _playOnStart).Tooltip("Plays the first clip when the scene starts");
         RegisterMember(NAMEOF(_loop), _loop).Tooltip("A clip starts again at its end, unless it was played otherwise");
         RegisterMember(NAMEOF(_speed), _speed).Range(0.0, 100.0).Tooltip("How fast time passes for the clips; 0 holds them");
+        RegisterMember(NAMEOF(_simulated), _simulated)
+            .Tooltip("Plays in the fixed step and is part of rollback, for a game that decides by the pose");
         RegisterOptionalState(
             "_events",
             [this]
@@ -116,10 +121,41 @@ namespace N2Engine::Animation
             _listed = true;
             Animators().push_back(this);
         }
+        if (_simulated)
+        {
+            Capture();
+        }
         if (_playOnStart && !_clips.empty() && _clips.front() && !HasTracks())
         {
             Play(_clips.front());
         }
+        if (HasSimulationState() && _attached.empty())
+        {
+            SaveSimulationState(_attached);
+        }
+    }
+
+    void Animator::SetClips(std::vector<std::shared_ptr<AnimationClip>> clips)
+    {
+        _clips = std::move(clips);
+        _captured = false;
+    }
+
+    void Animator::SetSimulated(const bool simulated)
+    {
+        if (simulated != _simulated)
+        {
+            Stop();
+            _simulated = simulated;
+            _captured = false;
+            _bones.clear();
+            _boneOf.clear();
+        }
+    }
+
+    bool Animator::AnySimulationState()
+    {
+        return std::ranges::any_of(Animators(), &Animator::HasSimulationState);
     }
 
     void Animator::OnDestroy()
@@ -128,14 +164,14 @@ namespace N2Engine::Animation
         std::erase(Animators(), this);
     }
 
-    void Animator::UpdateAll(const Scene &scene, const float deltaTime)
+    void Animator::UpdateAll(const Scene &scene, const float deltaTime, const bool simulated)
     {
         // No script or other component runs while the objects are moved, so the list stays as it is. The events, which may do
         // anything, come after it.
         std::vector<std::pair<std::weak_ptr<GameObject>, std::string>> sent;
         for (Animator *const animator : Animators())
         {
-            if (!animator->HasTracks() || animator->GetGameObject().GetScene() != &scene || !animator->IsActive())
+            if (animator->_simulated != simulated || !animator->HasTracks() || animator->GetGameObject().GetScene() != &scene || !animator->IsActive())
             {
                 continue;
             }
@@ -143,6 +179,16 @@ namespace N2Engine::Animation
             {
                 sent.emplace_back(animator->GetGameObject().weak_from_this(), std::move(event));
             }
+        }
+        if (simulated && sent.size() > 1)
+        {
+            // Peers may have attached their objects in another order, so the net ids say who comes first
+            std::ranges::stable_sort(sent, {}, [](const auto &one)
+            {
+                const std::shared_ptr<GameObject> object = one.first.lock();
+                const auto *const net = object ? object->GetComponent<Network::NetworkObject>() : nullptr;
+                return net ? net->GetNetworkId().value : 0;
+            });
         }
         for (const auto &[object, event] : sent)
         {
@@ -389,6 +435,13 @@ namespace N2Engine::Animation
             Logger::Warn(std::format("Animator on '{}': no clip to play, or no layer {}", GetGameObject().GetName(), options.layer));
             return false;
         }
+        if (_simulated && std::ranges::find(_clips, clip) == _clips.end())
+        {
+            Logger::Warn(std::format("Animator on '{}': it is simulated, so it plays only clips of its own, not '{}'",
+                                     GetGameObject().GetName(), clip->GetName()));
+            return false;
+        }
+        Capture();
         if (Track *const top = Top(options.layer);
             top && IsPlaying(options.layer) && top->parts.size() == 1 && top->parts.front().clip == clip)
         {
@@ -441,6 +494,7 @@ namespace N2Engine::Animation
                 return true;
             }
         }
+        Capture();
         Track track;
         for (std::size_t i = 0; i < clips.size(); ++i)
         {
@@ -501,11 +555,30 @@ namespace N2Engine::Animation
                 object->GetPositionable()->SetLocalScale(bone.rest.scale);
             }
         }
+        if (_simulated)
+        {
+            return; // it goes back to the same place each time
+        }
         _bones.clear();
         _boneOf.clear();
         for (Layer &layer : _layers)
         {
             layer.masked.clear();
+        }
+    }
+
+    void Animator::Capture()
+    {
+        if (!_simulated || std::exchange(_captured, true))
+        {
+            return;
+        }
+        for (const std::shared_ptr<AnimationClip> &clip : _clips)
+        {
+            if (clip)
+            {
+                (void)Bind(*clip);
+            }
         }
     }
 
@@ -694,6 +767,26 @@ namespace N2Engine::Animation
             return events;
         }
         const float passed = std::isfinite(deltaTime) ? std::max(deltaTime, 0.0f) : 0.0f;
+        for (Layer &layer : _layers)
+        {
+            if (!layer.tracks.empty())
+            {
+                Advance(layer, passed, events);
+            }
+        }
+        if (HasTracks())
+        {
+            MoveObjects();
+        }
+        else
+        {
+            PutBack();
+        }
+        return events;
+    }
+
+    void Animator::MoveObjects()
+    {
         // What no clip moves is where it was before the first one
         _pose.resize(_bones.size());
         std::ranges::transform(_bones, _pose.begin(), &Bone::rest);
@@ -703,7 +796,6 @@ namespace N2Engine::Animation
             {
                 continue;
             }
-            Advance(layer, passed, events);
             if (layer.masked.size() != _bones.size())
             {
                 Mask(layer);
@@ -730,11 +822,6 @@ namespace N2Engine::Animation
                 }
             }
         }
-        if (!HasTracks())
-        {
-            PutBack();
-            return events;
-        }
         for (std::size_t b = 0; b < _bones.size(); ++b)
         {
             const std::shared_ptr<GameObject> object = _bones[b].object.lock();
@@ -745,8 +832,182 @@ namespace N2Engine::Animation
                 place->SetLocalScale(_pose[b].scale);
             }
         }
-        return events;
     }
+
+    namespace
+    {
+        // The bytes are little-endian and don't depend on the build: they are hashed and sent to a peer that joins
+        void PutU32(std::vector<std::byte> &out, const std::uint32_t value)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                out.push_back(static_cast<std::byte>((value >> (8 * i)) & 0xFFu));
+            }
+        }
+        void PutF32(std::vector<std::byte> &out, const float value) { PutU32(out, std::bit_cast<std::uint32_t>(value)); }
+
+        class StateReader
+        {
+        public:
+            explicit StateReader(const std::span<const std::byte> bytes) : _bytes(bytes) {}
+            [[nodiscard]] bool Ok() const { return _ok; }
+            [[nodiscard]] std::size_t Left() const { return _bytes.size() - _at; }
+            std::uint32_t U32()
+            {
+                if (!_ok || Left() < 4)
+                {
+                    _ok = false;
+                    return 0;
+                }
+                std::uint32_t value = 0;
+                for (int i = 0; i < 4; ++i)
+                {
+                    value |= std::to_integer<std::uint32_t>(_bytes[_at++]) << (8 * i);
+                }
+                return value;
+            }
+            /// A finite number of 0 or more, or any finite one
+            float F32(const bool anySign = false)
+            {
+                const float value = std::bit_cast<float>(U32());
+                _ok = _ok && std::isfinite(value) && (anySign || value >= 0.0f);
+                return _ok ? value : 0.0f;
+            }
+            /// How many things of at least `size` bytes follow
+            std::size_t Count(const std::size_t size)
+            {
+                const std::size_t count = U32();
+                _ok = _ok && count <= Left() / size;
+                return _ok ? count : 0;
+            }
+            std::string Text()
+            {
+                const std::size_t size = Count(1);
+                std::string text(reinterpret_cast<const char *>(_bytes.data() + _at), size);
+                _at += size;
+                return text;
+            }
+
+        private:
+            std::span<const std::byte> _bytes;
+            std::size_t _at = 0;
+            bool _ok = true;
+        };
+
+        constexpr std::uint32_t kStateLoop = 1;
+        constexpr std::uint32_t kStateNew = 2;
+        constexpr std::uint32_t kStateHeld = 4;
+        constexpr std::uint32_t kStateFadeOut = 8;
+    }
+
+    void Animator::SaveSimulationState(std::vector<std::byte> &out) const
+    {
+        PutF32(out, _speed);
+        PutU32(out, _loop ? 1 : 0);
+        for (const Layer &layer : _layers)
+        {
+            PutF32(out, layer.weight);
+            PutU32(out, static_cast<std::uint32_t>(layer.mask.size()));
+            for (const std::string &name : layer.mask)
+            {
+                PutU32(out, static_cast<std::uint32_t>(name.size()));
+                const auto bytes = std::as_bytes(std::span(name));
+                out.insert(out.end(), bytes.begin(), bytes.end());
+            }
+            PutU32(out, static_cast<std::uint32_t>(layer.tracks.size()));
+            for (const Track &track : layer.tracks)
+            {
+                PutU32(out, (track.loop ? kStateLoop : 0) | (track.isNew ? kStateNew : 0) | (track.held ? kStateHeld : 0) |
+                                (track.fadeOut ? kStateFadeOut : 0));
+                for (const float value : {track.blend, track.length, track.time, track.fade, track.faded, track.fadeOut.value_or(0.0f)})
+                {
+                    PutF32(out, value);
+                }
+                PutU32(out, static_cast<std::uint32_t>(track.parts.size()));
+                for (const Part &part : track.parts)
+                {
+                    // Play let only these in. One that SetClips took out since is not found on a load.
+                    PutU32(out, static_cast<std::uint32_t>(std::ranges::find(_clips, part.clip) - _clips.begin()));
+                    PutF32(out, part.at);
+                }
+            }
+        }
+    }
+
+    std::expected<void, std::string> Animator::LoadSimulationState(const std::span<const std::byte> bytes)
+    {
+        Capture();
+        const auto wrong = [this]
+        {
+            return std::unexpected(std::format("Animator on '{}': the saved state does not fit its clips", GetGameObject().GetName()));
+        };
+        StateReader reader(bytes);
+        const float speed = reader.F32();
+        const bool loop = reader.U32() != 0;
+        std::array<Layer, kLayers> layers;
+        for (Layer &layer : layers)
+        {
+            layer.weight = reader.F32();
+            const std::size_t names = reader.Count(4);
+            for (std::size_t i = 0; i < names; ++i)
+            {
+                layer.mask.push_back(reader.Text());
+            }
+            const std::size_t tracks = reader.Count(32);
+            if (!reader.Ok() || tracks > kMostFades || layer.weight > 1.0f)
+            {
+                return wrong();
+            }
+            for (std::size_t i = 0; i < tracks; ++i)
+            {
+                Track track;
+                const std::uint32_t flags = reader.U32();
+                track.loop = (flags & kStateLoop) != 0;
+                track.isNew = (flags & kStateNew) != 0;
+                track.held = (flags & kStateHeld) != 0;
+                track.blend = reader.F32(true);
+                track.length = reader.F32();
+                track.time = reader.F32();
+                track.fade = reader.F32();
+                track.faded = reader.F32();
+                const float fadeOut = reader.F32(true);
+                if ((flags & kStateFadeOut) != 0)
+                {
+                    track.fadeOut = fadeOut;
+                }
+                const std::size_t parts = reader.Count(8);
+                for (std::size_t p = 0; p < parts; ++p)
+                {
+                    const std::size_t clip = reader.U32();
+                    const float at = reader.F32(true);
+                    if (!reader.Ok() || clip >= _clips.size() || !_clips[clip] || (p > 0 && !(at > track.parts.back().at)))
+                    {
+                        return wrong();
+                    }
+                    track.parts.push_back(MakePart(_clips[clip], at));
+                }
+                layer.tracks.push_back(std::move(track));
+            }
+        }
+        if (!reader.Ok() || reader.Left() != 0)
+        {
+            return wrong();
+        }
+        _speed = speed;
+        _loop = loop;
+        _layers = std::move(layers);
+        if (HasTracks())
+        {
+            MoveObjects();
+        }
+        else
+        {
+            PutBack();
+        }
+        return {};
+    }
+
+    std::expected<void, std::string> Animator::ResetSimulationState() { return LoadSimulationState(_attached); }
 #else
     namespace
     {
@@ -770,5 +1031,13 @@ namespace N2Engine::Animation
     void Animator::StopLayer(int, float) {}
 
     std::vector<std::string> Animator::Step(float) { return {}; }
+
+    void Animator::Capture() {}
+
+    void Animator::SaveSimulationState(std::vector<std::byte> &) const {}
+
+    std::expected<void, std::string> Animator::LoadSimulationState(std::span<const std::byte>) { return {}; }
+
+    std::expected<void, std::string> Animator::ResetSimulationState() { return {}; }
 #endif
 }

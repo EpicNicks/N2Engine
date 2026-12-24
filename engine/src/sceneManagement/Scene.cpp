@@ -664,6 +664,7 @@ void Scene::Update() const
 void Scene::FixedUpdate() const
 {
     _walkers->Begin(*this);
+    Animation::Animator::UpdateAll(*this, Time::GetFixedDeltaTime(), true);
     OnAllActiveComponents(kFixedUpdateCallback, &Component::OnFixedUpdate);
 }
 

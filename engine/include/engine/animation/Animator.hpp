@@ -2,8 +2,10 @@
 
 #include <array>
 #include <cstddef>
+#include <expected>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -120,7 +122,7 @@ namespace N2Engine::Animation
         [[nodiscard]] const std::vector<Event> &GetEvents() const { return _events; }
 
         [[nodiscard]] const std::vector<std::shared_ptr<AnimationClip>> &GetClips() const { return _clips; }
-        void SetClips(std::vector<std::shared_ptr<AnimationClip>> clips) { _clips = std::move(clips); }
+        void SetClips(std::vector<std::shared_ptr<AnimationClip>> clips);
         /// How fast time passes for the clips; 0 holds them. It doesn't change how long a fade takes.
         [[nodiscard]] float GetSpeed() const { return _speed; }
         void SetSpeed(float speed);
@@ -131,10 +133,31 @@ namespace N2Engine::Animation
         [[nodiscard]] bool GetPlayOnStart() const { return _playOnStart; }
         void SetPlayOnStart(const bool play) { _playOnStart = play; }
 
+        /**
+         * Whether it is a part of the simulation: it steps once per fixed tick, before any OnFixedUpdate, instead of once per
+         * frame, and on the root of a net object rollback snapshots and the state hash cover it. It then plays only clips of
+         * GetClips(), and the objects go back to where they were when it was attached (docs/animation.html#simulated).
+         */
+        [[nodiscard]] bool IsSimulated() const { return _simulated; }
+        /// Before it plays anything
+        void SetSimulated(bool simulated);
+
+        /// For rollback: whether a snapshot and the state hash cover what it plays. False in a build without the module.
+        [[nodiscard]] bool HasSimulationState() const { return _simulated && IsInBuild(); }
+        /// Whether an attached Animator has one
+        [[nodiscard]] static bool AnySimulationState();
+        /// Appends what it plays, its layers' masks and weights, its speed and its loop. Not the clips, nor the events.
+        void SaveSimulationState(std::vector<std::byte> &out) const;
+        /// Takes back what SaveSimulationState wrote, and moves the objects there. Changes nothing when it can't.
+        [[nodiscard]] std::expected<void, std::string> LoadSimulationState(std::span<const std::byte> bytes);
+        /// Back to how it was right after it was attached
+        [[nodiscard]] std::expected<void, std::string> ResetSimulationState();
+
         /// Lets `deltaTime` seconds pass and moves the objects; the names of the events it passed, in order. UpdateAll calls it.
         std::vector<std::string> Step(float deltaTime);
-        /// Steps every active Animator of the scene, then sends their events. Scene::LateUpdate calls it before any component's.
-        static void UpdateAll(const Scene &scene, float deltaTime);
+        /// Steps every active Animator of the scene, then sends their events: with `simulated` those that are part of the
+        /// simulation (Scene::FixedUpdate), else the others (Scene::LateUpdate), in both before any component's.
+        static void UpdateAll(const Scene &scene, float deltaTime, bool simulated = false);
 
         static constexpr bool IsSingleton = true;
 
@@ -212,6 +235,10 @@ namespace N2Engine::Animation
         void Sample(Track &track);
         void Mask(Layer &layer) const;
         void PutBack();
+        /// Simulated: notes where the objects of all clips are, once, so that every peer goes back to the same place
+        void Capture();
+        /// Moves the objects to what the layers say now
+        void MoveObjects();
 
         std::vector<std::shared_ptr<AnimationClip>> _clips;
         bool _playOnStart = false;
@@ -222,6 +249,9 @@ namespace N2Engine::Animation
         std::unordered_map<const GameObject *, std::size_t> _boneOf;
         std::array<Layer, kLayers> _layers;
         std::vector<Event> _events;
+        bool _simulated = false;
+        bool _captured = false;
+        std::vector<std::byte> _attached; // the simulation state right after OnAttach
         // Scratch of Step
         std::vector<Pose> _pose;
         Shape _layerShape;

@@ -203,6 +203,7 @@ namespace N2Engine::Scripting::Bindings
                 c.Pin()->SetSpeed(speed);
             },
             "GetSpeed", Forward<AnimatorRef, &Animator::GetSpeed>(),
+            "IsSimulated", Forward<AnimatorRef, &Animator::IsSimulated>(),
             "SetLoop", Forward<AnimatorRef, &Animator::SetLoop>(),
             "GetLoop", Forward<AnimatorRef, &Animator::GetLoop>(),
             "SetPlayOnStart", Forward<AnimatorRef, &Animator::SetPlayOnStart>(),

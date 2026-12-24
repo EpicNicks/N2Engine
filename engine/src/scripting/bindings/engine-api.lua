@@ -5841,6 +5841,8 @@ function Animator:ClearEvents() end
 function Animator:SetSpeed(value) end
 ---@return number
 function Animator:GetSpeed() end
+---@return boolean simulated whether it steps in the fixed step and is part of rollback (a setting of the component)
+function Animator:IsSimulated() end
 ---For the clips played from now on
 ---@param value boolean default true
 function Animator:SetLoop(value) end
