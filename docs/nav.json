@@ -82,6 +82,10 @@
           "title": "Meshes, models & textures"
         },
         {
+          "file": "animation.html",
+          "title": "Animation"
+        },
+        {
           "file": "sprite2d.html",
           "title": "Sprites & 2D shapes"
         },

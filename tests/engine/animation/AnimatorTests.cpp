@@ -1,0 +1,448 @@
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <math/Quaternion.hpp>
+#include <math/Vector3.hpp>
+#include <nlohmann/json.hpp>
+
+#include "engine/GameObjectScene.hpp"
+#include "engine/Positionable.hpp"
+#include "engine/animation/AnimationClip.hpp"
+#include "engine/animation/Animator.hpp"
+#include "engine/animation/Sampling.hpp"
+#include "engine/rendering/Model.hpp"
+#include "engine/sceneManagement/Scene.hpp"
+
+#include "../rendering/MeshTestSupport.hpp"
+#include "GltfTestBuilder.hpp"
+
+// The Animator (docs/animation.html): how a channel is sampled, which objects a clip moves, time, looping, speed, fades and what
+// Stop puts back, on clips made here and on a skinned model built in the test. A build without the module (N2ENGINE_USE_ANIMATION)
+// skips AnimatorTest.
+
+using namespace N2Engine;
+using Animation::AnimationChannel;
+using Animation::AnimationClip;
+using Animation::Animator;
+using Animation::ChannelPath;
+using Animation::ClipNodes;
+using Animation::Interpolation;
+using MeshTestSupport::WarningCapture;
+
+namespace
+{
+    constexpr float kHalfRoot = 0.70710678f;
+
+    /// Root's child "Arm" and Arm's child "Hand"
+    std::shared_ptr<const ClipNodes> ArmNodes()
+    {
+        ClipNodes nodes;
+        nodes.nodes = {{"Arm", {1}}, {"Hand", {}}};
+        nodes.roots = {0};
+        return std::make_shared<const ClipNodes>(std::move(nodes));
+    }
+
+    AnimationChannel MoveX(const std::size_t node, std::vector<float> times, const std::vector<float> &x)
+    {
+        AnimationChannel channel;
+        channel.node = node;
+        channel.times = std::move(times);
+        for (const float value : x)
+        {
+            channel.values.insert(channel.values.end(), {value, 0.0f, 0.0f});
+        }
+        return channel;
+    }
+
+    /// `node` goes from x = `from` to `to` in `duration` seconds
+    std::shared_ptr<AnimationClip> Slide(const std::string &name, const std::size_t node, const float from, const float to,
+                                         const float duration = 1.0f)
+    {
+        return std::make_shared<AnimationClip>(name, duration, std::vector{MoveX(node, {0.0f, duration}, {from, to})}, ArmNodes());
+    }
+
+    class AnimatorTest : public ::testing::Test
+    {
+    protected:
+        std::shared_ptr<GameObject> root = GameObject::Create("Root");
+        std::shared_ptr<GameObject> arm = GameObject::Create("Arm");
+        std::shared_ptr<GameObject> hand = GameObject::Create("Hand");
+        Animator *animator = nullptr;
+
+        void SetUp() override
+        {
+            if (!Animator::IsInBuild())
+            {
+                GTEST_SKIP() << "no animation module in this build";
+            }
+            for (const auto &object : {root, arm, hand})
+            {
+                object->CreatePositionable();
+            }
+            root->AddChild(arm, false);
+            arm->AddChild(hand, false);
+            arm->GetPositionable()->SetLocalPosition({100.0f, 5.0f, 0.0f});
+            hand->GetPositionable()->SetLocalPosition({7.0f, 0.0f, 0.0f});
+            animator = root->AddComponent<Animator>();
+        }
+
+        [[nodiscard]] float ArmX() const { return arm->GetPositionable()->GetLocalPosition().x; }
+        [[nodiscard]] float HandX() const { return hand->GetPositionable()->GetLocalPosition().x; }
+    };
+
+    std::array<float, 4> Sample(const AnimationChannel &channel, const float time)
+    {
+        std::size_t key = 0;
+        return Animation::SampleChannel(channel, time, key);
+    }
+}
+
+TEST(AnimationSamplingTest, ALinearChannelGoesFromKeyToKeyAndHoldsItsEnds)
+{
+    const AnimationChannel channel = MoveX(0, {1.0f, 2.0f, 4.0f}, {10.0f, 20.0f, 0.0f});
+    EXPECT_FLOAT_EQ(Sample(channel, -1.0f)[0], 10.0f);
+    EXPECT_FLOAT_EQ(Sample(channel, 1.0f)[0], 10.0f);
+    EXPECT_FLOAT_EQ(Sample(channel, 1.5f)[0], 15.0f);
+    EXPECT_FLOAT_EQ(Sample(channel, 2.0f)[0], 20.0f);
+    EXPECT_FLOAT_EQ(Sample(channel, 3.0f)[0], 10.0f);
+    EXPECT_FLOAT_EQ(Sample(channel, 9.0f)[0], 0.0f);
+    EXPECT_FLOAT_EQ(Sample(channel, std::numeric_limits<float>::quiet_NaN())[0], 10.0f);
+}
+
+TEST(AnimationSamplingTest, WhereTheSearchBeginsNeverChangesTheResult)
+{
+    std::vector<float> times;
+    std::vector<float> x;
+    for (int i = 0; i < 20; ++i)
+    {
+        times.push_back(static_cast<float>(i));
+        x.push_back(static_cast<float>(i * i));
+    }
+    const AnimationChannel channel = MoveX(0, times, x);
+    for (std::size_t start = 0; start < 25; ++start)
+    {
+        for (const float time : {0.0f, 0.5f, 7.0f, 7.25f, 18.9f, 19.0f, 30.0f})
+        {
+            std::size_t key = start;
+            EXPECT_EQ(Animation::SampleChannel(channel, time, key)[0], Sample(channel, time)[0]) << start << " at " << time;
+            EXPECT_LT(key, times.size());
+        }
+    }
+}
+
+TEST(AnimationSamplingTest, StepHoldsAKeyUntilTheNext)
+{
+    AnimationChannel channel = MoveX(0, {0.0f, 1.0f}, {1.0f, 2.0f});
+    channel.interpolation = Interpolation::Step;
+    EXPECT_FLOAT_EQ(Sample(channel, 0.99f)[0], 1.0f);
+    EXPECT_FLOAT_EQ(Sample(channel, 1.0f)[0], 2.0f);
+}
+
+TEST(AnimationSamplingTest, ACubicSplineFollowsItsTangents)
+{
+    AnimationChannel channel;
+    channel.interpolation = Interpolation::CubicSpline;
+    channel.times = {0.0f, 2.0f};
+    // In, value, out for each key: from 0 to 1, leaving at 1 a second and arriving at rest
+    channel.values = {9, 9, 9, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 9, 9, 9};
+    EXPECT_FLOAT_EQ(Sample(channel, 0.0f)[0], 0.0f);
+    EXPECT_FLOAT_EQ(Sample(channel, 1.0f)[0], 0.75f) << "half way 0.5, and 2 s * 0.125 of the tangent";
+    EXPECT_FLOAT_EQ(Sample(channel, 2.0f)[0], 1.0f);
+}
+
+TEST(AnimationSamplingTest, ARotationTurnsTheShorterWayAndStaysAUnitQuaternion)
+{
+    AnimationChannel channel;
+    channel.path = ChannelPath::Rotation;
+    channel.times = {0.0f, 1.0f};
+    // The second key is a quarter turn around z, written with the other sign
+    channel.values = {0, 0, 0, 1, 0, 0, -kHalfRoot, -kHalfRoot};
+    const std::array<float, 4> half = Sample(channel, 0.5f);
+    EXPECT_NEAR(std::abs(half[2]), std::sin(3.14159265f / 8.0f), 1e-5f);
+    EXPECT_NEAR(std::abs(half[3]), std::cos(3.14159265f / 8.0f), 1e-5f);
+
+    channel.interpolation = Interpolation::CubicSpline;
+    channel.values = {0, 0, 0, 0, 0, 0, 0, 1, 3, 0, 0, 0, 0, 4, 0, 0, 0, 0, kHalfRoot, kHalfRoot, 0, 0, 0, 0};
+    const std::array<float, 4> curved = Sample(channel, 0.3f);
+    EXPECT_NEAR(curved[0] * curved[0] + curved[1] * curved[1] + curved[2] * curved[2] + curved[3] * curved[3], 1.0f, 1e-5f);
+}
+
+TEST_F(AnimatorTest, AClipMovesTheObjectsWithItsNodesNamesFromItsBeginning)
+{
+    ASSERT_TRUE(animator->Play(Slide("Reach", 1, 0.0f, 10.0f)));
+    EXPECT_FLOAT_EQ(HandX(), 7.0f) << "nothing moves before the next step";
+    animator->Step(0.25f);
+    EXPECT_FLOAT_EQ(HandX(), 0.0f) << "the first step shows the beginning";
+    animator->Step(0.25f);
+    EXPECT_FLOAT_EQ(HandX(), 2.5f);
+    EXPECT_FLOAT_EQ(animator->GetTime(), 0.25f);
+    EXPECT_FLOAT_EQ(ArmX(), 100.0f) << "the clip does not move it";
+    EXPECT_FLOAT_EQ(hand->GetPositionable()->GetPosition().x, 102.5f) << "it moves under its parent";
+}
+
+TEST_F(AnimatorTest, ALoopGoesRoundAndAnotherStandsAtItsEnd)
+{
+    const auto clip = Slide("Reach", 1, 0.0f, 10.0f);
+    animator->Play(clip);
+    animator->Step(0.0f);
+    animator->Step(1.25f);
+    EXPECT_NEAR(HandX(), 2.5f, 1e-4f);
+    EXPECT_TRUE(animator->IsPlaying());
+
+    animator->Stop();
+    animator->Play(clip, {.loop = false});
+    animator->Step(0.0f);
+    animator->Step(1.25f);
+    EXPECT_FLOAT_EQ(HandX(), 10.0f);
+    EXPECT_FALSE(animator->IsPlaying());
+    EXPECT_EQ(animator->GetClip(), clip) << "it is still the last one";
+    // Played again after its end, it begins again
+    animator->Play(clip, {.loop = false});
+    animator->Step(0.5f);
+    EXPECT_FLOAT_EQ(HandX(), 0.0f);
+}
+
+TEST_F(AnimatorTest, PlayingTheSameClipEveryFrameLetsItPlayOn)
+{
+    animator->SetClips({Slide("Reach", 1, 0.0f, 10.0f)});
+    for (int i = 0; i < 5; ++i)
+    {
+        ASSERT_TRUE(animator->Play("Reach"));
+        animator->Step(0.1f);
+    }
+    EXPECT_NEAR(HandX(), 4.0f, 1e-4f);
+}
+
+TEST_F(AnimatorTest, SpeedIsTheClipsTimeAndZeroHoldsIt)
+{
+    animator->Play(Slide("Reach", 1, 0.0f, 10.0f));
+    animator->Step(0.0f);
+    animator->SetSpeed(2.0f);
+    animator->Step(0.25f);
+    EXPECT_FLOAT_EQ(HandX(), 5.0f);
+    animator->SetSpeed(0.0f);
+    animator->Step(5.0f);
+    EXPECT_FLOAT_EQ(HandX(), 5.0f);
+    animator->SetSpeed(std::numeric_limits<float>::infinity());
+    EXPECT_FLOAT_EQ(animator->GetSpeed(), 1.0f);
+    animator->Step(std::numeric_limits<float>::quiet_NaN());
+    EXPECT_FLOAT_EQ(HandX(), 5.0f);
+}
+
+TEST_F(AnimatorTest, SetTimeShowsThatMoment)
+{
+    animator->Play(Slide("Reach", 1, 0.0f, 10.0f));
+    animator->SetTime(0.75f);
+    animator->Step(0.1f);
+    EXPECT_FLOAT_EQ(HandX(), 7.5f);
+    animator->SetTime(-0.25f);
+    EXPECT_FLOAT_EQ(animator->GetTime(), 0.75f) << "a loop goes round";
+}
+
+TEST_F(AnimatorTest, AFadeGoesFromOneClipToTheOther)
+{
+    animator->Play(Slide("Low", 1, 0.0f, 0.0f));
+    animator->Step(0.0f);
+    animator->Play(Slide("High", 1, 8.0f, 8.0f), {.fade = 0.4f});
+    animator->Step(0.1f);
+    EXPECT_FLOAT_EQ(HandX(), 0.0f) << "a fade begins where the old clip is";
+    animator->Step(0.1f);
+    EXPECT_NEAR(HandX(), 2.0f, 1e-4f);
+    animator->Step(0.2f);
+    EXPECT_NEAR(HandX(), 6.0f, 1e-4f);
+    animator->Step(0.2f);
+    EXPECT_FLOAT_EQ(HandX(), 8.0f);
+}
+
+TEST_F(AnimatorTest, SettingTheTimeEveryFrameDoesNotHoldUpAFade)
+{
+    animator->Play(Slide("A", 1, 0.0f, 0.0f));
+    animator->Step(0.0f);
+    animator->Play(Slide("B", 1, 0.0f, 10.0f), {.fade = 0.5f});
+    for (int i = 0; i < 8; ++i)
+    {
+        animator->SetTime(0.5f);
+        animator->Step(0.1f);
+    }
+    EXPECT_FLOAT_EQ(HandX(), 5.0f);
+}
+
+TEST_F(AnimatorTest, AFadeThatIsInterruptedDoesNotJump)
+{
+    animator->Play(Slide("A", 1, 0.0f, 0.0f));
+    animator->Step(0.0f);
+    animator->Play(Slide("B", 1, 8.0f, 8.0f), {.fade = 1.0f});
+    animator->Step(0.0f);
+    animator->Step(0.5f);
+    const float before = HandX();
+    animator->Play(Slide("C", 1, -8.0f, -8.0f), {.fade = 1.0f});
+    animator->Step(0.0f);
+    EXPECT_NEAR(HandX(), before, 1e-4f);
+    animator->Step(1.0f);
+    EXPECT_FLOAT_EQ(HandX(), -8.0f);
+}
+
+TEST_F(AnimatorTest, ManyFadesAtOnceStayWithinTheirLimit)
+{
+    for (int i = 0; i < 50; ++i)
+    {
+        animator->Play(Slide("Clip", 1, static_cast<float>(i), static_cast<float>(i)), {.fade = 10.0f});
+        animator->Step(0.01f);
+        ASSERT_TRUE(std::isfinite(HandX()));
+    }
+    animator->Step(10.0f);
+    EXPECT_FLOAT_EQ(HandX(), 49.0f);
+}
+
+TEST_F(AnimatorTest, WhatTheNewClipDoesNotMoveGoesBackToWhereItWas)
+{
+    animator->Play(Slide("Arm", 0, 0.0f, 0.0f));
+    animator->Step(0.0f);
+    EXPECT_FLOAT_EQ(ArmX(), 0.0f);
+    animator->Play(Slide("Hand", 1, 3.0f, 3.0f), {.fade = 1.0f});
+    animator->Step(0.0f);
+    animator->Step(0.5f);
+    EXPECT_NEAR(ArmX(), 50.0f, 1e-3f);
+    EXPECT_NEAR(HandX(), 5.0f, 1e-4f) << "half way from its own place to the clip's";
+    animator->Step(0.5f);
+    EXPECT_FLOAT_EQ(ArmX(), 100.0f);
+    EXPECT_FLOAT_EQ(HandX(), 3.0f);
+}
+
+TEST_F(AnimatorTest, StopPutsEverythingBack)
+{
+    animator->Play(Slide("Arm", 0, 0.0f, 1.0f));
+    animator->Step(0.0f);
+    animator->Play(Slide("Hand", 1, 3.0f, 3.0f));
+    animator->Step(0.0f);
+    animator->Stop();
+    EXPECT_FLOAT_EQ(ArmX(), 100.0f);
+    EXPECT_FLOAT_EQ(arm->GetPositionable()->GetLocalPosition().y, 5.0f);
+    EXPECT_FLOAT_EQ(HandX(), 7.0f);
+    EXPECT_EQ(animator->GetClip(), nullptr);
+    EXPECT_FALSE(animator->IsPlaying());
+    animator->Step(1.0f);
+    EXPECT_FLOAT_EQ(HandX(), 7.0f);
+}
+
+TEST_F(AnimatorTest, AnObjectThatIsGoneIsLeftOut)
+{
+    animator->Play(Slide("Hand", 1, 3.0f, 3.0f));
+    animator->Step(0.0f);
+    arm->RemoveChild(hand);
+    hand.reset();
+    animator->Step(0.1f);
+    animator->Play(Slide("Other", 1, 4.0f, 4.0f));
+    animator->Step(0.1f);
+    animator->Stop();
+}
+
+TEST_F(AnimatorTest, AClipThatFindsNothingToMoveSaysSo)
+{
+    ClipNodes other;
+    other.nodes = {{"Tail", {}}};
+    other.roots = {0};
+    WarningCapture capture;
+    EXPECT_TRUE(animator->Play(std::make_shared<AnimationClip>("Wag", 1.0f, std::vector{MoveX(0, {0.0f}, {1.0f})},
+                                                               std::make_shared<const ClipNodes>(std::move(other)))));
+    EXPECT_EQ(capture.messages.size(), 1u);
+    animator->Step(0.1f);
+    EXPECT_FALSE(animator->Play("No such clip"));
+    EXPECT_FALSE(animator->Play(std::shared_ptr<AnimationClip>{}));
+    EXPECT_EQ(capture.messages.size(), 3u);
+}
+
+TEST_F(AnimatorTest, SiblingsWithOneNameAreTakenInOrder)
+{
+    const auto second = GameObject::Create("Arm");
+    second->CreatePositionable();
+    root->AddChild(second, false);
+    ClipNodes nodes;
+    nodes.nodes = {{"Arm", {}}, {"Arm", {}}};
+    nodes.roots = {0, 1};
+    animator->Play(std::make_shared<AnimationClip>("Both", 1.0f, std::vector{MoveX(0, {0.0f}, {1.0f}), MoveX(1, {0.0f}, {2.0f})},
+                                                   std::make_shared<const ClipNodes>(std::move(nodes))));
+    animator->Step(0.0f);
+    EXPECT_FLOAT_EQ(ArmX(), 1.0f);
+    EXPECT_FLOAT_EQ(second->GetPositionable()->GetLocalPosition().x, 2.0f);
+}
+
+TEST_F(AnimatorTest, AnInstantiatedModelHasAnAnimatorWithItsClips)
+{
+    const auto model = Rendering::Model::LoadFromMemory(GltfTest::SkinnedQuad().ToGlb());
+    ASSERT_NE(model, nullptr);
+    const auto instance = model->Instantiate();
+    ASSERT_NE(instance, nullptr);
+    auto *const own = instance->GetComponent<Animator>();
+    ASSERT_NE(own, nullptr);
+    ASSERT_EQ(own->GetClips().size(), 1u);
+    ASSERT_TRUE(own->Play("Bend", {.loop = false}));
+    own->Step(0.0f);
+    own->Step(1.0f);
+    const GameObject *const hip = instance->GetChildren()[1].get();
+    ASSERT_EQ(hip->GetName(), "Hip");
+    EXPECT_NEAR(hip->GetPositionable()->GetLocalPosition().y, 0.5f, 1e-5f);
+    const Math::Quaternion turned = hip->GetChildren()[0]->GetPositionable()->GetLocalRotation();
+    EXPECT_NEAR(turned.GetZ(), kHalfRoot, 1e-4f);
+    EXPECT_NEAR(turned.GetW(), kHalfRoot, 1e-4f);
+
+    const auto still = Rendering::Model::LoadFromMemory(GltfTest::TwoMaterialQuad().ToGlb());
+    EXPECT_EQ(still->Instantiate()->GetComponent<Animator>(), nullptr) << "a model without animations gets none";
+}
+
+TEST_F(AnimatorTest, TheSceneMovesThemBeforeLateUpdateAndPlaysTheFirstClipAtTheStart)
+{
+    class Watcher final : public SerializableComponent
+    {
+    public:
+        explicit Watcher(GameObject &gameObject) : SerializableComponent(gameObject) {}
+        [[nodiscard]] std::string GetTypeName() const override { return "Watcher"; }
+        void OnUpdate() override { inUpdate = X(); }
+        void OnLateUpdate() override { inLateUpdate = X(); }
+        [[nodiscard]] float X() const { return GetGameObject().GetPositionable()->GetLocalPosition().x; }
+        float inUpdate = 0.0f;
+        float inLateUpdate = 0.0f;
+    };
+    const auto scene = Scene::Create("Animated");
+    animator->SetClips({Slide("Reach", 1, 3.0f, 3.0f)});
+    animator->SetPlayOnStart(true);
+    auto *const watcher = hand->AddComponent<Watcher>();
+    scene->AddRootGameObject(root);
+    scene->ProcessAttachQueue();
+    EXPECT_TRUE(animator->IsPlaying());
+    scene->Update();
+    scene->LateUpdate();
+    EXPECT_FLOAT_EQ(watcher->inUpdate, 7.0f);
+    EXPECT_FLOAT_EQ(watcher->inLateUpdate, 3.0f);
+
+    root->SetActive(false);
+    hand->GetPositionable()->SetLocalPosition({9.0f, 0.0f, 0.0f});
+    scene->LateUpdate();
+    EXPECT_FLOAT_EQ(HandX(), 9.0f) << "one that is not active moves nothing";
+    scene->Clear();
+}
+
+TEST(AnimatorModuleTest, ABuildWithoutTheModuleKeepsTheSettingsAndPlaysNothing)
+{
+    const auto object = GameObject::Create("Root");
+    auto *const animator = object->AddComponent<Animator>();
+    animator->SetLoop(false);
+    animator->SetSpeed(2.0f);
+    const nlohmann::json saved = animator->Serialize();
+    EXPECT_FALSE(saved.at("_loop").get<bool>());
+    EXPECT_FLOAT_EQ(saved.at("_speed").get<float>(), 2.0f);
+    if (!Animator::IsInBuild())
+    {
+        EXPECT_FALSE(animator->Play(Slide("Reach", 1, 0.0f, 1.0f)));
+        animator->Step(1.0f);
+        EXPECT_FALSE(animator->IsPlaying());
+    }
+}

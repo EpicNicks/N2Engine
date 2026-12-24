@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animation · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<details class="nav-section">
+<summary><h2>Start</h2></summary>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Core</h2></summary>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html">Entities &amp; jobs</a></li>
+</ul>
+</details>
+<details class="nav-section" open>
+<summary><h2>Systems</h2></summary>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="navigation.html">Navigation</a></li>
+<li><a href="decisions.html">State machines and trees</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html" aria-current="page">Animation</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Scripting</h2></summary>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Editor</h2></summary>
+<ul>
+<li><a href="editor/manual.html">Editor manual</a></li>
+<li><a href="editor/get-started.html">Get started</a></li>
+<li><a href="editor/window.html">The editor window</a></li>
+<li><a href="editor/projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor/inspector.html">Inspector and components</a></li>
+<li><a href="editor/scripting.html">Scripting in the editor</a></li>
+<li><a href="editor/play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor/remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor/building.html">Building and packaging</a></li>
+<li><a href="editor/remote-builds.html">Remote builds</a></li>
+<li><a href="editor/agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor/settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor/troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor/glossary.html">Glossary</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Tooling</h2></summary>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</details>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Animation</li></ol></nav>
+<!--/gen:trail-->
+<h1>Animation</h1>
+<!--gen:meta-->
+<p class="page-meta">5 min read</p>
+<!--/gen:meta-->
+<p class="lead">An <code>Animator</code> plays the animations of a model file on the objects the model was made into. This page covers what it plays, which objects it moves and when, fades between clips, and what scripts can call.</p>
+
+<h2 id="start">In short <span class="badge">PR #596</span></h2>
+<p><code>Model.Instantiate</code> puts an <code>Animator</code> with the model's clips on the root object, when the file has animations. It plays nothing until it is told to:</p>
+<pre class="lang-lua"><code>local fox = Model.Instantiate("res://models/fox.glb", self.gameObject)
+local animator = fox:GetComponent("Animator")
+animator:Play("Run")
+animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
+<div class="callout warning">
+<p class="callout-title">A skinned mesh does not bend yet</p>
+<p>The bones are objects, and the clip moves them and everything under them. A mesh that is bound to a <a href="meshes.html#skins-animations">skin</a> still draws in its bind pose: skinning is the next step.</p>
+</div>
+
+<h2 id="clips">Clips and the objects they move</h2>
+<p>A clip is an <code>AnimationClip</code>, a <a href="meshes.html#skins-animations">sub-asset of its model</a>. It moves the translation, rotation and scale of nodes.</p>
+<ul>
+<li>When a clip is played, its nodes are looked up <strong>by name and place</strong>, starting with the children of the Animator's object: a node <code>Hand</code> under <code>Arm</code> is the object <code>Hand</code> under the object <code>Arm</code>. An unnamed node is <code>"Node &lt;index&gt;"</code>, as <a href="meshes.html#instantiate">the instance names it</a>. Among siblings with one name, the first node is the first object.</li>
+<li>A node without an object is left out. So a clip also plays on another model whose skeleton has the same names. When it finds nothing at all to move, there is one warning.</li>
+<li>Objects that are renamed, added or moved to another parent later are not looked for until a clip is played again. A destroyed one is left out.</li>
+<li>Between two keys the value holds (step), goes in a straight line, or follows glTF's cubic spline. A rotation takes the shorter way round. Before the first key and after the last, the value of that key holds.</li>
+</ul>
+<p class="src">Source: <code>engine/src/animation/Animator.cpp</code> &mdash; <code>Bind</code>; <code>engine/src/animation/Sampling.cpp</code> &mdash; <code>SampleChannel</code>; tests: <code>AnimationSamplingTest.*</code>, <code>AnimatorTest.SiblingsWithOneNameAreTakenInOrder</code>, <code>AClipThatFindsNothingToMoveSaysSo</code></p>
+
+<h2 id="play">Playing, looping and fading</h2>
+<ul>
+<li><strong>Play</strong> starts a clip at its beginning. The clip that is playing already plays on, so a script may call it every frame. A clip that has ended starts again.</li>
+<li><strong>Loop.</strong> A clip that loops goes round at its end. Another one stands at its end: <code>IsPlaying</code> is false and the pose stays.</li>
+<li><strong>Fade.</strong> With <code>fade</code>, the objects go from the pose they have now to the new clip over that many seconds, while both clips play on. A fade may be interrupted by another without a jump. At most 8 clips fade at once; one more drops the oldest.</li>
+<li><strong>What a clip does not move</strong> goes back to where it was before the first clip, over the same fade.</li>
+<li><strong>Stop</strong> puts every object back where it was before the first <code>Play</code>.</li>
+<li><strong>Speed</strong> (0 to 100) is how fast the clips' time passes; 0 holds them. A fade takes as long at any speed.</li>
+</ul>
+<p>The inspector's fields are the clips, <code>playOnStart</code> (plays the first clip when the object enters a scene), <code>loop</code> and <code>speed</code>. An object has at most one <code>Animator</code>.</p>
+<p class="src">Source: <code>Animator::Play</code>, <code>Step</code>, <code>Stop</code>; tests: <code>AnimatorTest.*</code></p>
+
+<h2 id="when">When the objects move</h2>
+<p>At the start of <code>Scene::LateUpdate</code>: after every <code>Update</code> and coroutine, and before any <code>LateUpdate</code>, by the frame's scaled delta time. So:</p>
+<ul>
+<li>A clip played in <code>Update</code> shows its first pose in that same frame.</li>
+<li><code>LateUpdate</code> sees the finished pose and may change it, for example to turn a head. The clip writes it again in the next frame.</li>
+<li>What a script or the physics does in <code>Update</code> or a fixed step to an object that a clip moves is overwritten. Move the Animator's own object instead: no clip moves that one.</li>
+</ul>
+<p>An Animator that is not active, or whose object is not, stands still.</p>
+<div class="callout note" id="design-animation-visual">
+<p class="callout-title">Design decision: animation is presentation</p>
+<p>It runs once per frame and not per fixed step. Nothing of it is replicated or part of a rollback snapshot. A game that needs its hitboxes to follow a pose exactly the same way on every computer cannot take them from an Animator. Animation inside the simulation is planned as an option.</p>
+</div>
+<p class="src">Source: <code>engine/src/sceneManagement/Scene.cpp</code> &mdash; <code>Scene::LateUpdate</code>; test: <code>AnimatorTest.TheSceneMovesThemBeforeLateUpdateAndPlaysTheFirstClipAtTheStart</code></p>
+
+<h2 id="lua">From Lua</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Call</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Play(clip [, {fade, loop}])</code></td><td>Plays the clip with that name. <code>false</code>, with a warning, when there is none. A negative fade, or an option of the wrong type, is an error.</td></tr>
+<tr><td><code>Stop()</code></td><td>Stops and puts the objects back.</td></tr>
+<tr><td><code>IsPlaying()</code>, <code>GetClip()</code>, <code>GetDuration()</code></td><td>Whether a clip plays that has not ended; the name of the last one, or <code>nil</code>; its length in seconds.</td></tr>
+<tr><td><code>GetClipNames()</code></td><td>The names that <code>Play</code> takes.</td></tr>
+<tr><td><code>SetTime(seconds)</code>, <code>GetTime()</code></td><td>Where the clip is.</td></tr>
+<tr><td><code>SetSpeed</code>, <code>SetLoop</code>, <code>SetPlayOnStart</code>, and their getters</td><td>The fields. <code>SetLoop</code> is for the clips played from then on.</td></tr>
+</tbody>
+</table>
+</div>
+<p>To choose clips by what a character does, call <code>Play</code> from the states of a <a href="decisions.html">state machine</a>.</p>
+<p class="src">Source: <code>LuaAnimationBindings.cpp</code>, <code>engine-api.lua</code>; tests: <code>LuaAnimatorTest.*</code></p>
+
+<h2 id="module">Leaving it out of a game</h2>
+<p><code>"animation": false</code> in <a href="project-modules.html">build.modules</a>, or <code>N2ENGINE_USE_ANIMATION=OFF</code>. The <code>Animator</code> keeps its settings; <code>Play</code> returns <code>false</code>, with one warning. Models still import their skins and clips.</p>
+<p>The <a href="project-modules.html#scan">scan</a> looks for the name <code>Animator</code> in scenes, prefabs and scripts. An instance that <code>Model.Instantiate</code> makes at run time is not a use by itself, since it plays nothing.</p>
+
+<h2 id="not-yet">Not there yet</h2>
+<ul>
+<li>Skinning: a mesh that follows its bones.</li>
+<li>Blending several clips by weights, clips for a part of the body, and events at a moment of a clip.</li>
+<li>A preview in the editor.</li>
+<li>Morph targets, inverse kinematics and ragdolls.</li>
+</ul>
+
+<div class="page-footer">
+<span>Describes animation as of PR #596.</span>
+<a href="index.html">Back to overview</a>
+</div>
+
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="meshes.html"><span>Previous</span>Meshes, models &amp; textures</a>
+<a class="pager-next" rel="next" href="sprite2d.html"><span>Next</span>Sprites &amp; 2D shapes</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Animation&amp;body=Page%3A%20animation.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
+</div>
+</main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<details class="outline-details" open>
+<summary class="outline-title">On this page</summary>
+<ol>
+<li><a href="#start">In short</a></li>
+<li><a href="#clips">Clips and the objects they move</a></li>
+<li><a href="#play">Playing, looping and fading</a></li>
+<li><a href="#when">When the objects move</a></li>
+<li><a href="#lua">From Lua</a></li>
+<li><a href="#module">Leaving it out of a game</a></li>
+<li><a href="#not-yet">Not there yet</a></li>
+</ol>
+</details>
+</aside>
+<!--/gen:outline-->
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

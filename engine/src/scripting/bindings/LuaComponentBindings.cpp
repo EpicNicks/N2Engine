@@ -9,6 +9,7 @@
 
 #include "LuaComponentBindingsInternal.hpp"
 #include "engine/GameObjectScene.hpp"
+#include "engine/animation/Animator.hpp"
 #include "engine/audio/AudioListener.hpp"
 #include "engine/audio/AudioSource.hpp"
 #include "engine/example/renderers/CubeRenderer.hpp"
@@ -142,6 +143,7 @@ namespace N2Engine::Scripting::Bindings
                 {"Crowd", MakeAccess<Rendering::Crowd>()},
                 {"NavMeshSurface", MakeAccess<AI::NavMeshSurface>()},
                 {"NavAgent", MakeAccess<AI::NavAgent>()},
+                {"Animator", MakeAccess<Animation::Animator>()},
                 {"MeshRenderer2D", MakeAccess<Rendering::MeshRenderer2D>()},
                 {"SoftBody", MakeAccess<Physics::SoftBody>()},
                 {"Light", MakeAccess<Rendering::Light>()},

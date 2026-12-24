@@ -917,7 +917,7 @@ function GameObject:Destroy() end
 ---Types: "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "CharacterController", "Joint", "Rigidbody2D", "BoxCollider2D",
 ---"CircleCollider2D", "PolygonCollider2D", "Joint2D", "CubeRenderer",
 ---"SphereRenderer", "QuadRenderer", "Sprite2D", "MeshRenderer", "TextRenderer", "ParticleSystem", "LineRenderer", "TrailRenderer", "MeshRenderer2D",
----"Crowd", "NavMeshSurface", "NavAgent", "SoftBody", "Light", "AudioSource", "AudioListener",
+---"Crowd", "NavMeshSurface", "NavAgent", "Animator", "SoftBody", "Light", "AudioSource", "AudioListener",
 ---"LuaComponent", "RectTransform", "Canvas", "Image", "UIText", "Button", "RectMask", "ScrollView", "Slider", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup",
 ---"LayoutElement", "ContentSizeFitter". Unknown names raise an error.
 ---@param typeName string
@@ -5768,6 +5768,45 @@ function Network.SetObserver(clientId, object) end
 ---@param clientId integer
 ---@return boolean
 function Network.ClearObserver(clientId) end
+
+---Plays a model's animations on the objects under its own (docs/animation.html). The root that Model.Instantiate returns has one
+---when the model has animations. Objects are moved after Update and before LateUpdate.
+---@class Animator : Component
+Animator = {}
+---Plays the clip with this name from its beginning. The one that is playing plays on, so it may be called every frame; one that
+---has ended starts again.
+---@param clip string
+---@param options {fade: number|nil, loop: boolean|nil}|nil fade: seconds to go over from what it plays now (default 0); loop: default GetLoop()
+---@return boolean found false, with a warning, when it has no such clip
+function Animator:Play(clip, options) end
+---Stops, and puts the objects back where they were before the first Play
+function Animator:Stop() end
+---@return boolean false after the end of a clip that does not loop
+function Animator:IsPlaying() end
+---@return string|nil name what was played last, also after its end; nil after Stop
+function Animator:GetClip() end
+---@return string[]
+function Animator:GetClipNames() end
+---@return number seconds the length of what was played last; 0 without one
+function Animator:GetDuration() end
+---@param seconds number past the end a loop goes round, and another stands at its end
+function Animator:SetTime(seconds) end
+---@return number seconds
+function Animator:GetTime() end
+---@param value number 0 to 100 (default 1); 0 holds the clips. A fade takes as long as before.
+function Animator:SetSpeed(value) end
+---@return number
+function Animator:GetSpeed() end
+---For the clips played from now on
+---@param value boolean default true
+function Animator:SetLoop(value) end
+---@return boolean
+function Animator:GetLoop() end
+---Whether it plays the first of its clips when the scene starts
+---@param value boolean default false
+function Animator:SetPlayOnStart(value) end
+---@return boolean
+function Animator:GetPlayOnStart() end
 
 ---On a server: a component of yours is sent with every entity that has it and `Networked`. The engine's own that say where an
 ---entity is and what it looks like are sent without this; `Velocity` and `Lifetime` never are. An error says why one cannot be.

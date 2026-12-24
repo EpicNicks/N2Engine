@@ -43,6 +43,7 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
@@ -179,6 +180,7 @@
 <div class="card"><h3><a href="gameobjects-components.html">GameObject &amp; Component</a></h3><p>Hierarchy of objects; components get lifecycle callbacks (attach, enable, update, disable, destroy).</p></div>
 <div class="card"><h3><a href="transforms.html">Transforms</a></h3><p><code>Positionable</code>: local and world position, rotation, scale; tells physics when it moves.</p></div>
 <div class="card"><h3><a href="coroutines.html">Coroutines</a></h3><p>Per-scene scheduler for <code>std::generator</code>-based coroutines with Unity-style waits.</p></div>
+<div class="card"><h3><a href="animation.html">Animation</a></h3><p><code>Animator</code>: plays a model's animations on its objects, with loops and fades.</p></div>
 <div class="card"><h3><a href="navigation.html">Navigation</a></h3><p>Characters that find their way: the ground they can walk on, baked from the scene, and agents that walk it.</p></div>
 <div class="card"><h3><a href="decisions.html">State machines and behaviour trees</a></h3><p>What a character does next, written as plain Lua tables and shown in the inspector while the game plays.</p></div>
 <div class="card"><h3><a href="entities.html">Entities &amp; jobs</a></h3><p>Thousands of simple things beside the GameObjects: plain data in arrays, worked on by systems on several threads.</p></div>
@@ -410,6 +412,7 @@
 <tr><td><a href="editor.html#design-bounds-subtree">An object's bounds include everything under it</a> <span class="badge">PR #100</span></td><td>So a group frames its children; inactive descendants are left out, the object asked about always counts.</td></tr>
 <tr><td><a href="editor.html#design-bounds-omit">GetEntityBounds leaves out what it can't measure</a> <span class="badge">PR #100</span></td><td>A stale id must not hide every other box, nor become a placeholder box; the client compares what came back.</td></tr>
 <tr><td><a href="editor.html#design-pick-distance">distance is measured from the ray's origin on the near plane</a> <span class="badge">PR #100</span></td><td>The one origin that means the same for perspective and orthographic cameras.</td></tr>
+<tr><td><a href="animation.html#design-animation-visual">Animation is presentation, not simulation</a> <span class="badge">PR #596</span></td><td>It runs once per frame; nothing of it is replicated or in a rollback snapshot.</td></tr>
 <tr><td><a href="editor.html#design-pick-float-coordinates">PickEntity's x and y are float32 pixels</a> <span class="badge">PR #100</span></td><td>Fractional pixels on high-DPI displays give an exact ray; the viewport spans 0 up to its size.</td></tr>
 <tr><td><a href="editor.html#design-pick-bvh">A BVH per mesh, kept with the mesh</a> <span class="badge">PR #105</span></td><td>Built once per mesh version from mesh-space triangles; node boxes are carried to world space while walking, so no model inverse and the answer is the linear scan's exactly.</td></tr>
 <tr><td><a href="editor.html#design-pick-layout-per-request">A canvas layout is shared within one request, never kept between them</a> <span class="badge">PR #105</span></td><td>One layout per canvas per pick or bounds request; a layout kept longer could go stale with nothing to say so.</td></tr>

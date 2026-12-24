@@ -43,6 +43,7 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
@@ -259,7 +260,7 @@ app.Run(); // returns after OnApplicationQuit and Shutdown
 <li><em>If a scene is loaded</em>: <code>PointerDispatcher::Update()</code>: the <code>OnMouse*</code> callbacks for the object under the cursor, where Unity sends them (see <a href="input.html#picking">Picking</a>) <span class="badge">PR #48</span>.</li>
 <li><em>If a scene is loaded</em>: <code>Scene::Update()</code>.</li>
 <li><em>If a scene is loaded</em>: <code>Scene::AdvanceCoroutines()</code> (see <a href="coroutines.html">Coroutines</a>).</li>
-<li><em>If a scene is loaded</em>: <code>Scene::LateUpdate()</code>, then the scene's <a href="entities.html#when">entity systems</a> of the <code>Frame</code> stage, if it has entities <span class="badge">issue #563</span>.</li>
+<li><em>If a scene is loaded</em>: <code>Scene::LateUpdate()</code>, which first moves what <a href="animation.html#when">Animators</a> play <span class="badge">PR #596</span>, then the scene's <a href="entities.html#when">entity systems</a> of the <code>Frame</code> stage, if it has entities <span class="badge">issue #563</span>.</li>
 <li><code>AudioSystem::Update()</code>, after LateUpdate, where listeners and sources push their positions.</li>
 <li><code>Render()</code>: clear, set the main camera's view/projection, upload scene lighting, render the scene (opaque, then transparent; see <a href="#render">Rendering the scene</a>), draw the UI over it (<a href="ui.html#pass">the UI pass</a>), present. Skipped when there is no renderer.</li>
 <li><em>If a scene is loaded</em>: <code>Scene::ProcessDestroyed()</code>: objects and components destroyed during the frame are torn down here.</li>

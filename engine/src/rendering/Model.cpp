@@ -17,6 +17,7 @@
 #include "engine/GameObjectScene.hpp" // GameObject's template members
 #include "engine/Logger.hpp"
 #include "engine/Positionable.hpp"
+#include "engine/animation/Animator.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/Resources.hpp"
 #include "engine/io/Vfs.hpp"
@@ -203,6 +204,12 @@ namespace N2Engine::Rendering
             return mesh;
         }
 
+        /// The name of node `index`'s object
+        std::string ObjectName(const std::string &nodeName, const std::size_t index)
+        {
+            return nodeName.empty() ? std::format("Node {}", index) : nodeName;
+        }
+
         std::shared_ptr<Animation::Skin> MakeSkin(const AssetImport::ImportedSkin &imported)
         {
             if (imported.joints.empty())
@@ -224,7 +231,8 @@ namespace N2Engine::Rendering
             return std::make_shared<Animation::Skin>(std::move(joints));
         }
 
-        std::shared_ptr<Animation::AnimationClip> MakeClip(AssetImport::ImportedAnimation &imported)
+        std::shared_ptr<Animation::AnimationClip> MakeClip(AssetImport::ImportedAnimation &imported,
+                                                           const std::shared_ptr<const Animation::ClipNodes> &nodes)
         {
             std::vector<Animation::AnimationChannel> channels;
             channels.reserve(imported.channels.size());
@@ -250,7 +258,7 @@ namespace N2Engine::Rendering
                 channel.values = std::move(from.values);
                 channels.push_back(std::move(channel));
             }
-            return std::make_shared<Animation::AnimationClip>(imported.name, imported.duration, std::move(channels));
+            return std::make_shared<Animation::AnimationClip>(imported.name, imported.duration, std::move(channels), nodes);
         }
     }
 
@@ -548,13 +556,23 @@ namespace N2Engine::Rendering
             _skins.push_back(MakeSkin(skin));
         }
         _skinKeys = MakeSubAssetKeys("skin", skinNames);
+        const auto clipNodes = std::make_shared<Animation::ClipNodes>();
+        if (!scene.animations.empty())
+        {
+            clipNodes->roots.assign(scene.rootNodes.begin(), scene.rootNodes.end());
+            for (std::size_t i = 0; i < scene.nodes.size(); ++i)
+            {
+                const AssetImport::ImportedNode &node = scene.nodes[i];
+                clipNodes->nodes.push_back({ObjectName(node.name, i), {node.children.begin(), node.children.end()}});
+            }
+        }
         std::vector<std::string> animationNames;
         animationNames.reserve(scene.animations.size());
         _animations.clear();
         for (AssetImport::ImportedAnimation &animation : scene.animations)
         {
             animationNames.push_back(animation.name);
-            _animations.push_back(MakeClip(animation));
+            _animations.push_back(MakeClip(animation, clipNodes));
         }
         _animationKeys = MakeSubAssetKeys("animation", animationNames);
 
@@ -686,7 +704,7 @@ namespace N2Engine::Rendering
         std::shared_ptr<GameObject> BuildTemplate(const std::vector<ModelNode> &nodes, const std::size_t index)
         {
             const ModelNode &node = nodes[index];
-            auto gameObject = GameObject::Create(node.name.empty() ? std::format("Node {}", index) : node.name);
+            auto gameObject = GameObject::Create(ObjectName(node.name, index));
             gameObject->CreatePositionable();
             Positionable *positionable = gameObject->GetPositionable();
             positionable->SetLocalPosition(node.position);
@@ -721,6 +739,10 @@ namespace N2Engine::Rendering
                 {
                     root->AddChild(BuildTemplate(_nodes, index), false);
                 }
+            }
+            if (!_animations.empty())
+            {
+                root->AddComponent<Animation::Animator>(); // Instantiate gives it the clips
             }
             _prefab = root->Serialize();
         }
@@ -786,6 +808,10 @@ namespace N2Engine::Rendering
                 break;
             }
             Attach(*children[next++], index);
+        }
+        if (auto *const animator = root->GetComponent<Animation::Animator>())
+        {
+            animator->SetClips(_animations);
         }
         return root;
     }

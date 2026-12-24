@@ -98,6 +98,8 @@ namespace N2Engine::Scripting
         void BindEntities(LuaRuntime& runtime);
         // The NavMesh table, NavMeshSurface and NavAgent (docs/navigation.html)
         void BindNavigation(LuaRuntime& runtime);
+        // Animator (docs/animation.html#lua)
+        void BindAnimation(LuaRuntime& runtime);
         /// A mesh argument from a script: a ProceduralMesh (Mesh.Create), a built-in name or a mesh asset's path (LoadMeshOrThrow), or
         /// nil (null); anything else is a Lua error naming `caller`
         std::shared_ptr<Rendering::Mesh> MeshArgumentOrThrow(const sol::object& mesh, std::string_view caller);

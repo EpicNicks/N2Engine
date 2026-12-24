@@ -26,6 +26,8 @@
 #include "engine/rendering/RenderSettings.hpp"
 #include "engine/rendering/SpriteBatcher.hpp"
 #include "engine/Logger.hpp"
+#include "engine/Time.hpp"
+#include "engine/animation/Animator.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/ecs/EntitiesSnapshot.hpp"
@@ -665,6 +667,7 @@ void Scene::FixedUpdate() const
 
 void Scene::LateUpdate() const
 {
+    Animation::Animator::UpdateAll(*this, Time::GetDeltaTime());
     OnAllActiveComponents(kLateUpdateCallback, &Component::OnLateUpdate);
 }
 
