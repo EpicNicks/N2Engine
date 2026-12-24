@@ -148,6 +148,18 @@ namespace
         };
         std::vector<Material> materials;
         std::array<double, 3> translation = {0.0, 0.0, 0.0};
+        /// Bones "Hip" (at the origin) and its child "Knee" (one unit up), a skin over them when `clusters` isn't empty,
+        /// and an animation "Take" of Knee when `kneeTimes` isn't
+        struct Cluster
+        {
+            std::vector<int> controlPoints;
+            std::vector<double> weights;
+        };
+        std::vector<Cluster> clusters;
+        std::vector<double> kneeTimes;
+        std::vector<double> kneeX;
+        double takeStart = 0.0;
+        double takeStop = 1.0;
     };
 
     std::string Numbers(const std::vector<double> &values)
@@ -233,7 +245,65 @@ namespace
                    "\t\t\tP: \"DiffuseColor\", \"Color\", \"\", \"A\","
                 << material.diffuse[0] << "," << material.diffuse[1] << "," << material.diffuse[2] << "\n\t\t}\n\t}\n";
         }
+        const bool bones = !spec.clusters.empty() || !spec.kneeTimes.empty();
+        if (bones)
+        {
+            out << "\tModel: 5001, \"Model::Hip\", \"LimbNode\" {\n\t\tVersion: 232\n\t}\n";
+            out << "\tModel: 5002, \"Model::Knee\", \"LimbNode\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n"
+                   "\t\t\tP: \"Lcl Translation\", \"Lcl Translation\", \"\", \"A\",0,1,0\n\t\t}\n\t}\n";
+        }
+        if (!spec.clusters.empty())
+        {
+            out << "\tDeformer: 4000, \"Deformer::Rig\", \"Skin\" {\n\t\tVersion: 101\n\t\tLink_DeformAcuracy: 50\n\t}\n";
+        }
+        for (std::size_t i = 0; i < spec.clusters.size(); ++i)
+        {
+            const FbxSpec::Cluster &cluster = spec.clusters[i];
+            // The mesh sits at the origin when bound, so Transform (mesh to bone) undoes the bone's place
+            out << "\tDeformer: " << 4001 + i << ", \"SubDeformer::Bone" << i << "\", \"Cluster\" {\n\t\tVersion: 100\n\t\tIndexes: *"
+                << cluster.controlPoints.size() << " {\n\t\t\ta: " << Numbers(cluster.controlPoints) << "\n\t\t}\n\t\tWeights: *"
+                << cluster.weights.size() << " {\n\t\t\ta: " << Numbers(cluster.weights)
+                << "\n\t\t}\n\t\tTransform: *16 {\n\t\t\ta: 1,0,0,0,0,1,0,0,0,0,1,0,0," << (i == 0 ? 0 : -1)
+                << ",0,1\n\t\t}\n\t\tTransformLink: *16 {\n\t\t\ta: 1,0,0,0,0,1,0,0,0,0,1,0,0," << i << ",0,1\n\t\t}\n\t}\n";
+        }
+        if (!spec.kneeTimes.empty())
+        {
+            const auto ticks = [](const double seconds) { return static_cast<long long>(seconds * 46186158000.0); };
+            out << "\tAnimationStack: 6000, \"AnimStack::Take\", \"\" {\n\t\tProperties70:  {\n\t\t\tP: \"LocalStart\", \"KTime\", "
+                   "\"Time\", \"\"," << ticks(spec.takeStart) << "\n\t\t\tP: \"LocalStop\", \"KTime\", \"Time\", \"\","
+                << ticks(spec.takeStop) << "\n\t\t}\n\t}\n\tAnimationLayer: 6001, \"AnimLayer::Base\", \"\" {\n\t}\n";
+            out << "\tAnimationCurveNode: 6002, \"AnimCurveNode::T\", \"\" {\n\t\tProperties70:  {\n"
+                   "\t\t\tP: \"d|X\", \"Number\", \"\", \"A\",0\n\t\t\tP: \"d|Y\", \"Number\", \"\", \"A\",1\n"
+                   "\t\t\tP: \"d|Z\", \"Number\", \"\", \"A\",0\n\t\t}\n\t}\n";
+            out << "\tAnimationCurve: 6003, \"AnimCurve::\", \"\" {\n\t\tDefault: 0\n\t\tKeyVer: 4008\n\t\tKeyTime: *"
+                << spec.kneeTimes.size() << " {\n\t\t\ta: ";
+            for (std::size_t i = 0; i < spec.kneeTimes.size(); ++i)
+            {
+                out << (i == 0 ? "" : ",") << ticks(spec.kneeTimes[i]);
+            }
+            // 4: linear between keys
+            out << "\n\t\t}\n\t\tKeyValueFloat: *" << spec.kneeX.size() << " {\n\t\t\ta: " << Numbers(spec.kneeX)
+                << "\n\t\t}\n\t\tKeyAttrFlags: *1 {\n\t\t\ta: 4\n\t\t}\n\t\tKeyAttrDataFloat: *4 {\n\t\t\ta: 0,0,0,0\n\t\t}\n"
+                   "\t\tKeyAttrRefCount: *1 {\n\t\t\ta: " << spec.kneeTimes.size() << "\n\t\t}\n\t}\n";
+        }
         out << "}\n\nConnections:  {\n\tC: \"OO\",2001,0\n\tC: \"OO\",1000,2001\n";
+        if (bones)
+        {
+            out << "\tC: \"OO\",5001,0\n\tC: \"OO\",5002,5001\n";
+        }
+        if (!spec.clusters.empty())
+        {
+            out << "\tC: \"OO\",4000,1000\n";
+        }
+        for (std::size_t i = 0; i < spec.clusters.size(); ++i)
+        {
+            out << "\tC: \"OO\"," << 4001 + i << ",4000\n\tC: \"OO\"," << 5001 + i << "," << 4001 + i << "\n";
+        }
+        if (!spec.kneeTimes.empty())
+        {
+            out << "\tC: \"OO\",6001,6000\n\tC: \"OO\",6002,6001\n\tC: \"OP\",6002,5002, \"Lcl Translation\"\n"
+                   "\tC: \"OP\",6003,6002, \"d|X\"\n";
+        }
         for (std::size_t i = 0; i < spec.materials.size(); ++i)
         {
             out << "\tC: \"OO\"," << 3001 + i << ",2001\n";
@@ -1127,6 +1197,157 @@ TEST(UfbxImporterErrorTest, PolygonsWithBadIndicesAreCaughtByTheFormat)
     if (result.has_value())
     {
         ExpectWellFormed(*result);
+    }
+}
+
+// ===== Skins and animations =====
+
+namespace
+{
+    /// The quad with its bottom on Hip and its top on both bones, three to one
+    FbxSpec SkinnedQuad()
+    {
+        FbxSpec spec = Quad();
+        spec.clusters = {{{0, 1, 2, 3}, {1, 1, 0.75, 0.75}}, {{2, 3}, {0.25, 0.25}}};
+        return spec;
+    }
+}
+
+TEST(UfbxSkinTest, ASkinnedMeshInItsBindPoseIsWhereTheUnskinnedOneIs)
+{
+    // In metres and in centimetres, y up and z up: the bind matrices are converted with the geometry
+    for (const bool zUp : {false, true})
+    {
+        for (const double unit : {100.0, 1.0})
+        {
+            FbxSpec spec = SkinnedQuad();
+            spec.zUp = zUp;
+            spec.unitScaleFactor = unit;
+            const ImportedScene scene = ImportOrFail(ToBytes(MakeFbx(spec)));
+            ASSERT_EQ(scene.skins.size(), 1u);
+            ASSERT_EQ(scene.skins[0].joints.size(), 2u);
+            const std::size_t node = NodeNamed(scene, "Thing");
+            ASSERT_EQ(scene.nodes[node].skinIndex, 0);
+            const ImportedMesh &mesh = scene.meshes.at(0);
+            ASSERT_EQ(mesh.skinWeights.size(), mesh.vertices.size());
+            const std::vector<int> parents = ParentsOf(scene);
+            for (std::size_t v = 0; v < mesh.vertices.size(); ++v)
+            {
+                const float *p = mesh.vertices[v].position;
+                const Vec3 expected = ToWorld(scene, parents, static_cast<int>(node), {p[0], p[1], p[2]});
+                Vec3 skinned;
+                for (std::size_t j = 0; j < 4; ++j)
+                {
+                    const std::size_t joint = mesh.skinWeights[v].joints[j];
+                    const std::array<float, 16> &m = scene.skins[0].inverseBindMatrices.at(joint);
+                    const Vec3 local{m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+                                     m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]};
+                    const Vec3 world = ToWorld(scene, parents, static_cast<int>(scene.skins[0].joints[joint]), local);
+                    skinned.x += world.x * mesh.skinWeights[v].weights[j];
+                    skinned.y += world.y * mesh.skinWeights[v].weights[j];
+                    skinned.z += world.z * mesh.skinWeights[v].weights[j];
+                }
+                EXPECT_NEAR(skinned.x, expected.x, 1e-5) << "vertex " << v << " zUp " << zUp << " unit " << unit;
+                EXPECT_NEAR(skinned.y, expected.y, 1e-5) << "vertex " << v << " zUp " << zUp << " unit " << unit;
+                EXPECT_NEAR(skinned.z, expected.z, 1e-5) << "vertex " << v << " zUp " << zUp << " unit " << unit;
+            }
+        }
+    }
+}
+
+TEST(UfbxSkinTest, TheFourStrongestBonesAreKeptAndAddUpToOne)
+{
+    FbxSpec spec = Quad();
+    // Bone 0 pulls hardest; vertex 3 has no weights at all
+    spec.clusters = {{{0, 1, 2}, {3, 3, 3}}, {{0, 1, 2}, {1, 1, 1}}};
+    const ImportedScene scene = ImportOrFail(ToBytes(MakeFbx(spec)));
+    const ImportedMesh &mesh = scene.meshes.at(0);
+    ASSERT_EQ(mesh.skinWeights.size(), 4u);
+    std::size_t unweighted = 0;
+    for (std::size_t v = 0; v < 4; ++v)
+    {
+        if (mesh.vertices[v].position[0] < 0.5f && mesh.vertices[v].position[1] > 0.5f)
+        {
+            EXPECT_FLOAT_EQ(mesh.skinWeights[v].weights[0], 1.0f);
+            ++unweighted;
+            continue;
+        }
+        EXPECT_EQ(mesh.skinWeights[v].joints[0], 0);
+        EXPECT_EQ(mesh.skinWeights[v].joints[1], 1);
+        EXPECT_FLOAT_EQ(mesh.skinWeights[v].weights[0], 0.75f);
+        EXPECT_FLOAT_EQ(mesh.skinWeights[v].weights[1], 0.25f);
+    }
+    EXPECT_EQ(unweighted, 1u);
+    EXPECT_TRUE(HasWarning(scene, "no joint weights"));
+}
+
+TEST(UfbxAnimationTest, ATakeStartsAtZeroAndHasItsFilesLength)
+{
+    FbxSpec spec = Quad();
+    spec.unitScaleFactor = 1.0;
+    // Linear from 0 to 400 over keys at 1 s and 5 s; the take is seconds 2 to 4 of it
+    spec.kneeTimes = {1.0, 5.0};
+    spec.kneeX = {0.0, 400.0};
+    spec.takeStart = 2.0;
+    spec.takeStop = 4.0;
+    const ImportedScene scene = ImportOrFail(ToBytes(MakeFbx(spec)));
+    ASSERT_EQ(scene.animations.size(), 1u);
+    EXPECT_EQ(scene.animations[0].name, "Take");
+    EXPECT_NEAR(scene.animations[0].duration, 2.0f, 1e-5f);
+    const std::size_t knee = NodeNamed(scene, "Knee");
+    const ImportedAnimationChannel *moved = nullptr;
+    for (const ImportedAnimationChannel &channel : scene.animations[0].channels)
+    {
+        if (channel.node == knee && channel.path == ImportedAnimationPath::Translation)
+            moved = &channel;
+    }
+    ASSERT_NE(moved, nullptr);
+    ASSERT_GE(moved->times.size(), 2u);
+    ASSERT_EQ(moved->values.size(), moved->times.size() * 3);
+    EXPECT_FLOAT_EQ(moved->times.front(), 0.0f);
+    EXPECT_NEAR(moved->values[0], 1.0f, 1e-4f) << "centimetres become metres, and time 0 is second 2 of the file";
+    EXPECT_NEAR(moved->values[1], 0.01f, 1e-6f);
+    // A straight line, whatever keys it was given: x is 1 metre a second from there
+    for (std::size_t k = 0; k < moved->times.size(); ++k)
+    {
+        EXPECT_NEAR(moved->values[k * 3], 1.0f + moved->times[k], 1e-3f) << "key " << k;
+        if (k > 0)
+        {
+            EXPECT_GT(moved->times[k], moved->times[k - 1]);
+        }
+    }
+}
+
+TEST(UfbxSkinTest, ASkinnedAnimatedFbxCutShortIsAnErrorOrAWellFormedModel)
+{
+    FbxSpec spec = SkinnedQuad();
+    spec.kneeTimes = {0.0, 1.0};
+    spec.kneeX = {0.0, 1.0};
+    const Bytes fbx = ToBytes(MakeFbx(spec));
+    ASSERT_TRUE(Import(fbx).has_value());
+    for (std::size_t length = 0; length < fbx.size(); ++length)
+    {
+        const auto result = Import(Bytes(fbx.begin(), fbx.begin() + static_cast<std::ptrdiff_t>(length)));
+        if (!result.has_value())
+        {
+            continue;
+        }
+        ExpectWellFormed(*result);
+        for (const ImportedNode &node : result->nodes)
+        {
+            if (node.skinIndex < 0)
+            {
+                continue;
+            }
+            ASSERT_LT(static_cast<std::size_t>(node.skinIndex), result->skins.size()) << "cut at " << length;
+            for (const ImportedSkinWeights &vertex : result->meshes.at(static_cast<std::size_t>(node.meshIndex)).skinWeights)
+            {
+                for (const std::uint16_t joint : vertex.joints)
+                {
+                    ASSERT_LT(joint, result->skins[static_cast<std::size_t>(node.skinIndex)].joints.size()) << "cut at " << length;
+                }
+            }
+        }
     }
 }
 

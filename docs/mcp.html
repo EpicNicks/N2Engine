@@ -204,7 +204,7 @@ node dist/n2-mcp.mjs --connect &lt;host:port&gt; --fingerprint &lt;sha256&gt; (-
 <h2 id="tools">The tools that exist today</h2>
 <p>These are the tools registered on the frontend's <code>master</code>, from <code>mcp/tool-schemas.golden.json</code> and the tool sources. Every result has the same shape (<code>{source, untrusted, truncated, nextCursor?, notes?, data}</code>) as structured content plus a text block holding a one-line summary and the same data in the envelope. Large results are paged (<code>nextCursor</code>).</p>
 
-<h3 id="read-tools">Read tools (13)</h3>
+<h3 id="read-tools">Read tools (14)</h3>
 <p>Annotated as read-only and idempotent. Always listed (unless <code>--disable-tools</code> removes one).</p>
 <div class="table-wrap">
 <table>
@@ -223,11 +223,12 @@ node dist/n2-mcp.mjs --connect &lt;host:port&gt; --fingerprint &lt;sha256&gt; (-
 <tr><td><code>n2_screenshot</code></td><td>A PNG of the scene: <code>view</code> <code>editor</code> (the editor camera, default) or <code>game</code> (the main camera); 768x432 by default, long side at most 1568 px. It leaves the host's viewport at the picture's size.</td></tr>
 <tr><td><code>n2_get_prefab_overrides</code></td><td>What a prefab instance changes of its prefab: values, removed and added objects and components, each with a <code>target</code> for the two override tools below. For an entity in no instance it is an error. Needs a host of protocol 1.33.0.</td></tr>
 <tr><td><code>n2_search_lua_api</code></td><td>Looks up the script API by class, function or words: signatures with their types and comments (<code>limit</code>, 15 by default, at most 50). It answers from the declarations bundled with the bridge, not from the host or the project.</td></tr>
+<tr><td><code>n2_get_entity_component_types</code></td><td>The components an entity of the <a href="entities.html">entity store</a> can have, each as a JSON Schema with its defaults (protocol 1.48.0); <code>filter</code> by name.</td></tr>
 </tbody>
 </table>
 </div>
 
-<h3 id="write-tools">Write tools (28)</h3>
+<h3 id="write-tools">Write tools (29)</h3>
 <p>Listed only when the host lets this token change the project: an editor (or an allowed admin) on a host that is not read-only, and not hidden by <code>--read-only</code>, <code>--write-tools</code> or <code>--disable-tools</code>. The bridge asks the host once and sends <code>tools/list_changed</code> if the answer changes; a host that cannot be reached at that moment lists the read tools only. Every edit call runs inside one edit group labelled <code>AI: &lt;tool&gt; #&lt;n&gt;</code> (it appears in the editor's Edit menu), opened and closed inside the call and never held between calls; if a command fails the group is closed and its step undone, so a failed call leaves nothing.</p>
 <div class="table-wrap">
 <table>
@@ -243,6 +244,7 @@ node dist/n2-mcp.mjs --connect &lt;host:port&gt; --fingerprint &lt;sha256&gt; (-
 <tr><td><code>n2_set_component_fields</code></td><td>Sets fields of a component, all or nothing; the host's clamped values are echoed. A Lua script's <code>type = "Prefab"</code> field (protocol 1.25.0) takes a prefab asset's UUID as a plain string, or <code>""</code> or <code>null</code> to clear it; the host refuses any other asset (<a href="editor.html#prefab-fields">Prefab fields</a>).</td></tr>
 <tr><td><code>n2_duplicate_entity</code></td><td>A copy with children and components, next to the original.</td></tr>
 <tr><td><code>n2_apply_batch</code></td><td>Up to 500 ops of the kinds above as one undo step, all or nothing; ops can refer to an earlier op's result.</td></tr>
+<tr><td><code>n2_bake_navigation</code></td><td>Bakes a <code>NavMeshSurface</code> component to the <code>.navmesh</code> file it has, or to a new one (<code>BakeNavMesh</code>, protocol 1.49.0), and answers how many polygons came out. Undo takes back the component's field, not the file.</td></tr>
 <tr><td><code>n2_undo</code>, <code>n2_redo</code></td><td>Move the agent's own steps only (at most 20 per call); they refuse and change nothing if a person edited after the agent or the history was cleared.</td></tr>
 <tr><td><code>n2_create_scene</code>, <code>n2_open_scene</code>, <code>n2_save_scene</code></td><td>New scene (optionally written to a new file), open a scene file, save. Opening or creating clears the host's undo history; opening over unsaved changes and saving are <a href="#irreversible">irreversible operations</a>.</td></tr>
 <tr><td><code>n2_write_text_asset</code></td><td>Creates or overwrites a text file under <code>assets/</code> (100 KB, 200 writes per session). An overwrite keeps the previous text as a backup in the session and is irreversible-gated.</td></tr>
@@ -259,7 +261,7 @@ node dist/n2-mcp.mjs --connect &lt;host:port&gt; --fingerprint &lt;sha256&gt; (-
 </div>
 <p>Every write tool except <code>n2_begin_session</code> takes an optional <code>sessionId</code>; without one the call is journaled in an implicit session. The annotations (<code>readOnlyHint</code>, <code>destructiveHint</code>, <code>idempotentHint</code>, <code>openWorldHint</code>) are hints that clients treat as untrusted; the safety above does not rely on them.</p>
 
-<h3 id="play-tools">Play tools (8, <code>--launch</code> only)</h3>
+<h3 id="play-tools">Play tools (10, <code>--launch</code> only)</h3>
 <p>A <code>--connect</code> bridge has no play tools at all: they are not registered, listed or callable. A <code>--launch</code> bridge lists them with the write tools (the same conditions). The game is a <em>second</em> <code>N2EditorHost</code> that the bridge starts with <code>--play &lt;snapshot&gt;</code>, the same project and renderer, and a fresh token in that child's environment only; the edit host writes a snapshot of the open scene as it is in memory (unsaved edits included, nothing saved), so nothing done in the game changes the scene or the project.</p>
 <div class="table-wrap">
 <table>
@@ -270,8 +272,10 @@ node dist/n2-mcp.mjs --connect &lt;host:port&gt; --fingerprint &lt;sha256&gt; (-
 <tr><td><code>n2_create_project</code></td><td>Makes a new project folder with the host's <code>--create</code> flow (<code>networked: true</code> for a networked game) and asks the person to confirm; it does not open it.</td></tr>
 <tr><td><code>n2_play_control</code></td><td><code>pause</code>, <code>resume</code>, or <code>step</code> 1 to 600 frames of a paused game (fixed timestep, so a test repeats), in chunks of 100 frames with progress and a cancellation check between them.</td></tr>
 <tr><td><code>n2_play_input</code></td><td>Up to 256 input events (key, mouse button, pointer, scroll, release all), applied all or none.</td></tr>
-<tr><td><code>n2_play_observe</code></td><td>The game's state, its log lines since the previous observe, up to 8 live entities by id, and optionally a PNG of the main camera.</td></tr>
+<tr><td><code>n2_play_observe</code></td><td>The game's state, its log lines since the previous observe, up to 8 live entities by id with what their scripts <a href="decisions.html">decide</a> (protocol 1.50.0), and optionally a PNG of the main camera.</td></tr>
 <tr><td><code>n2_play_stats</code></td><td>The running game's frame time over its last frames (120 by default, at most 240): average, 95th percentile and worst, split into physics, updates, rendering and the rest, with draw calls, object counts and memory. The game times its frames only while asked.</td></tr>
+<tr><td><code>n2_play_entities</code></td><td>The running game's <a href="entities.html">entity store</a> (protocol 1.48.0): how many entities have which components, the systems, the first handles (20 by default, at most 200), and every value of up to 32 entities by handle.</td></tr>
+<tr><td><code>n2_play_set_entity</code></td><td>Sets fields of one component of one entity of the running game, or adds the component. Nothing is saved, there is no undo, and a network session refuses it.</td></tr>
 <tr><td><code>n2_play_script</code></td><td>A whole playtest in one call: up to 50 ops (input, step, screenshot, expectLog), the game paused first and left paused. Stops at a failed <code>expectLog</code> unless told to continue; a script that ends early releases every key it held.</td></tr>
 </tbody>
 </table>
@@ -370,14 +374,14 @@ node dist/n2-mcp.mjs --connect &lt;host:port&gt; --fingerprint &lt;sha256&gt; (-
 <p>What it asserts, each against the real host:</p>
 <ul>
 <li><strong>Refusals.</strong> A wrong token gives <code>auth_failed</code>; an absent token variable stops the bridge at start (exit code 2); a wrong certificate fingerprint gives <code>fingerprint_mismatch</code>.</li>
-<li><strong>Tool lists.</strong> A viewer's <code>tools/list</code> is exactly the thirteen read tools of the <a href="#read-tools">table above</a>; an editor's over <code>--connect</code> is those plus the twenty-eight <a href="#write-tools">write tools</a> and none of the <a href="#play-tools">play tools</a>; <code>--launch</code> lists all forty-nine. The expected names are read from this page's own tables (the first cell of each row), so a tool added to or removed from the bridge without this page fails the step when the pin is bumped.</li>
+<li><strong>Tool lists.</strong> A viewer's <code>tools/list</code> is exactly the fourteen read tools of the <a href="#read-tools">table above</a>; an editor's over <code>--connect</code> is those plus the twenty-nine <a href="#write-tools">write tools</a> and none of the <a href="#play-tools">play tools</a>; <code>--launch</code> lists all fifty-three. The expected names are read from this page's own tables (the first cell of each row), so a tool added to or removed from the bridge without this page fails the step when the pin is bumped.</li>
 <li><strong>Read flow.</strong> <code>n2_status</code> (role, project name, open scene), <code>n2_get_hierarchy</code>, <code>n2_get_project_info</code> and <code>n2_get_entity</code>.</li>
 <li><strong>Write flow with undo.</strong> <code>n2_create_entity</code> (a cube), <code>n2_set_properties</code> (a rename), the hierarchy and <code>n2_status</code> (dirty) after the edits, then <code>n2_undo</code> twice: the name comes back, then the entity is gone, the scene is clean again, and the scene file on disk never held the entity.</li>
 <li><strong>Move flow.</strong> <code>n2_create_script</code> twice, then <code>n2_move_asset</code> moves one script into another folder under a new name: the answer carries the script's UUID, <code>n2_get_asset_info</code> by that UUID names the new path, and the file is at its new place on disk and gone from the old one. A second move onto the same name in another letter case is refused by the host (the collision check ignores ASCII case on every platform) and the file stays where it was, and a path with <code>..</code> into <code>editor/</code> is refused by the bridge with <code>path_refused</code>.</li>
 <li><strong>Irreversible tier.</strong> With no <code>--allow-irreversible</code> and a client that declared no elicitation, <code>n2_save_scene</code> over unsaved changes and <code>n2_set_project_settings</code> are refused with <code>irreversible_refused</code>, and the scene file and <code>project.n2proj</code> on disk are unchanged.</li>
 <li><strong>Yield.</strong> The default bridge holds the host; a second client that does not yield (a plain editor protocol <code>Hello</code> from Python, with another user's token) takes the session; the bridge's next call is a <code>busy</code> error that begins "The host ended the bridge's"; while that client holds the host the bridge's calls stay <code>busy</code> ("does not take the host") and the client's session keeps working; a second bridge started meanwhile gets <code>busy</code> too; and once the client has left, the first bridge's call succeeds again.</li>
-<li><strong><code>--launch</code>.</strong> A bridge that starts a host of its own (<code>--host-path</code> the host under test, on a second project) lists all forty-nine tools, answers <code>n2_status</code>, creates an entity and undoes it, and exits with code 0 when its stdin closes.</li>
-<li><strong><code>--electron</code>, without Electron.</strong> A bridge started with <code>--electron --user-data</code> pointing at a folder of the script's own lists only the thirteen read tools (it does not know the editor's role before it connects). With no discovery file in <code>agent/</code>, <code>n2_status</code> fails with <code>host_unavailable</code> and advice naming the "Allow AI agent for this project" switch; with a file that has a <code>reason</code> and no endpoint (the editor is read-only), it fails with <code>read_only</code>; with a file naming an endpoint that does not exist, written for a process id that has exited, it fails with <code>host_unavailable</code> saying the endpoint file is left over from a crash. <code>--electron</code> with <code>--connect</code> exits with code 2. The made-up secret in that file is added to the no-leak check.</li>
+<li><strong><code>--launch</code>.</strong> A bridge that starts a host of its own (<code>--host-path</code> the host under test, on a second project) lists all fifty-three tools, answers <code>n2_status</code>, creates an entity and undoes it, and exits with code 0 when its stdin closes.</li>
+<li><strong><code>--electron</code>, without Electron.</strong> A bridge started with <code>--electron --user-data</code> pointing at a folder of the script's own lists only the fourteen read tools (it does not know the editor's role before it connects). With no discovery file in <code>agent/</code>, <code>n2_status</code> fails with <code>host_unavailable</code> and advice naming the "Allow AI agent for this project" switch; with a file that has a <code>reason</code> and no endpoint (the editor is read-only), it fails with <code>read_only</code>; with a file naming an endpoint that does not exist, written for a process id that has exited, it fails with <code>host_unavailable</code> saying the endpoint file is left over from a crash. <code>--electron</code> with <code>--connect</code> exits with code 2. The made-up secret in that file is added to the no-leak check.</li>
 <li><strong>No token leaks.</strong> None of the three tokens appears in any bridge's stderr or in any tool result the script saw.</li>
 </ul>
 <p>When an assertion fails the script prints which one, the bridge's stderr and the hosts' logs.</p>
@@ -424,11 +428,11 @@ python3 tests/smoke/editor_host_smoke.py --scenario mcp --exe build/bin/N2Editor
 <h2 id="verification">What this page is based on</h2>
 <div class="callout open-question">
 <p class="callout-title">Partly run, partly read from code</p>
-<p>This page was first written by reading the bridge's source and README on the frontend repository's <code>master</code>. What has now also been run, against a real <code>N2EditorHost</code> and the bridge at the commit in <code>tests/smoke/mcp-bridge-ref.txt</code> (frontend master at <code>a601f95</code>, protocol 1.47.0), is what <a href="#verified">Verified in CI</a> lists: the tool lists, the read and write tools named there, undo, the refused irreversible tier, bad credentials the yield behaviour and, for <code>--electron</code>, only the paths that need no editor. Everything else on this page is still from reading code: the other tools (the play tools above all), the resources and prompts, and the limits (the constants in <code>mcp/src/limits.ts</code>). The frontend README itself records as not verified the confirmation prompt in a real Claude Code or Claude Desktop, and whether those clients show resources, subscriptions, prompts or progress. Claude Code has been run against the bridge headless only (<a href="#headless-run">A scripted run</a>); nobody has watched Claude Code or Claude Desktop interactively (<a href="#checklist">Checklist for a person</a>).</p>
+<p>This page was first written by reading the bridge's source and README on the frontend repository's <code>master</code>. What has now also been run, against a real <code>N2EditorHost</code> and the bridge at the commit in <code>tests/smoke/mcp-bridge-ref.txt</code> (frontend master at <code>c3fb0a4</code>, protocol 1.50.0), is what <a href="#verified">Verified in CI</a> lists: the tool lists, the read and write tools named there, undo, the refused irreversible tier, bad credentials the yield behaviour and, for <code>--electron</code>, only the paths that need no editor. Everything else on this page is still from reading code: the other tools (the play tools above all), the resources and prompts, and the limits (the constants in <code>mcp/src/limits.ts</code>). The frontend README itself records as not verified the confirmation prompt in a real Claude Code or Claude Desktop, and whether those clients show resources, subscriptions, prompts or progress. Claude Code has been run against the bridge headless only (<a href="#headless-run">A scripted run</a>); nobody has watched Claude Code or Claude Desktop interactively (<a href="#checklist">Checklist for a person</a>).</p>
 </div>
 
 <div class="page-footer">
-<span>Describes master through PR #34; the bridge sections were written for the frontend's protocol 1.22.0 sync; the frontend is now synced to 1.24.0 like the engine (PR #70, asset moves; <code>n2_move_asset</code> is PR #71); the smoke test pins the frontend commit a601f95 (see Verified in CI).</span>
+<span>Describes master through PR #34; the bridge sections were written for the frontend's protocol 1.22.0 sync; since then the frontend has followed the engine's protocol, 1.50.0 at the commit the smoke test pins (c3fb0a4, see Verified in CI).</span>
 <a href="index.html">Back to overview</a>
 </div>
 
@@ -458,9 +462,9 @@ python3 tests/smoke/editor_host_smoke.py --scenario mcp --exe build/bin/N2Editor
 <li><a href="#safety">The safety model</a></li>
 <li><a href="#tools">The tools that exist today</a>
 <ol>
-<li class="outline-sub"><a href="#read-tools">Read tools (13)</a></li>
-<li class="outline-sub"><a href="#write-tools">Write tools (28)</a></li>
-<li class="outline-sub"><a href="#play-tools">Play tools (8, --launch only)</a></li>
+<li class="outline-sub"><a href="#read-tools">Read tools (14)</a></li>
+<li class="outline-sub"><a href="#write-tools">Write tools (29)</a></li>
+<li class="outline-sub"><a href="#play-tools">Play tools (10, --launch only)</a></li>
 </ol>
 </li>
 <li><a href="#sessions">Agent sessions, undo and revert</a></li>

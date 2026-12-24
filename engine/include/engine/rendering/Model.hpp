@@ -14,6 +14,8 @@
 #include <math/Vector3.hpp>
 #include <nlohmann/json.hpp>
 
+#include "engine/animation/AnimationClip.hpp"
+#include "engine/animation/Skin.hpp"
 #include "engine/base/Asset.hpp"
 #include "engine/rendering/Material.hpp"
 #include "engine/rendering/Mesh.hpp"
@@ -77,6 +79,8 @@ namespace N2Engine::Rendering
         Math::Vector3 scale{1.0f, 1.0f, 1.0f};
         /// An index into GetMeshes(), or -1
         int meshIndex = -1;
+        /// An index into GetSkins(), or -1. Its mesh then has skin weights, all of whose joints the skin has.
+        int skinIndex = -1;
         /// Indices into GetNodes()
         std::vector<std::size_t> children;
     };
@@ -86,7 +90,8 @@ namespace N2Engine::Rendering
      * built with N2ENGINE_MODEL_UFBX): a node hierarchy plus the meshes,
      * materials and textures inside the file, which are sub-assets. CPU data only, so it loads headless.
      *
-     * Sub-assets are keyed by kind and name ("mesh/Body", "material/Paint", "texture/Albedo") when every name of
+     * Sub-assets are keyed by kind and name ("mesh/Body", "material/Paint", "texture/Albedo", "skin/Rig",
+     * "animation/Walk") when every name of
      * that kind is non-empty and unique, and by index ("mesh/0", "mesh/1", ...) for every one of that kind
      * otherwise. A project model's sub-assets get deterministic UUIDs from ResourceUUID::FromSubAsset when it loads,
      * so scene files save references to them like any other asset, and Resources::LoadByUUID of one loads (or
@@ -151,13 +156,17 @@ namespace N2Engine::Rendering
         [[nodiscard]] const std::vector<std::shared_ptr<Material>> &GetMaterials() const { return _materials; }
         /// One per image in the file; nullptr for one that couldn't be read or decoded
         [[nodiscard]] const std::vector<std::shared_ptr<Texture>> &GetTextures() const { return _textures; }
+        /// One per skin in the file; nullptr for one that couldn't be used
+        [[nodiscard]] const std::vector<std::shared_ptr<Animation::Skin>> &GetSkins() const { return _skins; }
+        /// The file's animations that move a node
+        [[nodiscard]] const std::vector<std::shared_ptr<Animation::AnimationClip>> &GetAnimations() const { return _animations; }
         /// What the importer ignored or couldn't read (each also logged as a warning)
         [[nodiscard]] const std::vector<std::string> &GetImportWarnings() const { return _warnings; }
 
-        /// Every mesh, material and texture with its key (null ones left out)
+        /// Every mesh, material, texture, skin and animation with its key (null ones left out)
         [[nodiscard]] std::vector<Base::SubAssetRef> GetSubAssets() const override;
         [[nodiscard]] std::shared_ptr<Base::Asset> FindSubAsset(std::string_view key) const override;
-        /// Whether a mesh, material or texture is held by anything besides this model (and, for a texture, its
+        /// Whether a mesh, material, texture, skin or animation is held by anything besides this model (and, for a texture, its
         /// materials): a MeshRenderer, a GPU cache entry, a script
         [[nodiscard]] bool AreSubAssetsInUse() const override;
 
@@ -188,9 +197,13 @@ namespace N2Engine::Rendering
         std::vector<std::vector<int>> _submeshMaterials;
         std::vector<std::shared_ptr<Material>> _materials;
         std::vector<std::shared_ptr<Texture>> _textures;
+        std::vector<std::shared_ptr<Animation::Skin>> _skins;
+        std::vector<std::shared_ptr<Animation::AnimationClip>> _animations;
         std::vector<std::string> _meshKeys;
         std::vector<std::string> _materialKeys;
         std::vector<std::string> _textureKeys;
+        std::vector<std::string> _skinKeys;
+        std::vector<std::string> _animationKeys;
         std::vector<std::string> _warnings;
         mutable std::optional<nlohmann::json> _prefab;
     };
