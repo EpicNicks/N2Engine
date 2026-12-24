@@ -646,6 +646,21 @@ namespace N2Engine::IO
         _cacheByUUID.clear();
     }
 
+    bool ResourceLoader::Release(const ResourcePath &resourcePath)
+    {
+        const auto it = _cache.find(resourcePath);
+        if (it == _cache.end())
+        {
+            return false;
+        }
+        if (const auto meta = GetMetadata(resourcePath))
+        {
+            _cacheByUUID.erase(meta->uuid);
+        }
+        _cache.erase(it);
+        return true;
+    }
+
     void ResourceLoader::RemoveUnused()
     {
         for (auto it = _cache.begin(); it != _cache.end();)

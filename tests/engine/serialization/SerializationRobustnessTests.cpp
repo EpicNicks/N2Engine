@@ -279,6 +279,24 @@ TEST_F(ResourceLoaderTest, RemoveUnusedEvictsOnlyUnreferencedAssets)
     EXPECT_EQ(IO::ResourceLoader::Instance().GetCached<LuaScript>(path), nullptr);
 }
 
+TEST_F(ResourceLoaderTest, ReleaseDropsOneAssetAndLeavesItsUsersTheirs)
+{
+    auto &loader = IO::ResourceLoader::Instance();
+    const IO::ResourcePath path("res://scripts/thing.lua");
+    auto script = loader.Load<LuaScript>(path);
+    ASSERT_NE(script, nullptr);
+    const std::weak_ptr<LuaScript> watcher = script;
+
+    EXPECT_TRUE(loader.Release(path));
+    EXPECT_EQ(loader.GetCached<LuaScript>(path), nullptr);
+    EXPECT_FALSE(watcher.expired()) << "its user still has it";
+    script.reset();
+    EXPECT_TRUE(watcher.expired()) << "neither cache holds it";
+
+    EXPECT_FALSE(loader.Release(path)) << "not cached any more";
+    EXPECT_NE(loader.Load<LuaScript>(path), nullptr) << "and can be loaded again";
+}
+
 TEST_F(ResourceLoaderTest, ResourcePathsCannotEscapeTheAssetsRoot)
 {
     auto &loader = IO::ResourceLoader::Instance();
