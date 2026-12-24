@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reports the sizes of the built web artifacts (.wasm and .js; also .data, the preloaded asset pack, and .html, the page,
 # which a web package has), raw and gzip -9, as a table on stdout and, when GITHUB_STEP_SUMMARY is set, in the job
-# summary. It only reports. The size budgets are enforced by scripts/web-budget-check.mjs from web/budgets.json (the one
+# summary. It only reports. The size budgets are checked by scripts/web-budget-check.mjs from web/budgets.json (the one
 # place they live), which reads the package's manifest.json.
 # Usage: scripts/web-size-report.sh [directory]   (default: build/bin)
 set -euo pipefail

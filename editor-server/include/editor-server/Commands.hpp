@@ -1340,6 +1340,42 @@ namespace N2Engine::Editor::Protocol
         }
     };
 
+    /// Since 1.51.0
+    struct GetAnimationsCmd
+    {
+        std::string entityId;
+        /// An Animator's UUID string
+        std::string componentId;
+
+        static GetAnimationsCmd Deserialize(BufferReader &r)
+        {
+            GetAnimationsCmd cmd;
+            cmd.entityId = r.ReadString();
+            cmd.componentId = r.ReadString();
+            return cmd;
+        }
+    };
+
+    /// Since 1.51.0
+    struct PreviewAnimationCmd
+    {
+        std::string entityId;
+        std::string componentId;
+        /// The clip's name; empty: no preview
+        std::string clip;
+        float time;
+
+        static PreviewAnimationCmd Deserialize(BufferReader &r)
+        {
+            PreviewAnimationCmd cmd;
+            cmd.entityId = r.ReadString();
+            cmd.componentId = r.ReadString();
+            cmd.clip = r.ReadString();
+            cmd.time = r.ReadF32();
+            return cmd;
+        }
+    };
+
     struct GetComponentCmd
     {
         /// The GameObject's UUID string
@@ -2125,6 +2161,17 @@ namespace N2Engine::Editor::Protocol
         payload.WriteBytes(triangles);
 
         w.WriteU8(static_cast<uint8_t>(ResponseType::NavMesh));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// GetAnimations' response (since 1.51.0): an AnimationsInfo as JSON
+    inline void WriteAnimations(BufferWriter &w, const nlohmann::json &info)
+    {
+        BufferWriter payload;
+        WriteJson(payload, info);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::Animations));
         w.WriteU32(static_cast<uint32_t>(payload.Size()));
         w.WriteBytes(payload.Data());
     }

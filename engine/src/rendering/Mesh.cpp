@@ -336,6 +336,7 @@ namespace N2Engine::Rendering
         _data = std::move(data);
         _submeshes = std::move(submeshes);
         _skinWeights.clear();
+        _skinJointCount = 0;
         _bounds = ComputeBounds(_data.vertices);
         ++_version;
         return true;
@@ -350,7 +351,35 @@ namespace N2Engine::Rendering
             return false;
         }
         _skinWeights = std::move(weights);
+        _skinJointCount = 0;
+        for (const SkinWeights &vertex : _skinWeights)
+        {
+            _skinJointCount = std::max(_skinJointCount, std::size_t{*std::ranges::max_element(vertex.joints)} + 1);
+        }
         return true;
+    }
+
+    std::span<Vertex> Mesh::EditVertices()
+    {
+        if (_builtin)
+        {
+            return {};
+        }
+        return _data.vertices;
+    }
+
+    void Mesh::VerticesMoved(const BoundingBox &bounds)
+    {
+        if (_builtin)
+        {
+            return;
+        }
+        _bounds = bounds;
+        for (Submesh &submesh : _submeshes)
+        {
+            submesh.bounds = bounds;
+        }
+        ++_version;
     }
 
     std::string Mesh::GetDebugName() const

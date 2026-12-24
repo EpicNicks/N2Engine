@@ -43,7 +43,9 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -179,10 +181,12 @@
 <div class="card"><h3><a href="gameobjects-components.html">GameObject &amp; Component</a></h3><p>Hierarchy of objects; components get lifecycle callbacks (attach, enable, update, disable, destroy).</p></div>
 <div class="card"><h3><a href="transforms.html">Transforms</a></h3><p><code>Positionable</code>: local and world position, rotation, scale; tells physics when it moves.</p></div>
 <div class="card"><h3><a href="coroutines.html">Coroutines</a></h3><p>Per-scene scheduler for <code>std::generator</code>-based coroutines with Unity-style waits.</p></div>
+<div class="card"><h3><a href="animation.html">Animation</a></h3><p><code>Animator</code>: plays a model's animations on its objects, with loops, fades, blends, layers and events. <code>SkinnedMesh</code>: bends a character to its bones.</p></div>
 <div class="card"><h3><a href="navigation.html">Navigation</a></h3><p>Characters that find their way: the ground they can walk on, baked from the scene, and agents that walk it.</p></div>
 <div class="card"><h3><a href="decisions.html">State machines and behaviour trees</a></h3><p>What a character does next, written as plain Lua tables and shown in the inspector while the game plays.</p></div>
 <div class="card"><h3><a href="entities.html">Entities &amp; jobs</a></h3><p>Thousands of simple things beside the GameObjects: plain data in arrays, worked on by systems on several threads.</p></div>
 <div class="card"><h3><a href="sprite2d.html">Sprites &amp; 2D shapes</a></h3><p><code>Sprite2D</code>: rectangles, triangles, circles and polygons, filled or outlined, coloured or textured, with flip, pivot and a sorting order.</p></div>
+<div class="card"><h3><a href="tweens.html">Tweens &amp; sprite animation</a></h3><p>Move, turn, scale, fade or change any value over time with one line of Lua, and play the frames of a sprite sheet.</p></div>
 <div class="card"><h3><a href="project-modules.html">Project modules</a></h3><p>A game lists the engine modules it uses, and its build leaves the rest out.</p></div>
 <div class="card"><h3><a href="build-targets.html">Build targets</a></h3><p>n2build: build and package a game for Windows, Linux, the web, Android, iOS or macOS from its project folder.</p></div>
 <div class="card"><h3><a href="physics2d.html">2D physics</a></h3><p>Rigid bodies, colliders, triggers, events and queries on Box2D v3, with the same layers and event rules as 3D. A game that does not use it can leave it out.</p></div>
@@ -410,6 +414,7 @@
 <tr><td><a href="editor.html#design-bounds-subtree">An object's bounds include everything under it</a> <span class="badge">PR #100</span></td><td>So a group frames its children; inactive descendants are left out, the object asked about always counts.</td></tr>
 <tr><td><a href="editor.html#design-bounds-omit">GetEntityBounds leaves out what it can't measure</a> <span class="badge">PR #100</span></td><td>A stale id must not hide every other box, nor become a placeholder box; the client compares what came back.</td></tr>
 <tr><td><a href="editor.html#design-pick-distance">distance is measured from the ray's origin on the near plane</a> <span class="badge">PR #100</span></td><td>The one origin that means the same for perspective and orthographic cameras.</td></tr>
+<tr><td><a href="animation.html#design-animation-visual">Animation is presentation, unless a game asks for more</a> <span class="badge">PR #596</span> <span class="badge">PR #600</span></td><td>It runs once per frame and outside rollback; a simulated Animator steps in the fixed tick and is in snapshots.</td></tr>
 <tr><td><a href="editor.html#design-pick-float-coordinates">PickEntity's x and y are float32 pixels</a> <span class="badge">PR #100</span></td><td>Fractional pixels on high-DPI displays give an exact ray; the viewport spans 0 up to its size.</td></tr>
 <tr><td><a href="editor.html#design-pick-bvh">A BVH per mesh, kept with the mesh</a> <span class="badge">PR #105</span></td><td>Built once per mesh version from mesh-space triangles; node boxes are carried to world space while walking, so no model inverse and the answer is the linear scan's exactly.</td></tr>
 <tr><td><a href="editor.html#design-pick-layout-per-request">A canvas layout is shared within one request, never kept between them</a> <span class="badge">PR #105</span></td><td>One layout per canvas per pick or bounds request; a layout kept longer could go stale with nothing to say so.</td></tr>

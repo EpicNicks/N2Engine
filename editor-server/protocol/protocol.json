@@ -1,5 +1,5 @@
 {
-  "version": "1.50.0",
+  "version": "1.51.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -795,6 +795,31 @@
           "decisions": "json:DecisionInfo[]"
         }
       }
+    },
+    "GetAnimations": {
+      "id": "0x6D",
+      "description": "Since 1.51.0 (a client checks Hello's version, as for PreviewAnimation). The clips of one Animator component, in the order of its _clips field, a clip that is missing left out, and the preview that PreviewAnimation set on it: clip is its name, empty when this Animator has none, and time its moment in seconds. Error for a component that is no Animator. Never logs.",
+      "request": {
+        "entityId": "string",
+        "componentId": "string"
+      },
+      "response": {
+        "type": "Animations",
+        "fields": {
+          "info": "json:AnimationsInfo"
+        }
+      }
+    },
+    "PreviewAnimation": {
+      "id": "0x6E",
+      "description": "Since 1.51.0. Read/view-only command, for viewers and --read-only hosts too: the editor view shows the objects under one Animator as the clip has them at time (seconds, held within the clip), until another preview takes its place or one with an empty clip ends it. There is one preview on a host, for every client, as there is one editor camera. It exists only in the editor view's picture: the scene, its history and its files don't change, and every other command, picking and bounds too, sees the objects where they are. A change invalidates the editor frame, the same preview again does not. It shows nothing while its Animator or clip is not in the open scene (or prefab stage), and ends when another scene is opened. With an empty clip, entityId and componentId are ignored. Error for a component that is no Animator, a clip it doesn't have, a time that is not finite, a build without the animation module, and on play hosts.",
+      "request": {
+        "entityId": "string",
+        "componentId": "string",
+        "clip": "string",
+        "time": "float32"
+      },
+      "response": { "type": "Ok" }
     },
     "GetLuaFields": {
       "id": "0x65",
@@ -1857,6 +1882,15 @@
       "parent": "number",
       "status": "string"
     },
+    "AnimationClipInfo": {
+      "name": "string",
+      "duration": "number"
+    },
+    "AnimationsInfo": {
+      "clips": "AnimationClipInfo[]",
+      "clip": "string",
+      "time": "number"
+    },
     "StoreEntityListInfo": {
       "total": "number",
       "matching": "number",
@@ -2325,7 +2359,8 @@
     "StoreEntityList": "0x31",
     "StoreEntities": "0x32",
     "NavMesh": "0x33",
-    "Decisions": "0x34"
+    "Decisions": "0x34",
+    "Animations": "0x35"
   },
   "extraResponses": {
     "ErrorCoded": {
