@@ -2,6 +2,8 @@
 #include <string>
 
 #include "engine/serialization/ComponentRegistry.hpp"
+#include "engine/navigation/NavAgent.hpp"
+#include "engine/navigation/NavMeshSurface.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/audio/AudioListener.hpp"
 #include "engine/audio/AudioSource.hpp"
@@ -93,6 +95,8 @@ namespace N2Engine
         Add<Rendering::TextRenderer>(registry, "TextRenderer");
         Add<Rendering::ParticleSystem>(registry, "ParticleSystem");
         Add<Rendering::Crowd>(registry, "Crowd");
+        Add<AI::NavMeshSurface>(registry, "NavMeshSurface");
+        Add<AI::NavAgent>(registry, "NavAgent");
         Add<ECS::EntityObject>(registry, "EntityObject");
         Add<Rendering::PostProcessStack>(registry, "PostProcessStack");
         Add<Rendering::LineRenderer>(registry, "LineRenderer");

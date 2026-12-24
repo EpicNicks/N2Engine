@@ -34,6 +34,11 @@ export const MODULES = {
     components: ['SoftBody'],
     luaPatterns: [],
   },
+  // A NavMeshSurface with a baked file needs the module as much as one that bakes
+  navigation: {
+    components: ['NavMeshSurface', 'NavAgent'],
+    luaPatterns: [/(?<![\w.])NavMesh\.[A-Za-z]\w*/],
+  },
   // AudioListener is not a use: a listener with no sound to hear does nothing, so a scene that only has one (on its camera)
   // can still leave audio out. Audio.PlayOneShot and the other Audio functions are.
   audio: {
@@ -68,7 +73,7 @@ for (const renderer of RENDERER_MODULES) {
 
 export const PHYSICS3D_VALUES = ['none', 'physx', 'jolt', 'both'];
 /** The modules a list turns on (true) or off (false) */
-export const BOOLEAN_MODULES = ['physics2d', 'particles', 'softbodies', 'audio', 'ui', 'scripting', 'network'];
+export const BOOLEAN_MODULES = ['physics2d', 'particles', 'softbodies', 'navigation', 'audio', 'ui', 'scripting', 'network'];
 
 const SCENE_EXTENSIONS = new Set(['.scene', '.prefab', '.json']);
 const SKIPPED_FOLDERS = new Set(['.import', '.n2', '.git', 'node_modules', 'build']);

@@ -54,6 +54,10 @@
           "title": "2D physics"
         },
         {
+          "file": "navigation.html",
+          "title": "Navigation"
+        },
+        {
           "file": "input.html",
           "title": "Input"
         },

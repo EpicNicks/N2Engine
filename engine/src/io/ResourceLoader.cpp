@@ -11,6 +11,7 @@
 #include "engine/rendering/RenderSettings.hpp"
 #include <renderer/common/PipelineCache.hpp>
 #include "engine/rendering/Texture.hpp"
+#include "engine/navigation/NavMesh.hpp"
 #include "engine/prefabs/PrefabFile.hpp"
 #include "engine/sceneManagement/SceneFile.hpp"
 #include "engine/text/Font.hpp"
@@ -91,6 +92,8 @@ namespace N2Engine::IO
                 return std::string(SceneFile::ResourceTypeName);
             if (ext == PrefabFile::Extension)
                 return std::string(PrefabFile::ResourceTypeName);
+            if (ext == AI::NavMesh::Extension)
+                return std::string(AI::NavMesh::ResourceTypeName);
             return "Unknown";
         }
     }
@@ -100,7 +103,7 @@ namespace N2Engine::IO
         // Font.cpp's, Texture.cpp's, Material.cpp's, Model.cpp's, SceneFile.cpp's and PrefabFile.cpp's own registration only runs if
         // something calls it (or, for the static registrars, the linker keeps those files, which a program that
         // names none of the types wouldn't); registering here (idempotent) makes .ttf/.otf, the image extensions,
-        // .mat, the model extensions (.gltf/.glb, and .fbx/.obj with ufbx built), .scene and .prefab scan and load anyway. Done before the roots change, so a first registration
+        // .mat, the model extensions (.gltf/.glb, and .fbx/.obj with ufbx built), .scene, .prefab and .navmesh scan and load anyway. Done before the roots change, so a first registration
         // doesn't rescan anything.
         Text::Font::RegisterLoader();
         Rendering::Texture::RegisterLoader();
@@ -109,6 +112,7 @@ namespace N2Engine::IO
         Rendering::Model::RegisterLoader();
         SceneFile::RegisterLoader();
         PrefabFile::RegisterLoader();
+        AI::NavMesh::RegisterLoader();
 
         _projectRoot = projectRoot;
         _assetsRoot = projectRoot / "assets";
