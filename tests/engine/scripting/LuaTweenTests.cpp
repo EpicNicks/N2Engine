@@ -111,7 +111,7 @@ TEST_F(LuaTweenTest, FromSetsTheBeginningAndTheDefaultIsReadAfterTheDelay)
     EXPECT_EQ(_box->GetPositionable()->GetPosition().x, 8.0f) << "at once, so that no frame shows it elsewhere";
     Advance(0.25f);
     EXPECT_FLOAT_EQ(_box->GetPositionable()->GetPosition().x, 6.0f);
-    Run("tween:Stop() Tween.Position(box, Vector3(0, 0, 0), 1, { delay = 1 }) box:SetPosition(Vector3(100, 0, 0))");
+    Run("tween:Stop() Tween.Position(box, Vector3(0, 0, 0), 1, { delay = 1 }) box:GetPositionable():SetPosition(Vector3(100, 0, 0))");
     Advance(1.5f);
     EXPECT_FLOAT_EQ(_box->GetPositionable()->GetPosition().x, 50.0f);
 }
@@ -271,7 +271,11 @@ protected:
                     seen.after = true
                 end)
             end
-            function Waits:Go(target)
+            -- What a tween calls belongs to the script the engine is running, so this is not for a call from outside
+            function Waits:OnUpdate()
+                local target = seen.go
+                if not target then return end
+                seen.go = nil
                 Tween.Value(target, 0, 1, 1, function(v) seen.v = v end, { onComplete = function() seen.done = true end })
                 Tween.Position(target, Vector3(5, 0, 0), 1, { onComplete = function() seen.done = true end })
             end
@@ -331,7 +335,8 @@ TEST_F(LuaTweenScriptTest, TheCallbacksEndWithTheirScriptAndAMoveGoesOn)
     const auto owner = GameObject::Create("Owner");
     _scene->AddRootGameObject(owner);
     LuaComponent *script = AddScript(owner);
-    Call(script, "Go");
+    Run("seen.go = box");
+    script->OnUpdate();
     Advance(0.25f);
     Run("assert(seen.v == 0.25)");
     owner->Destroy();
