@@ -4,7 +4,7 @@
 #include <cmath>
 #include <utility>
 
-#include "engine/GameObject.hpp"
+#include "engine/GameObjectScene.hpp"
 #include "engine/Time.hpp"
 #include "engine/rendering/Sprite2D.hpp"
 #include "engine/ui/Image.hpp"
