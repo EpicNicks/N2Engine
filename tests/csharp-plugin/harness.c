@@ -16,7 +16,10 @@
 
 #if defined(_WIN32)
 #include <windows.h>
-#elif !defined(__EMSCRIPTEN__)
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#include <emscripten/eventloop.h>
+#else
 #include <dlfcn.h>
 #include <unistd.h>
 #endif
@@ -196,6 +199,12 @@ static int world_destroy(void *context, n2_object object)
 {
     (void)context;
     return is_object(object) ? N2_OK : N2_GONE;
+}
+
+static int world_remove_entity_value(void *context, n2_object object, n2_entity entity, n2_entity_type type)
+{
+    (void)context;
+    return is_object(object) && entity.slot == 7 && entity.generation == 9 && type == 3 ? 1234 : -1;
 }
 
 static int world_get_position(void *context, n2_object object, uint32_t space, double *xyz)
@@ -534,6 +543,8 @@ static void check_exceptions(void)
     CHECK_TEXT(of.error, "Destroy: the object or component is gone");
     VALUE(of, "count").integer = 10;
     CHECK(run(&of, update, 0.0) == 0 && VALUE(of, "big").integer == N2_GONE);
+    VALUE(of, "count").integer = 11;
+    CHECK(run(&of, update, 0.0) == 0 && VALUE(of, "big").integer == 1234);
 
     /* It goes on after them, and what the failed ones wrote is not in the members */
     VALUE(of, "count").integer = 0;
@@ -650,6 +661,16 @@ static void check_state(void)
 int n2_plugin_init_n2cstest(N2_PLUGIN_ENTRY_PARAMETERS);
 #endif
 
+#if defined(__EMSCRIPTEN__)
+static void check_later(void *user)
+{
+    (void)user;
+    CHECK_TEXT(last_log, "later");
+    printf("C# plugin: %s\n", failures == 0 ? "ok" : "FAILED");
+    emscripten_force_exit(failures == 0 ? 0 : 1);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0); /* what was said before a crash */
@@ -680,6 +701,7 @@ int main(int argc, char **argv)
     world.get_active = &world_get_active;
     world.find_object = &world_find_object;
     world.destroy = &world_destroy;
+    world.remove_entity_value = &world_remove_entity_value;
     world.get_position = &world_get_position;
     world.set_position = &world_set_position;
     world.add_component = &world_add_component;
@@ -748,6 +770,13 @@ int main(int argc, char **argv)
     check_world();
     check_sample();
     check_state();
+#if defined(__EMSCRIPTEN__)
+    /* What C# does after the callback, on the page's event loop. On the desktop it is on a thread of .NET's own. */
+    n2_value result;
+    CHECK(call_function("later", NULL, 0, &result, error) == 0);
+    emscripten_set_timeout(&check_later, 500.0, NULL);
+#else
     printf("C# plugin: %s\n", failures == 0 ? "ok" : "FAILED");
+#endif
     return failures == 0 ? 0 : 1;
 }

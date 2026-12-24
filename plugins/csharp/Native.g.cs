@@ -591,3 +591,40 @@ public unsafe struct n2_plugin_info
     public byte* name;
     public byte* version;
 }
+
+#if N2_CSHARP_MONO
+// Mono's interpreter calls C through a function made for the call's shape. The build makes one for each delegate marked this way,
+// so there is one here for each shape in the tables above (N2CSharpMono.targets keeps them). Nothing uses the delegates.
+internal static class MonoSignatures
+{
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S0(int a0);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S1(int a0, int a1);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S2(int a0, int a1, int a2);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S3(int a0, int a1, int a2, int a3);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S4(int a0, int a1, int a2, int a3, int a4);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S5(int a0, int a1, int a2, int a3, int a4, int a5);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S6(int a0, int a1, int a2, long a3, int a4, int a5);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S7(int a0, int a1, long a2);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S8(int a0, int a1, long a2, int a3, int a4);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S9(int a0, long a1);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S10(int a0, long a1, int a2);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S11(int a0, long a1, int a2, double a3, int a4, int a5, int a6, long a7, int a8);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S12(int a0, long a1, int a2, int a3);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S13(int a0, long a1, int a2, int a3, double a4, int a5, int a6, int a7, int a8, int a9);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S14(int a0, long a1, int a2, int a3, int a4);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S15(int a0, long a1, int a2, int a3, int a4, int a5);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S16(int a0, long a1, int a2, int a3, int a4, int a5, int a6);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S17(int a0, long a1, int a2, int a3, int a4, long a5, int a6);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S18(int a0, long a1, long a2, int a3);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S19(int a0, long a1, long a2, int a3, int a4);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S20(int a0, long a1, long a2, int a3, int a4, int a5, int a6);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S21(int a0, long a1, n2_entity a2);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S22(int a0, long a1, n2_entity a2, int a3);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S23(int a0, long a1, n2_entity a2, int a3, int a4);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S24(int a0, n2_entity a1);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S25(int a0, n2_entity a1, int a2);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S26(int a0, n2_entity a1, int a2, int a3);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void S27(int a0, int a1);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void S28(int a0, int a1, int a2);
+}
+#endif

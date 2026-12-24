@@ -8,12 +8,15 @@
 # (cmake/N2EnginePlugins.cmake, tools/n2build): `dotnet publish` with NativeAOT compiles the C# project, which imports
 # plugins/csharp/N2CSharpPlugin.props and whose assembly is called <name>, to
 #   the desktop        a shared library, copied to CMAKE_LIBRARY_OUTPUT_DIRECTORY
-#   the web            a static library, linked into the player with .NET's runtime (NativeAOT-LLVM, experimental)
+#   the web            a static library, linked into the player with .NET's runtime
 # Only a configure that comes here needs dotnet. The first publish downloads packages of pinned versions
 # (plugins/csharp/NuGet.config) to NuGet's own folder.
 #
-# N2_CSHARP_WEB_BACKEND chooses how the web build runs C#: nativeaot, the default, or mono, which is not made yet and
-# refused. n2_link_project_plugins sets it from the project's "build": {"web": {"csharp": "..."}}.
+# N2_CSHARP_WEB_BACKEND chooses how the web build runs C# (docs/web-build.html#plugins-csharp). n2_link_project_plugins sets it
+# from the project's "build": {"web": {"csharp": "..."}}.
+#   nativeaot          the default: NativeAOT-LLVM, smaller and faster, an experimental branch of .NET
+#   mono               Mono, the runtime .NET itself supports in browsers, compiled ahead of time
+# The plugin's sources are the same for both.
 
 include_guard(GLOBAL)
 
@@ -36,11 +39,9 @@ function(n2_add_csharp_plugin name project_file)
         if(DEFINED N2_CSHARP_WEB_BACKEND AND NOT N2_CSHARP_WEB_BACKEND STREQUAL "")
             set(backend "${N2_CSHARP_WEB_BACKEND}")
         endif()
-        if(backend STREQUAL "mono")
-            message(FATAL_ERROR "The C# plugin '${name}': the web backend 'mono' does not exist yet. Take build.web.csharp out of "
-                "project.n2proj, or set it to \"nativeaot\"")
-        elseif(NOT backend STREQUAL "nativeaot")
-            message(FATAL_ERROR "The C# plugin '${name}': build.web.csharp is '${backend}', which is no web backend (nativeaot)")
+        if(NOT backend MATCHES "^(nativeaot|mono)$")
+            message(FATAL_ERROR "The C# plugin '${name}': build.web.csharp is '${backend}', which is no web backend: \"nativeaot\" "
+                "(the default) or \"mono\"")
         endif()
     elseif(WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64)$")
         set(rid win-x64)
@@ -66,13 +67,22 @@ function(n2_add_csharp_plugin name project_file)
     if(web)
         set(library "${publish}/${name}.a")
         set(runtime "")
-        # N2CollectWebLibraries in plugins/csharp/N2CSharpPlugin.props copies these there
-        foreach(file libbootstrapperdll.o libPortableRuntime.a libstandalonegc-disabled.a libaotminipal.a
-                libWasmExceptionHandling.a libSystem.Native.a libSystem.Native.TimeZoneData.Invariant.a
-                libStackTraceIpCanary.o)
+        # The publish copies these there: N2CollectWebLibraries in plugins/csharp/N2CSharpPlugin.props, and N2MonoLibrary in
+        # N2CSharpMono.targets
+        if(backend STREQUAL "mono")
+            set(files libmonosgen-2.0.a libmono-ee-interp.a libmono-icall-table.a libmono-wasm-eh-wasm.a libmono-wasm-nosimd.a
+                libmono-component-debugger-stub-static.a libmono-component-diagnostics_tracing-stub-static.a
+                libmono-component-hot_reload-stub-static.a libmono-component-marshal-ilgen-static.a libSystem.Native.a libz.a)
+            set(javascript "")
+            list(APPEND options "-p:N2Emcc=${CMAKE_C_COMPILER}" "-p:N2Emar=${CMAKE_AR}")
+        else()
+            set(files libbootstrapperdll.o libPortableRuntime.a libstandalonegc-disabled.a libaotminipal.a
+                libWasmExceptionHandling.a libSystem.Native.a libSystem.Native.TimeZoneData.Invariant.a libStackTraceIpCanary.o)
+            set(javascript "${publish}/pal_random.lib.js")
+        endif()
+        foreach(file IN LISTS files)
             list(APPEND runtime "${publish}/${file}")
         endforeach()
-        set(javascript "${publish}/pal_random.lib.js")
         list(APPEND options "-p:N2CSharpWebBackend=${backend}")
         if(N2ENGINE_WEB_PROFILE STREQUAL "size")
             list(APPEND options "-p:OptimizationPreference=Size")
@@ -97,6 +107,9 @@ function(n2_add_csharp_plugin name project_file)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${folder}/*.cs")
     list(FILTER sources EXCLUDE REGEX "^${folder}/(bin|obj)/")
     file(GLOB binding CONFIGURE_DEPENDS "${N2_CSHARP_DIR}/*.cs")
+    if(web AND backend STREQUAL "mono")
+        list(APPEND binding "${N2_CSHARP_DIR}/N2CSharpMono.targets" "${N2_CSHARP_DIR}/MonoEntry.c" "${N2_CSHARP_DIR}/../include/n2plugin.h")
+    endif()
     add_custom_command(
         OUTPUT "${library}" ${runtime} ${javascript}
         COMMAND "${CMAKE_COMMAND}" -E env DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 ${environment}
@@ -146,9 +159,16 @@ function(n2_add_csharp_plugin name project_file)
     target_include_directories("${name}" PRIVATE "${N2_CSHARP_DIR}/../include")
     target_compile_definitions("${name}" PRIVATE N2_PLUGIN_STATIC "N2_CSHARP_PLUGIN_NAME=${symbol}")
     target_link_libraries("${name}" INTERFACE "${library}" ${runtime})
-    # C# is compiled for this address: a pointer below it is a null reference. The rest of what it needs (WebAssembly
-    # exceptions, a heap that grows, a stack of 1 MB) every web build has (cmake/N2EngineWeb.cmake).
-    target_link_options("${name}" INTERFACE -sGLOBAL_BASE=1024 "SHELL:--js-library \"${javascript}\"")
-    # What the runtime's JavaScript reads of the module, added to the player's list by n2_link_project_plugins
-    set_target_properties("${name}" PROPERTIES N2_WEB_RUNTIME_METHODS "HEAP16,HEAP32,HEAPU8")
+    # What either runtime needs, WebAssembly exceptions, a heap that grows and a stack of 1 MB, every web build has
+    # (cmake/N2EngineWeb.cmake).
+    if(backend STREQUAL "mono")
+        # The entry function is MonoEntry.c's, which starts the runtime first
+        target_compile_definitions("${name}" PRIVATE n2_plugin_init=n2_mono_plugin_init)
+        target_link_options("${name}" INTERFACE "SHELL:--js-library \"${N2_CSHARP_DIR}/mono.lib.js\"")
+    else()
+        # C# is compiled for this address: a pointer below it is a null reference
+        target_link_options("${name}" INTERFACE -sGLOBAL_BASE=1024 "SHELL:--js-library \"${javascript}\"")
+        # What the runtime's JavaScript reads of the module, added to the player's list by n2_link_project_plugins
+        set_target_properties("${name}" PROPERTIES N2_WEB_RUNTIME_METHODS "HEAP16,HEAP32,HEAPU8")
+    endif()
 endfunction()

@@ -46,7 +46,7 @@
   <Target Name="N2PinDotNet" BeforeTargets="ProcessFrameworkReferences" Condition="'$(N2DotNetVersion)' != ''">
     <ItemGroup>
       <KnownILCompilerPack Condition="'%(TargetFramework)' == '$(TargetFramework)'" ILCompilerPackVersion="$(N2DotNetVersion)" />
-      <KnownILLinkPack Condition="'%(TargetFramework)' == '$(TargetFramework)'" ILLinkPackVersion="$(N2DotNetVersion)" />
+      <KnownILLinkPack Condition="'%(TargetFramework)' == '$(TargetFramework)'" ILLinkPackVersion="$([MSBuild]::ValueOrDefault('$(N2ILLinkVersion)', '$(N2DotNetVersion)'))" />
       <KnownRuntimePack Condition="'%(TargetFramework)' == '$(TargetFramework)'" LatestRuntimeFrameworkVersion="$(N2DotNetVersion)" />
       <KnownFrameworkReference Condition="'%(TargetFramework)' == '$(TargetFramework)'" LatestRuntimeFrameworkVersion="$(N2DotNetVersion)" />
     </ItemGroup>
@@ -56,14 +56,16 @@
     <LinkerArg Include="-Wl,-z,nodelete" />
   </ItemGroup>
 
-  <!-- The web: a static library that the player's own link takes in. NativeAOT-LLVM is an experimental branch of .NET
-       (https://github.com/dotnet/runtimelab, feature/NativeAOT-LLVM), from its own package feed: NuGet.config -->
+  <!-- The web: a static library that the player's own link takes in. Both backends take these settings.
+         nativeaot  NativeAOT-LLVM, an experimental branch of .NET (https://github.com/dotnet/runtimelab, feature/NativeAOT-LLVM),
+                    from its own package feed: NuGet.config
+         mono       the runtime .NET supports in browsers: N2CSharpMono.targets -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
     <N2CSharpWebBackend Condition="'$(N2CSharpWebBackend)' == ''">nativeaot</N2CSharpWebBackend>
     <N2ILCompilerLlvmVersion>10.0.0-rc.1.26357.1</N2ILCompilerLlvmVersion>
     <N2ToolsPlatform Condition="$([MSBuild]::IsOSPlatform('Windows'))">win</N2ToolsPlatform>
     <N2ToolsPlatform Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux</N2ToolsPlatform>
-    <NativeLib>Static</NativeLib>
+    <NativeLib Condition="'$(N2CSharpWebBackend)' == 'nativeaot'">Static</NativeLib>
     <SelfContained>true</SelfContained>
     <PublishTrimmed>true</PublishTrimmed>
     <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
@@ -76,24 +78,24 @@
     <!-- Size too: local time is UTC -->
     <InvariantTimezone>true</InvariantTimezone>
   </PropertyGroup>
-  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+  <Import Project="$(MSBuildThisFileDirectory)N2CSharpMono.targets" Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(N2CSharpWebBackend)' == 'mono'" />
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(N2CSharpWebBackend)' == 'nativeaot'">
     <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="[$(N2ILCompilerLlvmVersion)]" />
     <PackageReference Include="runtime.$(N2ToolsPlatform)-x64.Microsoft.DotNet.ILCompiler.LLVM" Version="[$(N2ILCompilerLlvmVersion)]" />
   </ItemGroup>
 
   <Target Name="N2CheckWebBackend" BeforeTargets="Restore;CollectPackageReferences;PrepareForPublish" Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
-    <!-- The place for Mono: its packages, and what N2CollectWebLibraries copies for cmake/N2CSharpPlugin.cmake to link -->
-    <Error Condition="'$(N2CSharpWebBackend)' != 'nativeaot'" Text="The C# web backend '$(N2CSharpWebBackend)' does not exist yet: only nativeaot does" />
+    <Error Condition="'$(N2CSharpWebBackend)' != 'nativeaot' and '$(N2CSharpWebBackend)' != 'mono'" Text="There is no C# web backend '$(N2CSharpWebBackend)': nativeaot or mono" />
   </Target>
 
   <!-- The publish of this package copies the .js and .wasm of a program, which a static library does not have, and fails -->
-  <Target Name="N2NoProgram" BeforeTargets="CopyNativeBinary" Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+  <Target Name="N2NoProgram" BeforeTargets="CopyNativeBinary" Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(N2CSharpWebBackend)' == 'nativeaot'">
     <Touch Files="$(NativeOutputPath)$(TargetName).js;$(NativeOutputPath)$(TargetName).wasm" AlwaysCreate="true" />
   </Target>
 
   <!-- The runtime's libraries beside the plugin's, so that CMake knows their paths without knowing NuGet's. Its
        libstdc++compat.a stays out: it defines what the player's real C++ library does. -->
-  <Target Name="N2CollectWebLibraries" AfterTargets="CopyNativeBinary" Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+  <Target Name="N2CollectWebLibraries" AfterTargets="CopyNativeBinary" Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(N2CSharpWebBackend)' == 'nativeaot'">
     <ItemGroup>
       <!-- The list in cmake/N2CSharpPlugin.cmake is the same -->
       <N2WebLibrary Include="$(IlcSdkPath)libbootstrapperdll.o" />

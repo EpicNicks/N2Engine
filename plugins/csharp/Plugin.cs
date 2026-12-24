@@ -44,6 +44,11 @@ internal static unsafe partial class PluginMain
         }
         catch (Exception e) { return Callbacks.Fail(error, capacity, e); }
     }
+
+#if N2_CSHARP_MONO
+    // MonoEntry.c asks for the entry function with it
+    private static nint MonoEntry() => (nint)(delegate* unmanaged[Cdecl]<n2_host*, n2_plugin_info*, byte*, uint, int>)&Init;
+#endif
 }
 
 /// <summary>What PluginMain.Register adds the plugin's parts to. Engine.Host is the C table, for what has no method

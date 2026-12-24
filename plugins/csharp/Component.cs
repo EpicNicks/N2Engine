@@ -368,6 +368,24 @@ internal sealed unsafe class TextBinding<T>(Field field, Fields<T>.Member<string
     }
 }
 
+#if N2_CSHARP_MONO
+/// <summary>Mono compiles a generic class for the types it sees it used with, and does not see through Fields.Add: the copies of the
+/// fields would be interpreted. Every component class shares this code, and an enum that of int. A struct's is not shared, so
+/// the copies of vectors, quaternions and colours stay interpreted. Nothing calls this: N2CSharpMono.targets keeps it for the
+/// compiler.</summary>
+internal static unsafe class MonoInstances
+{
+    private static void All()
+    {
+        _ = new ValueBinding<Component, bool>(null!, null!, null, null);
+        _ = new ValueBinding<Component, int>(null!, null!, null, null);
+        _ = new ValueBinding<Component, long>(null!, null!, null, null);
+        _ = new ValueBinding<Component, float>(null!, null!, null, null);
+        _ = new ValueBinding<Component, double>(null!, null!, null, null);
+    }
+}
+#endif
+
 /// <summary>What n2_component.user names: a component type</summary>
 internal abstract class ComponentType
 {

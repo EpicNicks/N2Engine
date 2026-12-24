@@ -122,7 +122,42 @@ export function writeNative({ constants, structs }) {
     for (const member of arrays) lines.push('', `    [InlineArray(${member.count})]`, `    public struct ${member.name}_array`, '    {', `        private ${member.type} _first;`, '    }');
     lines.push('}');
   }
+  lines.push('', '#if N2_CSHARP_MONO', "// Mono's interpreter calls C through a function made for the call's shape. The build makes one for each delegate marked this way,",
+    '// so there is one here for each shape in the tables above (N2CSharpMono.targets keeps them). Nothing uses the delegates.', 'internal static class MonoSignatures', '{');
+  signaturesOf(structs).forEach(([result, ...parameters], index) => {
+    lines.push(`    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate ${result} S${index}(${parameters.map((type, at) => `${type} a${at}`).join(', ')});`);
+  });
+  lines.push('}', '#endif');
   return `${lines.join('\n')}\n`;
+}
+
+/** The distinct shapes of the tables' functions, and of the functions they take or give, as [result, ...parameters]: a pointer is
+ * an int, as WebAssembly has it */
+export function signaturesOf(structs) {
+  const shapes = new Map();
+  const start = 'delegate* unmanaged[Cdecl]<';
+  // The type at the start of text, and what follows it
+  const take = (text) => {
+    if (!text.startsWith(start)) {
+      const end = text.search(/[,>]|$/);
+      return [text.slice(0, end), text.slice(end)];
+    }
+    let rest = text.slice(start.length);
+    const types = [];
+    for (;;) {
+      const [type, after] = take(rest);
+      types.push(type.trim());
+      if (after[0] === '>') {
+        const shape = types.map((t) => (/\*/.test(t) || t === 'uint' ? 'int' : t === 'ulong' ? 'long' : t));
+        const signature = [shape.at(-1), ...shape.slice(0, -1)];
+        shapes.set(signature.join(), signature);
+        return ['void*', after.slice(1)];
+      }
+      rest = after.slice(1).trimStart();
+    }
+  };
+  for (const { members } of structs) for (const { type } of members) take(type);
+  return [...shapes].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, signature]) => signature);
 }
 
 /** Each struct and member as [label, C expression of the offset, C expression of the size] */

@@ -3,7 +3,7 @@
 #   cmake -S tests/csharp-plugin -B build-csharp-test -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build-csharp-test --config Release
 #   ctest --test-dir build-csharp-test --build-config Release --output-on-failure
-# With emcmake the plugin is linked into the harness, which node runs.
+# With emcmake the plugin is linked into the harness, which node runs. -DN2_CSHARP_WEB_BACKEND=mono tests the other web backend.
 cmake_minimum_required(VERSION 3.25)
 project(n2cstest_tests LANGUAGES C)
 enable_testing()
@@ -34,7 +34,9 @@ n2_add_csharp_plugin(n2cstest n2cstest.csproj)
 if(EMSCRIPTEN)
     target_link_libraries(csharp_harness PRIVATE n2cstest)
     get_target_property(methods n2cstest N2_WEB_RUNTIME_METHODS)
-    target_link_options(csharp_harness PRIVATE "-sEXPORTED_RUNTIME_METHODS=${methods}")
+    if(methods)
+        target_link_options(csharp_harness PRIVATE "-sEXPORTED_RUNTIME_METHODS=${methods}")
+    endif()
     add_test(NAME csharp_plugin COMMAND csharp_harness)
 else()
     target_link_libraries(csharp_harness PRIVATE ${CMAKE_DL_LIBS})

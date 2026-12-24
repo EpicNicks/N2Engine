@@ -48,7 +48,7 @@ sealed class Everything : Component, IComponent<Everything>, IOnAttach, IOnUpdat
 
     public void OnAttach() => ++_attached;
 
-    public void OnUpdate(double deltaTime)
+    public unsafe void OnUpdate(double deltaTime)
     {
         switch (Count)
         {
@@ -99,6 +99,9 @@ sealed class Everything : Component, IComponent<Everything>, IOnAttach, IOnUpdat
             case 10:
                 try { _ = new GameObject(99).Position; }
                 catch (EngineException e) { Big = e.Code; }
+                break;
+            case 11: // a call that has a struct by value; an exception above goes through a method with one too
+                Big = Engine.World->remove_entity_value(Engine.World->context, Self.Handle, new N2.Native.n2_entity { slot = 7, generation = 9 }, 3);
                 break;
         }
     }
