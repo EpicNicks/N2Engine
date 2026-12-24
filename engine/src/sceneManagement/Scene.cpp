@@ -544,7 +544,9 @@ void Scene::CompactComponents() const
     _componentsHaveGaps = false;
 }
 
-void Scene::OnAllActiveComponents(const FrameCallbacks callbacks, void (Component::*const method)()) const
+template <typename... Arguments>
+void Scene::OnAllActiveComponents(const FrameCallbacks callbacks, void (Component::*const method)(Arguments...),
+                                  Arguments... arguments) const
 {
     // By index: callbacks can add components (appended, picked up this pass) or remove them
     // (nulled by DetachComponent while iterating), both of which would invalidate iterators
@@ -571,7 +573,7 @@ void Scene::OnAllActiveComponents(const FrameCallbacks callbacks, void (Componen
         }
         if (Component *c = _components[i]; c->IsActive())
         {
-            (c->*method)();
+            (c->*method)(arguments...);
         }
     }
 }
@@ -700,6 +702,11 @@ void Scene::AdvanceCoroutines() const
 void Scene::OnApplicationQuit() const
 {
     OnAllActiveComponents(kQuitCallback, &Component::OnApplicationQuit);
+}
+
+void Scene::OnApplicationFocus(const bool focused) const
+{
+    OnAllActiveComponents(kQuitCallback, &Component::OnApplicationFocus, focused);
 }
 
 void Scene::Clear()

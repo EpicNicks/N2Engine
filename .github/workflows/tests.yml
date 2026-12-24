@@ -433,7 +433,7 @@ jobs:
         env:
           ALSOFT_DRIVERS: "null"
         run: |
-          & "./build/bin/Release/engine_tests.exe" --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*:*SkinningBenchTest.*' | Tee-Object -FilePath physics-bench.log
+          & "./build/bin/Release/engine_tests.exe" --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*:*SkinningBenchTest.*:LuaCallbackBenchTest.*' | Tee-Object -FilePath physics-bench.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/physics-bench-summary.py --leg windows-release physics-bench.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -775,7 +775,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*:*SkinningBenchTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*:*SkinningBenchTest.*:LuaCallbackBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-x86_64-clang physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -834,7 +834,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       CC: gcc-14
       CXX: g++-14
@@ -1752,7 +1752,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*:*SkinningBenchTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*:*SkinningBenchTest.*:LuaCallbackBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-arm64-clang physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -2050,7 +2050,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*:*SkinningBenchTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*:*SkinningBenchTest.*:LuaCallbackBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-x86_64-gcc physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -2420,7 +2420,7 @@ jobs:
         run: |
           set -eo pipefail
           . "$HOME/emsdk/emsdk_env.sh"
-          node build-web/bin/engine_tests.js --gtest_filter='PhysicsBackendBenchTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*:*SkinningBenchTest.*' | tee physics-bench.log
+          node build-web/bin/engine_tests.js --gtest_filter='PhysicsBackendBenchTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*:*SkinningBenchTest.*:LuaCallbackBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg web-node physics-bench.log
 
       # The golden replay corpus (netcode C2): three physics-free scenes (transforms, a Lua sim script, Lua-steered transforms)
@@ -2869,7 +2869,7 @@ jobs:
     needs: [changes, web]
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

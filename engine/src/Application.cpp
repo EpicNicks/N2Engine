@@ -687,9 +687,10 @@ void Application::Run()
     {
         return;
     }
-    while (RunFrame())
+    do
     {
-    }
+        WaitForFrame();
+    } while (RunFrame());
     EndRun();
 }
 
@@ -702,8 +703,49 @@ bool Application::BeginRun()
         return false;
     }
 
+    _window.Show();
     _simulationClock.ResetAccumulator();
     return true;
+}
+
+void Application::WaitForFrame()
+{
+    if (_framePacer.GetMaxRate() == 0 || _window.IsWindowless())
+    {
+        return;
+    }
+    const auto now = FramePacer::Clock::now();
+    if (const auto left = _framePacer.Remaining(now); left > FramePacer::Clock::duration::zero())
+    {
+        FramePacer::SleepUntil(now + left);
+    }
+    _framePacer.FrameBegins(FramePacer::Clock::now());
+}
+
+bool Application::IsFrameDue()
+{
+    const auto now = FramePacer::Clock::now();
+    if (!_framePacer.IsDue(now))
+    {
+        return false;
+    }
+    _framePacer.FrameBegins(now);
+    return true;
+}
+
+void Application::UpdateFocus()
+{
+    const Platform::IPlatformHost *const host = _window.GetPlatformHost();
+    const bool focused = host == nullptr || host->IsFocused();
+    if (focused == _focused)
+    {
+        return;
+    }
+    _focused = focused;
+    if (SceneManager::GetCurSceneIndex() != -1)
+    {
+        SceneManager::GetCurSceneRef().OnApplicationFocus(focused);
+    }
 }
 
 bool Application::RunFrame()
@@ -737,6 +779,7 @@ void Application::Tick(const TickOptions &options)
         // moved to another monitor follows it. A game's own UI.SetScreenDpi still wins (UISystem::GetScreenDpi)
         const Platform::IPlatformHost *host = _window.GetPlatformHost();
         UI::UISystem::SetPlatformScreenDpi(host != nullptr ? host->ScreenDpi() : 0.0f);
+        UpdateFocus();
     }
 
     if (options.deltaSeconds)
@@ -843,6 +886,7 @@ void Application::Tick(const TickOptions &options)
     if (options.render)
     {
         const Diagnostics::ScopedFrameSection renderSection(_frameStats, Diagnostics::FrameSection::Render);
+        _window.Show();
         Render();
     }
     if (SceneManager::GetCurSceneIndex() != -1)
@@ -957,6 +1001,8 @@ void Application::Shutdown()
     SetSimulationMode(SimulationMode::None);
     // A screen tint is the game's, like the mode: the next project starts in colour
     ClearScreenTint();
+    SetMaxFrameRate(0);
+    _focused = true;
     Rendering::MeshPass::SetBatching(Rendering::MeshBatching::Runs);
     ReleaseScreenTintBackdrop();
     _pendingCaptures.clear();

@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <filesystem>
 #include <format>
 #include <span>
@@ -100,6 +101,34 @@ EM_JS(int, n2_canvas_rect, (double *out), {
     return 1;
 });
 
+// Whether the page has the focus (bit 0) and is on screen (bit 1): one in a frame of another page starts without the focus
+EM_JS(int, n2_page_state, (), {
+    return (document.hasFocus() ? 1 : 0) | (document.hidden ? 0 : 2);
+});
+
+// The clipboard (Clipboard in Lua). A page may write it shortly after a click or a key. Reading it asks the player for permission in
+// some browsers and not at all in others, so the game gets what the player pastes into the page instead.
+EM_JS(void, n2_listen_for_pastes, (), {
+    document.addEventListener('paste', (event) => {
+        const text = event.clipboardData ? event.clipboardData.getData('text/plain') : "";
+        if (text) Module['n2Pasted'] = new TextEncoder().encode(text);
+    });
+});
+
+// Copies the pasted text to `out` when it fits `capacity`; its length, or -1 when nothing was pasted
+EM_JS(int, n2_pasted_text, (char *out, int capacity), {
+    const text = Module['n2Pasted'];
+    if (!text) return -1;
+    if (text.length <= capacity) HEAPU8.set(text, out);
+    return text.length;
+});
+
+EM_JS(int, n2_write_clipboard, (const char *text), {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) return 0;
+    navigator.clipboard.writeText(UTF8ToString(text)).catch((error) => console.warn('The clipboard was not written: ' + error));
+    return 1;
+});
+
 // 0: paused for recovery, 1: ready, 2: replacement device needs resource rebuild.
 EM_JS(int, n2_gpu_status, (), {
     var session = Module['n2GpuSession'];
@@ -166,6 +195,8 @@ namespace
         Web::RenderSize size{};    // the size frames render at now
         std::vector<std::uint8_t> frame; // the last frame read back, top row first, RGBA8
         bool ended = false;
+        bool pageFocused = true;
+        bool pageVisible = true;
         bool webgpu = false;
         long primaryTouch = -1;    // the finger that also drives the mouse pointer and left button, or -1
     };
@@ -206,11 +237,51 @@ namespace
         g_player.primaryTouch = -1;
     }
 
+    /// Application::IsFocused: the page has the focus and is on screen. The game hears of it at once, since a hidden page gets no
+    /// frames.
+    void ReportFocus()
+    {
+        Application &application = Application::GetInstance();
+        if (Platform::IPlatformHost *host = application.GetWindow().GetPlatformHost(); host != nullptr && !g_player.ended)
+        {
+            Platform::SetReportedFocus(*host, g_player.pageFocused && g_player.pageVisible);
+            application.UpdateFocus();
+        }
+    }
+
     EM_BOOL OnBlur(int, const EmscriptenFocusEvent *, void *)
     {
         // A key released while the page was not focused never reports: let go of everything rather than stick
         ReleaseAllInput();
+        g_player.pageFocused = false;
+        ReportFocus();
         return EM_FALSE;
+    }
+
+    EM_BOOL OnFocus(int, const EmscriptenFocusEvent *, void *)
+    {
+        g_player.pageFocused = true;
+        ReportFocus();
+        return EM_FALSE;
+    }
+
+    EM_BOOL OnVisibility(int, const EmscriptenVisibilityChangeEvent *event, void *)
+    {
+        g_player.pageVisible = !event->hidden;
+        ReportFocus();
+        return EM_FALSE;
+    }
+
+    std::optional<std::string> PastedText()
+    {
+        const int length = n2_pasted_text(nullptr, -1);
+        if (length < 0)
+        {
+            return std::nullopt;
+        }
+        std::string text(static_cast<std::size_t>(length), '\0');
+        n2_pasted_text(text.data(), length);
+        return text;
     }
 
     bool CanvasRect(double (&rect)[4])
@@ -346,6 +417,8 @@ namespace
         emscripten_set_keydown_callback(document, nullptr, EM_TRUE, OnKey);
         emscripten_set_keyup_callback(document, nullptr, EM_TRUE, OnKey);
         emscripten_set_blur_callback(window, nullptr, EM_TRUE, OnBlur);
+        emscripten_set_focus_callback(window, nullptr, EM_TRUE, OnFocus);
+        emscripten_set_visibilitychange_callback(nullptr, EM_TRUE, OnVisibility);
         // The window, not the canvas, for the pointer: a drag that leaves the canvas keeps reporting, and the release
         // outside it still arrives. clientX/Y are viewport coordinates, which UpdatePointer maps onto the canvas.
         emscripten_set_mousemove_callback(window, nullptr, EM_TRUE, OnMouse);
@@ -494,6 +567,10 @@ namespace
     void Frame()
     {
         Application &application = Application::GetInstance();
+        if (!application.IsFrameDue())
+        {
+            return; // over the game's maximum frame rate: the last picture stays, and the input waits for the next frame
+        }
         if (g_player.webgpu)
         {
             const int status = n2_gpu_status();
@@ -785,6 +862,16 @@ int main(int argc, char *argv[])
     if (g_player.domAvailable)
     {
         RegisterInput();
+        n2_listen_for_pastes();
+        g_player.pageFocused = (n2_page_state() & 1) != 0;
+        g_player.pageVisible = (n2_page_state() & 2) != 0;
+        ReportFocus();
+        if (Platform::IPlatformHost *host = application.GetWindow().GetPlatformHost())
+        {
+            Platform::SetHeadlessClipboard(*host, {.read = PastedText, .write = [](const std::string &text) {
+                                                       return n2_write_clipboard(text.c_str()) != 0;
+                                                   }});
+        }
     }
 
     if (!application.BeginRun())

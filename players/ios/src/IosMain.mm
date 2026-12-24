@@ -452,6 +452,7 @@ namespace
 - (void)frame:(CADisplayLink *)link
 {
     if (!g_state.engineStarted || g_state.ended) return;
+    if (!Application::GetInstance().IsFrameDue()) return; // over the game's maximum frame rate
     if (!Application::GetInstance().RunFrame())
     {
         g_state.ended = true;

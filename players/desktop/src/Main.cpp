@@ -164,9 +164,10 @@ namespace
     }
 #endif
 
-    /// The config file's window mode and vsync (neither means anything without a window)
-    void ApplyDisplaySettings(Window &window, const Config::PlayerConfig &config)
+    /// The config file's window mode, vsync and maximum frame rate (none means anything without a window)
+    void ApplyDisplaySettings(Application &application, const Config::PlayerConfig &config)
     {
+        Window &window = application.GetWindow();
         if (config.windowMode)
         {
             window.SetWindowMode(*config.windowMode == "fullscreen" ? WindowMode::Fullscreen
@@ -177,6 +178,7 @@ namespace
         {
             window.SetVSync(*config.vsync);
         }
+        application.SetMaxFrameRate(config.maxFrameRate.value_or(0));
     }
 
     /// The project's first scene: its startupScene when it names one, else what assets/scene.lua builds. The project's
@@ -378,7 +380,9 @@ int main(int argc, char *argv[])
     {
         Logger::Warn(warning);
     }
-    ApplyDisplaySettings(application.GetWindow(), config);
+    ApplyDisplaySettings(application, config);
+    // Before the game loads, so that a slow start has a window, a dark one
+    application.GetWindow().Show();
 
     // As the editor host opens a project: its projectId is the asset UUID namespace, user:// is the project's own
     // folder, and its settings apply

@@ -58,6 +58,24 @@ TEST_F(PlayerConfigTest, ABadValueCostsOnlyThatSetting)
     EXPECT_EQ(parsed->warnings.size(), 2u);
 }
 
+TEST_F(PlayerConfigTest, TheMaximumFrameRateIsNoneOrWithinItsLimits)
+{
+    for (const int rate : {0, 5, 60, 1000})
+    {
+        const auto parsed = PlayerConfig::Parse(R"({"maxFrameRate":)" + std::to_string(rate) + "}");
+        ASSERT_TRUE(parsed.has_value()) << parsed.error();
+        EXPECT_EQ(parsed->config.maxFrameRate, rate);
+        EXPECT_TRUE(parsed->warnings.empty());
+    }
+    for (const std::string value : {"4", "1001", "-60", "59.9", "\"60\"", "true", "18446744073709551615"})
+    {
+        const auto parsed = PlayerConfig::Parse(R"({"maxFrameRate":)" + value + "}");
+        ASSERT_TRUE(parsed.has_value()) << parsed.error();
+        EXPECT_FALSE(parsed->config.maxFrameRate.has_value()) << value;
+        EXPECT_EQ(parsed->warnings.size(), 1u) << value;
+    }
+}
+
 TEST_F(PlayerConfigTest, RefusesTextThatIsNotAnObject)
 {
     EXPECT_FALSE(PlayerConfig::Parse("renderer=vulkan").has_value());

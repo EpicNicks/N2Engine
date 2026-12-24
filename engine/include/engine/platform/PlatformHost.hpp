@@ -111,6 +111,8 @@ namespace N2Engine::Platform
         bool srgb = false;
         /// Shown on screen; a hidden window still renders (CI, tests with a real context)
         bool visible = true;
+        /// A visible window stays hidden until IPlatformHost::Show, which has a picture for it (desktop-glfw)
+        bool showLater = false;
 
         static constexpr int FallbackWidth = 1280;
         static constexpr int FallbackHeight = 720;
@@ -181,9 +183,20 @@ namespace N2Engine::Platform
         virtual void SetIcon(std::span<const IconImage> images) { (void)images; }
         virtual void SetWindowMode(WindowMode mode) = 0;
         [[nodiscard]] virtual WindowMode GetWindowMode() const = 0;
+        /// Shows a window made with SurfaceOptions::showLater. `paint` draws and presents one frame: called while the window is
+        /// still hidden and again once it is on screen, so that the system never shows it unpainted. Does nothing by default.
+        virtual void Show(const std::function<void()> &paint) { (void)paint; }
+        /// Whether the player's input goes to the game now (docs/platform.html#focus). True where there is nothing to lose it to.
+        [[nodiscard]] virtual bool IsFocused() const { return true; }
         // The cursor's visibility and lock are the input device's (InputDevice::ApplyCursorMode, Mouse::SetCursorMode)
+        /// The system clipboard's text as UTF-8; none when it holds no text, or on a platform without it
         [[nodiscard]] virtual std::optional<std::string> ClipboardText() const { return std::nullopt; }
-        virtual void SetClipboardText(const std::string &text) { (void)text; }
+        /// False on a platform without it, or when the system refused
+        virtual bool SetClipboardText(const std::string &text)
+        {
+            (void)text;
+            return false;
+        }
         /// The soft keyboard on mobile (text fields); nothing on desktop
         virtual void SetTextInputActive(bool active) { (void)active; }
         virtual void SetKeepScreenOn(bool on) { (void)on; }
@@ -228,4 +241,16 @@ namespace N2Engine::Platform
      * backend, which asks its platform.
      */
     bool SetReportedScreenDpi(IPlatformHost &host, float dpi);
+
+    /// Sets what a headless host's IsFocused reports (at first true): the web player, from the page's focus. False for any other
+    /// backend.
+    bool SetReportedFocus(IPlatformHost &host, bool focused);
+
+    /// The clipboard of a headless host, which has none at first: the web player's is the page's. False for any other backend.
+    struct ClipboardFunctions
+    {
+        std::function<std::optional<std::string>()> read;
+        std::function<bool(const std::string &)> write;
+    };
+    bool SetHeadlessClipboard(IPlatformHost &host, ClipboardFunctions clipboard);
 }

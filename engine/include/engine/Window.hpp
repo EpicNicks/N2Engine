@@ -151,6 +151,10 @@ namespace N2Engine
         /// The window's size in screen coordinates; windowless, the size the renderer started at; {0, 0} without either
         [[nodiscard]] Vector2i GetWindowDimensions() const;
         void SetWindowMode(WindowMode windowMode);
+        /// Puts the window on screen, painted in clearColor: InitWindow leaves it hidden, since the system would show it white until
+        /// the first frame. Application::Run and the first drawn Tick call it; a host that loads a game first calls it before
+        /// that, with the window mode set. Does nothing the second time, or without a window.
+        void Show();
 
         /**
          * Renders every later frame at width x height pixels instead of the window's size
