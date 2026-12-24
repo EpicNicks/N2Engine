@@ -216,6 +216,9 @@ namespace N2Engine::IO
         // === Cache Management ===
         void ClearCache();
         void RemoveUnused();
+        /// Drops one asset from the cache, so its memory goes with its last user (at once when nothing uses it). The next
+        /// Load reads the file again. False when it was not cached.
+        bool Release(const ResourcePath& resourcePath);
         
         // === Hot Reload ===
         bool HasSourceChanged(const ResourcePath& resourcePath) const;

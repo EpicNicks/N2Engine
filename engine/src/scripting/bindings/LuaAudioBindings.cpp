@@ -184,6 +184,12 @@ namespace N2Engine::Scripting::Bindings
                     .PlayOneShotAt(ResolveClip(clip, "Audio.PlayOneShotAt"), dspTime, params)
                     .id;
             },
+            // Audio.ReleaseClip(path): the resource cache lets go of the file's decoded samples. What still plays it
+            // keeps it until it is done; the next use loads it again. False when it was not loaded.
+            "ReleaseClip", [](const std::string &path)
+            {
+                return N2Engine::IO::ResourceLoader::Instance().Release(N2Engine::IO::ResourcePath(path));
+            },
             "GetOneShotTime", [](const std::uint32_t id)
             {
                 return Audio::AudioSystem::Instance().GetOneShotTime(Audio::AudioHandle{id});
