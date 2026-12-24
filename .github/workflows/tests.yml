@@ -2189,7 +2189,7 @@ jobs:
   # core (single-threaded; audio is Emscripten's OpenAL on WebAudio, which node lacks, so the tests see no audio device) and the software renderer, and their unit tests (math, text, assetimport,
   # engine, renderer and web input tests, the software-renderer goldens among them), built with Emscripten and run under
   # node; and the web player package (index.html, js, wasm, the asset pack, the loader and manifest.json), checked and run
-  # headless under node in all three profiles (dev, size, speed; stage 3), with the size budgets of web/budgets.json enforced. Not a required check. Emscripten is pinned to an exact release (EMSCRIPTEN_VERSION, installed
+  # headless under node in all three profiles (dev, size, speed; stage 3), with a warning when a size budget of web/budgets.json is exceeded. Not a required check. Emscripten is pinned to an exact release (EMSCRIPTEN_VERSION, installed
   # with the official emsdk, no third-party action): a moving "latest" would let an upstream release break or change the
   # build with no change in this repository. 4.0.10 was chosen as a 4.0 release with a recent LLVM/libc++ for C++23 (not yet proven: the first
   # run of this job is the proof; bump the pin here and in docs/web-build.html if it is not enough). ccache is used within the
@@ -2493,13 +2493,14 @@ jobs:
         run: bash scripts/web-size-report.sh build-web/web-package
 
       # Stage 3: the package's sizes (manifest.json, written by the web-package target) against web/budgets.json, the one
-      # place the budgets live. The job fails when one is exceeded.
+      # place the budgets live. Monitored, not blocking: an exceeded one is a warning, to be fixed later (the owner's decision)
       - name: Check the web package size budgets (dev)
         if: matrix.profile == 'dev'
         run: |
           set -e
           . "$HOME/emsdk/emsdk_env.sh"
-          node scripts/web-budget-check.mjs build-web/web-package dev
+          code=0; node scripts/web-budget-check.mjs build-web/web-package dev || code=$?
+          if [ "$code" = 1 ]; then echo "::warning::web size budget exceeded (dev profile): see the table above"; else exit "$code"; fi
 
       # Stage 3: the size and speed profiles, each a full rebuild of the engine, the renderer and the player (LTO, no tests),
       # then the same package smoke (now with the .br/.gz siblings required) and the profile's budgets.
