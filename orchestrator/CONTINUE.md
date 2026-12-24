@@ -16,9 +16,9 @@ The owner's standing instruction for this issue (2026-12-22): build all of the p
 
 - Skeletal animation, shadows, a Lua debugger, background scene loading and the rest of that list are not part of #563. Animation has pull requests of its own (#595, #596).
 - The new editor parts (the Entities panel, an `EntityObject`'s components, Bake and the ground in the scene view, decisions while playing) were never tried in a real Electron window.
-- Entity physics queries (`Entities.Near`, `Nearest`, `Raycast`) only know balls (`Body`). Is that enough?
+- Entity physics queries (`Entities.Near`, `Nearest`, `Raycast`) only know balls (`Body`). The owner wants boxes and capsules too, as later work: #603.
 - Closed on 2026-12-23 at the owner's go: #574 (the engine stays on PUC Lua; #592 cut the cost of the budget's hook), #478, #424 (threaded web build, not planned) and frontend #108.
-- Not looked at closely (the one box left on #563): what a single Lua callback costs in `CallLuaMethod`.
+- #563 is closed. What a single Lua callback costs in `CallLuaMethod` was never measured: #604.
 
 ## Current state (2026-12-17): issue #478 (leftovers of #445) finished in three PRs (merged since, #478 closed)
 
