@@ -21,6 +21,8 @@
 #   endif()
 #   add_library(<name> ${N2_PLUGIN_LIBRARY_TYPE} src/...)
 #
+# A plugin written in C# calls n2_add_csharp_plugin instead (cmake/N2CSharpPlugin.cmake).
+#
 # The folder is added with add_subdirectory, so it shares this build's target names and compile options: the plugin names
 # its other targets <name>_..., and finds its files from CMAKE_CURRENT_SOURCE_DIR. N2_PLUGIN_INCLUDE_DIR holds n2plugin.h.
 
@@ -138,8 +140,23 @@ function(_n2_add_project_plugin project_dir name type)
     set_property(GLOBAL PROPERTY "N2ENGINE_PLUGIN_${name}" "${source}:${type}")
 endfunction()
 
+# "build": {"web": {"csharp": "..."}} of <project folder>/project.n2proj: how a web player runs the plugins written in C#
+# (N2_CSHARP_WEB_BACKEND, cmake/N2CSharpPlugin.cmake, which checks the name). Empty without the key.
+function(_n2_read_csharp_web_backend project_dir out_var)
+    set(${out_var} "" PARENT_SCOPE)
+    if(project_dir STREQUAL "" OR NOT EXISTS "${project_dir}/project.n2proj")
+        return()
+    endif()
+    file(READ "${project_dir}/project.n2proj" text)
+    string(JSON backend ERROR_VARIABLE error GET "${text}" build web csharp)
+    if(NOT error AND NOT backend STREQUAL "")
+        set(${out_var} "${backend}" PARENT_SCOPE)
+    endif()
+endfunction()
+
 function(n2_link_project_plugins program project_dir)
     n2_read_project_plugins("${project_dir}" names)
+    _n2_read_csharp_web_backend("${project_dir}" N2_CSHARP_WEB_BACKEND)
     set(symbols "")
     set(declarations "")
     set(entries "")
@@ -159,6 +176,11 @@ function(n2_link_project_plugins program project_dir)
         # than one of them quietly getting the other's
         _n2_add_project_plugin("${project_dir}" "${name}" OBJECT)
         target_link_libraries(${program} PRIVATE "${name}")
+        # Emscripten runtime methods the plugin's JavaScript needs: the web player exports them (web/CMakeLists.txt)
+        get_target_property(methods "${name}" N2_WEB_RUNTIME_METHODS)
+        if(methods)
+            set_property(TARGET ${program} APPEND_STRING PROPERTY N2_WEB_RUNTIME_METHODS ",${methods}")
+        endif()
         string(APPEND declarations "    int n2_plugin_init_${symbol}(N2_PLUGIN_ENTRY_PARAMETERS);\n")
         string(APPEND entries "            {\"${name}\", &n2_plugin_init_${symbol}},\n")
     endforeach()

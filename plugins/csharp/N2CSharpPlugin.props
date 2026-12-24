@@ -1,0 +1,111 @@
+<!--
+  What a C# plugin's project file imports after the SDK (docs/scripting-lua.html#native-csharp):
+
+    <Project Sdk="Microsoft.NET.Sdk">
+      <PropertyGroup>
+        <N2CSharpDir Condition="'$(N2CSharpDir)' == ''">(the engine's plugins/csharp, for an IDE; the build passes it)</N2CSharpDir>
+      </PropertyGroup>
+      <Import Project="$(N2CSharpDir)/N2CSharpPlugin.props" />
+    </Project>
+
+  It compiles the binding into the plugin and sets up the publish that cmake/N2CSharpPlugin.cmake runs: NativeAOT for the
+  desktop, and for the web (browser-wasm) the backend named by N2CSharpWebBackend.
+-->
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Cultures of the machine would change how numbers are written, and need ICU -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- No thread that collects beside the game's -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <EventSourceSupport>false</EventSourceSupport>
+    <!-- The folders an IDE leaves in the plugin's folder -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
+    <!-- Where the packages come from, whatever the user's own configuration says -->
+    <RestoreConfigFile Condition="'$(RestoreConfigFile)' == ''">$(MSBuildThisFileDirectory)NuGet.config</RestoreConfigFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)*.cs" LinkBase="N2" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != 'browser-wasm'">
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <!-- .NET's runtime and compiler for the desktop, whatever patch of the SDK is installed. Raise it with their security
+         releases: https://dotnet.microsoft.com/download/dotnet/10.0 -->
+    <N2DotNetVersion>10.0.16</N2DotNetVersion>
+    <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
+  </PropertyGroup>
+  <Target Name="N2PinDotNet" BeforeTargets="ProcessFrameworkReferences" Condition="'$(N2DotNetVersion)' != ''">
+    <ItemGroup>
+      <KnownILCompilerPack Condition="'%(TargetFramework)' == '$(TargetFramework)'" ILCompilerPackVersion="$(N2DotNetVersion)" />
+      <KnownILLinkPack Condition="'%(TargetFramework)' == '$(TargetFramework)'" ILLinkPackVersion="$(N2DotNetVersion)" />
+      <KnownRuntimePack Condition="'%(TargetFramework)' == '$(TargetFramework)'" LatestRuntimeFrameworkVersion="$(N2DotNetVersion)" />
+      <KnownFrameworkReference Condition="'%(TargetFramework)' == '$(TargetFramework)'" LatestRuntimeFrameworkVersion="$(N2DotNetVersion)" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('linux'))">
+    <!-- The engine closes the library of a plugin that refused to start, and .NET's runtime cannot be unloaded -->
+    <LinkerArg Include="-Wl,-z,nodelete" />
+  </ItemGroup>
+
+  <!-- The web: a static library that the player's own link takes in. NativeAOT-LLVM is an experimental branch of .NET
+       (https://github.com/dotnet/runtimelab, feature/NativeAOT-LLVM), from its own package feed: NuGet.config -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <N2CSharpWebBackend Condition="'$(N2CSharpWebBackend)' == ''">nativeaot</N2CSharpWebBackend>
+    <N2ILCompilerLlvmVersion>10.0.0-rc.1.26357.1</N2ILCompilerLlvmVersion>
+    <N2ToolsPlatform Condition="$([MSBuild]::IsOSPlatform('Windows'))">win</N2ToolsPlatform>
+    <N2ToolsPlatform Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux</N2ToolsPlatform>
+    <NativeLib>Static</NativeLib>
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>true</PublishTrimmed>
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+    <DebugType>none</DebugType>
+    <!-- This compiler build crashes in OptimizationPreference=Speed when it uses the profile data it comes with -->
+    <IlcPgoOptimize>false</IlcPgoOptimize>
+    <!-- Size: an exception of .NET's own has its resource key for a message -->
+    <StackTraceSupport>false</StackTraceSupport>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <!-- Size too: local time is UTC -->
+    <InvariantTimezone>true</InvariantTimezone>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="[$(N2ILCompilerLlvmVersion)]" />
+    <PackageReference Include="runtime.$(N2ToolsPlatform)-x64.Microsoft.DotNet.ILCompiler.LLVM" Version="[$(N2ILCompilerLlvmVersion)]" />
+  </ItemGroup>
+
+  <Target Name="N2CheckWebBackend" BeforeTargets="Restore;CollectPackageReferences;PrepareForPublish" Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <!-- The place for Mono: its packages, and what N2CollectWebLibraries copies for cmake/N2CSharpPlugin.cmake to link -->
+    <Error Condition="'$(N2CSharpWebBackend)' != 'nativeaot'" Text="The C# web backend '$(N2CSharpWebBackend)' does not exist yet: only nativeaot does" />
+  </Target>
+
+  <!-- The publish of this package copies the .js and .wasm of a program, which a static library does not have, and fails -->
+  <Target Name="N2NoProgram" BeforeTargets="CopyNativeBinary" Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <Touch Files="$(NativeOutputPath)$(TargetName).js;$(NativeOutputPath)$(TargetName).wasm" AlwaysCreate="true" />
+  </Target>
+
+  <!-- The runtime's libraries beside the plugin's, so that CMake knows their paths without knowing NuGet's. Its
+       libstdc++compat.a stays out: it defines what the player's real C++ library does. -->
+  <Target Name="N2CollectWebLibraries" AfterTargets="CopyNativeBinary" Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <ItemGroup>
+      <!-- The list in cmake/N2CSharpPlugin.cmake is the same -->
+      <N2WebLibrary Include="$(IlcSdkPath)libbootstrapperdll.o" />
+      <N2WebLibrary Include="$(IlcSdkPath)libPortableRuntime.a" />
+      <N2WebLibrary Include="$(IlcSdkPath)libstandalonegc-disabled.a" />
+      <N2WebLibrary Include="$(IlcSdkPath)libaotminipal.a" />
+      <N2WebLibrary Include="$(IlcSdkPath)libWasmExceptionHandling.a" />
+      <N2WebLibrary Include="$(IlcFrameworkNativePath)libSystem.Native.a" />
+      <N2WebLibrary Include="$(IlcFrameworkNativePath)libSystem.Native.TimeZoneData.Invariant.a" />
+      <N2WebLibrary Include="$(IlcSdkPath)libStackTraceIpCanary.o" />
+      <N2WebLibrary Include="$(IlcFrameworkNativePath)pal_random.lib.js" />
+    </ItemGroup>
+    <Copy SourceFiles="@(N2WebLibrary)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
