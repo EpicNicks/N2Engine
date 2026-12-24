@@ -108,7 +108,7 @@
 <!--/gen:trail-->
 <h1>Animation</h1>
 <!--gen:meta-->
-<p class="page-meta">10 min read</p>
+<p class="page-meta">11 min read</p>
 <!--/gen:meta-->
 <p class="lead">An <code>Animator</code> plays the animations of a model file on the objects the model was made into. A <code>SkinnedMesh</code> bends a character's mesh to the objects that are its bones. This page covers which objects a clip moves and when, fades between clips, skinning and what it costs, and what scripts can call.</p>
 
@@ -237,10 +237,20 @@ end</code></pre>
 <p><code>"animation": false</code> in <a href="project-modules.html">build.modules</a>, or <code>N2ENGINE_USE_ANIMATION=OFF</code>. The <code>Animator</code> keeps its settings; <code>Play</code> returns <code>false</code>, with one warning. A <code>SkinnedMesh</code> keeps its skin, and the mesh draws as the file has it. Models still import their skins and clips.</p>
 <p>The <a href="project-modules.html#scan">scan</a> looks for the names <code>Animator</code> and <code>SkinnedMesh</code> in scenes, prefabs and scripts. An instance that <code>Model.Instantiate</code> makes at run time is not a use by itself, since it plays nothing: a game that only moves a character's bones by script has to keep the module itself.</p>
 
+<h2 id="editor">In the editor <span class="badge">protocol 1.51.0</span></h2>
+<p>The inspector shows the fields of an <code>Animator</code> and a <code>SkinnedMesh</code> like those of any component. A client can also show a clip in the editor view while the scene is edited:</p>
+<ul>
+<li><code>GetAnimations</code> lists the clips of an <code>Animator</code> with their lengths.</li>
+<li><code>PreviewAnimation</code> shows one of them at a moment, in seconds. To play it, a client sends the next moment for each frame. An empty clip name ends the preview.</li>
+<li>The preview is only in the picture. The objects are moved for the drawing and put back before anything else runs, so the scene, its files and Undo know nothing of it. The inspector's values, picking and the selection's bounds stay where the objects are.</li>
+<li>There is one preview on a host, for everyone who is connected, as there is one editor camera. It ends when another scene is opened. A play host refuses it.</li>
+</ul>
+<p class="src">Source: <code>Animation::PreviewPose</code>, <code>EditorServer::HandlePreviewAnimation</code>, <code>RenderEditorView</code>; tests: <code>EditorViewportTest.APreviewedClipIsInThePictureAndNowhereElse</code>, <code>APreviewEndsWithItsAnimatorOrItsScene</code></p>
+
 <h2 id="not-yet">Not there yet</h2>
 <ul>
 <li>Blending by two numbers at once, and clips that add to a pose instead of replacing it.</li>
-<li>A preview in the editor.</li>
+<li>Editing events in the inspector.</li>
 <li>Morph targets, inverse kinematics and ragdolls.</li>
 </ul>
 
@@ -277,6 +287,7 @@ end</code></pre>
 </li>
 <li><a href="#lua">From Lua</a></li>
 <li><a href="#module">Leaving it out of a game</a></li>
+<li><a href="#editor">In the editor</a></li>
 <li><a href="#not-yet">Not there yet</a></li>
 </ol>
 </details>

@@ -11,7 +11,7 @@ namespace N2Engine::Editor
 {
     /// The version of protocol.json this server implements (ProtocolSpecTest pins the two equal). Hello compares the
     /// client's with it: the same major version is compatible, whatever the minor and patch versions.
-    inline constexpr std::string_view ProtocolVersion = "1.50.0";
+    inline constexpr std::string_view ProtocolVersion = "1.51.0";
 
     struct ProtocolVersionNumber
     {
@@ -164,6 +164,9 @@ namespace N2Engine::Editor
         GetNavMesh = 0x6B,
         // Since 1.50.0: the state machines and behaviour trees of a running script (docs/decisions.html#editor)
         GetDecisions = 0x6C,
+        // Since 1.51.0: a model's animations in the editor view (docs/animation.html#editor)
+        GetAnimations = 0x6D,
+        PreviewAnimation = 0x6E,
         GetProjectInfo = 0x70,
         SetProjectSettings = 0x71,
         SetStartupScene = 0x72,
@@ -257,6 +260,8 @@ namespace N2Engine::Editor
         NavMesh = 0x33,
         // Since 1.50.0: the answer of GetDecisions
         Decisions = 0x34,
+        // Since 1.51.0: the answer of GetAnimations
+        Animations = 0x35,
         AssetList = 0xA0,
         AssetDetail = 0xA1,
         TextData = 0xA2,

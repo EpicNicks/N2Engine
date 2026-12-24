@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.50.0";
+export const PROTOCOL_VERSION = "1.51.0";
 
 // ==================== Types ====================
 
@@ -332,6 +332,17 @@ export interface DecisionNode {
   name?: string;
   parent: number;
   status: string;
+}
+
+export interface AnimationClipInfo {
+  name: string;
+  duration: number;
+}
+
+export interface AnimationsInfo {
+  clips: AnimationClipInfo[];
+  clip: string;
+  time: number;
 }
 
 export interface StoreEntityListInfo {
@@ -853,6 +864,8 @@ export const CommandType = {
   BakeNavMesh: 0x6A,
   GetNavMesh: 0x6B,
   GetDecisions: 0x6C,
+  GetAnimations: 0x6D,
+  PreviewAnimation: 0x6E,
   GetLuaFields: 0x65,
   GetProjectInfo: 0x70,
   SetProjectSettings: 0x71,
@@ -980,6 +993,7 @@ export const ResponseType = {
   StoreEntities: 0x32,
   NavMesh: 0x33,
   Decisions: 0x34,
+  Animations: 0x35,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -1046,6 +1060,8 @@ export const CommandResponse = {
   BakeNavMesh: "AssetCreated",
   GetNavMesh: "NavMesh",
   GetDecisions: "Decisions",
+  GetAnimations: "Animations",
+  PreviewAnimation: "Ok",
   GetLuaFields: "LuaFields",
   GetProjectInfo: "ProjectInfo",
   SetProjectSettings: "ProjectInfo",
@@ -1356,6 +1372,18 @@ export interface GetNavMeshRequest {
 export interface GetDecisionsRequest {
   entityId: string;
   componentId: string;
+}
+
+export interface GetAnimationsRequest {
+  entityId: string;
+  componentId: string;
+}
+
+export interface PreviewAnimationRequest {
+  entityId: string;
+  componentId: string;
+  clip: string;
+  time: number;
 }
 
 export interface GetLuaFieldsRequest {
@@ -1730,6 +1758,10 @@ export interface NavMeshResponse {
 
 export interface DecisionsResponse {
   decisions: DecisionInfo[];
+}
+
+export interface AnimationsResponse {
+  info: AnimationsInfo;
 }
 
 export interface LuaFieldsResponse {
@@ -2916,6 +2948,42 @@ export function decodeGetDecisionsRequest(payload: Uint8Array): GetDecisionsRequ
   return { entityId, componentId };
 }
 
+/** GetAnimations's request payload (without the frame header) */
+export function encodeGetAnimationsRequest(value: GetAnimationsRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.entityId);
+  writer.string(value.componentId);
+  return writer.finish();
+}
+
+/** Reads GetAnimations's request payload; bytes after the last field are ignored */
+export function decodeGetAnimationsRequest(payload: Uint8Array): GetAnimationsRequest {
+  const reader = new ProtocolReader(payload);
+  const entityId = reader.string();
+  const componentId = reader.string();
+  return { entityId, componentId };
+}
+
+/** PreviewAnimation's request payload (without the frame header) */
+export function encodePreviewAnimationRequest(value: PreviewAnimationRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.entityId);
+  writer.string(value.componentId);
+  writer.string(value.clip);
+  writer.f32(value.time);
+  return writer.finish();
+}
+
+/** Reads PreviewAnimation's request payload; bytes after the last field are ignored */
+export function decodePreviewAnimationRequest(payload: Uint8Array): PreviewAnimationRequest {
+  const reader = new ProtocolReader(payload);
+  const entityId = reader.string();
+  const componentId = reader.string();
+  const clip = reader.string();
+  const time = reader.f32();
+  return { entityId, componentId, clip, time };
+}
+
 /** GetLuaFields's request payload (without the frame header) */
 export function encodeGetLuaFieldsRequest(value: GetLuaFieldsRequest): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4095,6 +4163,20 @@ export function decodeDecisionsResponse(payload: Uint8Array): DecisionsResponse 
   return { decisions };
 }
 
+/** Animations's payload (without the frame header) */
+export function encodeAnimationsResponse(value: AnimationsResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  return writer.finish();
+}
+
+/** Reads Animations's payload; bytes after the last field are ignored */
+export function decodeAnimationsResponse(payload: Uint8Array): AnimationsResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as AnimationsInfo;
+  return { info };
+}
+
 /** LuaFields's payload (without the frame header) */
 export function encodeLuaFieldsResponse(value: LuaFieldsResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4544,6 +4626,8 @@ export const RequestCodecs = {
   BakeNavMesh: { encode: encodeBakeNavMeshRequest, decode: decodeBakeNavMeshRequest },
   GetNavMesh: { encode: encodeGetNavMeshRequest, decode: decodeGetNavMeshRequest },
   GetDecisions: { encode: encodeGetDecisionsRequest, decode: decodeGetDecisionsRequest },
+  GetAnimations: { encode: encodeGetAnimationsRequest, decode: decodeGetAnimationsRequest },
+  PreviewAnimation: { encode: encodePreviewAnimationRequest, decode: decodePreviewAnimationRequest },
   GetLuaFields: { encode: encodeGetLuaFieldsRequest, decode: decodeGetLuaFieldsRequest },
   SetProjectSettings: { encode: encodeSetProjectSettingsRequest, decode: decodeSetProjectSettingsRequest },
   SetStartupScene: { encode: encodeSetStartupSceneRequest, decode: decodeSetStartupSceneRequest },
@@ -4621,6 +4705,7 @@ export const ResponseCodecs = {
   StoreEntities: { encode: encodeStoreEntitiesResponse, decode: decodeStoreEntitiesResponse },
   NavMesh: { encode: encodeNavMeshResponse, decode: decodeNavMeshResponse },
   Decisions: { encode: encodeDecisionsResponse, decode: decodeDecisionsResponse },
+  Animations: { encode: encodeAnimationsResponse, decode: decodeAnimationsResponse },
   LuaFields: { encode: encodeLuaFieldsResponse, decode: decodeLuaFieldsResponse },
   ProjectInfo: { encode: encodeProjectInfoResponse, decode: decodeProjectInfoResponse },
   EditorExtensions: { encode: encodeEditorExtensionsResponse, decode: decodeEditorExtensionsResponse },

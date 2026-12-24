@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <initializer_list>
+#include <limits>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,6 +18,8 @@
 #include <editor-server/Protocol.hpp>
 #include <engine/Application.hpp>
 #include <engine/Window.hpp>
+#include <engine/animation/AnimationClip.hpp>
+#include <engine/animation/Animator.hpp>
 #include <engine/common/Color.hpp>
 #include <engine/config/ApplicationOptions.hpp>
 #include <engine/io/ProjectFile.hpp>
@@ -26,6 +30,7 @@
 #include <engine/rendering/MeshRenderer.hpp>
 #include <engine/rendering/RenderSettings.hpp>
 #include <engine/GameObjectScene.hpp>
+#include <engine/Positionable.hpp>
 #include <engine/sceneManagement/Scene.hpp>
 #include <engine/sceneManagement/SceneManager.hpp>
 #include <engine/ui/Image.hpp>
@@ -717,4 +722,122 @@ TEST_F(EditorViewportProjectTest, ChangingTheColourSpaceMakesANewFrameWithOtherP
     ASSERT_TRUE(linear.modified) << "the colour space is a change";
     EXPECT_NE(linear.revision, gamma.revision);
     EXPECT_NE(linear.pixels, gamma.pixels) << "and the picture is not the same";
+}
+
+// ==================== Animations in the editor view (protocol 1.51.0) ====================
+
+namespace
+{
+    /// An object with an Animator over a cube, and the clip "Away" that takes the cube out of the view in 2 seconds
+    struct AnimatedCube
+    {
+        std::string object;
+        std::string animator;
+        GameObject *cube = nullptr;
+    };
+
+    AnimatedCube MakeAnimatedCube(const std::string &rootId, const std::string &cubeId)
+    {
+        Scene *const scene = SceneManager::GetCurScene();
+        const auto root = scene->FindGameObjectByUUID(*Math::UUID::FromString(rootId));
+        const auto cube = scene->FindGameObjectByUUID(*Math::UUID::FromString(cubeId));
+        cube->SetParent(root, false);
+
+        Animation::NodeTree nodes;
+        nodes.nodes = {{cube->GetName(), {}}};
+        nodes.roots = {0};
+        Animation::AnimationChannel channel;
+        channel.node = 0;
+        channel.times = {0.0f, 2.0f};
+        channel.values = {0.0f, 0.0f, 0.0f, 100.0f, 0.0f, 0.0f};
+        auto *const animator = root->AddComponent<Animation::Animator>();
+        animator->SetClips({std::make_shared<Animation::AnimationClip>("Away", 2.0f, std::vector{channel},
+                                                                       std::make_shared<const Animation::NodeTree>(nodes))});
+        return {rootId, animator->GetUUID().ToString(), cube.get()};
+    }
+
+    std::vector<uint8_t> PreviewOf(const AnimatedCube &animated, const std::string &clip, const float time)
+    {
+        BufferWriter w;
+        w.WriteString(animated.object);
+        w.WriteString(animated.animator);
+        w.WriteString(clip);
+        w.WriteF32(time);
+        return w.Release();
+    }
+}
+
+TEST_F(EditorViewportTest, APreviewedClipIsInThePictureAndNowhereElse)
+{
+    if (!Animation::Animator::IsInBuild())
+    {
+        GTEST_SKIP() << "this build has no animation module";
+    }
+    const std::string root = Create("Empty");
+    const std::string cube = Create("Cube");
+    ASSERT_FALSE(root.empty() || cube.empty());
+    const AnimatedCube animated = MakeAnimatedCube(root, cube);
+    const auto info = [&]
+    {
+        const Frame got = Execute(server, CommandType::GetAnimations, Strings({animated.object, animated.animator}));
+        EXPECT_EQ(got.type, static_cast<uint8_t>(ResponseType::Animations)) << got.Text();
+        BufferReader r(got.payload);
+        return ReadJson(r);
+    };
+    json expected{{"clips", json::array({{{"name", "Away"}, {"duration", 2.0f}}})}, {"clip", ""}, {"time", 0.0f}};
+    EXPECT_EQ(info(), expected);
+
+    const Picture still = Frame0();
+    ASSERT_TRUE(IsCube(still.Centre()));
+    const auto sceneRevision = server.GetSceneRevision();
+    const json saved = SceneManager::GetCurScene()->Serialize();
+
+    ASSERT_EQ(Execute(server, CommandType::PreviewAnimation, PreviewOf(animated, "Away", 1.0f)).type, OkType);
+    const Picture moved = FrameSince(still.revision);
+    ASSERT_TRUE(moved.modified);
+    EXPECT_TRUE(IsBlue(moved.Centre())) << "the clip has taken the cube away";
+    EXPECT_EQ(animated.cube->GetPositionable()->GetLocalPosition().x, 0.0f);
+    EXPECT_EQ(SceneManager::GetCurScene()->Serialize(), saved);
+    EXPECT_EQ(server.GetSceneRevision(), sceneRevision);
+    expected["clip"] = "Away";
+    expected["time"] = 1.0f;
+    EXPECT_EQ(info(), expected);
+
+    ASSERT_EQ(Execute(server, CommandType::PreviewAnimation, PreviewOf(animated, "Away", 1.0f)).type, OkType);
+    EXPECT_FALSE(FrameSince(moved.revision).modified) << "the same again is no change";
+    ASSERT_EQ(Execute(server, CommandType::PreviewAnimation, PreviewOf(animated, "Away", 9.0f)).type, OkType);
+    EXPECT_EQ(info().at("time").get<float>(), 2.0f) << "held within the clip";
+
+    ASSERT_EQ(Execute(server, CommandType::PreviewAnimation, PreviewOf({}, "", 0.0f)).type, OkType);
+    EXPECT_EQ(Frame0().pixels, still.pixels);
+}
+
+TEST_F(EditorViewportTest, APreviewEndsWithItsAnimatorOrItsScene)
+{
+    if (!Animation::Animator::IsInBuild())
+    {
+        GTEST_SKIP() << "this build has no animation module";
+    }
+    const std::string root = Create("Empty");
+    const std::string cube = Create("Cube");
+    ASSERT_FALSE(root.empty() || cube.empty());
+    const AnimatedCube animated = MakeAnimatedCube(root, cube);
+
+    EXPECT_EQ(Execute(server, CommandType::PreviewAnimation, PreviewOf(animated, "Fly", 0.0f)).type, ErrorType);
+    EXPECT_EQ(Execute(server, CommandType::PreviewAnimation,
+                      PreviewOf(animated, "Away", std::numeric_limits<float>::quiet_NaN())).type, ErrorType);
+    const AnimatedCube wrong{cube, animated.animator, nullptr};
+    EXPECT_EQ(Execute(server, CommandType::PreviewAnimation, PreviewOf(wrong, "Away", 0.0f)).type, ErrorType);
+    EXPECT_EQ(Execute(server, CommandType::GetAnimations, Strings({cube, animated.animator})).type, ErrorType);
+
+    ASSERT_EQ(Execute(server, CommandType::PreviewAnimation, PreviewOf(animated, "Away", 2.0f)).type, OkType);
+    EXPECT_TRUE(IsBlue(Frame0().Centre()));
+    ASSERT_NE(Execute(server, CommandType::RemoveComponent, Strings({animated.object, animated.animator})).type, ErrorType);
+    EXPECT_TRUE(IsCube(Frame0().Centre())) << "without its Animator there is nothing to show";
+
+    ASSERT_EQ(Execute(server, CommandType::NewScene, Strings({"", "Another"})).type, SceneInfoType);
+    const Picture empty = Frame0();
+    EXPECT_TRUE(IsBlue(empty.Centre()));
+    ASSERT_EQ(Execute(server, CommandType::PreviewAnimation, PreviewOf({}, "", 0.0f)).type, OkType);
+    EXPECT_FALSE(FrameSince(empty.revision).modified) << "it had ended with its scene";
 }

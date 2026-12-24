@@ -31,6 +31,8 @@
 #include "engine/Time.hpp"
 #include "engine/ProjectSettings.hpp"
 #include "engine/Version.hpp"
+#include "engine/animation/Animator.hpp"
+#include "engine/animation/PreviewPose.hpp"
 #include "engine/audio/AudioSystem.hpp"
 #include "engine/diagnostics/FrameStats.hpp"
 #include "engine/diagnostics/ProcessMemory.hpp"
@@ -4607,6 +4609,8 @@ namespace N2Engine::Editor
         {CommandType::GetStoreEntities, "GetStoreEntities", EditorServer::CommandClass::Read},
         {CommandType::GetNavMesh, "GetNavMesh", EditorServer::CommandClass::Read},
         {CommandType::GetDecisions, "GetDecisions", EditorServer::CommandClass::Read},
+        {CommandType::GetAnimations, "GetAnimations", EditorServer::CommandClass::Read},
+        {CommandType::PreviewAnimation, "PreviewAnimation", EditorServer::CommandClass::Read},
         {CommandType::GetProjectInfo, "GetProjectInfo", EditorServer::CommandClass::Read},
         {CommandType::GetHistory, "GetHistory", EditorServer::CommandClass::Read},
         {CommandType::GetPhysicsBackends, "GetPhysicsBackends", EditorServer::CommandClass::Read},
@@ -4815,6 +4819,7 @@ namespace N2Engine::Editor
         case CommandType::ListStoreEntities:  // the Entities panel, every ~500 ms while a game plays
         case CommandType::GetStoreEntities:   // the same, for the entity it shows
         case CommandType::GetDecisions:       // the inspector, for a script it shows while a game plays
+        case CommandType::PreviewAnimation:   // every frame while a clip is shown
         case CommandType::GetHistory:         // the Edit menu, whenever historyChanged arrives
         case CommandType::GetAutosave:        // after opening a scene
             return true;
@@ -5158,6 +5163,12 @@ namespace N2Engine::Editor
             break;
         case CommandType::GetDecisions:
             HandleGetDecisions(clientSocket, payload);
+            break;
+        case CommandType::GetAnimations:
+            HandleGetAnimations(clientSocket, payload);
+            break;
+        case CommandType::PreviewAnimation:
+            HandlePreviewAnimation(clientSocket, payload);
             break;
         case CommandType::GetLuaFields:
             HandleGetLuaFields(clientSocket, payload);
@@ -5593,6 +5604,38 @@ namespace N2Engine::Editor
         return {};
     }
 
+    namespace
+    {
+        std::expected<Animation::Animator *, std::string> FindAnimator(const std::string &entityId, const std::string &componentId)
+        {
+            const auto target = FindComponentTarget(entityId, componentId);
+            if (!target)
+            {
+                return std::unexpected(target.error());
+            }
+            auto *const animator = dynamic_cast<Animation::Animator *>(target->component);
+            if (animator == nullptr)
+            {
+                return std::unexpected(std::format("Component {} is a {}, not an Animator", EditorServer::SanitizeForLog(componentId),
+                                                   EditorServer::SanitizeForLog(target->component->GetTypeName())));
+            }
+            return animator;
+        }
+
+        /// The Animator's clip of that name, as Animator::Play finds it; null when it has none
+        const Animation::AnimationClip *FindClip(const Animation::Animator &animator, const std::string &name)
+        {
+            for (const std::shared_ptr<Animation::AnimationClip> &clip : animator.GetClips())
+            {
+                if (clip && clip->GetName() == name)
+                {
+                    return clip.get();
+                }
+            }
+            return nullptr;
+        }
+    }
+
     bool EditorServer::RenderEditorView(std::string &error)
     {
         auto &app = Application::GetInstance();
@@ -5619,6 +5662,18 @@ namespace N2Engine::Editor
             ~RestoreWireframe() { renderer->SetWireframe(false); }
         } restoreWireframe{renderer};
         renderer->SetWireframe(_editorWireframe);
+        // The clip that is previewed, for this picture alone: the objects are back before anything else looks at them
+        std::optional<Animation::PreviewPose> pose;
+        if (_animationPreview)
+        {
+            const auto target = FindComponentTarget(_animationPreview->entityId, _animationPreview->componentId);
+            const auto *const animator = target ? dynamic_cast<const Animation::Animator *>(target->component) : nullptr;
+            const Animation::AnimationClip *const clip = animator ? FindClip(*animator, _animationPreview->clip) : nullptr;
+            if (clip != nullptr)
+            {
+                pose.emplace(*target->entity, *clip, _animationPreview->time);
+            }
+        }
         // The screen-space canvases, in the world, laid out for the size the client named, else the viewport's
         const Vector2i overlayInWorld = EditorUISize();
         if (_stage != nullptr)
@@ -6166,6 +6221,7 @@ namespace N2Engine::Editor
         MarkSceneChanged({}, true);
         // Another scene: nothing done to the last can be undone, and no state of this one is saved
         _history.Clear();
+        _animationPreview.reset();
         ResetAutosaveState();
         PushHistoryChanged();
 
@@ -8578,6 +8634,82 @@ namespace N2Engine::Editor
 
         BufferWriter response;
         WriteLuaFields(response, schema.ToJson());
+        SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::HandleGetAnimations(const int clientSocket, const std::vector<uint8_t> &payload)
+    {
+        BufferReader reader(payload);
+        const GetAnimationsCmd cmd = GetAnimationsCmd::Deserialize(reader);
+        const auto animator = FindAnimator(cmd.entityId, cmd.componentId);
+        if (!animator)
+        {
+            SendError(clientSocket, animator.error());
+            return;
+        }
+        nlohmann::json info{{"clips", nlohmann::json::array()}, {"clip", ""}, {"time", 0.0f}};
+        for (const std::shared_ptr<Animation::AnimationClip> &clip : (*animator)->GetClips())
+        {
+            if (clip)
+            {
+                info["clips"].push_back({{"name", clip->GetName()}, {"duration", clip->GetDuration()}});
+            }
+        }
+        if (_animationPreview && _animationPreview->componentId == (*animator)->GetUUID().ToString())
+        {
+            info["clip"] = _animationPreview->clip;
+            info["time"] = _animationPreview->time;
+        }
+        BufferWriter response;
+        WriteAnimations(response, info);
+        SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::HandlePreviewAnimation(const int clientSocket, const std::vector<uint8_t> &payload)
+    {
+        if (_playMode)
+        {
+            SendError(clientSocket, "Animations are not previewed in a play host");
+            return;
+        }
+        BufferReader reader(payload);
+        const PreviewAnimationCmd cmd = PreviewAnimationCmd::Deserialize(reader);
+        std::optional<AnimationPreview> preview;
+        if (!cmd.clip.empty())
+        {
+            if (!Animation::Animator::IsInBuild())
+            {
+                SendError(clientSocket, "This build has no animation module");
+                return;
+            }
+            const auto animator = FindAnimator(cmd.entityId, cmd.componentId);
+            if (!animator)
+            {
+                SendError(clientSocket, animator.error());
+                return;
+            }
+            const Animation::AnimationClip *const clip = FindClip(**animator, cmd.clip);
+            if (clip == nullptr)
+            {
+                SendError(clientSocket, "The Animator has no clip named '" + SanitizeForLog(cmd.clip) + "'");
+                return;
+            }
+            if (!std::isfinite(cmd.time))
+            {
+                SendError(clientSocket, "time must be a finite number of seconds");
+                return;
+            }
+            // The ids spelled the one way, for GetAnimations
+            preview = AnimationPreview{(*animator)->GetGameObject().GetUUID().ToString(), (*animator)->GetUUID().ToString(), cmd.clip,
+                                       std::clamp(cmd.time, 0.0f, clip->GetDuration())};
+        }
+        if (preview != _animationPreview)
+        {
+            _animationPreview = std::move(preview);
+            NoteViewChanged();
+        }
+        BufferWriter response;
+        WriteOk(response);
         SendResponse(clientSocket, response.Release());
     }
 
@@ -13522,6 +13654,7 @@ namespace N2Engine::Editor
         // Another scene: nothing done to the last can be undone, and the empty history is the saved state
         _history.Clear();
         _history.MarkSaved();
+        _animationPreview.reset();
         ResetAutosaveState();
         // Another scene: every id a client holds is invalid
         PushSceneChanged({}, true);
