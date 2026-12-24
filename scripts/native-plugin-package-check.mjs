@@ -1,8 +1,10 @@
 // CI's check that a packaged game runs its native plugin (issue #480 stage P2; docs/testing.html#ci-native-plugins),
 // through n2build as a person would, with samples/native-plugin as the project's plugin:
 //
-//   node scripts/native-plugin-package-check.mjs --target windows|linux --project DIR --build-dir DIR --out DIR
+//   node scripts/native-plugin-package-check.mjs --target windows|linux --project DIR --build-dir DIR --out DIR [--sample csharp-plugin]
 //
+// --sample csharp-plugin takes the sample written in C# instead, as plugins/n2samplecs; it needs the .NET SDK, and step 5 does
+// not concern it.
 // --project is changed while this runs (build.plugins, plugins/n2sample, assets/scene.lua) and put back afterwards.
 // Giving the folder and --build-dir of a build made before reuses its tree, so the engine is not compiled again.
 //
@@ -35,22 +37,24 @@ const out = path.resolve(options.out);
 const descriptor = loadDescriptors(root).get(options.target);
 assert.ok(descriptor, `no target ${options.target}`);
 const platform = pluginPlatform(descriptor);
-const name = 'n2sample';
+const sample = options.sample ?? 'native-plugin';
+const name = { 'native-plugin': 'n2sample', 'csharp-plugin': 'n2samplecs' }[sample];
+assert.ok(name, `no sample ${sample}`);
 const library = pluginLibraryName(platform.system, name);
 const plugin = path.join(project, 'plugins', name);
 const prebuilt = path.join(plugin, 'bin', platform.folder, library);
 
-const SCENE = `local sample = Plugins.Get("n2sample")
+const SCENE = `local sample = Plugins.Get("${name}")
 if sample then
     local values = Buffer.New("f32", 4)
     values:Fill(1.5)
-    Debug.Log("native plugin check: n2sample.sum = " .. sample.sum(values))
+    Debug.Log("native plugin check: ${name}.sum = " .. sample.sum(values))
 else
-    Debug.Log("native plugin check: n2sample is not loaded")
+    Debug.Log("native plugin check: ${name} is not loaded")
 end
 `;
-const CALLED = 'native plugin check: n2sample.sum = 6.0';
-const NOT_LOADED = 'native plugin check: n2sample is not loaded';
+const CALLED = `native plugin check: ${name}.sum = 6.0`;
+const NOT_LOADED = `native plugin check: ${name} is not loaded`;
 
 function run(command, args, { cwd, env = process.env } = {}) {
   console.log(`> ${command} ${args.join(' ')}`);
@@ -97,7 +101,8 @@ try {
   fs.writeFileSync(projectFile, JSON.stringify(settings, null, 2));
   fs.writeFileSync(sceneFile, SCENE);
   fs.mkdirSync(plugin, { recursive: true });
-  for (const part of ['CMakeLists.txt', 'src']) fs.cpSync(path.join(root, 'samples', 'native-plugin', part), path.join(plugin, part), { recursive: true });
+  const sources = fs.readdirSync(path.join(root, 'samples', sample)).filter((part) => !['README.md', 'bin', 'obj'].includes(part));
+  for (const part of sources) fs.cpSync(path.join(root, 'samples', sample, part), path.join(plugin, part), { recursive: true });
 
   console.log('== 0. not built without --allow-plugins');
   const refusedConsent = run(process.execPath, [path.join(root, 'tools', 'n2build', 'n2build.mjs'), 'build', '--target', options.target, '--project', project,
@@ -126,8 +131,7 @@ try {
   assert.ok(play(treePlayer, project).includes(CALLED), 'the project folder\'s plugin was not called');
 
   console.log('== 3. the prebuilt library, the game as a folder');
-  fs.rmSync(path.join(plugin, 'CMakeLists.txt'));
-  fs.rmSync(path.join(plugin, 'src'), { recursive: true });
+  for (const part of sources) fs.rmSync(path.join(plugin, part), { recursive: true });
   const folder = path.join(out, 'prebuilt');
   assert.equal(n2build(folder, '--pack', 'folder').status, 0, 'n2build failed');
   assert.ok(!fs.existsSync(path.join(folder, 'game', 'plugins')), 'the plugins folder went into the game folder');
@@ -141,7 +145,7 @@ try {
   assert.ok(without.includes(NOT_LOADED), 'a packaged game loaded a library from its game folder');
   assert.ok(without.includes(`The native plugin '${name}' is not loaded`), 'the player did not say why');
 
-  if (platform.system === 'windows') {
+  if (platform.system === 'windows' && sample === 'native-plugin') {
     console.log('== 5. the MSVC debug runtime is refused');
     const ctx = systemProbe();
     const toolchains = checkToolchains(descriptor, ctx);
