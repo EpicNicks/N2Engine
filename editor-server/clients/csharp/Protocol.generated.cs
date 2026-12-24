@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.49.0";
+        public const string ProtocolVersion = "1.50.0";
     }
 
     public enum CommandType : byte
@@ -73,6 +73,7 @@ namespace N2Engine.Editor.Protocol
         SetStoreEntityComponent = 0x69,
         BakeNavMesh = 0x6A,
         GetNavMesh = 0x6B,
+        GetDecisions = 0x6C,
         GetLuaFields = 0x65,
         GetProjectInfo = 0x70,
         SetProjectSettings = 0x71,
@@ -198,6 +199,7 @@ namespace N2Engine.Editor.Protocol
         StoreEntityList = 0x31,
         StoreEntities = 0x32,
         NavMesh = 0x33,
+        Decisions = 0x34,
     }
 
     public struct Vec3
@@ -716,6 +718,48 @@ namespace N2Engine.Editor.Protocol
         public double Polygons { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("triangles")]
         public double Triangles { get; set; }
+    }
+
+    public class DecisionInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("kind")]
+        public string Kind { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("field")]
+        public string? Field { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("state")]
+        public string? State { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("seconds")]
+        public double? Seconds { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("states")]
+        public DecisionState[]? States { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("nodes")]
+        public DecisionNode[]? Nodes { get; set; }
+    }
+
+    public class DecisionState
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("active")]
+        public bool Active { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("go")]
+        public string[]? Go { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ends")]
+        public string? Ends { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("inner")]
+        public DecisionInfo? Inner { get; set; }
+    }
+
+    public class DecisionNode
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("type")]
+        public string Type { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string? Name { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("parent")]
+        public double Parent { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("status")]
+        public string Status { get; set; }
     }
 
     public class StoreEntityListInfo
@@ -1831,6 +1875,12 @@ namespace N2Engine.Editor.Protocol
         public uint MaxTriangles;
     }
 
+    public struct GetDecisionsRequest
+    {
+        public string EntityId;
+        public string ComponentId;
+    }
+
     public struct GetLuaFieldsRequest
     {
         public string EntityId;
@@ -2295,6 +2345,12 @@ namespace N2Engine.Editor.Protocol
         /// <summary>JSON text: NavMeshInfo</summary>
         public string Info;
         public byte[] Triangles;
+    }
+
+    public struct DecisionsResponse
+    {
+        /// <summary>JSON text: DecisionInfo[]</summary>
+        public string Decisions;
     }
 
     public struct LuaFieldsResponse

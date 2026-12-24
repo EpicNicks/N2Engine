@@ -162,6 +162,7 @@ namespace N2Engine::Editor
             // Navigation meshes (1.49.0): a bake writes an asset, which Editor.Scene does not
             {CommandType::BakeNavMesh, false},
             {CommandType::GetNavMesh, false},
+            {CommandType::GetDecisions, false},
             {CommandType::GetEntityTransform, false},
             {CommandType::GetAllEntities, false},
             {CommandType::GetLuaFields, false},

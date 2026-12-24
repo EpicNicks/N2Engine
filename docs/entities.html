@@ -37,6 +37,7 @@
 <li><a href="physics.html">Physics</a></li>
 <li><a href="physics2d.html">2D physics</a></li>
 <li><a href="navigation.html">Navigation</a></li>
+<li><a href="decisions.html">State machines and trees</a></li>
 <li><a href="input.html">Input</a></li>
 <li><a href="audio.html">Audio</a></li>
 <li><a href="text.html">Text &amp; fonts</a></li>
@@ -731,7 +732,7 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's systems, which move them and count their time), <code>attached</code> (half of them follow another one), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>instances</code> is what a <code>Crowd</code> with a mesh does each frame before it draws, and <code>looks</code> what entities with a <code>Look</code> take, in eight looks. <code>sprites</code> gathers those with a <code>Sprite</code> at one depth, <code>sprites_deep</code> at many depths, and <code>sprites_draw</code> makes the batches of the first. <code>net_read</code>, <code>net_build</code> and <code>net_show</code> are <a href="netcode.html#entities-cost">entities that a server sends</a>, at most 65,536. <code>steer</code> is a crowd two units apart whose halves <a href="#steering">pass each other</a>, <code>steer_alone</code> the same without looking at the others, and <code>near</code> one <a href="#queries">question</a> about who is near. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
 
 <h2 id="not-yet">Not there yet</h2>
-<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Next: decisions (state machines and behaviour trees). Entities do not find their way through a level by themselves: a <a href="navigation.html">NavAgent</a> does, and <a href="#steering">steering</a> only looks at bodies.</p>
+<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Entities do not find their way through a level by themselves: a <a href="navigation.html">NavAgent</a> does, and <a href="#steering">steering</a> only looks at bodies.</p>
 
 <div class="page-footer">
 <span>Describes master through PR #577 and the entity object model (issue #563).</span>

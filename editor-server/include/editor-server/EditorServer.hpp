@@ -1206,6 +1206,7 @@ namespace N2Engine::Editor
         void HandleSetStoreEntityComponent(int clientSocket, const std::vector<uint8_t> &payload);
         void HandleBakeNavMesh(int clientSocket, const std::vector<uint8_t> &payload);
         void HandleGetNavMesh(int clientSocket, const std::vector<uint8_t> &payload);
+        void HandleGetDecisions(int clientSocket, const std::vector<uint8_t> &payload);
 
         void HandleListEditorExtensions(int clientSocket);
         void HandleGetEditorUi(int clientSocket);

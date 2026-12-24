@@ -1324,6 +1324,22 @@ namespace N2Engine::Editor::Protocol
         }
     };
 
+    /// Since 1.50.0
+    struct GetDecisionsCmd
+    {
+        std::string entityId;
+        /// A LuaComponent's UUID string
+        std::string componentId;
+
+        static GetDecisionsCmd Deserialize(BufferReader &r)
+        {
+            GetDecisionsCmd cmd;
+            cmd.entityId = r.ReadString();
+            cmd.componentId = r.ReadString();
+            return cmd;
+        }
+    };
+
     struct GetComponentCmd
     {
         /// The GameObject's UUID string
@@ -2109,6 +2125,17 @@ namespace N2Engine::Editor::Protocol
         payload.WriteBytes(triangles);
 
         w.WriteU8(static_cast<uint8_t>(ResponseType::NavMesh));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// GetDecisions' response (since 1.50.0): a JSON array of DecisionInfo objects
+    inline void WriteDecisions(BufferWriter &w, const nlohmann::json &decisions)
+    {
+        BufferWriter payload;
+        WriteJson(payload, decisions);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::Decisions));
         w.WriteU32(static_cast<uint32_t>(payload.Size()));
         w.WriteBytes(payload.Data());
     }

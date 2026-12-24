@@ -172,6 +172,11 @@ namespace ProtocolVectors
                 const auto cmd = GetNavMeshCmd::Deserialize(r);
                 return json{{"entityId", cmd.entityId}, {"componentId", cmd.componentId}, {"maxTriangles", cmd.maxTriangles}};
             }},
+            {"GetDecisions", [](BufferReader &r)
+            {
+                const auto cmd = GetDecisionsCmd::Deserialize(r);
+                return json{{"entityId", cmd.entityId}, {"componentId", cmd.componentId}};
+            }},
             {"GetEntityBounds", [](BufferReader &r) { return json{{"entityIds", GetEntityBoundsCmd::Deserialize(r).entityIds}}; }},
             {"WritePlaySnapshot", [](BufferReader &r) { return json{{"scenePath", WritePlaySnapshotCmd::Deserialize(r).scenePath}}; }},
             {"SetPaused", [](BufferReader &r) { return json{{"paused", SetPausedCmd::Deserialize(r).paused}}; }},
@@ -466,6 +471,7 @@ namespace ProtocolVectors
                 const auto triangles = FromHex(StringField(f, "triangles"));
                 WriteNavMesh(w, f.at("info"), triangles);
             }},
+            {"Decisions", [](BufferWriter &w, const json &f) { WriteDecisions(w, f.at("decisions")); }},
             {"PlaySnapshot", [](BufferWriter &w, const json &f) { WritePlaySnapshot(w, StringField(f, "file")); }},
             {"PlayState", [](BufferWriter &w, const json &f)
             {
