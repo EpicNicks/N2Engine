@@ -345,6 +345,21 @@ namespace N2Engine::ECS
         return views;
     }
 
+    std::vector<Entity> Entities::With(const std::span<const ComponentId> types, const std::size_t most) const
+    {
+        std::vector<Entity> found;
+        for (const ChunkView &chunk : Chunks(types))
+        {
+            const std::span<const Entity> handles = chunk.Handles().first(std::min(chunk.Count(), most - found.size()));
+            found.insert(found.end(), handles.begin(), handles.end());
+            if (found.size() == most)
+            {
+                break;
+            }
+        }
+        return found;
+    }
+
     std::size_t Entities::CountWith(const std::span<const ComponentId> types) const
     {
         std::size_t count = 0;

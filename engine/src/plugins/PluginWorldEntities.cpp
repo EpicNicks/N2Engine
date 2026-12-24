@@ -219,6 +219,42 @@ namespace N2Engine::Plugins
             });
         }
 
+        int FindEntities(void *, const n2_object beside, const n2_entity_type *types, const std::uint32_t typeCount,
+                         n2_entity *entities, const std::uint64_t capacity, std::uint64_t *count)
+        {
+            Scene *scene = nullptr;
+            if (const int code = ResolveScene("find_entities", beside, scene); code != N2_OK)
+            {
+                return code;
+            }
+            if (count == nullptr || types == nullptr || typeCount == 0 || (capacity > 0 && entities == nullptr))
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("find_entities", [&]
+            {
+                std::vector<ComponentId> wanted;
+                for (const n2_entity_type type : std::span(types, typeCount))
+                {
+                    if (Describe(type) == nullptr)
+                    {
+                        return N2_BAD_VALUE;
+                    }
+                    wanted.push_back({type});
+                }
+                const ECS::Entities *const store = scene->GetEntities();
+                *count = store != nullptr ? store->CountWith(wanted) : 0;
+                if (store != nullptr && capacity > 0)
+                {
+                    for (const ECS::Entity &entity : store->With(wanted, static_cast<std::size_t>(std::min(capacity, *count))))
+                    {
+                        *entities++ = {entity.slot, entity.generation};
+                    }
+                }
+                return N2_OK;
+            });
+        }
+
         // ----- crowds -----
 
         int ResolveCrowd(const char *function, const n2_component_handle handle, Rendering::Crowd *&crowd)
@@ -338,6 +374,7 @@ namespace N2Engine::Plugins
         world.set_entity_value = &SetEntityValue;
         world.remove_entity_value = &RemoveEntityValue;
         world.count_entities = &CountEntities;
+        world.find_entities = &FindEntities;
         world.crowd_spawn = &CrowdSpawn;
         world.crowd_clear = &CrowdClear;
         world.crowd_count = &CrowdCount;

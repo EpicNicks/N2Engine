@@ -22,13 +22,6 @@ namespace N2Engine::Scripting
     /// since looking an asset up is for the main thread
     void MarkWithoutAssets(lua_State *L);
 
-    /// The letter of each number of a field ("xyzw" or "rgba"); empty for a kind that is one value
-    [[nodiscard]] const char *FieldLetters(ECS::FieldKind kind);
-
-    /// The field that is the component as far as Lua goes (Position's `value`): the only one, called "value", of a kind with
-    /// letters. Null for any other type.
-    [[nodiscard]] const ECS::FieldDesc *WholeField(const ECS::ComponentDesc &desc);
-
     /**
      * Writes the Lua value at `index` over a component's bytes, or says what is wrong with it (then some fields may have been
      * written). nil and true change nothing. A table names fields; the letters of a component that is one field go without

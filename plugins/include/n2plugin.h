@@ -625,6 +625,10 @@ typedef struct n2_world
     /* The asset that `text` names, which is loaded: a res:// path, the name of a built-in mesh ("Cube", "Sphere", "Quad"), or
      * "" for none. N2_GONE when there is no such asset. Comes with N2_FEATURE_ENTITIES. */
     int (*find_asset)(void *context, const char *text, n2_asset_id *asset);
+    /* The entities that have all of `types` (one at least): the first `capacity` of them go into `entities`, which may be null
+     * with a capacity of 0, and how many there are into `count`. In the store's order. Comes with N2_FEATURE_ENTITIES. */
+    int (*find_entities)(void *context, n2_object in_scene_of, const n2_entity_type *types, uint32_t type_count,
+                         n2_entity *entities, uint64_t capacity, uint64_t *count);
 } n2_world;
 
 /* What a callback gets. Valid during the call only. */

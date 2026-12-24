@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <memory>
+#include <set>
 #include <vector>
 #include <initializer_list>
 #include <functional>
@@ -30,6 +31,8 @@ namespace N2Engine
     namespace ECS
     {
         class Entities;
+        class EntityGroup;
+        struct EntitiesSnapshot;
         enum class SystemStage : std::uint8_t;
     }
 
@@ -67,6 +70,9 @@ namespace N2Engine
         // Read from _attachHead on; entries taken or removed are null (Component::_attachSlot is the index)
         std::vector<Component*> _attachQueue;
         std::size_t _attachHead = 0;
+        bool _hasAttached = false;      // something was taken from the queue since the scene began
+        bool _hasEntityObjects = false; // an EntityObject joined the queue since the last ConvertEntityObjects
+        std::set<std::string> _lostByEntities; // what ConvertEntityObjects warned about
         std::vector<Component*> _attaching; // components in OnAttach, innermost last; DetachComponent nulls them
         std::vector<Rendering::Light*> _sceneLights;
 
@@ -78,6 +84,12 @@ namespace N2Engine
 
         // Made when something first asks for it, so a scene without entities has none
         std::unique_ptr<ECS::Entities> _entities;
+
+        // What the scene's own objects with an EntityObject became: the group they are in, and as they were at first, in a group
+        // of number kAuthoredGroup
+        static constexpr std::uint32_t kAuthoredGroup = 1;
+        std::unique_ptr<ECS::EntityGroup> _authoredGroup;
+        std::unique_ptr<ECS::EntitiesSnapshot> _authoredEntities;
 
         // Draws runs of alike Sprite2D components of the Transparent queue as one draw call (issue #445); made by the first Render,
         // and keeps its GPU meshes between frames
@@ -120,6 +132,15 @@ namespace N2Engine
         /// Runs the store's systems of a stage on the process's worker pool; nothing without a store. Application calls it
         /// after FixedUpdate and after LateUpdate.
         void RunEntitySystems(ECS::SystemStage stage, float deltaTime) const;
+
+        /// Makes entities of the objects with an EntityObject that are about to attach (docs/entities.html#objects). Part of
+        /// ProcessAttachQueue; a network session does it first, so that it knows the scene's own.
+        void ConvertEntityObjects();
+        /// How many of the store's entities the scene's own objects became. Not those a session made again.
+        [[nodiscard]] std::size_t CountAuthoredEntities() const;
+        /// For a session, at the start of each of its ticks: makes the entities that the scene's own objects became, in a
+        /// store that has not had them, which is empty then. A rollback to before the first tick takes them away again.
+        void MakeAuthoredEntities();
 
         ~Scene() override;
         // Not movable: GameObjects and the coroutine scheduler hold pointers to their Scene, which a
@@ -266,6 +287,11 @@ namespace N2Engine
         void ClearImpl(bool attachedOnly);
         /// Whether any component has attached to this scene (got OnAttach here) and is still registered
         [[nodiscard]] bool HasAttachedComponents() const;
+
+        /// Clears the references that the rest of the scene has to objects that are about to be freed
+        void ForgetObjects(const std::vector<std::shared_ptr<GameObject>> &objects) const;
+        /// Takes objects that are marked, and had their OnDestroy, out of the scene and frees their components
+        void PurgeMarked(const std::vector<std::shared_ptr<GameObject>> &marked);
 
         void MarkHierarchyForDestruction(std::shared_ptr<GameObject> gameObject,
                                          std::vector<std::shared_ptr<GameObject>> &markedObjects);

@@ -385,7 +385,7 @@ namespace n2
         inline const n2_world &EntityWorld(const char *what)
         {
             const n2_world &table = World(what);
-            if (table.struct_size < offsetof(n2_world, find_asset) + sizeof(table.find_asset))
+            if (table.struct_size < offsetof(n2_world, find_entities) + sizeof(table.find_entities))
             {
                 throw Error(-1, std::string(what) + ": the engine is older than this function");
             }
@@ -2305,6 +2305,38 @@ namespace n2
             detail::Check(world.count_entities(world.context, _object, types, static_cast<std::uint32_t>(sizeof...(T)),
                                                &count), "Count");
             return count;
+        }
+
+        /// The entities that have all of these
+        template <detail::EntityData First, detail::EntityData... More>
+        [[nodiscard]] std::vector<Entity> All() const
+        {
+            const n2_world &world = detail::EntityWorld("All");
+            const n2_entity_type types[] = {detail::TypeOf<First>(), detail::TypeOf<More>()...};
+            constexpr auto typeCount = static_cast<std::uint32_t>(1 + sizeof...(More));
+            std::uint64_t count = 0;
+            detail::Check(world.find_entities(world.context, _object, types, typeCount, nullptr, 0, &count), "All");
+            std::vector<n2_entity> found(static_cast<std::size_t>(count));
+            detail::Check(world.find_entities(world.context, _object, types, typeCount, found.data(), count, &count), "All");
+            std::vector<Entity> result;
+            result.reserve(found.size());
+            for (const n2_entity &entity : found)
+            {
+                result.push_back({entity.slot, entity.generation});
+            }
+            return result;
+        }
+        /// The first of them, or nothing: for the one player, the one boss
+        template <detail::EntityData First, detail::EntityData... More>
+        [[nodiscard]] std::optional<Entity> FindFirst() const
+        {
+            const n2_world &world = detail::EntityWorld("FindFirst");
+            const n2_entity_type types[] = {detail::TypeOf<First>(), detail::TypeOf<More>()...};
+            n2_entity found{};
+            std::uint64_t count = 0;
+            detail::Check(world.find_entities(world.context, _object, types, static_cast<std::uint32_t>(1 + sizeof...(More)), &found,
+                                              1, &count), "FindFirst");
+            return count > 0 ? std::optional<Entity>({found.slot, found.generation}) : std::nullopt;
         }
 
     private:

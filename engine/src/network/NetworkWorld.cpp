@@ -6,6 +6,7 @@
 #include <limits>
 #include <vector>
 
+#include "engine/ecs/EntityObject.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/prefabs/PrefabManager.hpp"
 
@@ -223,6 +224,15 @@ namespace N2Engine::Network
         {
             // The instance is in no scene yet, so dropping it frees it with nothing attached
             return std::unexpected(std::format("prefab '{}' must have exactly one NetworkObject, on its root object", name));
+        }
+
+        std::vector<GameObject::Ptr> all = instance->GetChildrenRecursive();
+        all.push_back(instance);
+        if (std::ranges::any_of(all, [](const auto &one) { return one->template GetComponent<ECS::EntityObject>() != nullptr; }))
+        {
+            return std::unexpected(std::format("prefab '{}' has an EntityObject: entities are not replicated and do not come back "
+                                               "with a rollback's objects. Make them in a tick (docs/entities.html#rollback)",
+                                               name));
         }
 
         scene->AddRootGameObject(instance);
