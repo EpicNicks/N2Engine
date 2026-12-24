@@ -14,6 +14,15 @@ print("csharp_plugin: refused: " .. tostring(message))
 
 local scene = SceneManager.GetCurrentScene()
 
+-- Something to see: scripts/web-package-smoke.mjs fails on a last frame that is black
+Window.SetClearColor(Color.new(0.12, 0.13, 0.17, 1.0))
+local cube = GameObject.Create("Cube")
+cube:CreatePositionable()
+local renderer = cube:AddComponent("CubeRenderer")
+renderer:SetSize(Vector3(3.0, 3.0, 3.0))
+renderer:SetColor(Color.Green)
+scene:AddRootGameObject(cube)
+
 local player = GameObject.Create("Player")
 player:CreatePositionable()
 player:GetPositionable():SetPosition(Vector3(1.0, 0.0, 0.0))
