@@ -1,30 +1,32 @@
-// The Lua side of entities (docs/entities.html#crowd): the Crowd component.
+// The Lua side of entities (docs/entities.html#crowd): the Crowd component and the Entities table. Systems
+// are in LuaSystems.cpp.
 
 #include "engine/scripting/bindings/LuaBindings.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
-#include <cstdint>
 #include <format>
+#include <iterator>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include <math/Quaternion.hpp>
 #include <math/Vector2.hpp>
 #include <math/Vector3.hpp>
-#include <math/Vector4.hpp>
 
+#include "../LuaEntityValues.hpp"
 #include "LuaEnumNames.hpp"
+#include "engine/GameObjectScene.hpp"
 #include "engine/common/Color.hpp"
 #include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
 #include "engine/ecs/EntityTypes.hpp"
 #include "engine/rendering/Crowd.hpp"
+#include "engine/sceneManagement/SceneManager.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
+#include "engine/scripting/LuaSystems.hpp"
 
 namespace N2Engine::Scripting::Bindings
 {
@@ -35,84 +37,143 @@ namespace N2Engine::Scripting::Bindings
             throw std::runtime_error(std::format("{}: {}", caller, message));
         }
 
-        /// A Lua value as the numbers of a field, or nullopt for one of another type
-        std::optional<std::array<double, 4>> NumbersOf(const ECS::FieldKind kind, const sol::object &value)
+        /// The type of that name, with those that the project's Lua systems describe
+        ECS::ComponentId TypeNamed(const std::string &name, const std::string_view caller)
         {
-            using ECS::FieldKind;
-            switch (kind)
+            ECS::RegisterBuiltInTypes();
+            ECS::ComponentId type = ECS::ComponentTypes::Find(name);
+            if (!type.IsValid())
             {
-            case FieldKind::Bool:
-                return value.is<bool>() ? std::optional(std::array{value.as<bool>() ? 1.0 : 0.0, 0.0, 0.0, 0.0})
-                                        : std::nullopt;
-            case FieldKind::Int:
-            case FieldKind::Float:
-                return value.get_type() == sol::type::number ? std::optional(std::array{value.as<double>(), 0.0, 0.0, 0.0})
-                                                             : std::nullopt;
-            case FieldKind::Vector2:
-                if (value.is<Math::Vector2>())
-                {
-                    const auto &v = value.as<const Math::Vector2 &>();
-                    return std::array<double, 4>{v.x, v.y, 0.0, 0.0};
-                }
-                return std::nullopt;
-            case FieldKind::Vector3:
-                if (value.is<Math::Vector3>())
-                {
-                    const auto &v = value.as<const Math::Vector3 &>();
-                    return std::array<double, 4>{v.x, v.y, v.z, 0.0};
-                }
-                return std::nullopt;
-            case FieldKind::Vector4:
-                if (value.is<Math::Vector4>())
-                {
-                    const auto &v = value.as<const Math::Vector4 &>();
-                    return std::array<double, 4>{v.x, v.y, v.z, v.w};
-                }
-                return std::nullopt;
-            case FieldKind::Quaternion:
-                if (value.is<Math::Quaternion>())
-                {
-                    const auto &q = value.as<const Math::Quaternion &>();
-                    return std::array<double, 4>{q.GetX(), q.GetY(), q.GetZ(), q.GetW()};
-                }
-                return std::nullopt;
-            case FieldKind::Color:
-                if (value.is<Common::Color>())
-                {
-                    const auto &c = value.as<const Common::Color &>();
-                    return std::array<double, 4>{c.r, c.g, c.b, c.a};
-                }
-                return std::nullopt;
-            case FieldKind::Entity:
-                return std::nullopt;
+                LuaSystems::Instance().Load();
+                type = ECS::ComponentTypes::Find(name);
             }
-            return std::nullopt;
+            if (!type.IsValid())
+            {
+                Raise(caller, std::format("there is no entity component '{}'", name));
+            }
+            return type;
         }
 
-        /// Writes the fields that `fields` names into a component's bytes; an unknown one or a wrong value is an error
-        void ReadFields(const ECS::ComponentDesc &desc, const sol::table &fields, const std::span<std::byte> bytes,
-                        const std::string_view caller)
+        /// The current scene's entities, made when there are none yet
+        ECS::Entities &Store(const std::string_view caller)
         {
-            for (const auto &[key, value] : fields)
+            Scene *const scene = SceneManager::GetCurScene();
+            if (scene == nullptr)
             {
-                const std::string name = key.get_type() == sol::type::string ? key.as<std::string>() : std::string();
-                const auto field = std::ranges::find(desc.fields, name, &ECS::FieldDesc::name);
-                if (field == desc.fields.end())
-                {
-                    Raise(caller, std::format("{} has no field '{}'", desc.name, name));
-                }
-                const auto numbers = NumbersOf(field->kind, value);
-                if (!numbers || !ECS::StoreField(field->kind, bytes.data() + field->offset, *numbers))
-                {
-                    Raise(caller, std::format("{}.{} cannot be that value", desc.name, name));
-                }
+                Raise(caller, "no scene is loaded");
             }
+            return scene->GetOrCreateEntities();
+        }
+
+        /// The same, or null when the scene has none
+        ECS::Entities *StoreIfAny()
+        {
+            const Scene *const scene = SceneManager::GetCurScene();
+            return scene != nullptr ? scene->GetEntities() : nullptr;
+        }
+
+        ECS::EntityTemplate TemplateOf(const sol::stack_object &components, const std::string_view caller)
+        {
+            ECS::EntityTemplate with;
+            if (const auto error = ReadEntityTemplate(components.lua_state(), components.stack_index(), with))
+            {
+                Raise(caller, *error);
+            }
+            return with;
+        }
+
+        void BindStore(sol::state &lua)
+        {
+            // An entity is an integer: what chunk.entities holds
+            lua["Entities"] = lua.create_table_with(
+                "Create", [](const sol::stack_object &components)
+                {
+                    constexpr std::string_view caller = "Entities.Create";
+                    ECS::Entities &store = Store(caller); // first: it loads the systems' component types
+                    return EntityToLua(store.Create(TemplateOf(components, caller)));
+                },
+                "CreateMany", [](const sol::stack_object &components, const lua_Integer count)
+                {
+                    constexpr std::string_view caller = "Entities.CreateMany";
+                    if (count < 0 || count > 1'000'000)
+                    {
+                        Raise(caller, "the count must be from 0 to 1000000");
+                    }
+                    ECS::Entities &store = Store(caller);
+                    std::vector<ECS::Entity> made;
+                    store.Create(TemplateOf(components, caller), static_cast<std::size_t>(count), &made);
+                    std::vector<lua_Integer> handles;
+                    handles.reserve(made.size());
+                    std::ranges::transform(made, std::back_inserter(handles), &EntityToLua);
+                    return sol::as_table(std::move(handles));
+                },
+                "Destroy", [](const lua_Integer entity)
+                {
+                    ECS::Entities *const store = StoreIfAny();
+                    return store != nullptr && store->Destroy(EntityFromLua(entity));
+                },
+                "IsAlive", [](const lua_Integer entity)
+                {
+                    const ECS::Entities *const store = StoreIfAny();
+                    return store != nullptr && store->IsAlive(EntityFromLua(entity));
+                },
+                "Get", [](sol::this_state L, const lua_Integer entity, const std::string &typeName)
+                {
+                    const ECS::ComponentId type = TypeNamed(typeName, "Entities.Get");
+                    const ECS::Entities *const store = StoreIfAny();
+                    const void *const value = store != nullptr ? store->Get(EntityFromLua(entity), type) : nullptr;
+                    if (value == nullptr)
+                    {
+                        lua_pushnil(L);
+                    }
+                    else
+                    {
+                        PushComponentValue(L, ECS::ComponentTypes::Get(type), static_cast<const std::byte *>(value));
+                    }
+                    return sol::object(sol::stack_object(L, -1));
+                },
+                "Set", [](const lua_Integer entity, const std::string &typeName, const sol::stack_object &value)
+                {
+                    constexpr std::string_view caller = "Entities.Set";
+                    const ECS::ComponentId type = TypeNamed(typeName, caller);
+                    const ECS::ComponentDesc &desc = ECS::ComponentTypes::Get(type);
+                    std::vector<std::byte> bytes = desc.defaults;
+                    if (const auto error = ReadComponentValue(value.lua_state(), value.stack_index(), desc, bytes.data()))
+                    {
+                        Raise(caller, *error);
+                    }
+                    ECS::Entities *const store = StoreIfAny();
+                    return store != nullptr && store->Set(EntityFromLua(entity), type, bytes);
+                },
+                "Remove", [](const lua_Integer entity, const std::string &typeName)
+                {
+                    const ECS::ComponentId type = TypeNamed(typeName, "Entities.Remove");
+                    ECS::Entities *const store = StoreIfAny();
+                    return store != nullptr && store->Remove(EntityFromLua(entity), type);
+                },
+                // Of all entities, or of those that have all the components named
+                "Count", [](const sol::variadic_args names)
+                {
+                    std::vector<ECS::ComponentId> types;
+                    for (const auto name : names)
+                    {
+                        if (name.get_type() != sol::type::string)
+                        {
+                            Raise("Entities.Count", "expected component names");
+                        }
+                        types.push_back(TypeNamed(name.as<std::string>(), "Entities.Count"));
+                    }
+                    const ECS::Entities *const store = StoreIfAny();
+                    return store == nullptr ? lua_Integer{0}
+                                            : static_cast<lua_Integer>(types.empty() ? store->Count() : store->CountWith(types));
+                });
         }
     }
 
     void BindEntities(LuaRuntime &runtime)
     {
         auto &lua = runtime.GetState();
+        BindStore(lua);
         using Rendering::Crowd;
         using CrowdRef = ComponentRef<Crowd>;
         BindComponentType<Crowd>(
@@ -126,20 +187,16 @@ namespace N2Engine::Scripting::Bindings
             "GetCount", [](const CrowdRef &c) { return static_cast<std::int64_t>(c.Pin()->GetCount()); },
             // What entities spawned from now on start with: a type's name, and the fields to change from its defaults (or
             // from what was set before)
-            "SetComponent", [](const CrowdRef &c, const std::string &typeName, const sol::optional<sol::table> &fields)
+            "SetComponent", [](const CrowdRef &c, const std::string &typeName, const sol::variadic_args fields)
             {
                 constexpr std::string_view caller = "Crowd:SetComponent";
-                ECS::RegisterBuiltInTypes();
-                const ECS::ComponentId type = ECS::ComponentTypes::Find(typeName);
-                if (!type.IsValid())
-                {
-                    Raise(caller, std::format("there is no entity component '{}'", typeName));
-                }
+                const ECS::ComponentId type = TypeNamed(typeName, caller);
                 const auto crowd = c.Pin();
                 std::vector<std::byte> value = crowd->GetComponent(type);
-                if (fields)
+                if (const auto error = ReadComponentValue(fields.lua_state(), fields.stack_index(),
+                                                          ECS::ComponentTypes::Get(type), value.data()))
                 {
-                    ReadFields(ECS::ComponentTypes::Get(type), *fields, value, caller);
+                    Raise(caller, *error);
                 }
                 crowd->SetComponent(type, value);
             },

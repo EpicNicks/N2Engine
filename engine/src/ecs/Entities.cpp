@@ -660,6 +660,7 @@ namespace N2Engine::ECS
             view._handles = {archetype->Handles(chunk), archetype->RowsIn(chunk)};
             view._deltaTime = deltaTime;
             view._worker = worker;
+            view._index = index;
             view._commands = &_commands[index];
             view._commands->_group = archetype->group;
             view._columns.reserve(system.writes.size() + system.reads.size());

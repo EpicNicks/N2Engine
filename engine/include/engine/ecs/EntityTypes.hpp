@@ -91,6 +91,10 @@ namespace N2Engine::ECS
         ComponentId Register(ComponentDesc desc);
         /// An invalid id when there is none
         [[nodiscard]] ComponentId Find(std::string_view name);
+        /// As Register, but for a type whose description can change while the program runs (Lua's, by a hot reload). Other
+        /// defaults replace those there are. With other fields it becomes another type: the name means that one from then
+        /// on, and entities that have the old one keep it under its old id. Not while systems run.
+        ComponentId Redefine(ComponentDesc desc);
         /// The description, which never moves. Throws std::out_of_range for an id that Register did not give.
         [[nodiscard]] const ComponentDesc &Get(ComponentId id);
     }

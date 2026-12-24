@@ -2645,6 +2645,84 @@ function SceneManager.GetCurrentSceneIndex() end
 ---@param sceneIndex integer
 function SceneManager.LoadScene(sceneIndex) end
 
+-- ===== ENTITIES =====
+
+---The entities of the current scene: thousands of simple things beside the GameObjects (docs/entities.html). An entity is
+---an integer, which stays safe to keep when it is gone. A component's value is a table of its fields, an engine value for
+---one that is a vector, quaternion or colour (Position, Rotation, Scale, Velocity, Tint), or true for its defaults. What a
+---value does not name gets its default.
+---@class Entities
+Entities = {}
+
+---@alias EntityComponents table<string, table|Vector2|Vector3|Vector4|Quaternion|Color|true> values by component name
+
+---@param components EntityComponents e.g. { Position = Vector3(0, 5, 0), Lifetime = { seconds = 3 } }
+---@return integer entity
+function Entities.Create(components) end
+---@param components EntityComponents
+---@param count integer 0 to 1000000
+---@return integer[] entities
+function Entities.CreateMany(components, count) end
+---@param entity integer
+---@return boolean destroyed false when it was gone already
+function Entities.Destroy(entity) end
+---@param entity integer
+---@return boolean
+function Entities.IsAlive(entity) end
+---A copy: changing it changes nothing.
+---@param entity integer
+---@param component string
+---@return table|Vector2|Vector3|Vector4|Quaternion|Color|nil value nil when it has none or is gone
+function Entities.Get(entity, component) end
+---Adds the component, or replaces the one there is
+---@param entity integer
+---@param component string
+---@param value table|Vector2|Vector3|Vector4|Quaternion|Color|true|nil
+---@return boolean set false when the entity is gone
+function Entities.Set(entity, component, value) end
+---@param entity integer
+---@param component string
+---@return boolean removed false when it had none or is gone
+function Entities.Remove(entity, component) end
+---How many entities have every component named; without names, how many there are
+---@param ... string
+---@return integer
+function Entities.Count(...) end
+
+---What a file in assets/entity-systems/ returns
+---@class EntitySystem
+---@field stage "fixed"|"frame"|nil "fixed" (the default): each fixed tick; "frame": each frame, before drawing
+---@field order integer|nil lowest first (default 0; the engine's own systems have 1000)
+---@field reads string[]|nil components it needs and does not change
+---@field writes string[]|nil components it needs and may change
+---@field without string[]|nil entities with one of these are left out
+---@field components table<string, table>|nil component types it describes: defaults by field name, or { type = "int", default = 3 }
+---@field update fun(chunk: EntityChunk, dt: number) called for each chunk of the entities that match
+
+---Some of a system's entities. Each component named in reads or writes is a table of arrays, one value for each entity from
+---1 to count: chunk.Position.x[i], chunk.Heat.degrees[i]. Usable only while the system runs.
+---@class EntityChunk
+---@field count integer
+---@field entities integer[]
+---@field [string] table
+local EntityChunk = {}
+---Entities to make when the system is done
+---@param components EntityComponents
+---@param count integer|nil default 1
+function EntityChunk:Create(components, count) end
+---Destroys it when the system is done
+---@param entity integer
+function EntityChunk:Destroy(entity) end
+---Adds or replaces a component when the system is done
+---@param entity integer
+---@param component string
+---@param value table|Vector2|Vector3|Vector4|Quaternion|Color|true|nil
+function EntityChunk:Set(entity, component, value) end
+---Removes a component when the system is done
+---@param entity integer
+---@param component string
+function EntityChunk:Remove(entity, component) end
+
 -- ===== LAYERS =====
 
 ---The project's 32 layers (as in Unity) and which of them collide. A layer mask has bit (1 << layer)

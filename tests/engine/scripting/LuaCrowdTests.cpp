@@ -85,7 +85,7 @@ TEST(LuaCrowdTest, SpawnsWithWhatSetComponentSays)
     const auto error = [](const std::string &call)
     { return ErrorOf("crowdObject:GetComponent('Crowd'):SetComponent(" + call + ")"); };
     EXPECT_NE(error("'Nobody'").find("no entity component 'Nobody'"), std::string::npos);
-    EXPECT_NE(error("'Tint', { hue = 1 }").find("no field 'hue'"), std::string::npos);
+    EXPECT_NE(error("'Tint', { hue = 1 }").find("it takes a Color"), std::string::npos);
     EXPECT_NE(error("'Tint', { value = 1 }").find("Tint.value"), std::string::npos);
     EXPECT_NE(error("'Position', {}").find("own settings"), std::string::npos);
     EXPECT_EQ(ErrorOf("crowdObject:GetComponent('Crowd'):Clear() crowdObject = nil"), "");

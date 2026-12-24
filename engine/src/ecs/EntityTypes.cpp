@@ -177,13 +177,18 @@ namespace N2Engine::ECS
             }
         }
 
-        bool Same(const ComponentDesc &a, const ComponentDesc &b)
+        bool SameLayout(const ComponentDesc &a, const ComponentDesc &b)
         {
-            return a.size == b.size && a.alignment == b.alignment && a.defaults == b.defaults &&
+            return a.size == b.size && a.alignment == b.alignment &&
                    std::ranges::equal(a.fields, b.fields, [](const FieldDesc &x, const FieldDesc &y)
                    {
                        return x.name == y.name && x.kind == y.kind && x.offset == y.offset;
                    });
+        }
+
+        bool Same(const ComponentDesc &a, const ComponentDesc &b)
+        {
+            return SameLayout(a, b) && a.defaults == b.defaults;
         }
     }
 
@@ -204,6 +209,25 @@ namespace N2Engine::ECS
         }
         const auto index = static_cast<std::uint32_t>(registry.types.size());
         registry.byName.emplace(desc.name, index);
+        registry.types.push_back(std::move(desc));
+        return ComponentId{index};
+    }
+
+    ComponentId ComponentTypes::Redefine(ComponentDesc desc)
+    {
+        Check(desc);
+        desc.defaults.resize(desc.size);
+        Registry &registry = TheRegistry();
+        const std::unique_lock lock(registry.mutex);
+        const auto it = registry.byName.find(desc.name);
+        if (it != registry.byName.end() && SameLayout(registry.types[it->second], desc))
+        {
+            // In place: somebody may hold the description
+            std::ranges::copy(desc.defaults, registry.types[it->second].defaults.begin());
+            return ComponentId{it->second};
+        }
+        const auto index = static_cast<std::uint32_t>(registry.types.size());
+        registry.byName.insert_or_assign(desc.name, index);
         registry.types.push_back(std::move(desc));
         return ComponentId{index};
     }
