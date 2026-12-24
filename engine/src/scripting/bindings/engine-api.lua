@@ -4620,6 +4620,12 @@ function Audio.GetSampleRate() end
 ---@return boolean
 function Audio.IsSampleAccurate() end
 
+---Lets go of a clip loaded by path, so its decoded samples are freed once nothing plays it (the music of a level that is
+---over). The next use loads the file again.
+---@param path string
+---@return boolean false when it was not loaded
+function Audio.ReleaseClip(path) end
+
 ---@param id integer a PlayOneShot handle
 function Audio.StopOneShot(id) end
 
