@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns the "[BENCH]" lines of tests/engine/physics/PhysicsBackendBenchTests.cpp (issue #381 item 7) and of
-tests/engine/particles/ParticleCollisionBenchTests.cpp (issue #478) and tests/engine/sceneManagement/SceneBenchTests.cpp
-(issue #563) into Markdown tables.
+tests/engine/particles/ParticleCollisionBenchTests.cpp (issue #478), tests/engine/sceneManagement/SceneBenchTests.cpp and
+tests/engine/ecs/EntitiesBenchTests.cpp (issue #563) into Markdown tables.
 
 Usage: physics-bench-summary.py --leg NAME LOG [LOG ...]
 
@@ -102,6 +102,14 @@ def main(argv):
                    "worst of 60 frames, or of 3 rounds for attach and destroy)")
         out.append("")
         out += table(scene, [("case", "case"), ("objects", "objects"), ("median", "median_us"), ("worst", "worst_us")])
+        out.append("")
+    entities = [row for row in rows if row.get("kind") == "entities"]
+    if entities:
+        out.append("**Entities** (light: the engine's move and lifetime systems; heavy: a system with three trigonometric "
+                   "functions an entity; median and worst of 100 runs, create and destroy once)")
+        out.append("")
+        out += table(entities, [("case", "case"), ("entities", "entities"), ("workers", "workers"), ("median", "median_us"),
+                                ("worst", "worst_us")])
         out.append("")
     if not rows:
         out.append("No [BENCH] line was found: the bench did not run.")

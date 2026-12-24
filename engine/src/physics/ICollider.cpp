@@ -20,6 +20,7 @@ namespace N2Engine::Physics
     {
         // Here and not in OnAttach, so GetPositionable() works as soon as AddComponent returns
         gameObject.CreatePositionable();
+        gameObject.NotePhysicsComponent();
         RegisterMember(NAMEOF(_isTrigger), _isTrigger);
         RegisterMember(NAMEOF(_material), _material);
         RegisterMember(NAMEOF(_offset), _offset);
@@ -163,6 +164,17 @@ namespace N2Engine::Physics
         {
             backend->SetColliderLayer(_handle, this, _gameObject.GetLayer());
         }
+    }
+
+    void ICollider::OnEditorFieldsChanged(const std::span<const std::string>)
+    {
+        // Without shapes on a body there is nothing to update: attaching them reads the members
+        if (!_handle.IsValid() || !_shapesAttached)
+        {
+            return;
+        }
+        SetIsTrigger(_isTrigger);
+        UpdateShapeGeometry();
     }
 
     void ICollider::SetMaterial(const PhysicsMaterial& material)

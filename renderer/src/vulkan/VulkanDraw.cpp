@@ -75,10 +75,12 @@
 
 #if N2ENGINE_VULKAN_HAS_SPIRV
 #include "vulkan_shaders/lit_frag_spirv.h"
+#include "vulkan_shaders/lit_vert_instanced_spirv.h"
 #include "vulkan_shaders/lit_vert_spirv.h"
 #include "vulkan_shaders/text_frag_spirv.h"
 #include "vulkan_shaders/text_vert_spirv.h"
 #include "vulkan_shaders/unlit_frag_spirv.h"
+#include "vulkan_shaders/unlit_vert_instanced_spirv.h"
 #include "vulkan_shaders/unlit_vert_spirv.h"
 #include "vulkan_shaders/user_vert_spirv_table.h"
 #endif
@@ -149,6 +151,17 @@ namespace
         case BuiltInShader::Unlit: return {kSpirv_unlit_vert, sizeof(kSpirv_unlit_vert)};
         case BuiltInShader::Lit: return {kSpirv_lit_vert, sizeof(kSpirv_lit_vert)};
         case BuiltInShader::Text: return {kSpirv_text_vert, sizeof(kSpirv_text_vert)};
+        }
+        return {nullptr, 0};
+    }
+
+    Spirv InstancedVertexSpirv(const BuiltInShader shader)
+    {
+        switch (shader)
+        {
+        case BuiltInShader::Unlit: return {kSpirv_unlit_vert_instanced, sizeof(kSpirv_unlit_vert_instanced)};
+        case BuiltInShader::Lit: return {kSpirv_lit_vert_instanced, sizeof(kSpirv_lit_vert_instanced)};
+        case BuiltInShader::Text: break;
         }
         return {nullptr, 0};
     }
@@ -264,8 +277,16 @@ bool VulkanRenderer::CreateDrawResources()
 #if N2ENGINE_VULKAN_HAS_SPIRV
         shader->vertexModule = MakeModule(_device, VertexSpirv(kind));
         shader->fragmentModule = MakeModule(_device, FragmentSpirv(kind));
-        if (!shader->IsValid())
+        if (HasInstances(kind))
         {
+            shader->instancedVertexModule = MakeModule(_device, InstancedVertexSpirv(kind));
+        }
+        if (!shader->IsValid() || (HasInstances(kind) && shader->instancedVertexModule == VK_NULL_HANDLE))
+        {
+            if (shader->instancedVertexModule != VK_NULL_HANDLE)
+            {
+                vkDestroyShaderModule(_device, shader->instancedVertexModule, nullptr);
+            }
             if (shader->vertexModule != VK_NULL_HANDLE)
             {
                 vkDestroyShaderModule(_device, shader->vertexModule, nullptr);
@@ -425,6 +446,10 @@ void VulkanRenderer::DestroyDrawResources()
             {
                 continue;
             }
+            if (shader->instancedVertexModule != VK_NULL_HANDLE)
+            {
+                vkDestroyShaderModule(_device, shader->instancedVertexModule, nullptr);
+            }
             if (shader->vertexModule != VK_NULL_HANDLE)
             {
                 vkDestroyShaderModule(_device, shader->vertexModule, nullptr);
@@ -528,7 +553,7 @@ bool VulkanRenderer::AddRingChunk(const uint32_t slot, const VkDeviceSize minimu
     VkBufferCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     info.size = size;
-    info.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+    info.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT; // vertex: an instanced draw's instances
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     VmaAllocationCreateInfo allocationInfo{};
     allocationInfo.usage = VMA_MEMORY_USAGE_AUTO;
@@ -637,17 +662,19 @@ VkDescriptorSet VulkanRenderer::AllocateSet(const uint32_t slot, const VkDescrip
 // Pipelines
 // ---------------------------------------------------------------------------------------------------------------------
 
-VkPipeline VulkanRenderer::GetPipelineLocked(const BuiltInShader shaderKind, const RenderState& state, const bool wireframe)
+VkPipeline VulkanRenderer::GetPipelineLocked(const BuiltInShader shaderKind, const RenderState& state, const bool wireframe,
+                                             const bool instanced)
 {
     const VulkanShader* shader = _draw->shaders[ShaderIndex(shaderKind)].get();
     if (shader == nullptr)
     {
         return VK_NULL_HANDLE;
     }
-    return GetPipelineLocked(*shader, state, wireframe);
+    return GetPipelineLocked(*shader, state, wireframe, instanced);
 }
 
-VkPipeline VulkanRenderer::GetPipelineLocked(const VulkanShader& shaderRef, const RenderState& state, const bool wireframe)
+VkPipeline VulkanRenderer::GetPipelineLocked(const VulkanShader& shaderRef, const RenderState& state, const bool wireframe,
+                                             const bool instanced)
 {
     DrawState& draw = *_draw;
     const VulkanShader* shader = &shaderRef;
@@ -655,7 +682,7 @@ VkPipeline VulkanRenderer::GetPipelineLocked(const VulkanShader& shaderRef, cons
     {
         return VK_NULL_HANDLE;
     }
-    if (wireframe && !draw.wireframeSupported)
+    if ((wireframe && !draw.wireframeSupported) || (instanced && shader->instancedVertexModule == VK_NULL_HANDLE))
     {
         return VK_NULL_HANDLE;
     }
@@ -669,6 +696,7 @@ VkPipeline VulkanRenderer::GetPipelineLocked(const VulkanShader& shaderRef, cons
     key.additive = state.blend && state.additive; // GL: additive without blend is an opaque draw, so it shares the opaque pipeline
     key.variant = (state.blend && !state.additive) ? static_cast<std::uint8_t>(state.variant) : 0;
     key.wireframe = wireframe;
+    key.instanced = instanced;
     const std::uint32_t packed = key.Pack();
     if (const auto it = draw.pipelines.find(packed); it != draw.pipelines.end())
     {
@@ -694,7 +722,7 @@ VkPipeline VulkanRenderer::GetPipelineLocked(const VulkanShader& shaderRef, cons
     std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    stages[0].module = shader->vertexModule;
+    stages[0].module = instanced ? shader->instancedVertexModule : shader->vertexModule;
     stages[0].pName = "main";
     stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -702,10 +730,14 @@ VkPipeline VulkanRenderer::GetPipelineLocked(const VulkanShader& shaderRef, cons
     stages[1].pName = "main";
 
     // One interleaved binding of Common::Vertex (64 bytes); exactly the attributes the shader reads
-    VkVertexInputBindingDescription binding{};
-    binding.binding = 0;
-    binding.stride = sizeof(Common::Vertex);
-    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    std::array<VkVertexInputBindingDescription, 2> bindings{};
+    bindings[0].binding = 0;
+    bindings[0].stride = sizeof(Common::Vertex);
+    bindings[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    // An instanced draw: a second one of Common::MeshInstance
+    bindings[1].binding = 1;
+    bindings[1].stride = sizeof(Common::MeshInstance);
+    bindings[1].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
     std::vector<VkVertexInputAttributeDescription> attributes;
     // A user shader's vertex stage is the engine's variant for its varyings, which reads exactly the attributes
     // UserVertexAttributeMask names (the layer warns about an attribute nothing reads)
@@ -725,10 +757,17 @@ VkPipeline VulkanRenderer::GetPipelineLocked(const VulkanShader& shaderRef, cons
         description.offset = attribute.offset;
         attributes.push_back(description);
     }
+    if (instanced)
+    {
+        for (const Attribute& attribute : kInstanceAttributes)
+        {
+            attributes.push_back({attribute.location, 1, AttributeFormat(attribute.components), attribute.offset});
+        }
+    }
     VkPipelineVertexInputStateCreateInfo vertexInput{};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    vertexInput.vertexBindingDescriptionCount = 1;
-    vertexInput.pVertexBindingDescriptions = &binding;
+    vertexInput.vertexBindingDescriptionCount = instanced ? 2 : 1;
+    vertexInput.pVertexBindingDescriptions = bindings.data();
     vertexInput.vertexAttributeDescriptionCount = static_cast<uint32_t>(attributes.size());
     vertexInput.pVertexAttributeDescriptions = attributes.data();
 
@@ -1488,6 +1527,34 @@ void VulkanRenderer::DrawMesh(IMesh* mesh, const float* modelMatrix, IMaterial* 
     DrawLocked(mesh, modelMatrix, material, state, range.first, range.count, false);
 }
 
+void VulkanRenderer::DrawMeshInstanced(IMesh* mesh, const std::span<const Common::MeshInstance> instances, IMaterial* material,
+                                       const RenderState& state, const Common::IndexRange& range)
+{
+    if (instances.empty())
+    {
+        return;
+    }
+    bool oneByOne = false;
+    {
+        std::lock_guard lock(_mutex);
+        const auto found = _draw->materials.find(material);
+        if (found == _draw->materials.end())
+        {
+            return;
+        }
+        oneByOne = found->second->IsUserShader() || !HasInstances(found->second->kind);
+        if (!oneByOne)
+        {
+            static constexpr float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+            DrawLocked(mesh, identity, material, state, range.first, range.count, false, instances);
+        }
+    }
+    if (oneByOne)
+    {
+        DrawOneByOne(mesh, instances, material, state, range); // locks for each
+    }
+}
+
 void VulkanRenderer::DrawObjects(const std::vector<Common::RenderObject>& objects)
 {
     std::lock_guard lock(_mutex);
@@ -1498,7 +1565,8 @@ void VulkanRenderer::DrawObjects(const std::vector<Common::RenderObject>& object
 }
 
 void VulkanRenderer::DrawLocked(IMesh* mesh, const float* modelMatrix, IMaterial* material, const RenderState& state,
-                                uint32_t first, uint32_t count, const bool wholeMesh)
+                                uint32_t first, uint32_t count, const bool wholeMesh,
+                                const std::span<const Common::MeshInstance> instances)
 {
     if (!_initialized || _deviceLost || !_frameOpen || mesh == nullptr || modelMatrix == nullptr || material == nullptr)
     {
@@ -1551,7 +1619,7 @@ void VulkanRenderer::DrawLocked(IMesh* mesh, const float* modelMatrix, IMaterial
     }
     else
     {
-        pipeline = GetPipelineLocked(blockMaterial.kind, state, draw.wireframe);
+        pipeline = GetPipelineLocked(blockMaterial.kind, state, draw.wireframe, !instances.empty());
     }
     if (pipeline == VK_NULL_HANDLE)
     {
@@ -1604,7 +1672,7 @@ void VulkanRenderer::DrawLocked(IMesh* mesh, const float* modelMatrix, IMaterial
     }
 
     // This draw's room in the ring: the per-draw block, then the material block, each at an aligned offset; and, for a lit
-    // draw whose chunk does not hold the current lighting yet, the lighting block after them
+    // draw whose chunk does not hold the current lighting yet, the lighting block after them; the instances come last
     const uint32_t slot = _currentFrame;
     FrameDrawState& frame = draw.frames[slot];
     const bool lit = userShader != nullptr ? userShader->usesLighting : blockMaterial.kind == BuiltInShader::Lit;
@@ -1620,9 +1688,11 @@ void VulkanRenderer::DrawLocked(IMesh* mesh, const float* modelMatrix, IMaterial
     {
         // Ask for the lighting too when the chunk the draw would start in does not hold this version of it. If the chunk is
         // full the allocation moves to the next, which holds none: then ask again with the lighting included
-        copyLighting = lit &&
-            !(frame.activeChunk < frame.chunks.size() && frame.chunks[frame.activeChunk].lightingVersion == draw.lightingVersion);
-        if (!AllocateRing(slot, perDrawBytes + materialBytes + (copyLighting ? lightingBytes : 0), chunkIndex, offset))
+        // (an instanced draw always brings it: its room is too big to ask for twice)
+        copyLighting = lit && (!instances.empty() ||
+            !(frame.activeChunk < frame.chunks.size() && frame.chunks[frame.activeChunk].lightingVersion == draw.lightingVersion));
+        if (!AllocateRing(slot, perDrawBytes + materialBytes + (copyLighting ? lightingBytes : 0) + instances.size_bytes(),
+                          chunkIndex, offset))
         {
             return;
         }
@@ -1650,6 +1720,11 @@ void VulkanRenderer::DrawLocked(IMesh* mesh, const float* modelMatrix, IMaterial
         chunk.lightingOffset = offset + perDrawBytes + materialBytes;
         chunk.lightingVersion = draw.lightingVersion;
         std::memcpy(chunk.mapped + chunk.lightingOffset, draw.lighting.data(), draw.lighting.size());
+    }
+    const VkDeviceSize instanceOffset = offset + perDrawBytes + materialBytes + (copyLighting ? lightingBytes : 0);
+    if (!instances.empty())
+    {
+        std::memcpy(chunk.mapped + instanceOffset, instances.data(), instances.size_bytes());
     }
 
     // Set 0: this chunk's per-draw range and the lighting buffer, made once per chunk per frame
@@ -1739,6 +1814,11 @@ void VulkanRenderer::DrawLocked(IMesh* mesh, const float* modelMatrix, IMaterial
                             dynamicOffsets);
     vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vulkanMesh.vertexBuffer, &vertexOffset);
     vkCmdBindIndexBuffer(commandBuffer, vulkanMesh.indexBuffer, 0, VK_INDEX_TYPE_UINT32);
-    vkCmdDrawIndexed(commandBuffer, count, 1, first, 0, 0);
-    NoteDraw(count, vulkanMesh.vertexCount);
+    const auto instanceCount = instances.empty() ? 1u : static_cast<uint32_t>(instances.size());
+    if (!instances.empty())
+    {
+        vkCmdBindVertexBuffers(commandBuffer, 1, 1, &chunk.buffer, &instanceOffset);
+    }
+    vkCmdDrawIndexed(commandBuffer, count, instanceCount, first, 0, 0);
+    NoteDraw(count, vulkanMesh.vertexCount, instanceCount);
 }

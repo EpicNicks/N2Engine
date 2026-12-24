@@ -1,5 +1,8 @@
 #include "engine/serialization/ComponentRegistry.hpp"
 
+#include <algorithm>
+#include <format>
+
 #include "engine/Component.hpp"
 #include "engine/GameObject.hpp"
 #include "engine/plugins/PluginComponent.hpp"
@@ -19,6 +22,30 @@ namespace N2Engine
         }
         // A type registered again may have other fields
         _schemas.erase(typeName);
+    }
+
+    std::expected<Component *, std::string> ComponentRegistry::AddTo(GameObject &gameObject, const std::string &typeName)
+    {
+        if (!IsRegistered(typeName))
+        {
+            return std::unexpected(std::format("there is no component type '{}'", typeName));
+        }
+        if (typeName == "NetworkObject")
+        {
+            return std::unexpected("a NetworkObject cannot be added to an object while the game runs");
+        }
+        if (IsSingleton(typeName) &&
+            std::ranges::any_of(gameObject.GetAllComponents(), [&typeName](const std::unique_ptr<Component> &component)
+                                { return component->GetTypeName() == typeName; }))
+        {
+            return std::unexpected(std::format("'{}' already has a {}, and can have only one", gameObject.GetName(), typeName));
+        }
+        Component *const added = gameObject.AddComponent(Create(typeName, gameObject));
+        if (added == nullptr)
+        {
+            return std::unexpected(std::format("the {} could not be made", typeName));
+        }
+        return added;
     }
 
     std::unique_ptr<Component> ComponentRegistry::CreateForData(const std::string &typeName, GameObject &gameObject)

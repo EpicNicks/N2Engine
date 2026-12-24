@@ -1,7 +1,10 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <memory>
+#include <set>
+#include <string_view>
 #include <vector>
 #include <initializer_list>
 #include <functional>
@@ -16,6 +19,8 @@
 
 namespace N2Engine
 {
+    class PrefabFile;
+
     namespace Scheduling
     {
         class CoroutineScheduler;
@@ -26,8 +31,25 @@ namespace N2Engine
         class Physics2DWorld;
     }
 
+    namespace ECS
+    {
+        class Entities;
+        class EntityGroup;
+        class EntityPrefab;
+        struct EntitiesSnapshot;
+        enum class SystemStage : std::uint8_t;
+    }
+
+    namespace AI
+    {
+        class Walkers;
+    }
+
     namespace Rendering
     {
+        class EntityLooks;
+        class EntitySprites;
+        class MeshPass;
         class SpriteBatcher;
     }
 
@@ -58,6 +80,9 @@ namespace N2Engine
         // Read from _attachHead on; entries taken or removed are null (Component::_attachSlot is the index)
         std::vector<Component*> _attachQueue;
         std::size_t _attachHead = 0;
+        bool _hasAttached = false;      // something was taken from the queue since the scene began
+        bool _hasEntityObjects = false; // an EntityObject joined the queue since the last ConvertEntityObjects
+        std::set<std::string> _lostByEntities; // what ConvertEntityObjects warned about
         std::vector<Component*> _attaching; // components in OnAttach, innermost last; DetachComponent nulls them
         std::vector<Rendering::Light*> _sceneLights;
 
@@ -67,9 +92,35 @@ namespace N2Engine
         // an object can outlive its scene's world.
         std::shared_ptr<Physics2D::Physics2DWorld> _physics2DWorld;
 
+        // Where its NavAgents are, for each other and for the entities that steer
+        std::unique_ptr<AI::Walkers> _walkers;
+
+        // Made when something first asks for it, so a scene without entities has none
+        std::unique_ptr<ECS::Entities> _entities;
+
+        // What the scene's own objects with an EntityObject became: the group they are in, and as they were at first, in a group
+        // of number kAuthoredGroup
+        static constexpr std::uint32_t kAuthoredGroup = 1;
+        std::unique_ptr<ECS::EntityGroup> _authoredGroup;
+        std::unique_ptr<ECS::EntitiesSnapshot> _authoredEntities;
+
+        struct KeptPrefab
+        {
+            Math::UUID uuid;
+            std::shared_ptr<const ECS::EntityPrefab> prefab;
+            std::shared_ptr<const PrefabFile> file;
+            std::uint64_t types = 0; // ComponentTypes::Redefinitions when it was made
+        };
+        std::vector<KeptPrefab> _entityPrefabs; // few: looked through
+
         // Draws runs of alike Sprite2D components of the Transparent queue as one draw call (issue #445); made by the first Render,
         // and keeps its GPU meshes between frames
         std::unique_ptr<Rendering::SpriteBatcher> _spriteBatcher;
+        // Leaves out the MeshRenderers out of view and draws alike opaque ones as instances (issue #563); made likewise
+        std::unique_ptr<Rendering::MeshPass> _meshPass;
+        /// Draws the entities that have a Look (made with the first store that is drawn; it holds their assets)
+        std::unique_ptr<Rendering::EntityLooks> _entityLooks;
+        std::unique_ptr<Rendering::EntitySprites> _entitySprites;
 
         std::queue<std::shared_ptr<GameObject>> _markedForDestructionQueue;
         // diagnostics
@@ -96,6 +147,30 @@ namespace N2Engine
         [[nodiscard]] Physics2D::Physics2DWorld *GetPhysics2DWorld() const { return _physics2DWorld.get(); }
         /// Creates it if needed; null in a build without Box2D
         [[nodiscard]] std::shared_ptr<Physics2D::Physics2DWorld> GetOrCreatePhysics2DWorld();
+
+        /// Those a NavAgent goes round, as of the beginning of this fixed tick
+        [[nodiscard]] const AI::Walkers &GetWalkers() const { return *_walkers; }
+
+        /// This scene's entity store (docs/entities.html), null until something makes it
+        [[nodiscard]] ECS::Entities *GetEntities() const { return _entities.get(); }
+        /// Makes it if needed, with the engine's own systems in it. It goes, with its systems, when the scene is cleared.
+        [[nodiscard]] ECS::Entities &GetOrCreateEntities();
+        /// Runs the store's systems of a stage on the process's worker pool; nothing without a store. Application calls it
+        /// after FixedUpdate and after LateUpdate.
+        void RunEntitySystems(ECS::SystemStage stage, float deltaTime) const;
+
+        /// Makes entities of the objects with an EntityObject that are about to attach (docs/entities.html#objects). Part of
+        /// ProcessAttachQueue; a network session does it first, so that it knows the scene's own.
+        void ConvertEntityObjects();
+        /// A prefab as entities, for EntityPrefab::Spawn. Kept until its file is loaded again or the scene is cleared, so only the
+        /// first call builds its objects. Throws std::runtime_error, beginning with `caller`, when there is none to be had.
+        [[nodiscard]] std::shared_ptr<const ECS::EntityPrefab> GetEntityPrefab(const std::string &pathOrUuid,
+                                                                               std::string_view caller = "GetEntityPrefab");
+        /// How many of the store's entities the scene's own objects became. Not those a session made again.
+        [[nodiscard]] std::size_t CountAuthoredEntities() const;
+        /// For a session, at the start of each of its ticks: makes the entities that the scene's own objects became, in a
+        /// store that has not had them, which is empty then. A rollback to before the first tick takes them away again.
+        void MakeAuthoredEntities();
 
         ~Scene() override;
         // Not movable: GameObjects and the coroutine scheduler hold pointers to their Scene, which a
@@ -242,6 +317,13 @@ namespace N2Engine
         void ClearImpl(bool attachedOnly);
         /// Whether any component has attached to this scene (got OnAttach here) and is still registered
         [[nodiscard]] bool HasAttachedComponents() const;
+
+        /// Warns, once for each `what`, that an object became an entity without it
+        void NoteLostByEntity(const std::string &what, const GameObject &object);
+        /// Clears the references that the rest of the scene has to objects that are about to be freed
+        void ForgetObjects(const std::vector<std::shared_ptr<GameObject>> &objects) const;
+        /// Takes objects that are marked, and had their OnDestroy, out of the scene and frees their components
+        void PurgeMarked(const std::vector<std::shared_ptr<GameObject>> &marked);
 
         void MarkHierarchyForDestruction(std::shared_ptr<GameObject> gameObject,
                                          std::vector<std::shared_ptr<GameObject>> &markedObjects);

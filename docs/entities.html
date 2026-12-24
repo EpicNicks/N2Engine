@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entities &amp; jobs · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<details class="nav-section">
+<summary><h2>Start</h2></summary>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</details>
+<details class="nav-section" open>
+<summary><h2>Core</h2></summary>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html" aria-current="page">Entities &amp; jobs</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Systems</h2></summary>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="navigation.html">Navigation</a></li>
+<li><a href="decisions.html">State machines and trees</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Scripting</h2></summary>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Editor</h2></summary>
+<ul>
+<li><a href="editor/manual.html">Editor manual</a></li>
+<li><a href="editor/get-started.html">Get started</a></li>
+<li><a href="editor/window.html">The editor window</a></li>
+<li><a href="editor/projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor/inspector.html">Inspector and components</a></li>
+<li><a href="editor/scripting.html">Scripting in the editor</a></li>
+<li><a href="editor/play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor/remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor/building.html">Building and packaging</a></li>
+<li><a href="editor/remote-builds.html">Remote builds</a></li>
+<li><a href="editor/agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor/settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor/troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor/glossary.html">Glossary</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Tooling</h2></summary>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</details>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Core</li><li aria-current="page">Entities &amp; jobs</li></ol></nav>
+<!--/gen:trail-->
+<h1>Entities &amp; jobs</h1>
+<!--gen:meta-->
+<p class="page-meta">44 min read</p>
+<!--/gen:meta-->
+<p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
+
+<h2 id="what">What an entity is, and is not</h2>
+<p>An <strong>entity</strong> is a handle and a set of <strong>components</strong>: plain structs such as <code>Position</code> or <code>Velocity</code>. A <strong>system</strong> is a function that runs over every entity that has the components it names. The data lies in arrays, so a system reads memory in a straight line, and several threads can share the work.</p>
+<p>Use entities for many simple, similar things: bullets, debris, birds, a crowd. Use a GameObject for everything else. The two live side by side in a scene.</p>
+<div class="callout warning">
+<p class="callout-title">An entity is not a GameObject</p>
+<p>It has no collider and no scripts. It can <a href="#parents">follow another entity</a>, and a server <a href="#networked">sends it to its clients</a> when it is told to. A scene file has it as an <a href="#objects">object that becomes an entity</a> when the scene runs. See <a href="#not-yet">what is not there yet</a>.</p>
+</div>
+<p>The ways to them:</p>
+<ul>
+<li>A <a href="#crowd"><code>Crowd</code></a> component makes entities and draws them as sprites or meshes. It needs no code, and Lua can steer it.</li>
+<li>An <a href="#objects"><code>EntityObject</code></a> component turns an object of a scene, and what is under it, into entities when the scene runs.</li>
+<li>A <a href="#lua-systems">Lua file</a> of the project describes a system, and components of its own. Any script can make entities.</li>
+<li>A <a href="#plugins">native plugin</a> describes components and systems of its own.</li>
+<li>Any of them can give an entity a <a href="#look"><code>Look</code></a>, a mesh and its materials, or a <a href="#sprite"><code>Sprite</code></a>, a flat picture, and it is drawn.</li>
+<li>Engine code uses the store directly, as here:</li>
+</ul>
+<pre class="lang-cpp"><code>#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
+
+using namespace N2Engine;
+
+ECS::Entities &amp;entities = scene.GetOrCreateEntities();
+entities.Create(ECS::EntityTemplate()
+                    .With&lt;ECS::Position&gt;({0, 10, 0})
+                    .With&lt;ECS::Velocity&gt;({0, -1, 0})
+                    .With&lt;ECS::Lifetime&gt;({5.0f}),
+                1000);</code></pre>
+<p>A scene has no store until <code>Scene::GetOrCreateEntities</code> is called. <code>Scene::GetEntities</code> gives null until then. Clearing or leaving the scene frees the store and its systems, after every component's <code>OnDestroy</code>.</p>
+<p class="src">Source: <code>engine/include/engine/ecs/Entities.hpp</code>, <code>engine/src/sceneManagement/Scene.cpp</code> — <code>Scene::GetOrCreateEntities</code>, <code>Scene::ClearImpl</code></p>
+
+<h2 id="crowd">The Crowd component</h2>
+<p><code>Crowd</code> makes many simple things and draws each as a flat, coloured or textured quad, or as a copy of a <a href="#crowd-meshes">mesh</a>. Add it to an object in the inspector, or from a script:</p>
+<pre class="lang-lua"><code>local crowd = self.gameObject:AddComponent("Crowd")
+crowd:SetStartCount(0)
+crowd:SetTexture("res://sprites/bird.png")
+crowd:SetArea(Vector3(20, 2, 20))
+crowd:SetVelocity(Vector3(3, 0, 0))
+crowd:SetVelocitySpread(Vector3(1, 0, 1))
+crowd:SetComponent("Tint", { value = Color(1, 0.8, 0.6, 1) })
+crowd:Spawn(5000)</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>startCount</code></td><td>100</td><td>How many it makes when it starts</td></tr>
+<tr><td><code>maxCount</code></td><td>10,000</td><td>The most it has at once; <code>Spawn</code> stops there. Never over 1,000,000</td></tr>
+<tr><td><code>area</code></td><td>5, 0, 5</td><td>Half the size of the box they start in, around the object and turned with it</td></tr>
+<tr><td><code>velocity</code>, <code>velocitySpread</code></td><td>0</td><td>Units a second, plus or minus a random part up to the spread; turned with the object</td></tr>
+<tr><td><code>lifetime</code></td><td>0</td><td>Seconds each lives; 0 for ever</td></tr>
+<tr><td><code>components</code></td><td>empty</td><td>More <a href="#components">component types</a> for them, by name, with commas between. This is how a plugin&rsquo;s system gets them. An unknown name is a warning</td></tr>
+<tr><td><code>seed</code></td><td>1</td><td>For the random places and velocities. The same settings and the same calls give the same crowd</td></tr>
+<tr><td><code>mesh</code>, <code>materials</code></td><td>none</td><td>What each is drawn as <a href="#crowd-meshes">instead of a sprite</a>, with a material for each submesh. An empty slot is lit white</td></tr>
+<tr><td><code>faceVelocity</code></td><td>off</td><td>With a mesh: an entity without a <code>Rotation</code> turns about the up axis, so that its front (+Z) goes the way it moves</td></tr>
+<tr><td><code>texture</code>, <code>color</code>, <code>size</code></td><td>none, white, 1 &times; 1</td><td>The sprite. The colour also multiplies a mesh&rsquo;s materials. An entity&rsquo;s <code>Tint</code> multiplies the colour, and its <code>Scale</code> the width (x) and height (y)</td></tr>
+<tr><td><code>facing</code></td><td><code>Camera</code></td><td><code>Camera</code>: square to the camera. <code>Upright</code>: standing, turned about the up axis. <code>Ground</code>: flat on the XZ plane</td></tr>
+<tr><td><code>blendMode</code></td><td><code>Cutout</code></td><td><code>Cutout</code>: a pixel is drawn when its alpha is at least a half, and nearer sprites hide farther ones. <code>Alpha</code>: blended, but not sorted by distance. <code>Additive</code>: for glows, where the order does not matter</td></tr>
+<tr><td><code>sortingOrder</code></td><td>0</td><td>Among transparent things, lower draws first (<code>Alpha</code> and <code>Additive</code>)</td></tr>
+</tbody></table></div>
+<ul>
+<li>They have a <code>Position</code> and a <code>Velocity</code>, and a <code>Lifetime</code> when <code>lifetime</code> is over 0, so the engine&rsquo;s systems move and expire them. After the spawn the object no longer matters: moving it does not move them.</li>
+<li><code>SetComponent(name, fields)</code> gives those spawned from then on a component with these values. It is not saved with the scene; <code>components</code> is. <code>Position</code>, <code>Velocity</code> and <code>Lifetime</code> are refused there, because the fields above decide them.</li>
+<li><code>Clear()</code> destroys its entities. They also end with the component, and with the scene. None is made in a scene opened for editing.</li>
+<li>The whole crowd is one draw call. Its quads are built each frame on the <a href="#jobs">worker pool</a>. Sprites are not lit. Nothing is left out when it is off screen.</li>
+<li>In a network game each machine makes its own. A <code>Crowd</code> draws only what it made, so entities that a server <a href="#networked">sends</a> need a <code>Look</code> or a <code>Sprite</code>.</li>
+</ul>
+<h3 id="crowd-meshes">Crowds of meshes</h3>
+<pre class="lang-lua"><code>crowd:SetMesh("res://models/fish.glb#mesh/Body")   -- or "Cube", "Sphere", "Quad", or a ProceduralMesh
+crowd:SetMaterial(1, "res://materials/fish.mat")
+crowd:SetFaceVelocity(true)</code></pre>
+<ul>
+<li>Each entity is a copy of the mesh, at its <code>Position</code>, turned by its <code>Rotation</code>, sized by its <code>Scale</code> and coloured by its <code>Tint</code>. A <code>Rotation</code> need not have length 1.</li>
+<li>Meshes are lit when their materials are. The fields of the sprite do nothing: <code>texture</code>, <code>size</code>, <code>facing</code> and <code>blendMode</code>.</li>
+<li>A submesh is one <a href="application.html#instanced-draws">instanced draw</a>, however many entities there are. Entities that a negative <code>Scale</code> mirrors take a second one. The software renderer draws the copies one after another, and so does a material with a <a href="user-shaders.html">shader of its own</a>, which also leaves out the <code>Tint</code>.</li>
+<li>Submeshes with a blended material draw in the Transparent queue, by <code>sortingOrder</code>. The copies are not sorted among themselves.</li>
+<li>An entity whose place or size is not a finite number is not seen.</li>
+</ul>
+<p class="src">Source: <code>engine/src/rendering/Crowd.cpp</code>, <code>engine/src/scripting/bindings/LuaEntityBindings.cpp</code>; tests: <code>CrowdTest</code>, <code>LuaCrowdTest</code></p>
+
+<h2 id="components">Components</h2>
+<p>A component type has a name, a size, an alignment, fields and default values. A C++ struct becomes one with a static <code>Describe</code>:</p>
+<pre class="lang-cpp"><code>struct Heat
+{
+    float degrees = 20.0f;
+    static ECS::ComponentDesc Describe()
+    {
+        return {.name = "Heat", .fields = {{"degrees", ECS::FieldKind::Float, 0}}};
+    }
+};</code></pre>
+<ul>
+<li>The struct must be plain data: it can be copied as bytes, and nothing happens when it is forgotten. The compiler refuses any other.</li>
+<li>It is registered the first time it is used. <code>ComponentTypes::Register</code> does the same without a struct. What knows it only by its name, such as an <a href="#objects"><code>EntityObject</code></a>, needs it before that: call <code>static_cast&lt;void&gt;(ECS::IdOf&lt;Heat&gt;())</code> when the game starts.</li>
+<li>Registering the same type again gives the same id. A name that is taken by another layout, a size over 1024 bytes, an alignment over 16, and fields that overlap, reach outside or are misaligned throw <code>std::invalid_argument</code> with the reason.</li>
+<li>Field kinds: <code>Bool</code>, <code>Int</code>, <code>Float</code>, <code>Vector2</code>, <code>Vector3</code>, <code>Vector4</code>, <code>Quaternion</code>, <code>Color</code>, <code>Entity</code> and <code>Asset</code> (a <code>Math::UUID</code>; <code>IO::AssetIdFromText</code> gives that of a path). Bytes that no field covers are zero in the defaults.</li>
+</ul>
+<p>The engine has these, in <code>engine/ecs/BuiltIn.hpp</code>:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Component</th><th>Holds</th><th>Used by</th></tr></thead>
+<tbody>
+<tr><td><code>Position</code></td><td><code>x, y, z</code> in the world, also with a <code>Parent</code></td><td><code>MoveSystem</code></td></tr>
+<tr><td><code>Rotation</code></td><td>a quaternion, <code>x, y, z, w</code></td><td>a <code>Crowd</code> of meshes</td></tr>
+<tr><td><code>Scale</code></td><td><code>x, y, z</code>, 1 by default</td><td>a <code>Crowd</code>, for the size of the sprite or mesh</td></tr>
+<tr><td><code>Velocity</code></td><td><code>x, y, z</code> a second</td><td><code>MoveSystem</code> adds it to <code>Position</code>; with a <code>Parent</code>, <code>MoveAttachedSystem</code> adds it to the <code>position</code> in that</td></tr>
+<tr><td><code>Lifetime</code></td><td><code>seconds</code> left</td><td><code>LifetimeSystem</code> counts it down and destroys the entity at 0</td></tr>
+<tr><td><code>Tint</code></td><td><code>r, g, b, a</code>, white by default; its one field is the colour <code>value</code></td><td>a <code>Crowd</code> multiplies its colour by it</td></tr>
+<tr><td><code>Look</code></td><td>the <code>mesh</code> and up to four materials</td><td>drawing (<a href="#look">looks</a>)</td></tr>
+<tr><td><code>Sprite</code></td><td>a <code>texture</code>, its size and which part of it, the order</td><td>drawing (<a href="#sprite">sprites</a>)</td></tr>
+<tr><td><code>Networked</code></td><td>its number in a session, and who gets it</td><td>a server, which <a href="#networked">sends the entity to its clients</a></td></tr>
+<tr><td><code>Body</code></td><td>its <code>radius</code>, 0.5 by default</td><td><a href="#steering">those that steer</a>, which keep off it, and <a href="#queries">questions about who is where</a></td></tr>
+<tr><td><code>Steering</code>, <code>Seek</code>, <code>Flee</code></td><td>how it moves, where to and away from what</td><td><code>SteerSystem</code> (<a href="#steering">steering</a>)</td></tr>
+<tr><td><code>Parent</code></td><td>the <code>entity</code> it follows, and its <code>position</code>, <code>rotation</code> and <code>scale</code> relative to that</td><td><code>AttachSystem</code> (<a href="#parents">parents</a>)</td></tr>
+</tbody></table></div>
+<p class="src">Source: <code>engine/src/ecs/EntityTypes.cpp</code>, <code>engine/src/ecs/BuiltIn.cpp</code>; tests: <code>EntityTypesTest.AWrongDescriptionIsRefusedAndTheSameOneAgainIsNot</code>, <code>EntitySystemTest.BuiltInSystemsMoveAndExpire</code></p>
+
+<h3 id="look">Look: how an entity is drawn</h3>
+<p>An entity with a <code>Position</code> and a <code>Look</code> is drawn as that mesh, at its <code>Rotation</code> and <code>Scale</code> and in the colour of its <code>Tint</code>, if it has those.</p>
+<pre class="lang-lua"><code>Entities.Create({
+    Position = Vector3(0, 1, -5),
+    Look = { mesh = "res://rocks/rock.obj", material = "res://rocks/rock.mat" },
+})
+Entities.Set(e, "Look", { mesh = "Cube" })   -- Cube, Sphere and Quad are there without a file</code></pre>
+<ul>
+<li><strong><code>mesh</code></strong> is a mesh asset, a built-in mesh, or a part of a model file as in <code>MeshRenderer:SetMesh</code> (<code>"res://robot.glb#mesh/Body"</code>). Setting it loads the file.</li>
+<li><strong><code>material</code>, <code>material2</code>, <code>material3</code> and <code>material4</code></strong> are those of the mesh&rsquo;s first four submeshes. One that is not given, and every submesh after the fourth, is lit white, as on a <code>MeshRenderer</code>.</li>
+<li><strong>Entities that look the same are drawn together</strong>, as instances of one mesh, wherever they are in the store. What costs is the number of different looks. Use a <code>Tint</code> rather than a material for each colour.</li>
+<li>Those out of the camera&rsquo;s view are left out, except when a material&rsquo;s <a href="user-shaders.html">own shader</a> has a vertex stage. Entities with a shader of their own are drawn one after another, and without their <code>Tint</code>.</li>
+<li><strong>Blended materials:</strong> each look has one place in the <a href="meshes.html">Transparent queue</a>, by the depth halfway between its nearest and its farthest entity, and its entities are drawn back to front. Two blended looks that mix in depth can come out in the wrong order.</li>
+<li>An asset that is missing is said once in the log. Without a mesh nothing is drawn; without a material it is white.</li>
+<li>A <a href="#crowd"><code>Crowd</code></a> draws its own entities already. One that has a <code>Look</code> too is drawn twice.</li>
+<li><code>Graphics.GetFrameStats()</code> has <code>entities</code>, <code>culledEntities</code> and <code>entityBatches</code>.</li>
+</ul>
+<p>A <code>Look</code> takes 80 bytes of an entity, also in a <a href="#rollback">rollback snapshot</a>.</p>
+<p class="src">Source: <code>engine/src/rendering/EntityLooks.cpp</code>, <code>engine/src/io/AssetIds.cpp</code>, <code>engine/src/sceneManagement/Scene.cpp</code> &mdash; <code>Scene::Render</code>; tests: <code>EntityLooksTest</code>, <code>AssetIdsTest</code>, <code>LuaSystemsTest.ALookNamesAssets</code></p>
+
+<h3 id="sprite">Sprite: a flat picture, for 2D games</h3>
+<p>An entity with a <code>Position</code> and a <code>Sprite</code> is drawn in its own x, y plane, at its <code>Rotation</code> and <code>Scale</code> and in the colour of its <code>Tint</code>, if it has those. It mixes with the scene&rsquo;s other sprites as a <a href="sprite2d.html"><code>Sprite2D</code></a> does.</p>
+<pre class="lang-lua"><code>Entities.Create({
+    Position = Vector3(2, 1, 0),
+    Sprite = { texture = "res://birds.png", size = Vector2(1, 0.5), regionSize = Vector2(0.25, 1), sortingOrder = 2 },
+})
+Entities.Create({ Position = Vector3(0, 0, 0), Sprite = { circle = true }, Tint = Color.Red })   -- a plain disc</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>texture</code></td><td>none</td><td>an image asset. Without one the shape is plain</td></tr>
+<tr><td><code>size</code></td><td>1, 1</td><td>in world units, before the <code>Scale</code></td></tr>
+<tr><td><code>pivot</code></td><td>0.5, 0.5</td><td>where the position is within the size: 0, 0 is the lower left corner</td></tr>
+<tr><td><code>regionOffset</code>, <code>regionSize</code></td><td>0, 0 and 1, 1</td><td>the part of the texture shown, from its lower left corner. A system that changes the offset plays the frames of a sheet</td></tr>
+<tr><td><code>sortingOrder</code></td><td>0</td><td>lower draws first, so further back</td></tr>
+<tr><td><code>flipX</code>, <code>flipY</code></td><td>false</td><td>turns it over around the position</td></tr>
+<tr><td><code>additive</code></td><td>false</td><td>added to what is behind it, for glows, instead of mixed by alpha</td></tr>
+<tr><td><code>circle</code></td><td>false</td><td>a circle of that size instead of a rectangle</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>The order</strong> is by <code>sortingOrder</code>, then back to front, among everything in the <a href="meshes.html">Transparent queue</a>. At one order and depth, objects come first; then the entities by texture and then by the order the store has them in. Give sprites that overlap an order of their own.</li>
+<li><strong>What comes in a row with one texture is one draw</strong>, whatever the sizes, regions, colours and orders: the scene&rsquo;s <a href="sprite2d.html#batching">sprite batching</a> draws it, up to 16,384 rectangles at a time. Put the pictures of a game in few sheets. When entities with different textures lie at many depths, as in a scene with a perspective camera, there can be nearly as many draws as entities.</li>
+<li>Those out of the camera&rsquo;s view are left out. A <code>size</code>, <code>regionOffset</code> or place that is not finite draws nothing.</li>
+<li>A texture that is missing is said once in the log, and the shape is plain.</li>
+<li>Outlines, other shapes, <code>saturation</code>, <code>flash</code>, <code>Multiply</code> and shaders of a <code>Sprite2D</code> are not there. An object can have those.</li>
+<li><code>Graphics.GetFrameStats()</code> counts these entities in <code>sprites</code>, <code>spriteDrawCalls</code>, <code>spriteBatches</code> and <code>batchedSprites</code> with the objects, and has <code>culledSprites</code>.</li>
+</ul>
+<p>A <code>Sprite</code> takes 56 bytes of an entity, also in a <a href="#rollback">rollback snapshot</a>.</p>
+<p class="src">Source: <code>engine/src/rendering/EntitySprites.cpp</code>, <code>engine/src/rendering/SpriteBatcher.cpp</code> &mdash; <code>SpriteBatcher::DrawShapes</code>, <code>engine/src/sceneManagement/Scene.cpp</code> &mdash; <code>Scene::Render</code>; tests: <code>EntitySpritesTest</code></p>
+
+<h3 id="parents">Parents: entities that follow another</h3>
+<p>An entity with a <code>Parent</code> goes where another one goes: a turret on a tank, a trail behind a comet.</p>
+<pre class="lang-lua"><code>local tank = Entities.Create({ Position = Vector3(5, 0, 0), Velocity = Vector3(2, 0, 0) })
+local turret = Entities.Create({ Parent = { entity = tank, position = Vector3(0, 1, 0) } })
+Entities.Set(turret, "Parent", {})   -- lets go: without an entity the values are its place in the world</code></pre>
+<ul>
+<li><strong>Its place is written for it.</strong> Each fixed tick, after a game&rsquo;s own systems, <code>AttachSystem</code> works out its <code>Position</code>, <code>Rotation</code> and <code>Scale</code> in the world, and adds those it does not have. To move it, change the values in <code>Parent</code> or give it a <code>Velocity</code>, which moves it relative to the parent. A value written to its <code>Position</code> is overwritten.</li>
+<li><strong>When the parent is gone, so is the entity</strong>, in the next run of <code>AttachSystem</code>. If the parent went in a tick, by its <code>Lifetime</code> or a system, that is the same tick.</li>
+<li><strong>Parents can have parents</strong>, up to 512 above one another. An entity with more, or in a circle, is destroyed.</li>
+<li><strong>Outside a system it is placed at once</strong>: by <code>Entities.Create</code> and <code>Set</code> in Lua, by a plugin&rsquo;s <code>n2::EntityStore</code>, and in C++ by <code>ECS::Place</code> and <code>ECS::Attach</code>. A parent that is gone and a circle are errors there. The commands of a system do not place it: made by a system of the frame, or by one with an <code>order</code> over 1000, it is where its <code>Position</code> says until the next tick.</li>
+<li>A turned child of an unevenly scaled parent is at the right place, but its own shape is not sheared, since an entity has no shear.</li>
+<li>In a <a href="#rollback">lockstep or rollback session</a>, a frame system that writes <code>Position</code>, <code>Rotation</code> or <code>Scale</code> decides something as soon as any entity has a <code>Parent</code>. Turn a look some other way there.</li>
+</ul>
+<p class="src">Source: <code>engine/src/ecs/BuiltIn.cpp</code> &mdash; <code>AttachChunk</code>, <code>SpaceOf</code>; tests: <code>EntityParentTest</code>, <code>LuaSystemsTest.AnEntityFollowsItsParent</code>, <code>EntitiesSnapshotTest.WhatAttachingWritesCountsOnceSomethingIsAttached</code></p>
+
+<h2 id="steering">Steering: Steering, Seek, Flee and Body</h2>
+<p>An entity with a <code>Steering</code> finds its way past the others. Each fixed tick, before <code>MoveSystem</code>, the engine&rsquo;s <code>SteerSystem</code> sets its <code>Velocity</code>.</p>
+<pre class="lang-lua"><code>Entities.CreateMany({
+    Position = Vector3(0, 0, 0),
+    Body = { radius = 0.4 },                     -- others keep off it
+    Steering = { speed = 3, turnSpeed = 360 },
+    Seek = { entity = player },                  -- or target = Vector3(20, 0, 5)
+    Flee = { entity = fire, distance = 4 },
+    Look = { mesh = "res://zombie.obj" },
+}, 200)</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>Body.radius</code></td><td>0.5</td><td>how much room it takes up: a ball around its <code>Position</code>. An entity without a <code>Body</code> is not seen by the others. A body need not steer: a column or a player has one too</td></tr>
+<tr><td><code>Steering.speed</code></td><td>3.5</td><td>the most, in units a second</td></tr>
+<tr><td><code>Steering.acceleration</code></td><td>20</td><td>how fast the velocity changes, in units a second, a second; 0 is at once</td></tr>
+<tr><td><code>Steering.spacing</code></td><td>0.25</td><td>how much room it likes between its body and another. The nearer one is, the more it moves away. 0: it may touch</td></tr>
+<tr><td><code>Steering.lookAhead</code></td><td>1</td><td>it goes round whom it would run into within so many seconds. 0: it does not, and may walk through others</td></tr>
+<tr><td><code>Steering.turnSpeed</code></td><td>0</td><td>degrees a second that its <code>Rotation</code> turns to where it goes: +Z in front on the ground, +X in a picture. 0 leaves the rotation alone</td></tr>
+<tr><td><code>Steering.plane</code></td><td>0</td><td>0: on the ground, in x and z. 1: in a picture, in x and y, for 2D games. 2: in all three, where it keeps its spacing and does not look ahead. The part of its velocity across the plane is not touched</td></tr>
+<tr><td><code>Seek.target</code></td><td>0, 0, 0</td><td>where it goes</td></tr>
+<tr><td><code>Seek.entity</code></td><td>none</td><td>whom it follows: <code>target</code> is set to where that is. Once it is gone, that is the place it was last seen at</td></tr>
+<tr><td><code>Seek.slowingDistance</code>, <code>stoppingDistance</code></td><td>1, 0.1</td><td>it slows down from this far, and stands from this far</td></tr>
+<tr><td><code>Flee.from</code>, <code>entity</code></td><td>0, 0, 0; none</td><td>the same, for what it keeps away from</td></tr>
+<tr><td><code>Flee.distance</code></td><td>10</td><td>farther away than this it does not mind. Nearer, that counts for more than what it seeks</td></tr>
+</tbody></table></div>
+<ul>
+<li>With neither <code>Seek</code> nor <code>Flee</code> it stands, and makes room for the others. A <code>Velocity</code> of its own is overwritten. It is given one if it has none.</li>
+<li><strong>It is not physics.</strong> Nothing stops an entity: steering keeps bodies apart as well as it can, and in a dense crowd they overlap by a few percent for a moment. Walls and colliders are not seen. For the way through a level take the corners of <a href="navigation.html#lua"><code>NavMesh.FindPath</code></a> as targets, one after the other.</li>
+<li>The <a href="navigation.html#agents">NavAgents</a> of the scene are gone round as well, and they go round every <code>Body</code>.</li>
+<li>Each looks at the ten nearest within its reach. Two that both look ahead each go half of the way round.</li>
+<li>An entity with a <code>Parent</code> does not steer; the one it follows can. It is still in the way with a <code>Body</code>.</li>
+<li>The result is the same with any number of threads, and part of <a href="#rollback">snapshots</a>, as for other systems. With a <a href="#networked">server and clients</a> the server steers: <code>Steering</code> and <code>Velocity</code> are not sent.</li>
+</ul>
+<p>To steer by rules of your own, write a system with a lower <code>order</code> that sets <code>Seek.target</code>, or <code>Velocity</code> on entities without a <code>Steering</code>.</p>
+<p class="src">Source: <code>engine/include/engine/ecs/Steering.hpp</code>, <code>engine/src/ecs/Steering.cpp</code>; tests: <code>SteeringTest.ManyCrossACircleWithoutStandingInEachOther</code>, <code>SteeringTest.AnyNumberOfWorkersGivesTheSameWays</code></p>
+
+<h2 id="queries">Who is where: Near, Nearest and Raycast</h2>
+<pre class="lang-lua"><code>for _, enemy in ipairs(Entities.Near(blast, 5, "Health")) do       -- the nearest first
+    local health = Entities.Get(enemy, "Health")
+    health.points = health.points - 40
+    Entities.Set(enemy, "Health", health)
+end
+local target, distance = Entities.Nearest(tower, 30, "Enemy")      -- nil when there is none
+local hit, away, where = Entities.Raycast(muzzle, forward, 100)    -- the first Body on the line</code></pre>
+<ul>
+<li>After the numbers come the names of components that an entity must have to count. <code>Near</code> and <code>Nearest</code> take every entity with a <code>Position</code>, by the edge of its <code>Body</code> if it has one. <code>Raycast</code> needs a <code>Body</code>.</li>
+<li>An entity that asks about its own place finds itself. A ray does not meet the body it starts in, so an entity can look out of itself.</li>
+<li>Entities only: colliders are found with <a href="physics.html"><code>Physics.Raycast</code></a> and its kin.</li>
+<li>Each question looks at all entities once (<a href="#bench">the bench</a> has the time as <code>near</code>). Ask some tens of them a tick, not one for each of thousands: that is what steering is for. In C++ a system can sort the bodies once for all its questions, with <code>ECS::SteerField</code>.</li>
+<li>In C++ they are <code>ECS::Near</code> and <code>ECS::Raycast</code> (<code>engine/ecs/EntityQueries.hpp</code>); in a plugin, functions of <code>n2::EntityStore</code>.</li>
+</ul>
+<p class="src">Tests: <code>EntityQueryTest</code>, <code>SteerFieldTest.NearestFindsTheNearest</code>, <code>LuaSystemsTest.AScriptAsksWhoIsWhere</code></p>
+
+<h2 id="objects">Entities in a scene: EntityObject</h2>
+<p>Place an entity as any other object, in the editor or in a prefab, and give it an <strong><code>EntityObject</code></strong> component. When the scene runs, the object and everything under it are turned into entities, and the objects are gone. A game can have all of its things as entities that way.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>On the object</th><th>On the entity</th></tr></thead>
+<tbody>
+<tr><td>its transform</td><td><code>Position</code>, <code>Rotation</code> and <code>Scale</code></td></tr>
+<tr><td>its parent, when that becomes an entity too</td><td><a href="#parents"><code>Parent</code></a></td></tr>
+<tr><td><code>MeshRenderer</code></td><td><a href="#look"><code>Look</code></a>: the mesh and the first four materials</td></tr>
+<tr><td><code>Sprite2D</code></td><td><a href="#sprite"><code>Sprite</code></a>, and <code>Tint</code> for its colour. A warning names what a <code>Sprite</code> does not have</td></tr>
+<tr><td><code>EntityObject</code>: <code>components</code></td><td>those components</td></tr>
+<tr><td>any other component</td><td>nothing. One warning for each kind names it and an object that had it</td></tr>
+</tbody></table></div>
+<p><code>components</code> is a JSON object, with a value for each component by its name:</p>
+<pre class="lang-json"><code>{ "Heat": { "degrees": 50 }, "Velocity": { "x": 1 }, "Tint": [1, 0.5, 0, 1], "Frozen": true }</code></pre>
+<p>What is not named has its default, and <code>true</code> is all defaults. A value with letters, such as a vector or a colour, is an object with some of them or an array of all. An asset is a text, as in Lua. A field that holds an entity cannot be written here. Something wrong is an error in the log with the object&rsquo;s name, and the rest is made all the same.</p>
+<ul>
+<li><strong>One <code>EntityObject</code> is enough for a tree.</strong> An object under it needs one of its own only to have <code>components</code>.</li>
+<li><strong>When.</strong> Before anything in the scene attaches, or for an object made later before anything of it does. None of its components get <code>OnAttach</code>, and a script on it does not run. An object that was in the scene already, and is given an <code>EntityObject</code> then, gets its <code>OnDestroy</code> first.</li>
+<li><strong>References to such an object are empty</strong> once the scene runs. Find the entity by what it has: <code>Entities.First("Player")</code>, <code>Entities.All("Enemy")</code>.</li>
+<li><strong>Under an ordinary object</strong> it becomes an entity where it is, and does not follow that object. Folders are fine; something that moves is not.</li>
+<li><strong>What is switched off makes no entity</strong>, nor does what is under it, and it is gone with the others. With the <code>EntityObject</code> itself switched off, the object stays an object.</li>
+<li><strong>A tree with a <code>NetworkObject</code> stays as it is</strong>, with an error. For an object that becomes an entity and is sent, put a <a href="#networked"><code>Networked</code></a> into its <code>components</code> instead.</li>
+<li>In the editor&rsquo;s scene view they are objects. In play mode the hierarchy does not have them any more.</li>
+<li><code>Prefab.Instantiate</code> of a prefab with one gives an object that is gone by the next frame. Do not keep it; use <a href="#prefabs"><code>Entities.Spawn</code></a>.</li>
+</ul>
+<p>The scene is loaded as objects all the same. This makes a running scene cheaper, not its loading.</p>
+<p class="src">Source: <code>engine/src/ecs/EntityObject.cpp</code> &mdash; <code>Scene::ConvertEntityObjects</code>, <code>engine/src/ecs/EntityJson.cpp</code>, <code>engine/src/sceneManagement/Scene.cpp</code> &mdash; <code>Scene::ProcessAttachQueue</code>; tests: <code>EntityObjectTest</code>, <code>EntityJsonTest</code></p>
+
+<h3 id="prefabs">Prefabs as entities</h3>
+<pre class="lang-lua"><code>local fish = Entities.Spawn("res://enemies/fish.prefab", { Position = Vector3(0, 5, 0), Heat = { degrees = 80 } })
+local many = Entities.SpawnMany("res://enemies/fish.prefab", nil, 500)   -- a list of the roots' handles</code></pre>
+<ul>
+<li>It makes the entities that the prefab&rsquo;s objects would <a href="#objects">become</a>, and returns the root&rsquo;s. What is under the root follows it and goes with it. The prefab needs no <code>EntityObject</code>, but one is where its <code>components</code> are.</li>
+<li><strong>The values given change the root&rsquo;s</strong>, field by field: with <code>{ Position = { x = 10 } }</code>, <code>y</code> and <code>z</code> are the prefab&rsquo;s. With a <a href="#parents"><code>Parent</code></a> among them the copy follows that entity from the start.</li>
+<li><strong>Only the first call for a prefab builds its objects.</strong> The scene keeps what they became, so each copy after it costs as much as <code>Entities.Create</code> for each of its objects. In a session, it is to be called in a tick, as any other change (<a href="#rollback">rollback</a>).</li>
+<li>In native plugins: <code>n2::EntityStore(Self()).Spawn("res://enemies/fish.prefab", n2::Position{0, 5, 0})</code> and <code>SpawnMany(count, prefab, ...)</code>. A component given there replaces the prefab&rsquo;s as a whole. In C++: <code>Scene::GetEntityPrefab</code> and <code>ECS::EntityPrefab::Spawn</code>.</li>
+<li>From inside a system, use <code>chunk:Create</code> with the components instead: <code>Spawn</code> is not for there.</li>
+</ul>
+<p>An error: a prefab that is not there, is switched off, or has a <code>NetworkObject</code>.</p>
+<p class="src">Source: <code>engine/include/engine/ecs/EntityPrefab.hpp</code>, <code>engine/src/ecs/EntityObject.cpp</code> &mdash; <code>EntityPrefab::Spawn</code>, <code>Scene::GetEntityPrefab</code>, <code>engine/src/prefabs/PrefabSpawn.cpp</code>; tests: <code>LuaPrefabSpawnTest.EntitiesSpawn&hellip;</code></p>
+
+<h3 id="editor">In the editor and over MCP</h3>
+<p>The editor protocol has four commands for entities (<span class="badge">protocol 1.48.0</span>). They work on the store of the scene that runs, so on a play host; a scene that is edited has objects only, and the lists are empty.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>GetEntityComponentTypes</code></td><td>Every component type with its fields and defaults, for the inspector of an <code>EntityObject</code>: the engine&rsquo;s, the plugins&rsquo; and those your Lua systems describe</td></tr>
+<tr><td><code>ListStoreEntities</code></td><td>Which components the entities have together and how many have them, the systems in the order they run, and up to 1000 handles. A list of component names narrows it</td></tr>
+<tr><td><code>GetStoreEntities</code></td><td>All values of up to 256 entities. One that is gone is left out</td></tr>
+<tr><td><code>SetStoreEntityComponent</code></td><td>Sets fields of one component, or adds it: the <a href="#objects">same JSON</a>, but all of it or nothing</td></tr>
+</tbody></table></div>
+<ul>
+<li>A handle is written <code>slot:generation</code>, such as <code>12:3</code>. A field that holds an entity shows one and cannot be set from here.</li>
+<li><strong>Setting a value is not an edit.</strong> It is not saved and cannot be undone, and a system that writes the field writes it again in the next frame. In a <a href="#rollback">rollback or lockstep</a> session it is refused, because this machine would part from the others.</li>
+<li><strong>An editing host runs no script of the project</strong>, so it reads the Lua files as it reads a script&rsquo;s fields (<a href="scripting-lua.html">Lua scripting</a>). It can then not tell the type of a field whose default is an engine call. Write <code>{ type = "quaternion", default = Quaternion.Identity() }</code> and the type is known, with the plain default shown. The game itself is not affected.</li>
+</ul>
+<p class="src">Source: <code>engine/src/ecs/EntityInspection.cpp</code>, <code>engine/src/scripting/LuaSystems.cpp</code> &mdash; <code>LuaSystems::DescribedComponents</code>, <code>editor-server/src/EditorServer.cpp</code>; tests: <code>EntityInspectionTest</code>, <code>EditorStoreEntitiesTest</code></p>
+
+<h2 id="handles">Handles and lifetime</h2>
+<p><code>Entity</code> is a slot and a generation. When an entity is destroyed its slot can be used again, with a new generation, so an old handle names nobody: <code>IsAlive</code> is false, <code>Get</code> gives null, and <code>Set</code>, <code>Remove</code> and <code>Destroy</code> give false. This holds after <code>Clear</code> too.</p>
+<p>A pointer from <code>Get</code> is valid until the next change to the store. Keep the handle, not the pointer.</p>
+<p class="src">Tests: <code>EntitiesTest.AStaleHandleNamesNobody</code>, <code>EntitiesTest.RandomChangesAgreeWithAPlainMap</code></p>
+
+<h2 id="storage">Storage</h2>
+<p>Entities with the same set of components lie together in chunks of 16&nbsp;KiB, with one array per component. Adding or removing a component moves the entity to the chunks of its new set. Destroying one moves the last entity of its set into the gap, so arrays never have holes, and the order of entities changes. Chunks that become empty are freed, except one for each set. An entity whose components do not fit in 16&nbsp;KiB gets larger chunks.</p>
+
+<h3 id="groups">Groups</h3>
+<p>Entities can belong to a <em>group</em>, which <code>NewGroup</code> makes and <code>Create</code> takes. A group has chunks of its own, so its entities are counted, listed and destroyed without a look at any other. Systems run over all groups alike, and what a system creates joins the group of the chunk it was called with. <code>ECS::EntityGroup</code> is a member that destroys its group&rsquo;s entities when it goes. Each <code>Crowd</code> has one.</p>
+<p><code>Chunks(reads, optional, group)</code> gives read-only views of the arrays without a system. They are valid until the next change to the store.</p>
+<p class="src">Tests: <code>EntityGroupTest</code>, <code>EntitiesTest.ChunksShowWhatIsThereWithoutASystem</code></p>
+
+<h2 id="systems">Systems</h2>
+<pre class="lang-cpp"><code>entities.AddSystem({
+    .name = "Cool",
+    .writes = {ECS::IdOf&lt;Heat&gt;()},
+    .reads = {ECS::IdOf&lt;ECS::Position&gt;()},
+    .update = [](const ECS::ChunkView &amp;chunk)
+    {
+        const auto heat = chunk.Write&lt;Heat&gt;();
+        const auto position = chunk.Read&lt;ECS::Position&gt;();
+        for (std::size_t i = 0; i &lt; chunk.Count(); ++i)
+        {
+            heat[i].degrees -= position[i].y * chunk.DeltaTime();
+            if (heat[i].degrees &lt; 0.0f)
+            {
+                chunk.Commands().Destroy(chunk.Handles()[i]);
+            }
+        }
+    },
+});</code></pre>
+<p>A system gets every entity that has all of <code>writes</code> and <code>reads</code> and none of <code>without</code>, one chunk per call. Components in <code>optional</code> (C++ only) do not decide that: <code>chunk.TryWrite&lt;T&gt;()</code> gives their array, empty for entities that have none.</p>
+<div class="callout warning">
+<p class="callout-title">The function runs on several threads at once</p>
+<p>It may use its chunk's arrays, its commands, and data that nobody writes. It must not touch GameObjects, scripts, physics, the renderer, or a variable it shares with other chunks. A system that has to can set <code>.serial = true</code>: it is then called on the main thread, one chunk after another.</p>
+</div>
+<ul>
+<li>Using a component the system did not name, or writing one it only reads, throws <code>std::logic_error</code>.</li>
+<li>The store itself cannot be changed while a system runs (<code>std::logic_error</code>). The system asks for changes through <code>chunk.Commands()</code>: <code>Create</code>, <code>Destroy</code>, <code>Set</code> and <code>Remove</code>. They are made when the system has finished with every chunk. A change to an entity that is gone by then does nothing.</li>
+<li>If a system throws, its commands are dropped, the later systems of that stage do not run, and the exception reaches the caller. Changes it made to its arrays stay. A system with an <code>onError</code> gets the exception&rsquo;s message there instead, on the calling thread, and the later systems do run. The systems of plugins and of Lua work this way.</li>
+</ul>
+<p class="src">Source: <code>engine/src/ecs/Entities.cpp</code> — <code>Entities::RunSystem</code>; tests: <code>EntitySystemTest</code></p>
+
+<h3 id="when">When systems run</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Stage</th><th>Runs</th><th>Delta time</th><th>For</th></tr></thead>
+<tbody>
+<tr><td><code>Fixed</code> (the default)</td><td>every fixed tick, after the components' <code>OnFixedUpdate</code> and before the physics step</td><td><code>Time::GetFixedDeltaTime()</code></td><td>whatever the game's outcome depends on</td></tr>
+<tr><td><code>Frame</code></td><td>every frame, after the components' <code>OnLateUpdate</code> and before drawing</td><td><code>Time::GetDeltaTime()</code></td><td>what is only seen</td></tr>
+</tbody></table></div>
+<p>Systems of a stage run one after another, by <code>order</code> (lowest first), then as they were added. The engine's own have order 1000, so they run after a game's unless it gives a higher number. Each sees every change the one before it made.</p>
+<p class="src">Source: <code>engine/src/Application.cpp</code> — <code>Application::PhysicsUpdate</code>, <code>Application::Tick</code>; tests: <code>SimulationClockTest.EntitySystemsRunInEachFixedTickAfterFixedUpdateAndOncePerFrame</code>, <code>EntitySystemTest.SystemsRunByOrderThenAsAdded</code></p>
+
+<h2 id="determinism">The same result with any number of threads</h2>
+<div class="callout guarantee">
+<p class="callout-title">Guarantee</p>
+<p>The entities, their handles, their order and every value are the same whether 0 or 8 threads ran the systems, as long as each system keeps to the rule above. Chunks do not depend on the number of threads, and commands are applied chunk by chunk, in the order each chunk asked.</p>
+</div>
+<p><code>chunk.Worker()</code> says which thread is running the chunk. It is there to pick scratch memory. It differs from run to run, so a result must not depend on it.</p>
+<p>Between machines the usual limits of floating point apply (<a href="math.html">Math</a>).</p>
+<p class="src">Tests: <code>EntitySystemTest.AnyNumberOfWorkersGivesTheSameStore</code></p>
+<h3 id="rollback">Lockstep and rollback</h3>
+<p>In a <a href="netcode.html#rollback-runtime">lockstep or rollback session</a> a scene&rsquo;s entities are part of the simulation, all of them, and nothing has to be turned on: they are in the rollback snapshots, in what a late joiner gets, and in the hash that finds a desync. A rollback puts back every entity with its handle, its values and its place in memory, so the ticks that run again make the same ones.</p>
+<p>In return the entities follow the rules of a tick, which the engine holds a game to where it can:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Rule</th><th>What happens otherwise</th></tr></thead>
+<tbody>
+<tr><td>Create, destroy and change entities, and call <code>Spawn</code> and <code>Clear</code> of a <code>Crowd</code>, in ticks only: in <code>OnFixedUpdate</code>, the tick&rsquo;s own hook or a fixed system</td><td>Between ticks (<code>OnUpdate</code>, a click) the call is an error and nothing changes. In <code>OnAttach</code> it works when the object attaches in a tick, but a rollback that takes the object back does not call that again: use <code>startCount</code>. What a frame system asks for through its commands is dropped, with one error in the log for each system</td></tr>
+<tr><td>A frame system writes only what no fixed system uses</td><td>One warning names the two systems and the component. The value depends on each machine&rsquo;s frame rate, so the session is likely to end as a desync</td></tr>
+<tr><td>Do not write through what <code>Entities::Get</code> gave (C++) between ticks</td><td>Nothing can see it. The hash finds the difference later</td></tr>
+<tr><td>An object that is made or destroyed in play and has a <code>Crowd</code> goes through the session&rsquo;s <code>Spawn</code> and <code>Despawn</code>, as <a href="netcode.html#rollback-snapshot">any other object</a></td><td>A rollback cannot bring the object back, and a late joiner does not have it: its entities are then simulated and not drawn. The late joiner logs a warning</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>A session begins without entities.</strong> Those made before it, and those a <code>Crowd</code> made as it attached, are gone when it starts. Every <code>Crowd</code> starts again at the end of the first tick, and one that comes later at the end of the tick it attached in, or at its first <code>Spawn</code>. The order is the same on every machine. A game&rsquo;s own entities are to be made in the first tick; a warning says when some were lost.</li>
+<li><strong>The scene&rsquo;s own entities</strong>, which its <a href="#objects">objects became</a>, are made again at the start of the first tick, as the scene file has them, whatever happened to them before the session. One from an object that was made later, in a lobby for example, is not.</li>
+<li><strong>A prefab with an <code>EntityObject</code></strong> cannot be spawned through a session: <code>Spawn</code> gives an error.</li>
+<li><strong>A despawned object&rsquo;s entities</strong> go at the end of that tick, and come back if the despawn is undone.</li>
+<li><strong>What <code>SetComponent</code> gave a <code>Crowd</code></strong>, and its other settings, are not in the snapshot: they are the object&rsquo;s, as on any component. Set them the same way on every machine, before the first <code>Spawn</code>.</li>
+<li><strong>The hash</strong> covers handles, groups, which components each entity has, and every field, bit by bit. It leaves out components that a frame system writes and no fixed system names, since those are only seen, and bytes that no field of a <a href="#plugins">plugin&rsquo;s</a> component describes. A desync in it is reported as <code>&lt;entities&gt;</code>.</li>
+<li><strong>A late joiner</strong> knows a component type by its name. One that is missing there, or has other fields, ends the join with an error that names it. None of the entities are taken before all of them were checked.</li>
+<li><strong>What it costs.</strong> A snapshot is saved every tick and one is kept for each tick of the rollback window. For 100,000 entities with a <code>Position</code>, a <code>Velocity</code> and a <code>Lifetime</code> it is 3.5 MB. Saving it took 0.6 ms on the desktop machine this was written on, putting it back 0.5 ms and hashing it 0.3 ms, with eight workers; without any, 1.1, 1.5 and 1.2 ms. For 10,000 entities all three stay under 0.1 ms. A spectator takes a snapshot of at most 16 MiB unless the game allows more (<code>maxSnapshotBytes</code>).</li>
+</ul>
+<p>Under a server with clients this section does not apply: there the server sends entities, as the next section says.</p>
+
+<h2 id="networked">With a server and clients: Networked</h2>
+<p>In a session of a <a href="netcode.html#n2server">server</a> and its clients each machine has its own entities. One with a <code>Networked</code> component is the server&rsquo;s, and the server sends it to the clients: it appears there, changes and goes as it does on the server. Nothing is sent without that component.</p>
+<pre class="lang-lua"><code>-- on the server
+Network.SendComponent("Health")            -- one of your own components goes with it too
+Entities.Create({
+    Position = Vector3(4, 0, 9),
+    Look = { mesh = "res://rocks/rock.obj" },
+    Health = { points = 80 },
+    Networked = { radius = 60 },           -- only to clients whose observer is within 60 of it
+})</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>id</code></td><td>0</td><td>the server gives it, when it first sends: the same number on every machine. Name an entity in an <a href="netcode.html#rpc">RPC</a> by it, and find it with <code>Network.FindEntity(id)</code>. A handle means nothing on another machine</td></tr>
+<tr><td><code>radius</code></td><td>0</td><td>0: every client has the entity. Else those whose <a href="netcode.html#interest-management">observer</a> is this near. It leaves a client at a tenth farther than it came</td></tr>
+<tr><td><code>priority</code></td><td>1</td><td>when not everything that changed fits, one with 2 waits half as long as one with 1 (0.001 to 1000)</td></tr>
+<tr><td><code>jump</code></td><td>0</td><td>change it when you put the entity somewhere else: clients then do not show it gliding there</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>What is sent:</strong> <code>Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Parent</code>, <code>Look</code>, <code>Sprite</code> and <code>Tint</code>, and the components named with <code>Network.SendComponent</code>. Everything else the entity has stays on the server. The clients need the same component, with the same fields; without it they warn and leave it out.</li>
+<li><strong><code>Velocity</code> and <code>Lifetime</code> are never sent</strong>, or the clients would move and expire the entity themselves, beside the server. Clients show it between the places the server said, <a href="netcode.html#clock-interp">a moment in the past</a>, as they do objects.</li>
+<li><strong>Your own systems run on the clients too</strong>, if they are in the project. One that changes a component that is sent does it there as well, until the server&rsquo;s next word on it. Give such a system <code>without = { "Networked" }</code> on the clients, or use a component that is not sent.</li>
+<li><strong>What follows it is sent as well:</strong> an entity whose <code>Parent</code> is networked gets a <code>Networked</code>. So a prefab spawned with <code>Entities.Spawn(prefab, { Networked = {} })</code> arrives whole. While only the parent moves, its children cost nothing.</li>
+<li><strong>A client makes none of its own.</strong> Once it has joined, entities with a <code>Networked</code> that it made itself are removed, such as those of the <a href="#objects">objects</a> in its copy of the scene: it gets the server&rsquo;s. Its other entities stay. It may add components to the server&rsquo;s. One that it destroys stays away.</li>
+<li>Objects and entities are separate: a <code>NetworkObject</code> is not needed, and an entity has no owner, no RPCs and no prediction. What a player controls is best an object.</li>
+<li>In <a href="#rollback">lockstep and rollback</a> the component does nothing.</li>
+</ul>
+<p>How it travels, what fits and what it costs: <a href="netcode.html#entities">netcode</a>.</p>
+
+<h2 id="lua-systems">In Lua</h2>
+<p>Each <code>.lua</code> file in the project&rsquo;s <code>assets/entity-systems/</code> folder, or a folder in it, is one system. It returns a table that says what the system needs and does. This is <code>assets/entity-systems/cool.lua</code>:</p>
+<pre class="lang-lua"><code>return {
+    stage = "fixed",                    -- or "frame"; see "When systems run"
+    -- parallel = true,                 -- several threads, without the engine API: read about it below first
+    writes = { "Heat" },
+    reads = { "Position" },
+    without = { "Frozen" },
+    components = {                      -- component types of the project's own
+        Heat = { degrees = 20.0 },
+        Frozen = {},
+    },
+    update = function(chunk, dt)
+        local degrees, y = chunk.Heat.degrees, chunk.Position.y
+        for i = 1, chunk.count do
+            degrees[i] = degrees[i] - y[i] * dt
+            if degrees[i] &lt; 0 then
+                chunk:Destroy(chunk.entities[i])
+            end
+        end
+    end,
+}</code></pre>
+<p>A <code>Crowd</code> with <code>Heat</code> in its <code>components</code> now makes entities that cool, and so does <code>Entities.Create</code> <a href="#lua-entities">below</a>. No scene object needs the file.</p>
+<ul>
+<li><code>update</code> is called on the main thread (without <a href="#lua-parallel"><code>parallel = true</code></a>), once for each chunk (up to a few hundred entities), and can use the whole script API. It can call <code>GameObject.Find</code> or play a sound.</li>
+<li><code>chunk.Heat.degrees</code> is an array: a plain Lua table with one value for each entity, from 1 to <code>chunk.count</code>. Index <code>i</code> of every array is the same entity, and <code>chunk.entities[i]</code> is its handle.</li>
+<li>A vector, quaternion or colour is an array for each letter: <code>chunk.Mood.home.x[i]</code>. The engine&rsquo;s <code>Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code> and <code>Tint</code> are one value each, so the letter follows at once: <code>chunk.Position.x[i]</code>.</li>
+<li>Set elements of the arrays under <code>writes</code>. They are copied back when <code>update</code> returns. A value of a wrong type is an error, and so is a change to an array under <code>reads</code> (looked for in the first chunk of each run).</li>
+<li><code>order</code> is a whole number, 0 when left out (<a href="#when">the order of systems</a>). Of two files with the same order, the first by path runs first.</li>
+<li>A component of a <a href="#plugins">plugin</a> has a dot in its name: <code>chunk["mine.Circling"].turn</code>.</li>
+</ul>
+<div class="callout">
+<p class="callout-title">Put the arrays in locals before the loop</p>
+<p>An array is copied out of the store the first time the system names it in a chunk, and only those it names are copied. <code>chunk.Position.x[i]</code> inside the loop looks up two tables for every entity. Measured on moving entities, that takes half as long again.</p>
+</div>
+
+<h3 id="lua-components">Component types</h3>
+<p><code>components</code> describes types by name, with each field&rsquo;s default. A number is a <code>float</code>, a boolean a <code>bool</code>, and a <code>Vector2</code>, <code>Vector3</code>, <code>Vector4</code>, <code>Quaternion</code> or <code>Color</code> that kind. Say the others in full:</p>
+<pre class="lang-lua"><code>components = {
+    Mood = {
+        home = Vector3(0, 0, 0),
+        steps = { type = "int", default = 3 },
+        friend = { type = "entity" },          -- a handle; none by default
+        hat = { type = "asset", default = "res://hats/red.mat" },
+    },
+}</code></pre>
+<p>An asset is a string to Lua: its path, a built-in mesh&rsquo;s name, or <code>""</code> for none. It has no array in a chunk, which would be a string for every entity: <code>chunk.Mood.hat</code> is an error. Read it with <code>Entities.Get</code> and change it with <code>chunk:Set</code>. A <a href="#lua-parallel">parallel</a> system cannot look a path up, and takes only <code>""</code> or a UUID there.</p>
+<p>Several files can describe the same type, if they do it alike. A type needs no description where another file, a plugin or the engine has it. Names consist of letters, digits and <code>_</code>, and the engine&rsquo;s own cannot be taken.</p>
+
+<h3 id="lua-commands">Changes from inside a system</h3>
+<p>As in C++, entities are made and destroyed when the system has finished with every chunk:</p>
+<pre class="lang-lua"><code>chunk:Create({ Position = { x = 1, y = 2 }, Velocity = Vector3(0, 5, 0), Heat = true }, 10)   -- ten of them
+chunk:Destroy(e)
+chunk:Set(e, "Heat", { degrees = 50 })   -- adds it, or replaces it
+chunk:Remove(e, "Heat")</code></pre>
+<p>A component&rsquo;s value is a table of fields, an engine value for a type that is one, or <code>true</code> for the defaults. A field it does not name gets its default, also in <code>Set</code>. What <code>Create</code> makes belongs to the <a href="#groups">group</a> of the chunk, so what a crowd&rsquo;s entity spawns is that crowd&rsquo;s.</p>
+
+<h3 id="lua-entities">From any script: the <code>Entities</code> table</h3>
+<pre class="lang-lua"><code>local e = Entities.Create({ Position = { y = 5 }, Heat = true })
+local many = Entities.CreateMany({ Position = Vector3(0, 0, 0) }, 500)   -- a list of handles
+Entities.Set(e, "Heat", { degrees = 80 })
+local heat = Entities.Get(e, "Heat")        -- a copy, { degrees = 80 }; nil when it has none or is gone
+Entities.Remove(e, "Heat")
+Entities.Destroy(e)                         -- false when it was gone already
+Entities.IsAlive(e)
+Entities.Count("Position", "Heat")          -- how many have both; without names, all
+Entities.First("Player")                    -- the first that has it, or nil; several names for all of them
+Entities.All("Enemy")                       -- a list of handles, in the store's order</code></pre>
+<p>It works on the current scene, at once. Inside a system only the calls that change nothing work; use the chunk&rsquo;s there. Each call looks one entity up, so a loop over many belongs in a system. A handle is an integer and is safe to keep: it never comes to mean another entity (<a href="#handles">handles</a>).</p>
+
+<h3 id="lua-errors">Errors and hot reload</h3>
+<ul>
+<li>The files are read when a scene gets its first entities. One that is wrong is left out, with the reason in the log. The other systems run.</li>
+<li>An error is logged once for each message. When <code>update</code> itself fails, that chunk&rsquo;s arrays stay as they were. A value of a wrong type is only found while the arrays are copied back, so those before it are changed. Either way, the system&rsquo;s commands of that run are dropped, the chunks after it are not visited, and the next system runs.</li>
+<li>Each call has the <a href="scripting-lua.html#lua-limits">instruction budget</a> of a callback. A system that uses it up, or reaches the memory limit, is stopped until its file changes or another scene starts.</li>
+<li>Saving a file in the editor replaces the system in the running scene. When the new one is wrong, the old one goes on. New defaults are for entities made from then on. If the fields of a component changed, it is a new type: the entities there are keep the old one, which no system finds any more.</li>
+<li>A file that is new is read with the next scene.</li>
+</ul>
+<div class="callout warning">
+<p class="callout-title">In a network game</p>
+<p>The join fingerprint does not cover Lua files, these included. In lockstep and rollback, every player needs the same ones, or the game drifts apart, and the systems keep to <a href="#rollback">the rules of a tick</a>.</p>
+</div>
+
+<h3 id="lua-parallel">On several threads: <code>parallel = true</code></h3>
+<p>An ordinary Lua system runs on one thread. A system can ask for all of them with one line in its table. Nothing else turns it on: no project setting, and no guess by the engine.</p>
+<div class="callout warning">
+<p class="callout-title">What you give up with <code>parallel = true</code></p>
+<ul>
+<li><strong>The engine.</strong> No <code>GameObject</code>, <code>Vector3</code>, <code>Input</code>, <code>Physics</code>, <code>Time</code>, <code>Entities</code>, <code>Debug</code>, <code>print</code> or <code>require</code>. There are only <code>chunk</code>, <code>dt</code>, and Lua&rsquo;s own <code>math</code>, <code>string</code>, <code>table</code>, <code>utf8</code> and basic functions. That goes for the whole file, not only <code>update</code>.</li>
+<li><strong>The rest of your game.</strong> Each thread has a Lua state of its own and runs the file in it. A global or a module of your other scripts is not there, and nothing the system computes gets out except through components and <code>chunk:Create</code>, <code>Destroy</code>, <code>Set</code> and <code>Remove</code>.</li>
+<li><strong>Memory between calls.</strong> A counter or a cache outside <code>update</code> would be another one on every thread, and which thread gets which chunk differs from run to run. What an entity must remember belongs in a component.</li>
+<li><strong><code>math.random</code>.</strong> Every thread would draw its own numbers. Keep a seed in a component and compute from it.</li>
+</ul>
+</div>
+<p>The three ways to write the same system:</p>
+<div class="table-wrap"><table>
+<thead><tr><th></th><th>Lua</th><th>Lua, <code>parallel = true</code></th><th><a href="#plugins">C++ plugin</a></th></tr></thead>
+<tbody>
+<tr><td>Runs on</td><td>the main thread</td><td>every thread</td><td>every thread (<code>.serial</code>: the main one)</td></tr>
+<tr><td>Engine API</td><td>all of it</td><td>none</td><td>none while it runs on several threads</td></tr>
+<tr><td>Shares variables with other code</td><td>yes</td><td>no</td><td>only what nobody writes</td></tr>
+<tr><td>A mistake with threads</td><td>cannot happen</td><td>cannot happen; most tries are an error with a message</td><td>can crash the game</td></tr>
+<tr><td>Hot reload</td><td>yes</td><td>yes</td><td>no</td></tr>
+<tr><td>Moving 100,000 entities</td><td>16 ms</td><td>2.4 ms with 8 workers</td><td>0.1 ms on one thread</td></tr>
+</tbody></table></div>
+<pre class="lang-lua"><code>-- assets/entity-systems/steer.lua
+local sqrt = math.sqrt          -- fine: it never changes
+local distance = {}             -- fine as scratch: filled anew in every call
+
+return {
+    parallel = true,            -- the one line
+    writes = { "Velocity" },
+    reads = { "Position" },
+    update = function(chunk, dt)
+        local x, z = chunk.Position.x, chunk.Position.z
+        local vx, vz = chunk.Velocity.x, chunk.Velocity.z
+        for i = 1, chunk.count do
+            distance[i] = sqrt(x[i] * x[i] + z[i] * z[i]) + 0.001
+        end
+        for i = 1, chunk.count do
+            vx[i] = vx[i] - x[i] / distance[i] * dt
+            vz[i] = vz[i] - z[i] / distance[i] * dt
+        end
+    end,
+}</code></pre>
+<p>The engine looks for the usual slips, and each is an error that says what is wrong:</p>
+<ul>
+<li>using a name that is not there, already when the file is read;</li>
+<li>setting a global, or a field of <code>math</code> or another library;</li>
+<li>changing a variable outside <code>update</code>, there or in a function that it calls. The variable is put back.</li>
+</ul>
+<div class="callout warning">
+<p class="callout-title">The one thing it cannot see</p>
+<p>A table made outside <code>update</code>, such as <code>distance</code> above, is one for each thread. Write to it before you read it in the same call. A system that reads what an earlier call left there gives another result each time it is run.</p>
+</div>
+<p>If a system keeps to that, the result is the same with any number of threads, and with none, as on the web (<a href="#determinism">the guarantee</a>). Component defaults have no <code>Vector3</code> to use here: write <code>home = { type = "vector3", default = { 0, 1, 0 } }</code>.</p>
+<p>The log says once for each such file that it runs on several threads. The first run makes the states, one for each thread and system. When a system uses up its instruction budget, or takes over 5 seconds for a chunk, it is stopped as <a href="#lua-errors">above</a>.</p>
+<p>Start with an ordinary system. Add <code>parallel = true</code> when it is too slow for the number of entities you want and needs nothing from the list above. For a few hundred entities, which are one chunk or two, it gains nothing.</p>
+<p class="src">Source: <code>engine/src/scripting/LuaParallelSystem.cpp</code>; tests: <code>LuaParallelSystemTest</code> (also run by hand under ThreadSanitizer), <code>LuaSystemsTest.AParallelSystemRunsWithoutTheEngine</code></p>
+
+<h3 id="lua-speed">How fast it is</h3>
+<p>Moving 100,000 entities (three fields read, three written) took about 16 ms in Lua and 0.1 ms in C++, both on one thread of a desktop computer. The arrays are tables because they are the fastest form: with arrays that are engine objects, the same loop took twice as long. So Lua is for trying things out and for up to some thousands of entities. <a href="#plugins">C++</a> is for more. The names and the shape are the same, which makes moving a system over short work.</p>
+<p class="src">Source: <code>engine/src/scripting/LuaSystems.cpp</code> (files), <code>LuaChunkView.cpp</code> (chunks), <code>LuaEntityValues.cpp</code> (values), <code>bindings/LuaEntityBindings.cpp</code> (<code>Entities</code>); tests: <code>LuaSystemsTest</code>, <code>LuaChunkViewTest</code></p>
+
+<h2 id="plugins">In native plugins</h2>
+<p>A <a href="scripting-lua.html#native-cpp">C++ plugin</a> adds its own component types and systems. This is the one of <code>samples/native-plugin-cpp</code>, shortened:</p>
+<pre class="lang-cpp"><code>struct Circling
+{
+    static constexpr const char *Name = "Circling";   // the type "mine.Circling"
+    float turn = 1.0f;                                // radians a second
+
+    static void Describe(n2::EntityFields&lt;Circling&gt; &amp;fields) { fields.Add("turn", &amp;Circling::turn); }
+};
+
+// in the function that n2::RegisterPlugin calls
+plugin.AddEntityComponent&lt;Circling&gt;();
+plugin.AddSystem("Circle",
+                 [](n2::Chunk &amp;chunk, std::span&lt;n2::Velocity&gt; velocity, std::span&lt;const Circling&gt; circling)
+                 {
+                     for (std::size_t i = 0; i &lt; chunk.Count(); ++i)
+                     {
+                         velocity[i] = Turned(velocity[i], circling[i].turn * chunk.DeltaTime());
+                     }
+                 });</code></pre>
+<p>Put <code>mine.Circling</code> in a <code>Crowd</code>&rsquo;s <code>components</code>, and its sprites fly in circles.</p>
+<div class="callout warning">
+<p class="callout-title">A plugin&rsquo;s system runs on several threads at once</p>
+<p>The rule is the one <a href="#systems">above</a>: it may touch its spans, its <code>n2::Chunk</code>, and data that nobody writes. It must not call anything else of the engine, such as an <code>n2::Object</code>, <code>n2::Log</code> or an <code>n2::EntityStore</code>. Most of those answer <code>N2_NOT_NOW</code> there, but the engine cannot catch every mistake. <code>{.serial = true}</code> asks for one call at a time, on the main thread; the rest of the rule still holds.</p>
+</div>
+<ul>
+<li>A <code>std::span&lt;T&gt;</code> is a component the system writes, and a <code>std::span&lt;const T&gt;</code> one it reads. Index <code>i</code> of each is the same entity, whose handle is <code>chunk.Entities()[i]</code>. The function is a lambda that captures nothing.</li>
+<li><code>chunk.Create</code>, <code>CreateMany</code>, <code>Destroy</code>, <code>Set</code> and <code>Remove</code> are the commands: they are carried out when the system is done.</li>
+<li>The options are <code>.stage</code> (<code>n2::Stage::Fixed</code> or <code>Frame</code>), <code>.order</code>, <code>.without</code> (names of components) and <code>.serial</code>.</li>
+<li>An exception is the system&rsquo;s failure. It is logged once for each message, the system&rsquo;s commands of that run are dropped, and the other systems go on.</li>
+<li>Members of an entity component are <code>bool</code>, <code>std::int32_t</code>, <code>float</code>, <code>n2::Float2</code>, <code>n2::Float3</code>, <code>n2::Float4</code>, <code>n2::Entity</code> and <code>n2::AssetId</code>. A <code>Float4</code> can be described as <code>N2_FIELD_COLOR</code> or <code>N2_FIELD_QUATERNION</code>. A type of your own of the same layout needs an <code>n2::EntityFieldTraits</code>. Describe every member: one that is not a field starts as zero.</li>
+<li>The engine&rsquo;s types are <code>n2::Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code>, <code>Lifetime</code>, <code>Tint</code>, <code>Parent</code>, <code>Look</code>, <code>Sprite</code>, <code>Networked</code>, <code>Body</code>, <code>Steering</code>, <code>Seek</code> and <code>Flee</code>. <code>EntityStore</code> has <code>FindFirst&lt;Player&gt;()</code> and <code>All&lt;Enemy&gt;()</code>, a list of handles, and <code>Near&lt;Enemy&gt;(point, 5.0)</code> and <code>Raycast(from, direction, 100.0)</code> (<a href="#queries">who is where</a>). <code>n2::FindAsset("res://rock.obj")</code> gives the <code>n2::AssetId</code> for a <code>Look</code>, in a component&rsquo;s callbacks.</li>
+<li>A name with a dot is another plugin&rsquo;s type (<code>"other.Heat"</code>). One without is the plugin&rsquo;s own, else the engine&rsquo;s. A system that names a type nobody has when a scene first gets entities is left out there, with an error in the log.</li>
+</ul>
+<p>A plugin&rsquo;s component reaches the entities of its object&rsquo;s scene in its callbacks, at once and on the main thread:</p>
+<pre class="lang-cpp"><code>const n2::EntityStore store(Self());
+const n2::Entity one = store.Create(n2::Position{0, 5, 0}, n2::Velocity{1, 0, 0}, Circling{2.0f});
+store.Set(one, n2::Lifetime{3.0f});
+
+const n2::Crowd crowd(Self().FindComponent("Crowd"));
+crowd.SetValue(Circling{0.5f});       // what those it makes from now on start with
+crowd.Spawn(200, Self().Position());</code></pre>
+<p>From C it is <code>register_entity_component</code>, <code>register_system</code> and <code>find_entity_type</code> of <code>n2_host</code>, and the functions of <code>n2_world</code> from <code>create_entities</code> on. Check <code>N2_FEATURE_ENTITIES</code> in <code>engine_features</code> before using them; the header describes each.</p>
+<p>In a network game, a plugin&rsquo;s entity components and systems are part of the <a href="scripting-lua.html#native-components-fingerprint">join fingerprint</a>, like its components.</p>
+<p class="src">Source: <code>plugins/include/n2plugin.hpp</code>, <code>plugins/include/n2plugin.h</code>, <code>engine/src/plugins/PluginEntities.cpp</code> (types and systems), <code>engine/src/plugins/PluginWorldEntities.cpp</code> (the store and crowds); tests: <code>PluginEntityTest</code>, <code>CppPluginTest.TheSamplesSystemTurnsACrowd</code></p>
+
+<h2 id="jobs">The worker pool</h2>
+<p><code>Jobs::WorkerPool</code> is what shares out a system's chunks, and engine code can use it for other loops:</p>
+<pre class="lang-cpp"><code>#include "engine/jobs/WorkerPool.hpp"
+
+Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::JobRange &amp;range)
+{
+    for (std::size_t i = range.begin; i &lt; range.end; ++i)
+    {
+        values[i] = Expensive(values[i]);
+    }
+});</code></pre>
+<ul>
+<li>It cuts the items into pieces of the given size, and returns when all are done. The cut depends on the count and the size only.</li>
+<li>The shared pool has the hardware's threads less two, from 0 to 8, or as many as the <a href="#workers">project setting</a> says. They start with the first loop that needs them and sleep in between. The <a href="web-build.html">web build</a> has none: the caller runs every piece, in order.</li>
+<li>The calling thread starts alone and wakes the others only if pieces are left after 25 microseconds. A short loop therefore costs no more than a plain one.</li>
+<li>Every piece runs, also when one throws. The exception of the lowest piece that threw reaches the caller.</li>
+<li>A loop started inside a piece runs on that thread. Two threads that use one pool take turns.</li>
+<li>Pieces run under the caller's floating-point control state (rounding, denormals).</li>
+</ul>
+<p>Jolt, PhysX and the software renderer keep their own threads.</p>
+<h3 id="workers">The setting <code>jobs.workers</code></h3>
+<p><code>"jobs": {"workers": 4}</code> in a project&rsquo;s settings sets the number of threads besides the main one, from 0 to 64. <code>"auto"</code>, or no setting, is the default above. <code>Application::Init</code> reads it once, so a change needs a restart. Any other value is a warning and means <code>"auto"</code>. The result of a game does not depend on it, only its speed.</p>
+<p class="src">Source: <code>engine/src/jobs/WorkerPool.cpp</code>; tests: <code>WorkerPoolTest</code>, <code>WorkerPoolThreadsTest</code>, <code>JobWorkersSettingTest</code></p>
+
+<h2 id="bench">The bench in CI</h2>
+<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's systems, which move them and count their time), <code>attached</code> (half of them follow another one), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>instances</code> is what a <code>Crowd</code> with a mesh does each frame before it draws, and <code>looks</code> what entities with a <code>Look</code> take, in eight looks. <code>sprites</code> gathers those with a <code>Sprite</code> at one depth, <code>sprites_deep</code> at many depths, and <code>sprites_draw</code> makes the batches of the first. <code>net_read</code>, <code>net_build</code> and <code>net_show</code> are <a href="netcode.html#entities-cost">entities that a server sends</a>, at most 65,536. <code>steer</code> is a crowd two units apart whose halves <a href="#steering">pass each other</a>, <code>steer_alone</code> the same without looking at the others, and <code>near</code> one <a href="#queries">question</a> about who is near. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
+
+<h2 id="not-yet">Not there yet</h2>
+<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Entities do not find their way through a level by themselves: a <a href="navigation.html">NavAgent</a> does, and <a href="#steering">steering</a> only looks at bodies.</p>
+
+<div class="page-footer">
+<span>Describes master through PR #577 and the entity object model (issue #563).</span>
+<a href="index.html">Back to overview</a>
+</div>
+
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="coroutines.html"><span>Previous</span>Coroutines</a>
+<a class="pager-next" rel="next" href="physics.html"><span>Next</span>Physics</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Entities%20%26%20jobs&amp;body=Page%3A%20entities.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
+</div>
+</main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<details class="outline-details" open>
+<summary class="outline-title">On this page</summary>
+<ol>
+<li><a href="#what">What an entity is, and is not</a></li>
+<li><a href="#crowd">The Crowd component</a>
+<ol>
+<li class="outline-sub"><a href="#crowd-meshes">Crowds of meshes</a></li>
+</ol>
+</li>
+<li><a href="#components">Components</a>
+<ol>
+<li class="outline-sub"><a href="#look">Look: how an entity is drawn</a></li>
+<li class="outline-sub"><a href="#sprite">Sprite: a flat picture, for 2D games</a></li>
+<li class="outline-sub"><a href="#parents">Parents: entities that follow another</a></li>
+</ol>
+</li>
+<li><a href="#steering">Steering: Steering, Seek, Flee and Body</a></li>
+<li><a href="#queries">Who is where: Near, Nearest and Raycast</a></li>
+<li><a href="#objects">Entities in a scene: EntityObject</a>
+<ol>
+<li class="outline-sub"><a href="#prefabs">Prefabs as entities</a></li>
+<li class="outline-sub"><a href="#editor">In the editor and over MCP</a></li>
+</ol>
+</li>
+<li><a href="#handles">Handles and lifetime</a></li>
+<li><a href="#storage">Storage</a>
+<ol>
+<li class="outline-sub"><a href="#groups">Groups</a></li>
+</ol>
+</li>
+<li><a href="#systems">Systems</a>
+<ol>
+<li class="outline-sub"><a href="#when">When systems run</a></li>
+</ol>
+</li>
+<li><a href="#determinism">The same result with any number of threads</a>
+<ol>
+<li class="outline-sub"><a href="#rollback">Lockstep and rollback</a></li>
+</ol>
+</li>
+<li><a href="#networked">With a server and clients: Networked</a></li>
+<li><a href="#lua-systems">In Lua</a>
+<ol>
+<li class="outline-sub"><a href="#lua-components">Component types</a></li>
+<li class="outline-sub"><a href="#lua-commands">Changes from inside a system</a></li>
+<li class="outline-sub"><a href="#lua-entities">From any script: the Entities table</a></li>
+<li class="outline-sub"><a href="#lua-errors">Errors and hot reload</a></li>
+<li class="outline-sub"><a href="#lua-parallel">On several threads: parallel = true</a></li>
+<li class="outline-sub"><a href="#lua-speed">How fast it is</a></li>
+</ol>
+</li>
+<li><a href="#plugins">In native plugins</a></li>
+<li><a href="#jobs">The worker pool</a>
+<ol>
+<li class="outline-sub"><a href="#workers">The setting jobs.workers</a></li>
+</ol>
+</li>
+<li><a href="#bench">The bench in CI</a></li>
+<li><a href="#not-yet">Not there yet</a></li>
+</ol>
+</details>
+</aside>
+<!--/gen:outline-->
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

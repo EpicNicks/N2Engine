@@ -71,6 +71,8 @@ namespace N2Engine::Scripting
         }
     }
 
+    nlohmann::json LuaComponent::DescribeDecisions() { return nlohmann::json::array(); }
+
     std::vector<FieldInfo> LuaComponent::DescribeFields() const
     {
         FieldInfo script;

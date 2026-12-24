@@ -116,6 +116,7 @@ endforeach()
 # replication, prediction) or call one are left out of a build without it. What stays runs in every build: the settings, the
 # presets, the validation, the RPC and replication codecs, the fingerprint, the lag-compensation history and n2net.
 set(N2ENGINE_NETWORK_TESTS
+    network/EntityReplicationTests.cpp
     network/LockstepRelayTests.cpp
     network/NetworkClockInterpolationTests.cpp
     network/NetworkInputSessionTests.cpp
@@ -129,6 +130,7 @@ set(N2ENGINE_NETWORK_TESTS
     network/NetworkTimeDilationTests.cpp
     network/PluginComponentReplicationTests.cpp
     network/Rollback2DTests.cpp
+    network/RollbackEntitiesTests.cpp
     network/RollbackInstanceStateTests.cpp
     network/RollbackLuaTests.cpp
     network/RollbackPluginTests.cpp

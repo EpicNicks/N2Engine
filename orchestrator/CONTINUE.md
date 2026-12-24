@@ -6,26 +6,36 @@ Read the memory index first, then orchestrator/README.md and the LAST entries of
 
 The owner's standing instruction for this issue (2026-12-22): build all of the plan, merge at major checkpoints when green, keep the documentation current. A question that would need the owner goes to a reviewing agent first; only what that does not settle is asked, and only when the answer is needed. Decisions, design and stages: `orchestrator/proposals/ecs-jobs-563.md`.
 
-**Merged:** engine #564, #565, #566, #567, frontend #121 (a601f95).
+**Merged:** engine #564, #565, #566, #567, #568, #569, #570, frontend #121 (a601f95).
 
 **Open, a linear stack: each branch contains the one before.** Merge in this order, retargeting the next to `master` each time:
 
 | PR | Stage | Branch |
 |---|---|---|
-| #569 | E1: `Jobs::WorkerPool`, `ECS::Entities` | `ecs-jobs-563` |
-| #570 | N1 to N4: what native components reach | `native-reach-563` |
 | #571 | E2: `Crowd`, systems in C++ plugins | `ecs-systems-563` |
 | #572 | E3: systems in Lua | `lua-systems-563` |
 | #573 | E4: parallel Lua systems | `lua-parallel-563` |
 | #575 | E5: instanced meshes, crowds of meshes | `mesh-instancing-563` |
 | #576 | E6: entities in lockstep and rollback | `ecs-rollback-563` |
 | #577 | F: moves without physics, view culling, mesh batching | `transform-fastpath-563` |
+| #579 | O1, O2: parents, looks | `entity-objects-563` |
+| #580 | O3, O4: `EntityObject`, also in lockstep and rollback | `entity-scenes-563` |
+| #581 | O5: prefabs as entities | `entity-spawn-563` |
+| #582 | O6: the editor protocol 1.48.0 | `entity-editor-563` |
+| #583 | O7: `Sprite` | `entity-sprites-563` |
+| #585 | O8: entities from a server to its clients (world wire version 10) | `entity-net-563` |
+| #586 | A1: navigation meshes, `NavAgent` | `navigation-563` |
+| #587 | A1: baking in the editor (protocol 1.49.0) | `nav-editor-563` |
+| #589 | A2: steering, avoidance, queries | `steering-563` |
+| #590 | A3: `StateMachine`, `BehaviourTree` (protocol 1.50.0) | `decisions-563` |
 
-Beside the stack, based on `master`: #578 (the MCP bridge's pin and tool tables). Worktrees are `E:\Code\Projects\n2engine-*`. CI is slow (the free runners run 20 jobs at once), not broken.
+#579 and all below it in the table share one worktree, `n2engine-entity-objects`. Every stage of the plan is built; what is left is CI, the merges and what follows them. **The web size limits:** the owner allowed raising them in `web/budgets.json` (2026-12-23). Dev profile: what the top of the stack measures plus about 5 %, at most 590 MB raw and 114 MB gzip. Ship profiles: the same, only for limits that are exceeded or have under 1 % left. Set them in #571 with the reason in `comment`, merge upwards, then push every branch. Until then the local branches are ahead of GitHub's. Frontend #122, #123 and #124 (stacked in that order) merge after the stack, each with `engine-ref.txt` moved to a merged engine commit; what follows them is in the progress log.
 
-- **Snapshot format 6 is taken by #576: the next free one is 7.** The protocol is 1.47.0 and none is taken; stage O3 will take 1.48.0.
+Beside the stack, based on `master`: #578 (the MCP bridge's pin and tool tables) and #592 (issue #574: the script budget's hook costs less). Worktrees are `E:\Code\Projects\n2engine-*`. CI is slow (the free runners run 20 jobs at once), not broken.
+
+- **Taken: snapshot format 6 (#576), network world wire version 10 (#585), protocol 1.48.0 (#582), 1.49.0 (#587) and 1.50.0 (#590). Next free: 7, 11 and 1.51.0.**
 - A fix goes to the lowest branch that has the fault and is merged upwards.
-- **Next:** O (the full object model), whose design note is `orchestrator/proposals/entity-objects-563.md` on branch `entity-objects-563`, then A1 to A3 (navigation, steering, decisions).
+- **Next:** the merges, then the engine docs pull request that follows the frontend (bridge pin, tool counts, the editor manual): written, on the local branch `editor-docs-563` (worktree `n2engine-editor-docs`), without the pin. The design note of stage O is `orchestrator/proposals/entity-objects-563.md`, on the stack.
 
 ## Current state (2026-12-17): issue #478 (leftovers of #445) finished in three open PRs, none merged
 

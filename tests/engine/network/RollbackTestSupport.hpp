@@ -6,6 +6,7 @@
 // sessions, which is what the equality tests compare.
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -92,16 +93,21 @@ namespace N2Engine::Network::Testing::Rollback
         (void)done;
     }
 
-    /// The prefab "RbShotPrefab" (a NetworkObject and a Shot on the root) registered for this object's life
+    /// The prefab "RbShotPrefab" (a NetworkObject and a Shot on the root, and what `add` puts there) registered for this
+    /// object's life
     class ShotPrefab
     {
     public:
-        ShotPrefab()
+        explicit ShotPrefab(const std::function<void(GameObject &)> &add = {})
         {
             RegisterTestComponents();
             const GameObject::Ptr root = GameObject::Create("ShotPrefab");
             root->AddComponent<NetworkObject>();
             root->AddComponent<Shot>();
+            if (add)
+            {
+                add(*root);
+            }
             EXPECT_TRUE(PrefabManager::RegisterPrefab(kShotPrefab, root));
         }
         ~ShotPrefab() { PrefabManager::UnregisterPrefab(kShotPrefab); }
@@ -147,7 +153,10 @@ namespace N2Engine::Network::Testing::Rollback
     class Arena
     {
     public:
-        Arena(const std::uint32_t slotCount, const InputLayout &inputLayout) : slots(slotCount), layout(inputLayout), rollback(world, nullptr)
+        /// `populate` adds what the scene has from the start. Without `attach` the scene has not run when the arena is made.
+        Arena(const std::uint32_t slotCount, const InputLayout &inputLayout, const std::function<void(Scene &)> &populate = {},
+              const bool attach = true)
+            : slots(slotCount), layout(inputLayout), rollback(world, nullptr)
         {
             RegisterTestComponents();
             scene = Scene::Create("RbArena");
@@ -159,9 +168,16 @@ namespace N2Engine::Network::Testing::Rollback
                 gameObject->AddComponent<Avatar>();
                 scene->AddRootGameObject(gameObject);
             }
+            if (populate)
+            {
+                populate(*scene);
+            }
             EXPECT_TRUE(world.BindScene(*scene).has_value());
             rollback.AddRandomStream(rng);
-            scene->ProcessAttachQueue();
+            if (attach)
+            {
+                scene->ProcessAttachQueue();
+            }
         }
 
         /// One tick of the game

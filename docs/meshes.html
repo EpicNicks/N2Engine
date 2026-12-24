@@ -28,6 +28,7 @@
 <li><a href="transforms.html">Transforms</a></li>
 <li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
 <li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html">Entities &amp; jobs</a></li>
 </ul>
 </details>
 <details class="nav-section" open>
@@ -35,6 +36,8 @@
 <ul>
 <li><a href="physics.html">Physics</a></li>
 <li><a href="physics2d.html">2D physics</a></li>
+<li><a href="navigation.html">Navigation</a></li>
+<li><a href="decisions.html">State machines and trees</a></li>
 <li><a href="input.html">Input</a></li>
 <li><a href="audio.html">Audio</a></li>
 <li><a href="text.html">Text &amp; fonts</a></li>
@@ -104,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Meshes, models &amp; textures</h1>
 <!--gen:meta-->
-<p class="page-meta">99 min read</p>
+<p class="page-meta">101 min read</p>
 <!--/gen:meta-->
 <p class="lead">How the engine imports and draws content made outside it: images, meshes and materials today, and glTF models in the next phases of <a href="https://github.com/EpicNicks/N2Engine/issues/3">issue #3</a>. This page covers the CPU-only <code>assetimport</code> library, the <code>Texture</code> asset and its import settings, the UV convention every textured thing follows, the <code>GpuCache</code> that shares GPU resources between components, texture sampling on the software renderer, the <code>Mesh</code> and <code>Material</code> assets <span class="badge">PR #65</span>, the <code>MeshRenderer</code> component and the built-in shapes <span class="badge">PR #65</span>, and glTF models: the importer, the <code>Model</code> asset, its sub-assets, instantiation and exporting from Blender <span class="badge">PR #68</span>. Textures reach the screen through a <code>Material</code> or the UI <a href="ui.html#image-sprite"><code>Image</code> sprite</a> <span class="badge">PR #64</span>.</p>
 
@@ -359,7 +362,7 @@ auto terrain = Rendering::Mesh::Create(std::move(data), {
 <p><code>N2Engine::Rendering::MeshRenderer</code> (<code>engine/include/engine/rendering/MeshRenderer.hpp</code>) is the component that draws a mesh at its object's transform. It is registered as <code>"MeshRenderer"</code>, and creates a <code>Positionable</code> if its object has none.</p>
 <ul>
 <li><strong>Mesh and materials.</strong> <code>SetMesh(mesh)</code> (null draws nothing). One material slot per submesh: <code>SetMaterial(i, material)</code>, <code>GetMaterial(i)</code>, <code>SetMaterials(list)</code>. Slot <code>i</code> draws submesh <code>i</code>; an empty or missing slot draws with <code>Material::GetDefault()</code>, <strong>lit white</strong>; slots past the last submesh are kept but unused. <code>GetMaterialCount()</code> is the mesh's submesh count; <code>GetEffectiveMaterial(i)</code> what slot <code>i</code> draws with.</li>
-<li><strong>Drawing.</strong> Each submesh is one <code>DrawMesh(gpuMesh, world, gpuMaterial, state, IndexRange)</code>, its uniforms set from its material first.</li>
+<li><strong>Drawing.</strong> Each submesh is one <code>DrawMesh(gpuMesh, world, gpuMaterial, state, IndexRange)</code>, its uniforms set from its material first. Alike renderers next to each other <a href="#batching">share a draw</a>. For many moving copies of one mesh a <a href="entities.html#crowd-meshes"><code>Crowd</code></a> costs less still: its copies are no objects.</li>
 <li><strong>Queues.</strong> A submesh with a <code>Blend</code> material draws in the Transparent queue (blended, sorted back to front by the object's position); the others in the Opaque queue, unblended. A renderer with both kinds draws in both (<code>DrawsInQueue</code>, see <a href="application.html#render">the render queue</a>), each submesh once, in its own queue. <code>GetRenderQueue()</code> is Opaque unless every submesh blends.</li>
 <li><strong>Culling.</strong> Back faces are culled, except with a double-sided material (cull <code>None</code>). A <strong>mirrored</strong> world matrix (a negative determinant, such as a scale of &minus;1 on one axis, common in Blender scenes) culls <strong>front</strong> faces instead, because both backends tell front faces by their winding on screen and mirroring reverses it.</li>
 <li><strong>GPU resources.</strong> Shares from <code>GpuCache</code> (one mesh and one material per renderer and asset), held with the renderer's lifetime token in a <code>MeshDrawing::DrawResources</code>, which the built-in shapes use too. A renderer that is destroyed, shut down or replaced at the same address is never called. <code>OnDestroy</code> releases the shares; <code>Render(nullptr)</code> does nothing.</li>
@@ -373,6 +376,30 @@ renderer-&gt;SetMesh(Rendering::Mesh::GetBuiltin(Rendering::BuiltinMesh::Cube));
 renderer-&gt;SetMaterial(0, IO::Resources::Instance().Load&lt;Rendering::Material&gt;("res://materials/crate.mat"));
 </code></pre>
 <p class="src">Source: <code>engine/include/engine/rendering/MeshRenderer.hpp</code>; <code>engine/src/rendering/MeshRenderer.cpp</code>; <code>engine/include/engine/rendering/MeshDrawing.hpp</code>; <code>engine/src/rendering/MeshDrawing.cpp</code> — <code>DrawResources::Draw</code>, <code>StateFor</code>, <code>IsMirrored</code>, <code>QueueFor</code>; tests: <code>MeshRendererTest.*</code>, <code>MeshRendererQueueTest.*</code>, <code>MeshRendererLifetimeTest.*</code>, <code>MeshRendererSerializationTest.*</code> (<code>tests/engine/rendering/MeshRendererTests.cpp</code>), <code>SoftwareMeshGoldenTest.*</code></p>
+
+<h3 id="batching">Out of view, and many alike <span class="badge">issue #563</span></h3>
+<p><code>Scene::Render</code> hands its MeshRenderers to a <code>MeshPass</code> (one per scene), which saves draw calls in two ways. No scene or script needs a change for either.</p>
+<ul>
+<li><strong>Out of view.</strong> A renderer is left out when the box around its mesh, in the world, is wholly outside the camera's view: beside it, behind it, or beyond the far plane. The box can be larger than the mesh, so something just out of view may still be drawn. The other way round does not happen. A mesh with a material whose <a href="user-shaders.html">shader</a> has a <code>#stage vertex</code> block is always drawn, since the shader may put it anywhere. <code>MeshPass::SetCulling(false)</code> (C++) draws everything, for comparing.</li>
+<li><strong>Many alike.</strong> Eight or more opaque renderers with the same mesh and the same materials are one <a href="application.html#instanced-draws">instanced draw</a> a submesh, and a second one for those whose matrix mirrors. Fewer than eight are drawn one by one. The software renderer still draws the copies one after another, and so does a material with a shader of its own.</li>
+</ul>
+<p>Which renderers may share a draw is one setting for the program, <code>Graphics.SetMeshBatching</code> in Lua and <code>MeshPass::SetBatching</code> in C++:</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Setting</th><th>What shares a draw</th></tr></thead>
+<tbody>
+<tr><td><code>"runs"</code></td><td>The default. Alike renderers that follow each other in the hierarchy's order, with no other opaque renderable between them. So put them next to each other, under one parent for example.</td></tr>
+<tr><td><code>"any"</code></td><td>Alike renderers anywhere in the scene. The order in which opaque objects are drawn is given up. That shows only where surfaces of two objects lie at exactly the same depth: which one is seen can then change from what it was. Use it for a scene of many objects made of different parts, such as copies of one prefab.</td></tr>
+<tr><td><code>"off"</code></td><td>None.</td></tr>
+</tbody>
+</table>
+</div>
+<p>With <code>"runs"</code> too, a batch draws its first submesh for every object, then its second, and so on. Materials must be the same asset or instance, not merely equal ones: a <a href="#materials">material</a> made for one object keeps that object out of a batch. Blended submeshes are never batched, because they are sorted by depth. Closing the project sets <code>"runs"</code> again.</p>
+<p><code>Graphics.GetFrameStats()</code> counts it: <code>meshes</code> drawn, <code>culledMeshes</code> left out, <code>meshBatches</code> and <code>batchedMeshes</code>, next to the renderer's own <code>drawCalls</code>.</p>
+<pre class="lang-lua"><code>Graphics.SetMeshBatching("any")
+local stats = Graphics.GetFrameStats()
+print(stats.meshes, "meshes in", stats.drawCalls, "draw calls;", stats.culledMeshes, "out of view")</code></pre>
+<p class="src">Source: <code>engine/include/engine/rendering/MeshPass.hpp</code>, <code>engine/src/rendering/MeshPass.cpp</code>, <code>MeshRenderer::MayBeInView</code>, <code>Scene::Render</code>; tests: <code>MeshPassTest</code>, <code>MeshPassLuaTest</code>; times: <a href="scenes.html#scene-bench"><code>SceneBenchTest</code></a></p>
 
 <div class="callout note" id="design-one-mesh-renderer">
 <p class="callout-title">Design decision: one MeshRenderer, no MeshFilter <span class="badge">PR #65</span></p>
@@ -952,7 +979,11 @@ copy:SetMaterial(1, "res://models/robot.glb#material/Red")
 <li><a href="#builtins">Built-in meshes</a></li>
 <li><a href="#materials">The Material asset</a></li>
 <li><a href="#mat-files">.mat files</a></li>
-<li><a href="#mesh-renderer">MeshRenderer</a></li>
+<li><a href="#mesh-renderer">MeshRenderer</a>
+<ol>
+<li class="outline-sub"><a href="#batching">Out of view, and many alike</a></li>
+</ol>
+</li>
 <li><a href="#shapes">The built-in shapes</a></li>
 <li><a href="#shaders">Vertex colour and the alpha test</a></li>
 <li><a href="#lighting">Lighting and colour</a>

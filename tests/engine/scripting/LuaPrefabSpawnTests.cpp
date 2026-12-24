@@ -2,10 +2,12 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,6 +19,9 @@
 #include "engine/GameObjectScene.hpp"
 #include "engine/Logger.hpp"
 #include "engine/Positionable.hpp"
+#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
+#include "engine/ecs/EntityObject.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/ResourcePath.hpp"
 #include "engine/io/ResourceUUID.hpp"
@@ -25,6 +30,7 @@
 #include "engine/network/NetworkWorld.hpp"
 #include "engine/network/n2net/SimTransport.hpp"
 #include "engine/prefabs/Prefab.hpp"
+#include "engine/rendering/MeshRenderer.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
 #include "engine/scripting/LuaComponent.hpp"
@@ -217,6 +223,84 @@ protected:
 };
 
 // ==================== the field ====================
+
+// ----- prefabs as entities (issue #563, docs/entities.html#prefabs) -----
+
+TEST_F(LuaPrefabSpawnTest, EntitiesSpawnMakesAPrefabsObjectsAsEntities)
+{
+    const GameObject::Ptr fish = GameObject::Create("Fish");
+    fish->CreatePositionable();
+    fish->GetPositionable()->SetLocalPosition({1.0f, 2.0f, 3.0f});
+    fish->AddComponent<ECS::EntityObject>()->SetComponents({{"Tint", {{"r", 0.5}}}, {"Velocity", {0, 1, 0}}});
+    fish->AddComponent<Rendering::MeshRenderer>()->SetMesh(Rendering::Mesh::GetBuiltin(Rendering::BuiltinMesh::Cube));
+    const GameObject::Ptr fin = GameObject::Create("Fin");
+    fish->AddChild(fin, false);
+    fin->CreatePositionable();
+    fin->GetPositionable()->SetLocalPosition({0.0f, 1.0f, 0.0f});
+    const GameObject::Ptr tip = GameObject::Create("Tip"); // no transform, and no EntityObject
+    fin->AddChild(tip, false);
+    WritePrefab("prefabs/fish.prefab", fish);
+    IO::ResourceLoader::Instance().Initialize(s_root);
+
+    Scene &scene = *SceneManager::GetCurScene();
+    const std::size_t roots = scene.GetRootGameObjectCount();
+    const std::size_t before = scene.GetOrCreateEntities().Count();
+    Run(R"(
+        local path = "res://prefabs/fish.prefab"
+        local one = Entities.Spawn(path)
+        assert(Entities.Get(one, "Position").x == 1 and Entities.Get(one, "Look").mesh == "Cube")
+        assert(Entities.Get(one, "Velocity").y == 1 and Entities.Get(one, "Tint").r == 0.5)
+
+        -- What is given changes the root's, field by field, and what is under it follows
+        prefabtest_two = Entities.Spawn(path, { Position = { x = 10 }, Lifetime = { seconds = 5 } })
+        local position = Entities.Get(prefabtest_two, "Position")
+        assert(position.x == 10 and position.y == 2 and position.z == 3)
+        assert(Entities.Get(prefabtest_two, "Lifetime").seconds == 5 and Entities.Get(one, "Lifetime") == nil)
+
+        local many = Entities.SpawnMany(path, nil, 100)
+        assert(#many == 100 and #Entities.SpawnMany(path, {}, 0) == 0)
+        Entities.Destroy(many[7])
+        prefabtest_rider = Entities.Spawn(path, { Parent = { entity = prefabtest_two, position = Vector3(0, 0, 1) } })
+        assert(Entities.Get(prefabtest_rider, "Position").z == 4)
+        local ok, why = pcall(Entities.Spawn, path, { Parent = { entity = many[7] } })
+        assert(not ok and why:find("its parent is gone", 1, true), why)
+    )");
+    EXPECT_EQ(scene.GetRootGameObjectCount(), roots) << "no object is made in the scene";
+    ECS::Entities &store = *scene.GetEntities();
+    EXPECT_EQ(store.Count(), before + 103 * 3 - 1);
+
+    // Every fin is on its own fish, a unit above it
+    const auto handle = static_cast<std::uint64_t>(Lua()["prefabtest_two"].get<lua_Integer>());
+    const ECS::Entity two{static_cast<std::uint32_t>(handle), static_cast<std::uint32_t>(handle >> 32)};
+    std::size_t fins = 0;
+    std::set<ECS::Entity> parents;
+    for (const ECS::Entity entity : store.With(std::vector{ECS::IdOf<ECS::Parent>()}))
+    {
+        const ECS::Entity parent = store.Get<ECS::Parent>(entity)->entity;
+        EXPECT_TRUE(parents.insert(parent).second || parent == two);
+        if (parent == two && !store.Has<ECS::Tint>(entity))
+        {
+            ++fins;
+            EXPECT_FLOAT_EQ(store.Get<ECS::Position>(entity)->x, 10.0f);
+            EXPECT_FLOAT_EQ(store.Get<ECS::Position>(entity)->y, 3.0f);
+        }
+    }
+    EXPECT_EQ(fins, 1u);
+    store.Clear();
+}
+
+TEST_F(LuaPrefabSpawnTest, EntitiesSpawnSaysWhatItCannotMake)
+{
+    EXPECT_NE(RunExpectingError("Entities.Spawn('res://prefabs/missing.prefab')").find("Entities.Spawn: no prefab"),
+              std::string::npos);
+    EXPECT_NE(RunExpectingError("Entities.Spawn('res://prefabs/networked.prefab')").find("has a NetworkObject"),
+              std::string::npos);
+    EXPECT_NE(RunExpectingError("Entities.Spawn(3)").find("expected a Prefab"), std::string::npos);
+    EXPECT_NE(RunExpectingError("Entities.SpawnMany('res://prefabs/enemy.prefab', nil, -1)").find("the count must be"),
+              std::string::npos);
+    EXPECT_NE(RunExpectingError("Entities.Spawn('res://prefabs/enemy.prefab', { Nobody = true })").find("Nobody"),
+              std::string::npos);
+}
 
 TEST_F(LuaPrefabSpawnTest, APrefabDeclarationIsAPrefabRefField)
 {

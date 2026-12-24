@@ -11,7 +11,7 @@ namespace N2Engine::Editor
 {
     /// The version of protocol.json this server implements (ProtocolSpecTest pins the two equal). Hello compares the
     /// client's with it: the same major version is compatible, whatever the minor and patch versions.
-    inline constexpr std::string_view ProtocolVersion = "1.47.0";
+    inline constexpr std::string_view ProtocolVersion = "1.50.0";
 
     struct ProtocolVersionNumber
     {
@@ -154,6 +154,16 @@ namespace N2Engine::Editor
         SetComponentFields = 0x63,
         GetComponent = 0x64,
         GetLuaFields = 0x65,
+        // Since 1.48.0: the entities of the running scene's store (docs/entities.html#editor), which are no GameObjects
+        GetEntityComponentTypes = 0x66,
+        ListStoreEntities = 0x67,
+        GetStoreEntities = 0x68,
+        SetStoreEntityComponent = 0x69,
+        // Since 1.49.0: navigation meshes (docs/navigation.html#editor)
+        BakeNavMesh = 0x6A,
+        GetNavMesh = 0x6B,
+        // Since 1.50.0: the state machines and behaviour trees of a running script (docs/decisions.html#editor)
+        GetDecisions = 0x6C,
         GetProjectInfo = 0x70,
         SetProjectSettings = 0x71,
         SetStartupScene = 0x72,
@@ -238,6 +248,15 @@ namespace N2Engine::Editor
         RemotePlay = 0x2E,
         // Since 1.47.0: the answer of PickEntities
         PickResults = 0x2F,
+        // Since 1.48.0: the answers of GetEntityComponentTypes and ListStoreEntities; the third is that of GetStoreEntities and
+        // SetStoreEntityComponent
+        EntityComponentTypes = 0x30,
+        StoreEntityList = 0x31,
+        StoreEntities = 0x32,
+        // Since 1.49.0: the answer of GetNavMesh
+        NavMesh = 0x33,
+        // Since 1.50.0: the answer of GetDecisions
+        Decisions = 0x34,
         AssetList = 0xA0,
         AssetDetail = 0xA1,
         TextData = 0xA2,

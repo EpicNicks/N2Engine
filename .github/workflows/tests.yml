@@ -429,7 +429,7 @@ jobs:
         env:
           ALSOFT_DRIVERS: "null"
         run: |
-          & "./build/bin/Release/engine_tests.exe" --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*' | Tee-Object -FilePath physics-bench.log
+          & "./build/bin/Release/engine_tests.exe" --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*' | Tee-Object -FilePath physics-bench.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/physics-bench-summary.py --leg windows-release physics-bench.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -604,6 +604,10 @@ jobs:
       - name: Check the vendored Box2D tree
         run: bash scripts/check-box2d-vendor.sh
 
+      # Recast and Detour are exactly upstream's v1.6.0 (the SHA-256 of every file, no extra file)
+      - name: Check the vendored Recast and Detour
+        run: bash scripts/check-recast-vendor.sh
+
       # The vendored Jolt Physics (N2ENGINE_USE_JOLT): its smoke test (the library alone) run directly, because ctest
       # hides a passing test's output, so this leg's [JOLT-DETERMINISM] line (the state hash every leg must produce, the
       # first cross-platform determinism data point) is in this job's log and summary
@@ -767,7 +771,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-x86_64-clang physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -1720,7 +1724,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-arm64-clang physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -2018,7 +2022,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*' | tee physics-bench.log
+          ./build/bin/engine_tests --gtest_filter='PhysicsBackendBenchTest.*:PhysicsCorpusThreadsTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg linux-x86_64-gcc physics-bench.log
         env:
           ALSOFT_DRIVERS: "null"
@@ -2388,7 +2392,7 @@ jobs:
         run: |
           set -eo pipefail
           . "$HOME/emsdk/emsdk_env.sh"
-          node build-web/bin/engine_tests.js --gtest_filter='PhysicsBackendBenchTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*' | tee physics-bench.log
+          node build-web/bin/engine_tests.js --gtest_filter='PhysicsBackendBenchTest.*:*ParticleCollisionBenchTest.*:*SceneBenchTest.*:*EntitiesBenchTest.*' | tee physics-bench.log
           python3 scripts/physics-bench-summary.py --leg web-node physics-bench.log
 
       # The golden replay corpus (netcode C2): three physics-free scenes (transforms, a Lua sim script, Lua-steered transforms)

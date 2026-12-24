@@ -6,6 +6,7 @@
 
 #include "engine/IRenderable.hpp"
 #include "engine/rendering/Sprite2D.hpp"
+#include "PerFrameStats.hpp"
 
 namespace N2Engine::Rendering
 {
@@ -13,37 +14,7 @@ namespace N2Engine::Rendering
     {
         bool s_enabled = true;
 
-        /// A frame's sprite counts and which frame of which renderer they are of: the renderer's finished-frame count when the frame
-        /// began (IRenderer::GetLastFrameCounters), so a new frame is seen by that count moving on
-        struct TaggedStats
-        {
-            const Renderer::Common::IRenderer *renderer = nullptr;
-            /// Which renderer, not just which address: a renderer made where an earlier one stood has the same address and, being new,
-            /// the same frame count, and must not be mistaken for it (its token is another one, and the weak pointer keeps the old
-            /// token's control block, so its address is never reused while the stats are held)
-            std::weak_ptr<const void> life;
-            std::uint64_t tag = 0;
-            SpriteBatchStats stats{};
-
-            [[nodiscard]] bool Is(const Renderer::Common::IRenderer *other) const
-            {
-                if (renderer != other || other == nullptr)
-                {
-                    return false;
-                }
-                const std::weak_ptr<const void> now = other->GetLifetimeToken();
-                return !life.owner_before(now) && !now.owner_before(life);
-            }
-        };
-        TaggedStats s_current;
-        TaggedStats s_previous;
-        // A renderer that does not count its frames gets a new tag every pass
-        std::uint64_t s_untaggedPasses = 0;
-
-        std::uint64_t FrameTag(const Renderer::Common::IRenderer &renderer)
-        {
-            return renderer.SupportsRenderCounters() ? renderer.GetLastFrameCounters().frames : ~(++s_untaggedPasses);
-        }
+        PerFrameStats<SpriteBatchStats> s_stats;
 
         bool SameFlash(const Common::Color &a, const Common::Color &b)
         {
@@ -101,35 +72,17 @@ namespace N2Engine::Rendering
 
     SpriteBatchStats &SpriteBatcher::CurrentStats()
     {
-        return s_current.stats;
+        return s_stats.Current();
     }
 
     SpriteBatchStats SpriteBatcher::GetFrameStats(const Renderer::Common::IRenderer *renderer)
     {
-        if (renderer == nullptr)
-        {
-            return {};
-        }
-        if (s_current.Is(renderer))
-        {
-            return s_current.stats;
-        }
-        if (s_previous.Is(renderer))
-        {
-            return s_previous.stats;
-        }
-        return {};
+        return s_stats.Get(renderer);
     }
 
     void SpriteBatcher::BeginPass(Renderer::Common::IRenderer &renderer, const Renderer::Common::RenderState &state)
     {
-        const std::uint64_t tag = FrameTag(renderer);
-        const bool newFrame = !s_current.Is(&renderer) || s_current.tag != tag;
-        if (newFrame)
-        {
-            s_previous = s_current;
-            s_current = TaggedStats{&renderer, renderer.GetLifetimeToken(), tag, {}};
-        }
+        const bool newFrame = s_stats.Begin(renderer);
         // A batch's mesh may be read only when the frame ends (the software renderer rasterizes then), so within one frame every batch
         // takes a slot of its own, across passes too (two cameras); a new frame, or another renderer, starts from the first slot
         if (_renderer != &renderer || newFrame || !renderer.SupportsRenderCounters())
@@ -241,11 +194,32 @@ namespace N2Engine::Rendering
                 data.indices.push_back(base + index);
             }
         }
-        if (data.indices.empty())
+        if (!data.indices.empty())
+        {
+            DrawInSlot(std::move(data), *_pendingMaterial);
+        }
+    }
+
+    void SpriteBatcher::DrawShapes(Renderer::Common::MeshData &&shapes, const Material &look, const std::uint32_t sprites)
+    {
+        Flush();
+        if (!_inPass || !_renderer || shapes.indices.empty())
         {
             return;
         }
+        SpriteBatchStats &stats = CurrentStats();
+        stats.sprites += sprites;
+        ++stats.drawCalls;
+        if (sprites > 1)
+        {
+            ++stats.batches;
+            stats.batchedSprites += sprites;
+        }
+        DrawInSlot(std::move(shapes), look);
+    }
 
+    void SpriteBatcher::DrawInSlot(Renderer::Common::MeshData &&data, const Material &look)
+    {
         if (_slotsUsed == _slots.size())
         {
             _slots.push_back(std::make_unique<Slot>());
@@ -269,7 +243,7 @@ namespace N2Engine::Rendering
             slot.material->SetAlphaMode(AlphaMode::Blend);
             slot.material->SetDoubleSided(true);
         }
-        SyncLook(*slot.material, *_pendingMaterial);
+        SyncLook(*slot.material, look);
 
         Renderer::Common::RenderState state = _state;
         state.softwareBlend = true; // as Sprite2D::RenderInQueue: sprites blend on the software renderer too

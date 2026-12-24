@@ -1,5 +1,6 @@
 #include "engine/scripting/LuaRuntime.hpp"
 #include "LuaGuard.hpp"
+#include "engine/scripting/LuaDecisions.hpp"
 #include "engine/scripting/LuaDeterministic.hpp"
 #include "engine/scripting/LuaPrefab.hpp"
 
@@ -442,6 +443,7 @@ namespace N2Engine::Scripting
         // library's, whose last bits differ between platforms) exactly when the seed is set: determinism.luaSeed is the
         // project's switch for reproducible Lua, and the Deterministic network preset requires it
         InstallOrderedPairs(_lua);
+        InstallDecisions(_lua); // StateMachine and BehaviourTree
         _deterministicMath = InstallDeterministicMathIfSeeded(_lua);
     }
 
@@ -764,6 +766,8 @@ namespace N2Engine::Scripting
         Bindings::BindCamera(*this);
         Bindings::BindComponents(*this);
         Bindings::BindGeometry2D(*this);
+        Bindings::BindEntities(*this);
+        Bindings::BindNavigation(*this);
         Bindings::BindPrefab(*this);
         Bindings::BindUI(*this);
 

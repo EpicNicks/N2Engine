@@ -1200,6 +1200,13 @@ namespace N2Engine::Editor
         void HandleSetComponentFields(int clientSocket, const std::vector<uint8_t> &payload);
         void HandleGetComponent(int clientSocket, const std::vector<uint8_t> &payload);
         void HandleGetLuaFields(int clientSocket, const std::vector<uint8_t> &payload);
+        void HandleGetEntityComponentTypes(int clientSocket);
+        void HandleListStoreEntities(int clientSocket, const std::vector<uint8_t> &payload);
+        void HandleGetStoreEntities(int clientSocket, const std::vector<uint8_t> &payload);
+        void HandleSetStoreEntityComponent(int clientSocket, const std::vector<uint8_t> &payload);
+        void HandleBakeNavMesh(int clientSocket, const std::vector<uint8_t> &payload);
+        void HandleGetNavMesh(int clientSocket, const std::vector<uint8_t> &payload);
+        void HandleGetDecisions(int clientSocket, const std::vector<uint8_t> &payload);
 
         void HandleListEditorExtensions(int clientSocket);
         void HandleGetEditorUi(int clientSocket);

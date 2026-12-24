@@ -917,7 +917,7 @@ function GameObject:Destroy() end
 ---Types: "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "CharacterController", "Joint", "Rigidbody2D", "BoxCollider2D",
 ---"CircleCollider2D", "PolygonCollider2D", "Joint2D", "CubeRenderer",
 ---"SphereRenderer", "QuadRenderer", "Sprite2D", "MeshRenderer", "TextRenderer", "ParticleSystem", "LineRenderer", "TrailRenderer", "MeshRenderer2D",
----"SoftBody", "Light", "AudioSource", "AudioListener",
+---"Crowd", "NavMeshSurface", "NavAgent", "SoftBody", "Light", "AudioSource", "AudioListener",
 ---"LuaComponent", "RectTransform", "Canvas", "Image", "UIText", "Button", "RectMask", "ScrollView", "Slider", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup",
 ---"LayoutElement", "ContentSizeFitter". Unknown names raise an error.
 ---@param typeName string
@@ -2645,6 +2645,140 @@ function SceneManager.GetCurrentSceneIndex() end
 ---@param sceneIndex integer
 function SceneManager.LoadScene(sceneIndex) end
 
+-- ===== ENTITIES =====
+
+---The entities of the current scene: thousands of simple things beside the GameObjects (docs/entities.html). An entity is
+---an integer, which stays safe to keep when it is gone. A component's value is a table of its fields, an engine value for
+---one that is a vector, quaternion or colour (Position, Rotation, Scale, Velocity, Tint), or true for its defaults. What a
+---value does not name gets its default.
+---@class Entities
+Entities = {}
+
+---@alias EntityComponents table<string, table|Vector2|Vector3|Vector4|Quaternion|Color|true> values by component name
+
+---Look = { mesh = "res://rock.obj", material = "res://rock.mat" } draws it: "Cube", "Sphere" and "Quad" are meshes too.
+---Sprite = { texture = "res://bird.png", size = Vector2(1, 1), sortingOrder = 2 } draws a flat picture in a 2D game, or a
+---plain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.
+---Steering = { speed = 3 }, with Seek = { target = Vector3(9, 0, 4) } or Seek = { entity = e }, and Flee likewise, sets its
+---Velocity each tick, past everything that has a Body = { radius = 0.5 }.
+---With Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at
+---once, and is destroyed when e is gone. It is an error if e is gone already.
+---@param components EntityComponents e.g. { Position = Vector3(0, 5, 0), Lifetime = { seconds = 3 } }
+---@return integer entity
+function Entities.Create(components) end
+---@param components EntityComponents
+---@param count integer 0 to 1000000
+---@return integer[] entities
+function Entities.CreateMany(components, count) end
+---A prefab's objects as entities: the root and all that is under it, which follows it. Only the first call for a prefab
+---builds its objects.
+---@param prefab Prefab|string a Prefab, a res:// path or a UUID
+---@param components EntityComponents|nil changes to the root's: { Position = Vector3(0, 5, 0), Heat = { degrees = 80 } }
+---@return integer entity the root's
+function Entities.Spawn(prefab, components) end
+---@param prefab Prefab|string
+---@param components EntityComponents|nil
+---@param count integer 0 to 1000000
+---@return integer[] entities the roots
+function Entities.SpawnMany(prefab, components, count) end
+---@param entity integer
+---@return boolean destroyed false when it was gone already
+function Entities.Destroy(entity) end
+---@param entity integer
+---@return boolean
+function Entities.IsAlive(entity) end
+---A copy: changing it changes nothing.
+---@param entity integer
+---@param component string
+---@return table|Vector2|Vector3|Vector4|Quaternion|Color|nil value nil when it has none or is gone
+function Entities.Get(entity, component) end
+---Adds the component, or replaces the one there is
+---@param entity integer
+---@param component string
+---@param value table|Vector2|Vector3|Vector4|Quaternion|Color|true|nil
+---@return boolean set false when the entity is gone
+function Entities.Set(entity, component, value) end
+---@param entity integer
+---@param component string
+---@return boolean removed false when it had none or is gone
+function Entities.Remove(entity, component) end
+---The first entity that has every component named, or nil: for the one player, the one boss
+---@param ... string
+---@return integer|nil
+function Entities.First(...) end
+
+---Every entity that has all the components named. An array made for the call: for thousands of them each frame, use a system.
+---@param ... string
+---@return integer[]
+function Entities.All(...) end
+
+---The entities within `radius` of a point, the nearest first: by their edge for one with a Body, else by their Position.
+---Asked about an entity's own place, that entity is among them.
+---@param point Vector3
+---@param radius number
+---@param ... string only those that have these components too
+---@return integer[]
+function Entities.Near(point, radius, ...) end
+
+---The nearest of them, and how far its edge is (below 0 for a point inside it); nil when there is none
+---@param point Vector3
+---@param radius number
+---@param ... string
+---@return integer|nil entity
+---@return number|nil distance
+function Entities.Nearest(point, radius, ...) end
+
+---The first entity with a Body on a line, how far it is and where; nil when there is none. One that the line starts in is not
+---met. Colliders are Physics.Raycast's.
+---@param from Vector3
+---@param direction Vector3 of any length
+---@param distance number
+---@param ... string only those that have these components too
+---@return integer|nil entity
+---@return number|nil distance
+---@return Vector3|nil point
+function Entities.Raycast(from, direction, distance, ...) end
+
+---How many entities have every component named; without names, how many there are
+---@param ... string
+---@return integer
+function Entities.Count(...) end
+
+---What a file in assets/entity-systems/ returns
+---@class EntitySystem
+---@field stage "fixed"|"frame"|nil "fixed" (the default): each fixed tick; "frame": each frame, before drawing
+---@field order integer|nil lowest first (default 0; the engine's own systems have 1000)
+---@field parallel boolean|nil true: runs on several threads, WITHOUT the engine API, globals or anything kept between calls. Read docs/entities.html#lua-parallel first.
+---@field reads string[]|nil components it needs and does not change
+---@field writes string[]|nil components it needs and may change
+---@field without string[]|nil entities with one of these are left out
+---@field components table<string, table>|nil component types it describes: defaults by field name, or { type = "int", default = 3 }
+---@field update fun(chunk: EntityChunk, dt: number) called for each chunk of the entities that match
+
+---Some of a system's entities. Each component named in reads or writes is a table of arrays, one value for each entity from
+---1 to count: chunk.Position.x[i], chunk.Heat.degrees[i]. Usable only while the system runs.
+---@class EntityChunk
+---@field count integer
+---@field entities integer[]
+---@field [string] table
+local EntityChunk = {}
+---Entities to make when the system is done
+---@param components EntityComponents
+---@param count integer|nil default 1
+function EntityChunk:Create(components, count) end
+---Destroys it when the system is done
+---@param entity integer
+function EntityChunk:Destroy(entity) end
+---Adds or replaces a component when the system is done
+---@param entity integer
+---@param component string
+---@param value table|Vector2|Vector3|Vector4|Quaternion|Color|true|nil
+function EntityChunk:Set(entity, component, value) end
+---Removes a component when the system is done
+---@param entity integer
+---@param component string
+function EntityChunk:Remove(entity, component) end
+
 -- ===== LAYERS =====
 
 ---The project's 32 layers (as in Unity) and which of them collide. A layer mask has bit (1 << layer)
@@ -3469,6 +3603,335 @@ function LineRenderer:GetBlendMode() end
 function LineRenderer:SetSortingOrder(order) end
 ---@return integer
 function LineRenderer:GetSortingOrder() end
+
+-- ===== STATE MACHINES AND BEHAVIOUR TREES (docs/decisions.html) =====
+
+---A function that gets the script first, or the name of one of the script's own functions
+---@alias DecisionCall string|function
+
+---A way out of a state. All that it has must hold: `when` says yes, `after` seconds have passed in the state, and what runs
+---inside the state has just ended so.
+---@class StateMachineWay
+---@field to string
+---@field when? DecisionCall fun(self): boolean
+---@field after? number
+---@field on? "success"|"failure"|"end"
+
+---@class StateMachineState
+---@field enter? DecisionCall fun(self, from: string|nil)
+---@field update? DecisionCall fun(self, dt: number): string|nil the state to go to
+---@field exit? DecisionCall fun(self, to: string|nil)
+---@field go? StateMachineWay[] the first that holds is taken
+---@field tree? BehaviourTreeNode runs inside the state
+---@field machine? StateMachineDefinition runs inside the state
+---@field ends? "success"|"failure" being in this state ends the machine
+
+---@class StateMachineDefinition
+---@field initial string
+---@field states table<string, StateMachineState>
+---@field always? StateMachineWay[] ways out of every state, looked at first
+
+---@class StateMachine
+StateMachine = {}
+---@param self table the script
+---@param definition StateMachineDefinition
+---@param field string|nil a string field of the script that holds all of its state; replicated, it is in rollback snapshots
+---@return StateMachine
+function StateMachine.New(self, definition, field) end
+---One step; the first one enters `initial`
+---@param dt number seconds
+---@return "running"|"success"|"failure"
+function StateMachine:Update(dt) end
+---To another state now, or when the function of the machine that calls this has returned
+---@param state string
+function StateMachine:Go(state) end
+---Leaves the state; the next Update begins again
+function StateMachine:Stop() end
+---@return string|nil
+function StateMachine:GetState() end
+---With the states of the machines inside: "fight/reload"
+---@return string|nil
+function StateMachine:GetPath() end
+---@return number seconds
+function StateMachine:GetTimeInState() end
+---@return string
+function StateMachine:Save() end
+---@param text string what Save gave
+---@return boolean taken false for a text that cannot be of this definition; nothing changes then
+function StateMachine:Load(text) end
+
+---A node: a function, the name of one of the script's own, or a table. The nodes under it are the table's list.
+---@class BehaviourTreeNodeTable
+---@field type? "sequence"|"selector"|"parallel"|"invert"|"succeed"|"repeat"|"cooldown"|"limit"|"wait" not with run or check
+---@field name? string for the inspector
+---@field run? DecisionCall fun(self, dt: number, node: table): boolean|"running"|"success"|"failure"|nil nil is a failure
+---@field check? DecisionCall fun(self, dt: number, node: table): any anything but false and nil succeeds
+---@field enter? DecisionCall fun(self, node: table) before the first call of run
+---@field exit? DecisionCall fun(self, how: "success"|"failure"|"aborted")
+---@field reactive? boolean a sequence or selector that asks from its first node every time
+---@field need? integer how many of a parallel's nodes must succeed; all of them unless you say
+---@field times? integer of a repeat; for ever unless you say
+---@field seconds? number of a wait, cooldown or limit
+---@field [integer] BehaviourTreeNode
+
+---@alias BehaviourTreeNode BehaviourTreeNodeTable|DecisionCall
+
+---@class BehaviourTree
+BehaviourTree = {}
+---@param self table the script
+---@param definition BehaviourTreeNode
+---@param field string|nil a string field of the script that holds all of its state; replicated, it is in rollback snapshots
+---@return BehaviourTree
+function BehaviourTree.New(self, definition, field) end
+---@param dt number seconds
+---@return "running"|"success"|"failure"
+function BehaviourTree:Update(dt) end
+---Aborts what runs. Cooldowns go on.
+function BehaviourTree:Stop() end
+---@return boolean
+function BehaviourTree:IsRunning() end
+---@return string
+function BehaviourTree:Save() end
+---@param text string what Save gave
+---@return boolean taken false for a text that cannot be of this definition; nothing changes then
+function BehaviourTree:Load(text) end
+
+---The ground of the current scene's NavMeshSurfaces (docs/navigation.html). A point counts as on it when it is within `reach`,
+---2 units unless you say otherwise. With several surfaces the one nearest to the first point answers.
+NavMesh = {}
+---The shortest way from one point to another: the corners to walk to in turn, first the start and last the end
+---@param from Vector3
+---@param to Vector3
+---@param reach number|nil
+---@return Vector3[]|nil corners nil when one of the two is not near the ground
+---@return boolean complete false when the goal cannot be reached: the way then ends at the nearest place that can
+function NavMesh.FindPath(from, to, reach) end
+---The nearest place to stand on
+---@param point Vector3
+---@param reach number|nil
+---@return Vector3|nil
+function NavMesh.NearestPoint(point, reach) end
+---Where the edge of the ground stops a straight walk
+---@param from Vector3
+---@param to Vector3
+---@return Vector3|nil hit nil when nothing does
+function NavMesh.Raycast(from, to) end
+---A place on the ground, every one as likely, from the engine's random numbers
+---@return Vector3|nil
+function NavMesh.RandomPoint() end
+
+---Where agents of one size can walk in the scene, baked from what stands still (docs/navigation.html). Settings count from the
+---next Bake.
+---@class NavMeshSurface : Component
+NavMeshSurface = {}
+---Bakes what stands in the scene now: after your script has built or changed the level
+---@return boolean baked
+---@return string|nil why not; the ground stays what it was then
+function NavMeshSurface:Bake() end
+---@return boolean
+function NavMeshSurface:HasMesh() end
+---Uses a baked file; nil goes back to baking by itself
+---@param path string|nil "res://levels/one.navmesh"
+function NavMeshSurface:SetNavMesh(path) end
+---@param source "Both"|"Meshes"|"Colliders"
+function NavMeshSurface:SetSource(source) end
+---@return "Both"|"Meshes"|"Colliders"
+function NavMeshSurface:GetSource() end
+---@param mask integer a bit for each layer; -1 is every layer
+function NavMeshSurface:SetLayerMask(mask) end
+---@return integer
+function NavMeshSurface:GetLayerMask() end
+---@param half Vector3 half the size of the box around the object that is baked; 0 on an axis takes all
+function NavMeshSurface:SetArea(half) end
+---@return Vector3
+function NavMeshSurface:GetArea() end
+---Agents keep this far from walls and edges
+---@param value number 0 to 100 (default 0.5)
+function NavMeshSurface:SetAgentRadius(value) end
+---@return number
+function NavMeshSurface:GetAgentRadius() end
+---Where there is less room above, they do not go
+---@param value number 0.01 to 1000 (default 2)
+function NavMeshSurface:SetAgentHeight(value) end
+---@return number
+function NavMeshSurface:GetAgentHeight() end
+---The steepest ground they walk on
+---@param value number degrees, 0 to 85 (default 45)
+function NavMeshSurface:SetMaxSlope(value) end
+---@return number
+function NavMeshSurface:GetMaxSlope() end
+---The tallest step they walk up
+---@param value number 0 to 100 (default 0.4)
+function NavMeshSurface:SetMaxStep(value) end
+---@return number
+function NavMeshSurface:GetMaxStep() end
+---How finely the ground is measured
+---@param value number 0 to 100 (default 0: a third of the radius, or more for a tall agent)
+function NavMeshSurface:SetCellSize(value) end
+---@return number
+function NavMeshSurface:GetCellSize() end
+---Smaller pieces of ground are left out
+---@param value number square units, 0 to 1,000,000 (default 2)
+function NavMeshSurface:SetMinArea(value) end
+---@return number
+function NavMeshSurface:GetMinArea() end
+
+---Walks its object along the ground of a NavMeshSurface, in fixed ticks; with a CharacterController on the object it steers that
+---(docs/navigation.html#agents)
+---@class NavAgent : Component
+NavAgent = {}
+---Starts to walk there, or to the nearest place that can be reached
+---@param goal Vector3
+---@return boolean started false when the goal or the agent is not near the ground: it goes on with what it was doing
+function NavAgent:SetDestination(goal) end
+---Stands still and forgets the goal
+function NavAgent:Stop() end
+---@return boolean false once it has arrived
+function NavAgent:IsMoving() end
+---@return Vector3
+function NavAgent:GetDestination() end
+---@return "None"|"Partial"|"Complete" Partial: it cannot reach the goal itself
+function NavAgent:GetPathStatus() end
+---@return number
+function NavAgent:GetRemainingDistance() end
+---@return Vector3[] the corners it still has to pass, the next one first
+function NavAgent:GetCorners() end
+---@return Vector3 units a second
+function NavAgent:GetVelocity() end
+---Units a second
+---@param value number 0 to 1000 (default 3.5)
+function NavAgent:SetSpeed(value) end
+---@return number
+function NavAgent:GetSpeed() end
+---Units a second, a second, also for slowing down at the goal
+---@param value number 0 to 100,000 (default 20); 0: at full speed at once
+function NavAgent:SetAcceleration(value) end
+---@return number
+function NavAgent:GetAcceleration() end
+---Degrees a second towards where it goes, +Z in front
+---@param value number 0 to 100,000 (default 360); 0: it does not turn
+function NavAgent:SetTurnSpeed(value) end
+---@return number
+function NavAgent:GetTurnSpeed() end
+---It has arrived this far from its goal
+---@param value number 0 to 1000 (default 0.1)
+function NavAgent:SetStoppingDistance(value) end
+---@return number
+function NavAgent:GetStoppingDistance() end
+---How much room it takes up for other agents, and for entities that steer
+---@param value number 0 to 1000 (default 0.5); 0: they do not see it
+function NavAgent:SetRadius(value) end
+---@return number
+function NavAgent:GetRadius() end
+---It goes round other agents, and round entities with a Body, that it would run into within so many seconds
+---@param value number 0 to 10 (default 1); 0: it walks through them
+function NavAgent:SetLookAhead(value) end
+---@return number
+function NavAgent:GetLookAhead() end
+---How high the object's origin is above the ground; a CharacterController knows itself
+---@param value number -1000 to 1000 (default 0)
+function NavAgent:SetHeightOffset(value) end
+---@return number
+function NavAgent:GetHeightOffset() end
+
+---@alias CrowdFacingName "Camera"|"Upright"|"Ground"
+---@alias CrowdBlendName "Cutout"|"Alpha"|"Additive"
+
+---Many simple things made and drawn by one component, as entities (docs/entities.html#crowd). They end with the component.
+---After the spawn they are the entity systems' affair: moving this object does not move them.
+---@class Crowd : Component
+Crowd = {}
+---Makes entities around `position`, or around this object without one: fewer than `count` when GetMaxCount is reached. They
+---start in the box of GetArea with GetVelocity plus or minus GetVelocitySpread, both turned with the object.
+---@param count integer
+---@param position Vector3|nil in the world
+---@return integer made how many
+function Crowd:Spawn(count, position) end
+---Destroys its entities
+function Crowd:Clear() end
+---How many of its entities there are
+---@return integer
+function Crowd:GetCount() end
+---What entities spawned from now on start with. Not saved with the scene: SetComponents and the inspector are. Position,
+---Velocity and Lifetime come from the crowd's own settings.
+---@param typeName string an entity component: "Scale", "Tint", "Rotation", or a plugin's, as "myplugin.Heat"
+---@param fields table|nil the values that differ from the defaults, by field name
+function Crowd:SetComponent(typeName, fields) end
+---@param count integer made when the component starts (default 100)
+function Crowd:SetStartCount(count) end
+---@return integer
+function Crowd:GetStartCount() end
+---@param count integer the most it has at once (default 10000, never over 1000000)
+function Crowd:SetMaxCount(count) end
+---@return integer
+function Crowd:GetMaxCount() end
+---@param halfExtents Vector3 half the size of the box they start in
+function Crowd:SetArea(halfExtents) end
+---@return Vector3
+function Crowd:GetArea() end
+---@param velocity Vector3 units a second
+function Crowd:SetVelocity(velocity) end
+---@return Vector3
+function Crowd:GetVelocity() end
+---@param spread Vector3 at random, up to this much more or less
+function Crowd:SetVelocitySpread(spread) end
+---@return Vector3
+function Crowd:GetVelocitySpread() end
+---@param seconds number how long one spawned from now on lives; 0 (the default) for ever
+function Crowd:SetLifetime(seconds) end
+---@return number
+function Crowd:GetLifetime() end
+---@param names string more entity components for those spawned from now on, with commas between them
+function Crowd:SetComponents(names) end
+---@return string
+function Crowd:GetComponents() end
+---@param seed integer for the random places and velocities
+function Crowd:SetSeed(seed) end
+---@return integer
+function Crowd:GetSeed() end
+---Draws each entity as a mesh instead of a sprite, all in one draw call a submesh, with its Position, Rotation, Scale and
+---Tint. The sprite's texture, size, facing and blend mode do nothing then. Raises an error (keeping the current mesh) if it
+---doesn't load; nil goes back to sprites.
+---@param nameOrPath string|ProceduralMesh|nil "Cube", "Sphere", "Quad", or e.g. "res://models/fish.glb#mesh/Body"
+function Crowd:SetMesh(nameOrPath) end
+---@return string|nil the mesh's name or path ("" for one made at runtime); nil for sprites
+function Crowd:GetMesh() end
+---The material of the mesh's submesh `index` (1-based): a .mat file or a model's material; nil draws it lit white. Raises an
+---error (keeping the slot) if it doesn't load.
+---@param index integer
+---@param path string|nil
+function Crowd:SetMaterial(index, path) end
+---@param index integer
+---@return string|nil the path; nil for an empty slot
+function Crowd:GetMaterial(index) end
+---With a mesh: turns each entity that has no Rotation about the up axis, so that its front (+Z) goes the way it moves
+---@param face boolean (default false)
+function Crowd:SetFaceVelocity(face) end
+---@return boolean
+function Crowd:GetFaceVelocity() end
+---@param path string|nil an image file such as "res://sprites/bird.png"; nil for the colour alone
+function Crowd:SetTexture(path) end
+---@param color Color
+function Crowd:SetColor(color) end
+---@return Color
+function Crowd:GetColor() end
+---@param size Vector2 width and height in world units (default 1, 1)
+function Crowd:SetSize(size) end
+---@return Vector2
+function Crowd:GetSize() end
+---@param facing CrowdFacingName "Camera" (the default), "Upright" (turned about the up axis) or "Ground" (flat)
+function Crowd:SetFacing(facing) end
+---@return CrowdFacingName
+function Crowd:GetFacing() end
+---@param mode CrowdBlendName "Cutout" (the default: a pixel is drawn or not), "Alpha" (not sorted) or "Additive"
+function Crowd:SetBlendMode(mode) end
+---@return CrowdBlendName
+function Crowd:GetBlendMode() end
+---For Alpha and Additive: lower draws first
+---@param order integer
+function Crowd:SetSortingOrder(order) end
+---@return integer
+function Crowd:GetSortingOrder() end
 
 ---A trail behind its object (docs/meshes.html#trails). Points age by the scaled delta time and are dropped after `time`
 ---seconds; width and colour go from start (the head) to end (a point `time` old).
@@ -4474,9 +4937,13 @@ function InputAction:WasStarted() end
 ---@return boolean
 function InputAction:WasPerformed() end
 
----Check if the action was cancelled this frame
+---Check if the action was cancelled this frame: let go in the first frame it was held, or its map disabled
 ---@return boolean
 function InputAction:WasCancelled() end
+
+---Whether it was let go this frame, however long it was held. Not when its map was disabled or switched away.
+---@return boolean
+function InputAction:WasReleased() end
 
 ---Check if the action is currently active
 ---@return boolean
@@ -5031,15 +5498,32 @@ function RenderTexture:GetCaptureCount() end
 ---@field drawCalls integer Draw calls of the last finished frame, all renderables (the renderer's counters)
 ---@field triangles integer
 ---@field vertices integer
----@field sprites integer Sprite2D components drawn in the latest frame
+---@field sprites integer Sprite2D components and entities with a Sprite drawn in the latest frame
 ---@field spriteDrawCalls integer Draw calls those sprites made: one per batch, one per sprite drawn alone
 ---@field spriteBatches integer Batches of two or more sprites
 ---@field batchedSprites integer Sprites drawn inside those batches
+---@field culledSprites integer Entities with a Sprite left out because they are out of the camera's view
+---@field meshes integer MeshRenderer components drawn
+---@field culledMeshes integer MeshRenderer components left out because they are out of the camera's view
+---@field meshBatches integer Groups of alike MeshRenderers drawn as instances of one mesh
+---@field batchedMeshes integer MeshRenderers drawn inside those groups
+---@field entities integer Entities with a Look drawn (not those of a Crowd)
+---@field culledEntities integer Entities with a Look left out because they are out of the camera's view
+---@field entityBatches integer Groups of entities with the same Look
 
 ---What the latest frame drew (issue #445): the renderer's draw calls, triangles and vertices, and how Sprite2D components were
----batched (docs/sprite2d.html#batching). All zeros without a renderer.
+---batched (docs/sprite2d.html#batching), and MeshRenderers (docs/meshes.html#batching). All zeros without a renderer.
 ---@return FrameStats
 function Graphics.GetFrameStats() end
+
+---Which opaque MeshRenderers may share a draw call (docs/meshes.html#batching): "runs" (the default) for alike ones next to
+---each other in the hierarchy, "any" for alike ones anywhere, which gives up the order opaque objects are drawn in (it shows
+---only where two surfaces lie at exactly the same depth), "off" for none.
+---@param batching "off"|"runs"|"any"
+function Graphics.SetMeshBatching(batching) end
+
+---@return "off"|"runs"|"any"
+function Graphics.GetMeshBatching() end
 
 -- ===== CAMERA =====
 
@@ -5284,3 +5768,15 @@ function Network.SetObserver(clientId, object) end
 ---@param clientId integer
 ---@return boolean
 function Network.ClearObserver(clientId) end
+
+---On a server: a component of yours is sent with every entity that has it and `Networked`. The engine's own that say where an
+---entity is and what it looks like are sent without this; `Velocity` and `Lifetime` never are. An error says why one cannot be.
+---@param component string
+---@param step number|nil its numbers go as whole multiples of this, which takes fewer bytes; without it they are exact
+---@return boolean sent false where no server runs, so that a script may call it on both sides
+function Network.SendComponent(component, step) end
+
+---The entity whose `Networked.id` is this number, here: the same thing on the server and on every client that has it
+---@param id integer
+---@return integer|nil
+function Network.FindEntity(id) end

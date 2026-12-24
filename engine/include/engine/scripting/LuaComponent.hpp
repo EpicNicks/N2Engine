@@ -38,6 +38,9 @@ namespace N2Engine::Scripting
     public:
         explicit LuaComponent(GameObject &gameObject);
 
+        /// No script runs in this build, so there are none
+        [[nodiscard]] nlohmann::json DescribeDecisions();
+
         void SetScript(const IO::ResourcePath &path)
         {
             _scriptPath = path;
@@ -197,6 +200,8 @@ namespace N2Engine::Scripting
         void InjectPrefabField(const std::string &key, const nlohmann::json &value);
         /// InjectFieldsIntoScript for one field: the value of `key` in _scriptData is already set
         void InjectField(const std::string &key, const nlohmann::json &value);
+        /// Gives the script one reference field: the object or component the resolver knows by that UUID, or nil for none
+        void InjectReference(const std::string &key, const nlohmann::json &reference, const ReferenceResolver &resolver);
         void CacheLifecycleMethods();
         /// Cuts the script off from this component: flags its callbacks dead, clears
         /// self.component/self.gameObject and drops the reload callback. Safe to call twice.
@@ -241,6 +246,11 @@ namespace N2Engine::Scripting
         /// The running script's instance table (the script's `self`): invalid when no script runs (none set, a load
         /// that failed, DeclarationsOnly). Lua's LuaComponent:GetScript and GameObject:GetScript return it.
         [[nodiscard]] const sol::table& GetScriptInstance() const { return _scriptInstance; }
+
+        /// The state machines and behaviour trees the running script made (docs/decisions.html), each with its definition's
+        /// shape and what runs in it now, for the editor: a JSON array of the protocol's DecisionInfo objects. Empty when
+        /// there are none, and when no script runs.
+        [[nodiscard]] nlohmann::json DescribeDecisions();
 
         // Script coroutines (LuaScriptCoroutines.cpp): Lua coroutines the GameObject's scheduler resumes once per frame
         /// True while a call into the script ran out of instructions or memory and the script is switched off

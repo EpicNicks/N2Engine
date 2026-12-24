@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>State machines and behaviour trees · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<details class="nav-section">
+<summary><h2>Start</h2></summary>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Core</h2></summary>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html">Entities &amp; jobs</a></li>
+</ul>
+</details>
+<details class="nav-section" open>
+<summary><h2>Systems</h2></summary>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="navigation.html">Navigation</a></li>
+<li><a href="decisions.html" aria-current="page">State machines and trees</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Scripting</h2></summary>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Editor</h2></summary>
+<ul>
+<li><a href="editor/manual.html">Editor manual</a></li>
+<li><a href="editor/get-started.html">Get started</a></li>
+<li><a href="editor/window.html">The editor window</a></li>
+<li><a href="editor/projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor/inspector.html">Inspector and components</a></li>
+<li><a href="editor/scripting.html">Scripting in the editor</a></li>
+<li><a href="editor/play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor/remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor/building.html">Building and packaging</a></li>
+<li><a href="editor/remote-builds.html">Remote builds</a></li>
+<li><a href="editor/agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor/settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor/troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor/glossary.html">Glossary</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Tooling</h2></summary>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</details>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">State machines and trees</li></ol></nav>
+<!--/gen:trail-->
+<h1>State machines and behaviour trees</h1>
+<!--gen:meta-->
+<p class="page-meta">8 min read</p>
+<!--/gen:meta-->
+<p class="lead">Two ways to write down what a character does next, for scripts in Lua. You describe states or a tree in plain tables, and the engine runs them, remembers where they are, and shows it in the inspector while the game plays.</p>
+
+<h2 id="which">Which one</h2>
+<ul>
+<li><strong>A <code>StateMachine</code></strong> is in one state at a time: patrol, chase, dead. Take it when you can name the states and say what leads from one to the next. Doors, menus and bosses with phases are state machines too.</li>
+<li><strong>A <code>BehaviourTree</code></strong> tries things in order of importance: flee if you must, else attack if you can, else wander. Take it when what matters most can change at any moment, or when one task is many steps.</li>
+<li><strong>Both:</strong> a state can have a tree or another machine inside it.</li>
+</ul>
+
+<h2 id="machine">A state machine</h2>
+<pre class="lang-lua"><code>local Guard = {}
+Guard.__index = Guard
+
+function Guard:OnAttach()
+    self.agent = self.gameObject:GetComponent("NavAgent")
+    self.mind = StateMachine.New(self, {
+        initial = "patrol",
+        always = { { to = "dead", when = "IsDead" } },
+        states = {
+            patrol = {
+                enter = "WalkToNextPoint",
+                go = { { to = "chase", when = "SeesPlayer" } },
+            },
+            chase = {
+                update = function(self, dt) self.agent:SetDestination(self:PlayerPosition()) end,
+                exit = function(self) self.agent:Stop() end,
+                go = { { to = "patrol", after = 3, when = "LostPlayer" } },
+            },
+            dead = { enter = "FallOver" },
+        },
+    })
+end
+
+function Guard:OnFixedUpdate(dt)
+    self.mind:Update(dt)
+end</code></pre>
+<p>Wherever a function is asked for, you can write it there or give the <strong>name of one of the script&rsquo;s own functions</strong>. Either gets the script as its first argument. A name is looked up at each call, so reloading the script changes what runs.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>In the definition</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>initial</code></td><td>the state that the first <code>Update</code> enters</td></tr>
+<tr><td><code>states</code></td><td>the states by name: letters, digits, <code>_</code> and <code>-</code></td></tr>
+<tr><td><code>always</code></td><td>ways out that count in every state, looked at before the state&rsquo;s own. One that leads to the state it is in is passed over</td></tr>
+</tbody></table></div>
+<div class="table-wrap"><table>
+<thead><tr><th>In a state</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>enter(self, from)</code></td><td>when it is entered</td></tr>
+<tr><td><code>update(self, dt)</code></td><td>at each <code>Update</code> while in it, also the one that enters it. It can return the name of a state to go to</td></tr>
+<tr><td><code>exit(self, to)</code></td><td>when it is left; <code>to</code> is <code>nil</code> after <code>Stop</code></td></tr>
+<tr><td><code>go</code></td><td>the ways out, looked at in turn before <code>update</code>; the first that holds is taken</td></tr>
+<tr><td><code>tree</code> or <code>machine</code></td><td>what runs inside: a <a href="#tree">tree</a>, or a state machine written the same way. It begins anew each time the state is entered</td></tr>
+<tr><td><code>ends</code></td><td><code>"success"</code> or <code>"failure"</code>: being in it ends the machine, for the one around it</td></tr>
+</tbody></table></div>
+<p>A way out has <code>to</code> and at least one of the following. All that it has must hold.</p>
+<ul>
+<li><code>when</code>: a function that says yes</li>
+<li><code>after</code>: seconds since the state was entered</li>
+<li><code>on</code>: what runs inside has just ended, with <code>"success"</code>, <code>"failure"</code>, or either (<code>"end"</code>). A tree inside that ends and leads nowhere starts again at the next <code>Update</code></li>
+</ul>
+<div class="table-wrap"><table>
+<thead><tr><th>Function</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Update(dt)</code></td><td>one step. It gives <code>"running"</code>, or what a state with <code>ends</code> says. At most one way out is taken before <code>update</code>, and one after it</td></tr>
+<tr><td><code>Go(name)</code></td><td>to that state now. Called from one of its own functions, it happens when that function has returned</td></tr>
+<tr><td><code>Stop()</code></td><td>leaves the state; the next <code>Update</code> begins with <code>initial</code></td></tr>
+<tr><td><code>GetState()</code>, <code>GetTimeInState()</code></td><td>the state&rsquo;s name (<code>nil</code> before the first <code>Update</code>), and seconds</td></tr>
+<tr><td><code>GetPath()</code></td><td>with the states of the machines inside: <code>"fight/reload"</code></td></tr>
+</tbody></table></div>
+
+<h2 id="tree">A behaviour tree</h2>
+<pre class="lang-lua"><code>self.mind = BehaviourTree.New(self, {
+    type = "selector", reactive = true,
+    { type = "sequence", { check = "IsHurt" }, "RunToHealer" },
+    { type = "sequence", { check = "SeesPlayer" }, "GetClose", { type = "cooldown", seconds = 1.5, "Hit" } },
+    { type = "sequence", "WalkToNextPoint", { type = "wait", seconds = 2 } },
+})</code></pre>
+<p>At each <code>Update</code> the tree goes from the top to what should run now. Every node says that it succeeded, that it failed, or that it is <em>running</em> and wants to be asked again.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Node</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>"Name"</code>, <code>function</code> or <code>{ run = &hellip; }</code></td><td>calls <code>run(self, dt, node)</code>. <code>true</code> or <code>"success"</code>, <code>"running"</code>, and <code>false</code>, <code>nil</code> or <code>"failure"</code> are what it can return: a function without a <code>return</code> fails. <code>node</code> is its table, for settings of your own. With <code>enter(self, node)</code> and <code>exit(self, how)</code>, where <code>how</code> is <code>"success"</code>, <code>"failure"</code> or <code>"aborted"</code></td></tr>
+<tr><td><code>{ check = &hellip; }</code></td><td>a question: any value but <code>false</code> and <code>nil</code> succeeds. It never runs on</td></tr>
+<tr><td><code>sequence</code></td><td>one after another, until one fails</td></tr>
+<tr><td><code>selector</code></td><td>one after another, until one succeeds</td></tr>
+<tr><td><code>parallel</code></td><td>all at once, at most 30. It succeeds when <code>need</code> of them have (all, unless you say), and fails when that cannot happen any more. The rest is aborted</td></tr>
+<tr><td><code>invert</code></td><td>success for failure, and the other way round</td></tr>
+<tr><td><code>succeed</code></td><td>success for failure</td></tr>
+<tr><td><code>repeat</code></td><td>again when it succeeds, one round an <code>Update</code>, <code>times</code> times or for ever. It fails when it fails</td></tr>
+<tr><td><code>wait</code></td><td>runs for <code>seconds</code>, then succeeds</td></tr>
+<tr><td><code>cooldown</code></td><td>fails for <code>seconds</code> after the node under it has ended</td></tr>
+<tr><td><code>limit</code></td><td>aborts the node under it when it runs for longer than <code>seconds</code>, and fails</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong><code>reactive = true</code></strong> on a sequence or selector asks from its first node every time, and aborts what ran when an earlier one decides otherwise. Without it, a sequence or selector goes on at the node that was running, and does not ask the ones before it again. Put it at the top, and over every condition that must <em>stay</em> true.</li>
+<li>Give a node a <code>name</code> to know it again in the inspector. One that calls a function by its name has that name.</li>
+<li><code>Update(dt)</code> gives <code>"running"</code>, <code>"success"</code> or <code>"failure"</code>; after the last two the next one begins again. <code>Stop()</code> aborts what runs. Cooldowns go on. <code>IsRunning()</code> says whether anything is under way.</li>
+<li>A mistake in a definition, such as a type or function that does not exist, is an error of <code>New</code> that says where it is.</li>
+</ul>
+
+<h2 id="state">Keeping the state: network games and rollback</h2>
+<p>Name a string field of the script as the third argument, and all that the machine or tree remembers is in that field, as a short text such as <code>chase@1250000</code>:</p>
+<pre class="lang-lua"><code>Guard.SerializableFields = { mindState = { type = "string", default = "", replicated = true } }
+
+self.mind = StateMachine.New(self, definition, "mindState")</code></pre>
+<ul>
+<li><strong><a href="netcode.html#rollback">Rollback</a> and lockstep need this.</strong> A <code>replicated</code> field is in the snapshot. When the field is put back, the machine goes on from there, without calling <code>enter</code> or <code>exit</code>. What your own functions remember must be in replicated fields as well.</li>
+<li><strong>Server and clients:</strong> let the server decide. On a client, do not call <code>Update</code> there; <code>GetState()</code> follows the field, to pick an animation for example.</li>
+<li><strong>128 bytes</strong> is what a replicated string holds. A state takes its name and the time, a tree up to a dozen bytes for each node that is running or cooling down. When it is longer you get an error that says so.</li>
+<li><strong>Change the definition, and an old text may not fit.</strong> One that cannot be of this definition is not taken: the machine starts from the beginning. Do not keep the text in a save file across versions of the game.</li>
+<li><code>Save()</code> and <code>Load(text)</code> give and take the text without a field. <code>Load</code> gives <code>false</code> for one that does not fit, and changes nothing.</li>
+<li>Time is counted in whole microseconds, so that it adds up to the same on every machine. Pass a <code>dt</code> that is the same everywhere: the one of <code>OnFixedUpdate</code>.</li>
+</ul>
+
+<h2 id="editor">In the editor</h2>
+<p>While a game plays, the inspector shows the machines and trees of the selected script: the state it is in and for how long, and what each node of a tree said last. The host answers this with <code>GetDecisions</code> <span class="badge">protocol 1.50.0</span>. A scene that is edited runs no scripts and has none to show.</p>
+<p>The definitions are Lua, in your script file: there is no file format and no graph editor for them.</p>
+
+<h2 id="cost">What it costs</h2>
+<p>One <code>Update</code>, measured in the engine&rsquo;s Lua alone on a desktop, with functions that do next to nothing:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>What</th><th>Without a field</th><th>With one</th></tr></thead>
+<tbody>
+<tr><td>a state machine with an <code>update</code> and three ways out</td><td>0.8 &micro;s</td><td>1.2 &micro;s</td></tr>
+<tr><td>the same with a tree of eight nodes inside</td><td>1.9 &micro;s</td><td>5.4 &micro;s</td></tr>
+</tbody></table></div>
+<p>A hundred characters are no concern. Give the field only where the state must replicate. For thousands, think of <a href="entities.html">entities</a> with a system: the two tables are not there in a <a href="entities.html#lua-parallel">parallel Lua system</a>, which has a Lua of its own.</p>
+
+<p class="src">Source: <code>engine/src/scripting/LuaDecisions.cpp</code> (Lua, in the engine); tests: <code>LuaDecisionsTest</code>, <code>LuaDecisionsComponentTest</code>, <code>EditorDecisionsTest</code></p>
+
+<div class="page-footer">
+<span>Describes state machines and behaviour trees as of issue #563 (A3).</span>
+<a href="index.html">Back to overview</a>
+</div>
+
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="navigation.html"><span>Previous</span>Navigation</a>
+<a class="pager-next" rel="next" href="input.html"><span>Next</span>Input</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20State%20machines%20and%20trees&amp;body=Page%3A%20decisions.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
+</div>
+</main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<details class="outline-details" open>
+<summary class="outline-title">On this page</summary>
+<ol>
+<li><a href="#which">Which one</a></li>
+<li><a href="#machine">A state machine</a></li>
+<li><a href="#tree">A behaviour tree</a></li>
+<li><a href="#state">Keeping the state: network games and rollback</a></li>
+<li><a href="#editor">In the editor</a></li>
+<li><a href="#cost">What it costs</a></li>
+</ol>
+</details>
+</aside>
+<!--/gen:outline-->
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

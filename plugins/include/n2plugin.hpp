@@ -50,6 +50,9 @@
  *   with 2D at the end                                                     (const n2::Contact &)
  *   OnMouseEnter(), OnMouseExit(), OnMouseDown(), OnMouseUp(), OnMouseUpAsButton()
  *   SaveState(n2::StateWriter &) const with LoadState(n2::StateReader &), and std::uint64_t HashState() const
+ *
+ * Entities, for many simple things (docs/entities.html#plugins), are plain structs and functions over arrays of them, which
+ * the engine calls on several threads at once: see EntityFields, Plugin::AddEntityComponent and Plugin::AddSystem.
  */
 #ifndef N2PLUGIN_HPP
 #define N2PLUGIN_HPP
@@ -71,6 +74,8 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -333,6 +338,15 @@ namespace n2
             case N2_NOT_NOW:
                 why = "this can only be asked during a callback, on the engine's thread";
                 break;
+            case N2_NO_BODY:
+                why = "the object has no such body (Rigidbody or Rigidbody2D)";
+                break;
+            case N2_NO_ACTION:
+                why = "there is no input action of that name";
+                break;
+            case N2_REFUSED:
+                why = "the engine refused it, and its log says why";
+                break;
             default:
                 break;
             }
@@ -355,6 +369,45 @@ namespace n2
             }
             return *world;
         }
+
+        /// The table, when it has everything up to its last function so far. What came together is in it together.
+        inline const n2_world &NewerWorld(const char *what)
+        {
+            const n2_world &table = World(what);
+            if (table.struct_size < offsetof(n2_world, get_action) + sizeof(table.get_action))
+            {
+                throw Error(-1, std::string(what) + ": the engine is older than this function");
+            }
+            return table;
+        }
+
+        /// The table, when it has the entities and crowds
+        inline const n2_world &EntityWorld(const char *what)
+        {
+            const n2_world &table = World(what);
+            if (table.struct_size < offsetof(n2_world, raycast_entities) + sizeof(table.raycast_entities))
+            {
+                throw Error(-1, std::string(what) + ": the engine is older than this function");
+            }
+            return table;
+        }
+
+        /// A text the engine copies out: `get(buffer, capacity, length)` returns its code
+        template <typename Get>
+        std::string CopiedText(const Get &get, const char *what)
+        {
+            char small[128];
+            std::uint32_t length = 0;
+            Check(get(small, static_cast<std::uint32_t>(sizeof(small)), &length), what);
+            if (length < sizeof(small))
+            {
+                return std::string(small, length);
+            }
+            std::string text(static_cast<std::size_t>(length) + 1, '\0');
+            Check(get(text.data(), length + 1, &length), what);
+            text.resize(length);
+            return text;
+        }
     }
 
     /// Writes "Plugin <name>: <text>" to the engine's log (N2_LOG_INFO, N2_LOG_WARN or N2_LOG_ERROR)
@@ -372,9 +425,11 @@ namespace n2
         World = N2_SPACE_WORLD,
     };
 
+    class Object;
+
     /**
-     * A component of some plugin, named by a handle that can be kept: every use checks it, and throws an Error (N2_GONE)
-     * once the component is gone. Empty when nothing was found.
+     * A component, a plugin's or the engine's own, named by a handle that can be kept: every use checks it, and throws an
+     * Error (N2_GONE) once the component is gone. Empty when nothing was found.
      */
     class ComponentRef
     {
@@ -385,8 +440,47 @@ namespace n2
         [[nodiscard]] explicit constexpr operator bool() const { return _handle != 0; }
         [[nodiscard]] constexpr n2_component_handle Handle() const { return _handle; }
 
-        /// The field's value. T is a type a member could have for it: a double or float for a FLOAT, and so on. Another
-        /// kind is an Error (N2_BAD_VALUE).
+        friend constexpr bool operator==(const ComponentRef &, const ComponentRef &) = default;
+
+        /// Its type's name, as a scene saves it: "Rigidbody", "n2samplecpp.Follower"
+        [[nodiscard]] std::string Type() const
+        {
+            const n2_world &world = detail::NewerWorld("Type");
+            return detail::CopiedText([&](char *buffer, const std::uint32_t capacity, std::uint32_t *length)
+                                      { return world.get_component_type(world.context, _handle, buffer, capacity, length); },
+                                      "Type");
+        }
+        [[nodiscard]] inline Object Owner() const;
+        /// Its own active flag, the tick beside it in the inspector. A change calls no OnEnable or OnDisable.
+        [[nodiscard]] bool IsActive() const
+        {
+            const n2_world &world = detail::NewerWorld("IsActive");
+            std::int32_t active = 0;
+            detail::Check(world.get_component_active(world.context, _handle, &active), "IsActive");
+            return active != 0;
+        }
+        /// Takes effect when the callback returns
+        void SetActive(const bool active) const
+        {
+            const n2_world &world = detail::NewerWorld("SetActive");
+            detail::Check(world.set_component_active(world.context, _handle, active ? 1 : 0), "SetActive");
+        }
+
+        /// A field that refers to an object, or to a component; an empty one when it refers to none
+        [[nodiscard]] inline Object GetObjectField(const char *field) const;
+        inline void SetObjectField(const char *field, const Object &value) const;
+        [[nodiscard]] ComponentRef GetComponentField(const char *field) const
+        {
+            return ComponentRef(static_cast<n2_component_handle>(GetHandle(field, N2_FIELD_COMPONENT)));
+        }
+        void SetComponentField(const char *field, const ComponentRef &value) const
+        {
+            SetHandle(field, N2_FIELD_COMPONENT, value.Handle());
+        }
+
+        /// The field's value. T is a type a member could have for it: a double or float for a FLOAT, and so on. An INT can
+        /// be read as a double too (a script's `health = 100` is one). Another kind is an Error (N2_BAD_VALUE). A std::string also reads an ENUM as its option's name, an asset as its UUID
+        /// (empty for none), and a list or anything else as the JSON a scene saves for it.
         template <FieldType T>
         [[nodiscard]] T Get(const char *field) const
         {
@@ -398,7 +492,11 @@ namespace n2
             T result{};
             if constexpr (std::same_as<T, std::string>)
             {
-                RequireKind(kind, N2_FIELD_STRING, field);
+                if (kind == N2_FIELD_ENUM && HasOptions(world))
+                {
+                    return Option(world, field, static_cast<std::uint32_t>(value.integer));
+                }
+                RequireText(kind, field);
                 // The first call gave only the length
                 result.resize(value.text.length);
                 if (!result.empty())
@@ -410,6 +508,13 @@ namespace n2
             }
             else
             {
+                if constexpr (detail::Real<T>)
+                {
+                    if (kind == N2_FIELD_INT)
+                    {
+                        return static_cast<T>(value.integer);
+                    }
+                }
                 RequireKind(kind, FieldTraits<T>::Kind, field);
                 FieldTraits<T>::Read(value, result);
             }
@@ -417,7 +522,8 @@ namespace n2
         }
 
         /// Sets the field as the editor does: clamped to its range; a read-only field, a value it cannot take or another
-        /// kind of value is an Error (N2_BAD_VALUE)
+        /// kind of value is an Error (N2_BAD_VALUE), but a FLOAT takes a whole number. A std::string is taken as Get gives it, and an asset by its res:// path
+        /// too. The physics and audio components pass the change on at once to a body or sound that is running.
         template <FieldType T>
         void Set(const char *field, const T &value) const
         {
@@ -428,7 +534,13 @@ namespace n2
             detail::Check(world.get_field(world.context, _handle, field, &kind, &raw), field);
             if constexpr (std::same_as<T, std::string>)
             {
-                RequireKind(kind, N2_FIELD_STRING, field);
+                if (kind == N2_FIELD_ENUM && HasOptions(world))
+                {
+                    raw.integer = IndexOf(world, field, value);
+                    detail::Check(world.set_field(world.context, _handle, field, &raw), field);
+                    return;
+                }
+                RequireText(kind, field);
                 std::string copy = value; // the table takes a pointer to non-const bytes
                 raw.text.data = copy.data();
                 raw.text.length = static_cast<std::uint32_t>(copy.size());
@@ -437,6 +549,15 @@ namespace n2
             }
             else
             {
+                if constexpr (detail::Integer<T>)
+                {
+                    if (kind == N2_FIELD_FLOAT)
+                    {
+                        raw.number[0] = static_cast<double>(value);
+                        detail::Check(world.set_field(world.context, _handle, field, &raw), field);
+                        return;
+                    }
+                }
                 RequireKind(kind, FieldTraits<T>::Kind, field);
                 FieldTraits<T>::Write(value, raw);
                 detail::Check(world.set_field(world.context, _handle, field, &raw), field);
@@ -460,6 +581,59 @@ namespace n2
             {
                 throw Error(N2_BAD_VALUE, std::string(field) + ": the field is of another kind than the type asked for");
             }
+        }
+
+        static void RequireText(const std::uint32_t kind, const char *field)
+        {
+            if (kind != N2_FIELD_ASSET && kind != N2_FIELD_JSON)
+            {
+                RequireKind(kind, N2_FIELD_STRING, field);
+            }
+        }
+
+        static bool HasOptions(const n2_world &world)
+        {
+            return world.struct_size >= offsetof(n2_world, get_field_option) + sizeof(world.get_field_option);
+        }
+
+        std::string Option(const n2_world &world, const char *field, const std::uint32_t index) const
+        {
+            return detail::CopiedText([&](char *buffer, const std::uint32_t capacity, std::uint32_t *length)
+                                      { return world.get_field_option(world.context, _handle, field, index, buffer, capacity,
+                                                                      length); },
+                                      field);
+        }
+
+        std::int64_t IndexOf(const n2_world &world, const char *field, const std::string &option) const
+        {
+            // An index past the last option throws N2_BAD_VALUE: there is none of that name
+            std::uint32_t index = 0;
+            while (Option(world, field, index) != option)
+            {
+                ++index;
+            }
+            return index;
+        }
+
+        std::uint64_t GetHandle(const char *field, const std::uint32_t wanted) const
+        {
+            const n2_world &world = Table();
+            n2_field_value value;
+            std::memset(&value, 0, sizeof(value));
+            std::uint32_t kind = 0;
+            detail::Check(world.get_field(world.context, _handle, field, &kind, &value), field);
+            RequireKind(kind, wanted, field);
+            return static_cast<std::uint64_t>(value.integer);
+        }
+
+        void SetHandle(const char *field, const std::uint32_t wanted, const std::uint64_t handle) const
+        {
+            static_cast<void>(GetHandle(field, wanted)); // of this kind, or an Error
+            const n2_world &world = Table();
+            n2_field_value value;
+            std::memset(&value, 0, sizeof(value));
+            value.integer = static_cast<std::int64_t>(handle);
+            detail::Check(world.set_field(world.context, _handle, field, &value), field);
         }
 
         friend class Object;
@@ -604,8 +778,8 @@ namespace n2
             detail::Check(world.set_rotation(world.context, _handle, static_cast<std::uint32_t>(space), xyzw), "SetRotation");
         }
 
-        /// The object's first component of a plugin's type ("<plugin>.<component>"), or an empty one. The engine's own
-        /// components are not reachable.
+        /// The object's first component of that type, or an empty one: "<plugin>.<component>" for a plugin's, and the
+        /// engine's own by the name a scene saves ("Rigidbody", "Light", "LuaComponent")
         [[nodiscard]] ComponentRef FindComponent(const char *typeName) const
         {
             const n2_world &world = ComponentRef::Table();
@@ -613,22 +787,195 @@ namespace n2
             detail::Check(world.find_component(world.context, _handle, typeName, &found), "FindComponent");
             return ComponentRef(found);
         }
+        /// Every component, in the inspector's order
+        [[nodiscard]] std::vector<ComponentRef> Components() const
+        {
+            const n2_world &world = detail::NewerWorld("Components");
+            std::vector<ComponentRef> components;
+            n2_component_handle found = 0;
+            int code = N2_OK;
+            while ((code = world.get_component_at(world.context, _handle, static_cast<std::uint32_t>(components.size()),
+                                                  &found)) == N2_OK)
+            {
+                components.emplace_back(found);
+            }
+            if (code != N2_BAD_VALUE) // the end of the list
+            {
+                detail::Check(code, "Components");
+            }
+            return components;
+        }
+        /// Adds a component, a plugin's or the engine's. None of its callbacks runs before this one is over, so its fields
+        /// can be set first. An unknown type, or a second one of a type an object can have once, is an Error (N2_REFUSED).
+        ComponentRef AddComponent(const char *typeName) const
+        {
+            const n2_world &world = detail::NewerWorld("AddComponent");
+            n2_component_handle added = 0;
+            detail::Check(world.add_component(world.context, _handle, typeName, &added), "AddComponent");
+            return ComponentRef(added);
+        }
+
+        // ----- making objects -----
+
+        /// A new object with a transform, at the root of this object's scene
+        Object CreateInScene(const std::string &name) const { return Create(0, name); }
+        /// A new object with a transform, this one's last child, at its place
+        Object CreateChild(const std::string &name) const { return Create(_handle, name); }
+        /// A copy of a prefab (its res:// path or UUID) at the root of this object's scene, at the prefab's own place or
+        /// at the one given in world space. Its components start after this callback. An Error (N2_REFUSED) when there is
+        /// no such prefab; the log says why.
+        Object Spawn(const std::string &prefab) const { return Instantiate(0, prefab, nullptr, nullptr); }
+        Object Spawn(const std::string &prefab, const Vector3 &position) const
+        {
+            return Instantiate(0, prefab, &position, nullptr);
+        }
+        Object Spawn(const std::string &prefab, const Vector3 &position, const Quaternion &rotation) const
+        {
+            return Instantiate(0, prefab, &position, &rotation);
+        }
+        /// The same as this object's last child, at the prefab's own place under it
+        Object SpawnChild(const std::string &prefab) const { return Instantiate(_handle, prefab, nullptr, nullptr); }
+
+        /// Moves it under `parent` when the callback returns (an empty one: makes it a root). It stays where it is in the
+        /// world, or with keepWorld false keeps its local transform.
+        void SetParent(const Object &parent, const bool keepWorld = true) const
+        {
+            const n2_world &world = detail::NewerWorld("SetParent");
+            detail::Check(world.set_parent(world.context, _handle, parent._handle, keepWorld ? 1 : 0), "SetParent");
+        }
+        void SetName(const std::string &name) const
+        {
+            const n2_world &world = detail::NewerWorld("SetName");
+            detail::Check(world.set_name(world.context, _handle, name.c_str()), "SetName");
+        }
+        void SetTag(const std::string &tag) const
+        {
+            const n2_world &world = detail::NewerWorld("SetTag");
+            detail::Check(world.set_tag(world.context, _handle, tag.c_str()), "SetTag");
+        }
+        [[nodiscard]] int Layer() const
+        {
+            const n2_world &world = detail::NewerWorld("Layer");
+            std::int32_t layer = 0;
+            detail::Check(world.get_layer(world.context, _handle, &layer), "Layer");
+            return layer;
+        }
+        void SetLayer(const int layer, const bool recursive = false) const
+        {
+            const n2_world &world = detail::NewerWorld("SetLayer");
+            detail::Check(world.set_layer(world.context, _handle, layer, recursive ? 1 : 0), "SetLayer");
+        }
+
+        // ----- its body: a Rigidbody, or with 2D in the name a Rigidbody2D. Without one, an Error (N2_NO_BODY). -----
+
+        /// Over the next step: for a push that lasts, call it every OnFixedUpdate
+        void AddForce(const Vector3 &force) const { Push(N2_PHYSICS_3D, N2_PUSH_FORCE, force); }
+        /// At once: a jump, a hit
+        void AddImpulse(const Vector3 &impulse) const { Push(N2_PHYSICS_3D, N2_PUSH_IMPULSE, impulse); }
+        /// Units a second
+        [[nodiscard]] Vector3 Velocity() const { return Moving(N2_PHYSICS_3D).first; }
+        void SetVelocity(const Vector3 &velocity) const { Move(N2_PHYSICS_3D, &velocity, nullptr); }
+        /// Radians a second, about the world's axes
+        [[nodiscard]] Vector3 AngularVelocity() const { return Moving(N2_PHYSICS_3D).second; }
+        void SetAngularVelocity(const Vector3 &velocity) const { Move(N2_PHYSICS_3D, nullptr, &velocity); }
+
+        void AddForce2D(const Vector2 &force) const { Push(N2_PHYSICS_2D, N2_PUSH_FORCE, {force.x, force.y, 0.0}); }
+        void AddImpulse2D(const Vector2 &impulse) const
+        {
+            Push(N2_PHYSICS_2D, N2_PUSH_IMPULSE, {impulse.x, impulse.y, 0.0});
+        }
+        /// Counter-clockwise
+        void AddTorque2D(const double torque) const { Push(N2_PHYSICS_2D, N2_PUSH_TORQUE, {0.0, 0.0, torque}); }
+        void AddAngularImpulse2D(const double impulse) const
+        {
+            Push(N2_PHYSICS_2D, N2_PUSH_ANGULAR_IMPULSE, {0.0, 0.0, impulse});
+        }
+        [[nodiscard]] Vector2 Velocity2D() const
+        {
+            const Vector3 velocity = Moving(N2_PHYSICS_2D).first;
+            return {velocity.x, velocity.y};
+        }
+        void SetVelocity2D(const Vector2 &velocity) const
+        {
+            const Vector3 value{velocity.x, velocity.y, 0.0};
+            Move(N2_PHYSICS_2D, &value, nullptr);
+        }
+        /// Radians a second, counter-clockwise
+        [[nodiscard]] double AngularVelocity2D() const { return Moving(N2_PHYSICS_2D).second.z; }
+        void SetAngularVelocity2D(const double velocity) const
+        {
+            const Vector3 value{0.0, 0.0, velocity};
+            Move(N2_PHYSICS_2D, nullptr, &value);
+        }
 
     private:
+        Object Create(const n2_object parent, const std::string &name) const
+        {
+            const n2_world &world = detail::NewerWorld("Create");
+            n2_object created = 0;
+            detail::Check(world.create_object(world.context, _handle, parent, name.c_str(), &created), "Create");
+            return Object(created);
+        }
+
+        Object Instantiate(const n2_object parent, const std::string &prefab, const Vector3 *position,
+                           const Quaternion *rotation) const
+        {
+            const n2_world &world = detail::NewerWorld("Spawn");
+            double xyz[3] = {0.0, 0.0, 0.0};
+            double xyzw[4] = {0.0, 0.0, 0.0, 1.0};
+            if (position != nullptr)
+            {
+                xyz[0] = position->x;
+                xyz[1] = position->y;
+                xyz[2] = position->z;
+            }
+            if (rotation != nullptr)
+            {
+                xyzw[0] = rotation->x;
+                xyzw[1] = rotation->y;
+                xyzw[2] = rotation->z;
+                xyzw[3] = rotation->w;
+            }
+            n2_object created = 0;
+            detail::Check(world.instantiate_prefab(world.context, _handle, parent, prefab.c_str(),
+                                                   position != nullptr ? xyz : nullptr,
+                                                   rotation != nullptr ? xyzw : nullptr, &created),
+                          "Spawn");
+            return Object(created);
+        }
+
+        void Push(const std::uint32_t dimensions, const std::uint32_t push, const Vector3 &value) const
+        {
+            const n2_world &world = detail::NewerWorld("a push");
+            const double xyz[3] = {value.x, value.y, value.z};
+            detail::Check(world.push_body(world.context, _handle, dimensions, push, xyz), "a push");
+        }
+
+        std::pair<Vector3, Vector3> Moving(const std::uint32_t dimensions) const
+        {
+            const n2_world &world = detail::NewerWorld("a velocity");
+            double linear[3] = {0.0, 0.0, 0.0};
+            double angular[3] = {0.0, 0.0, 0.0};
+            detail::Check(world.get_velocity(world.context, _handle, dimensions, linear, angular), "a velocity");
+            return {{linear[0], linear[1], linear[2]}, {angular[0], angular[1], angular[2]}};
+        }
+
+        void Move(const std::uint32_t dimensions, const Vector3 *linear, const Vector3 *angular) const
+        {
+            const n2_world &world = detail::NewerWorld("a velocity");
+            const Vector3 &value = linear != nullptr ? *linear : *angular;
+            const double xyz[3] = {value.x, value.y, value.z};
+            detail::Check(world.set_velocity(world.context, _handle, dimensions, linear != nullptr ? xyz : nullptr,
+                                             angular != nullptr ? xyz : nullptr),
+                          "a velocity");
+        }
+
         std::string Text(int (*get)(void *, n2_object, char *, std::uint32_t, std::uint32_t *), const char *what) const
         {
             void *context = detail::World(what).context;
-            char small[128];
-            std::uint32_t length = 0;
-            detail::Check(get(context, _handle, small, sizeof(small), &length), what);
-            if (length < sizeof(small))
-            {
-                return std::string(small, length);
-            }
-            std::string text(static_cast<std::size_t>(length) + 1, '\0');
-            detail::Check(get(context, _handle, text.data(), length + 1, &length), what);
-            text.resize(length);
-            return text;
+            return detail::CopiedText([&](char *buffer, const std::uint32_t capacity, std::uint32_t *length)
+                                      { return get(context, _handle, buffer, capacity, length); },
+                                      what);
         }
 
         std::pair<bool, bool> ActiveFlags() const
@@ -656,6 +1003,271 @@ namespace n2
 
         n2_object _handle = 0;
     };
+
+    inline Object ComponentRef::Owner() const
+    {
+        const n2_world &world = detail::NewerWorld("Owner");
+        n2_object owner = 0;
+        detail::Check(world.get_component_object(world.context, _handle, &owner), "Owner");
+        return Object(owner);
+    }
+
+    inline Object ComponentRef::GetObjectField(const char *field) const
+    {
+        return Object(static_cast<n2_object>(GetHandle(field, N2_FIELD_OBJECT)));
+    }
+
+    inline void ComponentRef::SetObjectField(const char *field, const Object &value) const
+    {
+        SetHandle(field, N2_FIELD_OBJECT, value.Handle());
+    }
+
+    // ----- physics queries -----
+
+    /// The bit of a layer by its name, for QueryOptions::layers (or several of them). An unknown name is an Error.
+    [[nodiscard]] inline std::uint32_t LayerMask(const std::initializer_list<const char *> names)
+    {
+        const n2_world &world = detail::NewerWorld("LayerMask");
+        std::uint32_t mask = 0;
+        for (const char *name : names)
+        {
+            std::uint32_t one = 0;
+            detail::Check(world.get_layer_mask(world.context, name, &one), name);
+            mask |= one;
+        }
+        return mask;
+    }
+
+    struct QueryOptions
+    {
+        double maxDistance = 0.0;   ///< of a cast; 0 for no limit
+        std::uint32_t layers = 0;   ///< LayerMask({...}); 0 for every layer but Ignore Raycast
+        bool ignoreTriggers = false; ///< not for a 3D SphereCast
+    };
+
+    /// One collider a query found. An overlap gives its object and collider only.
+    struct Hit
+    {
+        Object object;
+        ComponentRef collider;
+        Vector3 point;
+        Vector3 normal;
+        double distance = 0.0; ///< 0 for a start inside the collider
+    };
+
+    namespace detail
+    {
+        inline n2_query MakeQuery(const std::uint32_t dimensions, const std::uint32_t shape, const QueryOptions &options)
+        {
+            n2_query query;
+            std::memset(&query, 0, sizeof(query));
+            query.struct_size = static_cast<std::uint32_t>(sizeof(n2_query));
+            query.hit_size = static_cast<std::uint32_t>(sizeof(n2_hit));
+            query.dimensions = dimensions;
+            query.shape = shape;
+            query.flags = options.ignoreTriggers ? N2_QUERY_IGNORE_TRIGGERS : 0u;
+            query.layer_mask = options.layers;
+            query.max_distance = options.maxDistance;
+            return query;
+        }
+
+        inline void Put(double (&to)[3], const Vector3 &from)
+        {
+            to[0] = from.x;
+            to[1] = from.y;
+            to[2] = from.z;
+        }
+
+        inline Hit ToHit(const n2_hit &hit)
+        {
+            return {Object(hit.object), ComponentRef(hit.collider), {hit.point[0], hit.point[1], hit.point[2]},
+                    {hit.normal[0], hit.normal[1], hit.normal[2]}, hit.distance};
+        }
+
+        using QueryFunction = int (*)(void *, const n2_query *, n2_hit *, std::uint32_t, std::uint32_t *);
+
+        inline std::vector<Hit> Collect(const QueryFunction run, const n2_query &query, const char *what)
+        {
+            void *context = NewerWorld(what).context;
+            std::vector<n2_hit> raw(16);
+            std::uint32_t found = 0;
+            Check(run(context, &query, raw.data(), static_cast<std::uint32_t>(raw.size()), &found), what);
+            if (found > raw.size())
+            {
+                raw.resize(found);
+                Check(run(context, &query, raw.data(), found, &found), what);
+            }
+            std::vector<Hit> hits;
+            hits.reserve(found);
+            for (std::uint32_t i = 0; i < found && i < raw.size(); ++i)
+            {
+                hits.push_back(ToHit(raw[i]));
+            }
+            return hits;
+        }
+
+        inline std::optional<Hit> Nearest(const n2_query &query, const char *what)
+        {
+            const n2_world &table = NewerWorld(what);
+            n2_hit hit;
+            std::memset(&hit, 0, sizeof(hit));
+            std::uint32_t found = 0;
+            Check(table.cast(table.context, &query, &hit, 1, &found), what);
+            return found != 0 ? std::optional<Hit>(ToHit(hit)) : std::nullopt;
+        }
+
+        inline n2_query Along(const std::uint32_t dimensions, const std::uint32_t shape, const Vector3 &origin,
+                              const Vector3 &direction, const QueryOptions &options)
+        {
+            n2_query query = MakeQuery(dimensions, shape, options);
+            Put(query.origin, origin);
+            Put(query.direction, direction);
+            return query;
+        }
+    }
+
+    /// The nearest 3D collider along a ray in the loaded scene, or none. The direction need not be of length 1.
+    [[nodiscard]] inline std::optional<Hit> Raycast(const Vector3 &origin, const Vector3 &direction,
+                                                    const QueryOptions &options = {})
+    {
+        return detail::Nearest(detail::Along(N2_PHYSICS_3D, N2_SHAPE_RAY, origin, direction, options), "Raycast");
+    }
+    /// All of them, nearest first
+    [[nodiscard]] inline std::vector<Hit> RaycastAll(const Vector3 &origin, const Vector3 &direction,
+                                                     const QueryOptions &options = {})
+    {
+        n2_query query = detail::Along(N2_PHYSICS_3D, N2_SHAPE_RAY, origin, direction, options);
+        query.flags |= N2_QUERY_ALL;
+        return detail::Collect(detail::NewerWorld("RaycastAll").cast, query, "RaycastAll");
+    }
+    [[nodiscard]] inline std::optional<Hit> SphereCast(const Vector3 &origin, const double radius, const Vector3 &direction,
+                                                       const QueryOptions &options = {})
+    {
+        n2_query query = detail::Along(N2_PHYSICS_3D, N2_SHAPE_SPHERE, origin, direction, options);
+        query.radius = radius;
+        return detail::Nearest(query, "SphereCast");
+    }
+    /// `from` and `to` are the centres of the capsule's round ends
+    [[nodiscard]] inline std::optional<Hit> CapsuleCast(const Vector3 &from, const Vector3 &to, const double radius,
+                                                        const Vector3 &direction, const QueryOptions &options = {})
+    {
+        n2_query query = detail::Along(N2_PHYSICS_3D, N2_SHAPE_CAPSULE, from, direction, options);
+        detail::Put(query.end, to);
+        query.radius = radius;
+        return detail::Nearest(query, "CapsuleCast");
+    }
+    /// Every 3D collider that touches the shape, each once
+    [[nodiscard]] inline std::vector<Hit> OverlapSphere(const Vector3 &center, const double radius,
+                                                        const QueryOptions &options = {})
+    {
+        n2_query query = detail::MakeQuery(N2_PHYSICS_3D, N2_SHAPE_SPHERE, options);
+        detail::Put(query.origin, center);
+        query.radius = radius;
+        return detail::Collect(detail::NewerWorld("OverlapSphere").overlap, query, "OverlapSphere");
+    }
+    [[nodiscard]] inline std::vector<Hit> OverlapBox(const Vector3 &center, const Vector3 &halfExtents,
+                                                     const Quaternion &rotation = {}, const QueryOptions &options = {})
+    {
+        n2_query query = detail::MakeQuery(N2_PHYSICS_3D, N2_SHAPE_BOX, options);
+        detail::Put(query.origin, center);
+        detail::Put(query.half_extents, halfExtents);
+        query.rotation[0] = rotation.x;
+        query.rotation[1] = rotation.y;
+        query.rotation[2] = rotation.z;
+        query.rotation[3] = rotation.w;
+        return detail::Collect(detail::NewerWorld("OverlapBox").overlap, query, "OverlapBox");
+    }
+    [[nodiscard]] inline std::vector<Hit> OverlapCapsule(const Vector3 &from, const Vector3 &to, const double radius,
+                                                         const QueryOptions &options = {})
+    {
+        n2_query query = detail::MakeQuery(N2_PHYSICS_3D, N2_SHAPE_CAPSULE, options);
+        detail::Put(query.origin, from);
+        detail::Put(query.end, to);
+        query.radius = radius;
+        return detail::Collect(detail::NewerWorld("OverlapCapsule").overlap, query, "OverlapCapsule");
+    }
+
+    /// The same against the 2D colliders; a hit's z is 0
+    [[nodiscard]] inline std::optional<Hit> Raycast2D(const Vector2 &origin, const Vector2 &direction,
+                                                      const QueryOptions &options = {})
+    {
+        return detail::Nearest(detail::Along(N2_PHYSICS_2D, N2_SHAPE_RAY, {origin.x, origin.y, 0.0},
+                                             {direction.x, direction.y, 0.0}, options),
+                               "Raycast2D");
+    }
+    [[nodiscard]] inline std::vector<Hit> RaycastAll2D(const Vector2 &origin, const Vector2 &direction,
+                                                       const QueryOptions &options = {})
+    {
+        n2_query query = detail::Along(N2_PHYSICS_2D, N2_SHAPE_RAY, {origin.x, origin.y, 0.0},
+                                       {direction.x, direction.y, 0.0}, options);
+        query.flags |= N2_QUERY_ALL;
+        return detail::Collect(detail::NewerWorld("RaycastAll2D").cast, query, "RaycastAll2D");
+    }
+    [[nodiscard]] inline std::optional<Hit> CircleCast2D(const Vector2 &origin, const double radius, const Vector2 &direction,
+                                                         const QueryOptions &options = {})
+    {
+        n2_query query = detail::Along(N2_PHYSICS_2D, N2_SHAPE_SPHERE, {origin.x, origin.y, 0.0},
+                                       {direction.x, direction.y, 0.0}, options);
+        query.radius = radius;
+        return detail::Nearest(query, "CircleCast2D");
+    }
+    /// `angle` in radians, counter-clockwise
+    [[nodiscard]] inline std::optional<Hit> BoxCast2D(const Vector2 &origin, const Vector2 &halfExtents, const double angle,
+                                                      const Vector2 &direction, const QueryOptions &options = {})
+    {
+        n2_query query = detail::Along(N2_PHYSICS_2D, N2_SHAPE_BOX, {origin.x, origin.y, 0.0},
+                                       {direction.x, direction.y, 0.0}, options);
+        detail::Put(query.half_extents, {halfExtents.x, halfExtents.y, 0.0});
+        query.angle = angle;
+        return detail::Nearest(query, "BoxCast2D");
+    }
+    [[nodiscard]] inline std::vector<Hit> OverlapCircle2D(const Vector2 &center, const double radius,
+                                                          const QueryOptions &options = {})
+    {
+        n2_query query = detail::MakeQuery(N2_PHYSICS_2D, N2_SHAPE_SPHERE, options);
+        detail::Put(query.origin, {center.x, center.y, 0.0});
+        query.radius = radius;
+        return detail::Collect(detail::NewerWorld("OverlapCircle2D").overlap, query, "OverlapCircle2D");
+    }
+    [[nodiscard]] inline std::vector<Hit> OverlapBox2D(const Vector2 &center, const Vector2 &halfExtents,
+                                                       const double angle = 0.0, const QueryOptions &options = {})
+    {
+        n2_query query = detail::MakeQuery(N2_PHYSICS_2D, N2_SHAPE_BOX, options);
+        detail::Put(query.origin, {center.x, center.y, 0.0});
+        detail::Put(query.half_extents, {halfExtents.x, halfExtents.y, 0.0});
+        query.angle = angle;
+        return detail::Collect(detail::NewerWorld("OverlapBox2D").overlap, query, "OverlapBox2D");
+    }
+
+    // ----- input -----
+
+    /// A named action's state this frame: a button's, an axis's or a stick's
+    struct InputState
+    {
+        bool exists = false;   ///< whether there is such an action; without one the rest is all nothing
+        bool started = false;  ///< it began this frame: a button went down
+        bool active = false;   ///< it is in effect: a button is held
+        bool ended = false;    ///< it ended this frame: a button went up (not when its map was disabled or switched)
+        double value = 0.0;    ///< 0 or 1, an axis, or a stick's length
+        Vector2 direction;     ///< a stick; for anything else, the value in x
+    };
+
+    /// An action of the current action map, or of the one named. For OnUpdate: started and ended are of the frame.
+    [[nodiscard]] inline InputState Input(const char *action, const char *map = nullptr)
+    {
+        const n2_world &world = detail::NewerWorld("Input");
+        n2_action state;
+        std::memset(&state, 0, sizeof(state));
+        state.struct_size = static_cast<std::uint32_t>(sizeof(n2_action));
+        const int code = world.get_action(world.context, map, action, &state);
+        if (code == N2_NO_ACTION)
+        {
+            return {};
+        }
+        detail::Check(code, "Input");
+        return {true, (state.flags & N2_ACTION_STARTED) != 0, (state.flags & N2_ACTION_ACTIVE) != 0,
+                (state.flags & N2_ACTION_ENDED) != 0, state.number, {state.x, state.y}};
+    }
 
     /// What a collision or trigger callback is told, from this object's side (n2_contact)
     struct Contact
@@ -1286,6 +1898,672 @@ namespace n2
 #undef N2_DETAIL_CONTACT_CALLBACK
     }
 
+    // ----- entities (docs/entities.html#plugins) -----
+
+    /// An entity's handle. It can be kept: once the entity is gone it names nothing, and never another entity.
+    struct Entity
+    {
+        std::uint32_t slot = 0;
+        std::uint32_t generation = 0;
+        /// Whether it names one at all; the entity may be gone all the same
+        [[nodiscard]] explicit constexpr operator bool() const { return generation != 0; }
+        friend constexpr bool operator==(const Entity &, const Entity &) = default;
+    };
+
+    /// An asset by its UUID, for a member of an entity component. FindAsset gives it; this one is none.
+    struct AssetId
+    {
+        std::uint8_t bytes[16] = {};
+        friend bool operator==(const AssetId &, const AssetId &) = default;
+    };
+
+    /// Members for entity components, whose numbers are floats
+    struct Float2
+    {
+        float x = 0.0f, y = 0.0f;
+    };
+    struct Float3
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+    };
+    struct Float4
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f, w = 0.0f;
+    };
+
+    // The engine's own components
+    struct Position
+    {
+        static constexpr const char *Name = "Position";
+        float x = 0.0f, y = 0.0f, z = 0.0f; ///< in the world, also with a Parent
+    };
+    struct Rotation
+    {
+        static constexpr const char *Name = "Rotation";
+        float x = 0.0f, y = 0.0f, z = 0.0f, w = 1.0f;
+    };
+    struct Scale
+    {
+        static constexpr const char *Name = "Scale";
+        float x = 1.0f, y = 1.0f, z = 1.0f;
+    };
+    struct Velocity
+    {
+        static constexpr const char *Name = "Velocity";
+        float x = 0.0f, y = 0.0f, z = 0.0f; ///< units a second; the engine moves the entity by it each fixed tick
+    };
+    struct Lifetime
+    {
+        static constexpr const char *Name = "Lifetime";
+        float seconds = 1.0f; ///< the engine counts it down and destroys the entity at 0
+    };
+    struct Tint
+    {
+        static constexpr const char *Name = "Tint";
+        float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f; ///< a Crowd multiplies its colour by it
+    };
+    /// The entity follows another: each fixed tick the engine writes its Position, Rotation and Scale from these, which are
+    /// relative to the parent, and destroys it when the parent is gone
+    struct Parent
+    {
+        static constexpr const char *Name = "Parent";
+        Entity entity{}; ///< none: position, rotation and scale are in the world
+        Position position{};
+        Rotation rotation{};
+        Scale scale{};
+    };
+
+    /// The entity is drawn as this mesh, at its Position, Rotation and Scale. No material is lit white.
+    struct Look
+    {
+        static constexpr const char *Name = "Look";
+        AssetId mesh{};
+        AssetId material{}; ///< of the first submesh, and so on
+        AssetId material2{};
+        AssetId material3{};
+        AssetId material4{};
+    };
+
+    /// The entity is drawn as a flat picture in its x, y plane, in the colour of its Tint: an image, or a plain shape without one
+    struct Sprite
+    {
+        static constexpr const char *Name = "Sprite";
+        AssetId texture{};
+        Float2 size{1.0f, 1.0f};
+        Float2 pivot{0.5f, 0.5f}; ///< where the entity's position is within the size
+        Float2 regionOffset{};    ///< the part of the texture shown, in uv with v up: its lower left corner, and its size
+        Float2 regionSize{1.0f, 1.0f};
+        std::int32_t sortingOrder = 0; ///< lower draws first
+        bool flipX = false;
+        bool flipY = false;
+        bool additive = false; ///< added to what is behind it, for glows
+        bool circle = false;   ///< a circle of that size instead of a rectangle
+    };
+    static_assert(sizeof(Sprite) == sizeof(n2_sprite));
+
+    /// In a session of a server and clients, the server sends the entity to the clients, which get those from it alone
+    struct Networked
+    {
+        static constexpr const char *Name = "Networked";
+        std::int32_t id = 0;   ///< the same number on every machine; the server gives it. 0 until then
+        float radius = 0.0f;   ///< 0: every client has it. Else those whose observer is this near.
+        float priority = 1.0f; ///< how much sooner than others it goes when not everything fits
+        std::int32_t jump = 0; ///< change it when you put the entity somewhere else, and clients do not show it gliding there
+    };
+    static_assert(sizeof(Networked) == sizeof(n2_networked));
+
+    /// How much room the entity takes up: a ball around its Position. Those that steer keep off it, and EntityStore's Near and
+    /// Raycast go by it.
+    struct Body
+    {
+        static constexpr const char *Name = "Body";
+        float radius = 0.5f;
+    };
+    static_assert(sizeof(Body) == sizeof(n2_body));
+
+    enum class SteerPlane : std::int32_t
+    {
+        Ground = N2_STEER_GROUND,   ///< in x and z
+        Picture = N2_STEER_PICTURE, ///< in x and y, for 2D games
+        Space = N2_STEER_SPACE,     ///< in all three; it does not look ahead there
+    };
+
+    /// The engine sets the entity's Velocity each fixed tick: to where Seek and Flee want it, and past the others with a Body
+    struct Steering
+    {
+        static constexpr const char *Name = "Steering";
+        float speed = 3.5f;
+        float acceleration = 20.0f; ///< 0: at once
+        float spacing = 0.25f;      ///< how much room it likes between its Body and another
+        float lookAhead = 1.0f;     ///< it goes round whom it would run into within so many seconds; 0: it does not
+        float turnSpeed = 0.0f;     ///< degrees a second its Rotation turns to where it goes
+        SteerPlane plane = SteerPlane::Ground;
+    };
+    static_assert(sizeof(Steering) == sizeof(n2_steering));
+
+    struct Seek
+    {
+        static constexpr const char *Name = "Seek";
+        Float3 target{};
+        Entity entity{};               ///< when it is alive, the engine sets `target` to where it is
+        float slowingDistance = 1.0f;  ///< it slows down from this far
+        float stoppingDistance = 0.1f; ///< and stands from this far
+    };
+    static_assert(sizeof(Seek) == sizeof(n2_seek));
+
+    struct Flee
+    {
+        static constexpr const char *Name = "Flee";
+        Float3 from{};
+        Entity entity{};        ///< as in Seek, for `from`
+        float distance = 10.0f; ///< farther away than this it does not mind
+    };
+    static_assert(sizeof(Flee) == sizeof(n2_flee));
+
+    /// What EntityStore::Near found
+    struct NearEntity
+    {
+        Entity entity{};
+        float distance = 0.0f; ///< to its edge; below 0 for a point inside it
+    };
+    /// What EntityStore::Raycast met
+    struct EntityRayHit
+    {
+        Entity entity{};
+        double distance = 0.0;
+        Vector3 point{};
+    };
+
+    /// The kind of an entity component's member. Specialise it for a type of your own of the same layout (floats).
+    template <typename T>
+    struct EntityFieldTraits;
+    template <>
+    struct EntityFieldTraits<bool>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_BOOL;
+    };
+    template <>
+    struct EntityFieldTraits<std::int32_t>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_INT;
+    };
+    template <>
+    struct EntityFieldTraits<float>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_FLOAT;
+    };
+    template <>
+    struct EntityFieldTraits<Float2>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_VECTOR2;
+    };
+    template <>
+    struct EntityFieldTraits<Float3>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_VECTOR3;
+    };
+    template <>
+    struct EntityFieldTraits<Float4>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_VECTOR4;
+    };
+    template <>
+    struct EntityFieldTraits<Entity>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_ENTITY;
+    };
+    template <>
+    struct EntityFieldTraits<AssetId>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_ASSET_ID;
+    };
+
+    /**
+     * What an entity component's Describe fills in. Such a component is a plain struct, copied as bytes:
+     *
+     *   struct Heat
+     *   {
+     *       static constexpr const char *Name = "Heat";    // the type "<plugin>.Heat"
+     *       float degrees = 20.0f;
+     *       static void Describe(n2::EntityFields<Heat> &fields) { fields.Add("degrees", &Heat::degrees); }
+     *   };
+     *
+     * Describe every member: one that is no field starts as zero, whatever the struct says.
+     */
+    template <typename T>
+    class EntityFields
+    {
+    public:
+        /// `name` is kept until the type is registered: a literal
+        template <typename Member>
+        void Add(const char *name, Member T::*member)
+        {
+            Add(name, member, EntityFieldTraits<Member>::Kind);
+        }
+        /// As another kind of the same size: a Float4 as N2_FIELD_COLOR or N2_FIELD_QUATERNION
+        template <typename Member>
+        void Add(const char *name, Member T::*member, const std::uint32_t kind)
+        {
+            const auto *start = reinterpret_cast<const unsigned char *>(std::addressof(_prototype));
+            const auto *at = reinterpret_cast<const unsigned char *>(std::addressof(_prototype.*member));
+            _fields.push_back({name, kind, static_cast<std::uint32_t>(at - start)});
+        }
+
+    private:
+        friend class Plugin;
+        T _prototype{};
+        std::vector<n2_entity_field> _fields;
+    };
+
+    namespace detail
+    {
+        template <typename T>
+        concept EntityData = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T> &&
+                             std::is_default_constructible_v<T> && requires {
+                                 { T::Name } -> std::convertible_to<const char *>;
+                             };
+
+        /// The engine's number for T, written when the plugin has loaded (the engine's own types: when it starts)
+        template <typename T>
+        inline n2_entity_type entityType = N2_NO_ENTITY_TYPE;
+
+        template <EntityData T>
+        n2_entity_type TypeOf()
+        {
+            if (entityType<T> == N2_NO_ENTITY_TYPE)
+            {
+                throw Error(N2_BAD_VALUE, std::string("the entity component ") + T::Name +
+                                              " is not registered: AddEntityComponent does it, and it counts once the plugin "
+                                              "has loaded");
+            }
+            return entityType<T>;
+        }
+
+        template <EntityData T>
+        n2_entity_value ValueOf(const T &value)
+        {
+            return {TypeOf<T>(), 0, &value};
+        }
+
+        template <typename... T>
+        struct TypeList
+        {
+            template <typename One>
+            static constexpr bool Has = (std::same_as<One, T> || ...);
+            static bool HasName(const std::string_view name) { return ((name == T::Name) || ...); }
+            /// Asks for the numbers of them all
+            static void Find(const n2_host &from) { ((entityType<T> = from.find_entity_type(from.context, T::Name)), ...); }
+        };
+
+        /// Every struct above: the engine's own components. One that is not here has no number, so nothing can use it.
+        using EngineTypes = TypeList<Position, Rotation, Scale, Velocity, Lifetime, Tint, Parent, Look, Sprite, Networked, Body, Steering,
+                                     Seek, Flee>;
+    }
+
+    /**
+     * What a system gets with its arrays: some of the entities that have what it named. Valid during the call. Its changes
+     * are made once the system has finished with every chunk, in an order that does not depend on the threads.
+     */
+    class Chunk
+    {
+    public:
+        explicit Chunk(const n2_chunk &chunk) : _chunk(chunk) {}
+
+        [[nodiscard]] std::size_t Count() const { return _chunk.count; }
+        /// The handles, in the order of the arrays
+        [[nodiscard]] std::span<const Entity> Entities() const
+        {
+            static_assert(sizeof(Entity) == sizeof(n2_entity) && alignof(Entity) == alignof(n2_entity));
+            return {reinterpret_cast<const Entity *>(_chunk.entities), _chunk.count};
+        }
+        [[nodiscard]] float DeltaTime() const { return static_cast<float>(_chunk.delta_time); }
+        /// Which thread runs it, for scratch memory. It differs from run to run: no result may depend on it.
+        [[nodiscard]] std::uint32_t Worker() const { return _chunk.worker; }
+
+        /// Makes an entity with these components
+        template <detail::EntityData... T>
+        void Create(const T &...components) const
+        {
+            CreateMany(1, components...);
+        }
+        template <detail::EntityData... T>
+        void CreateMany(const std::uint32_t count, const T &...components) const
+        {
+            const n2_entity_value values[sizeof...(T) + 1] = {detail::ValueOf(components)..., n2_entity_value{}};
+            detail::Check(_chunk.commands->create(_chunk.commands_context, values,
+                                                  static_cast<std::uint32_t>(sizeof...(T)), count), "Create");
+        }
+        void Destroy(const Entity entity) const
+        {
+            detail::Check(_chunk.commands->destroy(_chunk.commands_context, {entity.slot, entity.generation}), "Destroy");
+        }
+        /// Adds the component, or sets the one there is
+        template <detail::EntityData T>
+        void Set(const Entity entity, const T &value) const
+        {
+            detail::Check(_chunk.commands->set(_chunk.commands_context, {entity.slot, entity.generation},
+                                               detail::TypeOf<T>(), &value), "Set");
+        }
+        template <detail::EntityData T>
+        void Remove(const Entity entity) const
+        {
+            detail::Check(_chunk.commands->remove(_chunk.commands_context, {entity.slot, entity.generation},
+                                                  detail::TypeOf<T>()), "Remove");
+        }
+
+    private:
+        const n2_chunk &_chunk;
+    };
+
+    enum class Stage : std::uint32_t
+    {
+        Fixed = N2_STAGE_FIXED, ///< every fixed tick, after OnFixedUpdate and before the physics step
+        Frame = N2_STAGE_FRAME, ///< every frame, after OnLateUpdate and before drawing: for what is only seen
+    };
+
+    struct SystemOptions
+    {
+        Stage stage = Stage::Fixed;
+        std::int32_t order = 0;            ///< lowest first within a stage; the engine's own have 1000
+        std::vector<const char *> without{}; ///< the names of components whose entities are left out
+        bool serial = false;               ///< one chunk after another, on the main thread
+    };
+
+    namespace detail
+    {
+        template <typename Signature>
+        struct SystemOf;
+
+        /// The arrays a system's function takes: std::span<T> is written, std::span<const T> read
+        template <typename... Data>
+        struct SystemOf<void (*)(Chunk &, std::span<Data>...)>
+        {
+            static_assert(sizeof...(Data) > 0, "a system takes at least one std::span of an entity component");
+            static_assert((EntityData<std::remove_const_t<Data>> && ...),
+                          "a system's spans are of entity components: plain structs with a Name");
+
+            static constexpr std::size_t kCount = sizeof...(Data);
+            static constexpr bool kReads[] = {std::is_const_v<Data>...};
+
+            /// Where the engine puts each array: the written ones first, then the read ones, each in the order of the function
+            static constexpr std::size_t Column(const std::size_t index)
+            {
+                std::size_t column = 0;
+                for (std::size_t i = 0; i < kCount; ++i)
+                {
+                    const bool before = kReads[i] == kReads[index] ? i < index : !kReads[i];
+                    column += before ? 1u : 0u;
+                }
+                return column;
+            }
+
+            static void Names(std::vector<const char *> &writes, std::vector<const char *> &reads)
+            {
+                ((std::is_const_v<Data> ? reads : writes).push_back(std::remove_const_t<Data>::Name), ...);
+            }
+
+            template <typename Function>
+            static int Run(void *, const n2_chunk *from, char *error, const std::uint32_t capacity) noexcept
+            {
+                try
+                {
+                    Chunk chunk(*from);
+                    [&]<std::size_t... I>(std::index_sequence<I...>)
+                    {
+                        Function{}(chunk, std::span<Data>(static_cast<Data *>(from->columns[Column(I)]), from->count)...);
+                    }(std::index_sequence_for<Data...>{});
+                    return 0;
+                }
+                catch (const std::exception &e)
+                {
+                    return Fail(error, capacity, e.what());
+                }
+                catch (...)
+                {
+                    return Fail(error, capacity, "an exception that is no std::exception");
+                }
+            }
+        };
+    }
+
+    /**
+     * The entities of an object's scene, for a component's callbacks: n2::EntityStore(Self()). Changes are made at once. A
+     * system uses its Chunk instead.
+     */
+    class EntityStore
+    {
+    public:
+        explicit EntityStore(const Object &inSceneOf) : _object(inSceneOf.Handle()) {}
+
+        template <detail::EntityData... T>
+        Entity Create(const T &...components) const
+        {
+            return CreateMany(1, components...).front();
+        }
+        /// `count` alike
+        template <detail::EntityData... T>
+        std::vector<Entity> CreateMany(const std::uint32_t count, const T &...components) const
+        {
+            const n2_world &world = detail::EntityWorld("Create");
+            const n2_entity_value values[sizeof...(T) + 1] = {detail::ValueOf(components)..., n2_entity_value{}};
+            std::vector<n2_entity> created(count);
+            detail::Check(world.create_entities(world.context, _object, values, static_cast<std::uint32_t>(sizeof...(T)),
+                                                count, created.data()), "Create");
+            return Of(created);
+        }
+        /// The objects of a prefab, a res:// path or a UUID, as entities; gives the root's. `components` replace the root's.
+        template <detail::EntityData... T>
+        Entity Spawn(const std::string &prefab, const T &...components) const
+        {
+            return SpawnMany(1, prefab, components...).front();
+        }
+        template <detail::EntityData... T>
+        std::vector<Entity> SpawnMany(const std::uint32_t count, const std::string &prefab, const T &...components) const
+        {
+            const n2_world &world = detail::EntityWorld("Spawn");
+            const n2_entity_value values[sizeof...(T) + 1] = {detail::ValueOf(components)..., n2_entity_value{}};
+            std::vector<n2_entity> created(count);
+            detail::Check(world.spawn_entities(world.context, _object, prefab.c_str(), values,
+                                               static_cast<std::uint32_t>(sizeof...(T)), count, created.data()), "Spawn");
+            return Of(created);
+        }
+        /// False when it was gone already
+        bool Destroy(const Entity entity) const
+        {
+            const n2_world &world = detail::EntityWorld("Destroy");
+            return Found(world.destroy_entity(world.context, _object, Raw(entity)), "Destroy");
+        }
+        /// Its component, or nothing when it has none or is gone
+        template <detail::EntityData T>
+        [[nodiscard]] std::optional<T> Get(const Entity entity) const
+        {
+            const n2_world &world = detail::EntityWorld("Get");
+            T value{};
+            const int code = world.get_entity_value(world.context, _object, Raw(entity), detail::TypeOf<T>(), &value);
+            return Found(code, "Get") ? std::optional<T>(value) : std::nullopt;
+        }
+        /// Adds the component, or sets the one there is; false when the entity is gone
+        template <detail::EntityData T>
+        bool Set(const Entity entity, const T &value) const
+        {
+            const n2_world &world = detail::EntityWorld("Set");
+            return Found(world.set_entity_value(world.context, _object, Raw(entity), detail::TypeOf<T>(), &value), "Set");
+        }
+        /// False when it had none, or is gone
+        template <detail::EntityData T>
+        bool Remove(const Entity entity) const
+        {
+            const n2_world &world = detail::EntityWorld("Remove");
+            return Found(world.remove_entity_value(world.context, _object, Raw(entity), detail::TypeOf<T>()), "Remove");
+        }
+        /// How many entities have all of these; Count<>() is how many there are
+        template <detail::EntityData... T>
+        [[nodiscard]] std::uint64_t Count() const
+        {
+            const n2_world &world = detail::EntityWorld("Count");
+            const n2_entity_type types[sizeof...(T) + 1] = {detail::TypeOf<T>()..., N2_NO_ENTITY_TYPE};
+            std::uint64_t count = 0;
+            detail::Check(world.count_entities(world.context, _object, types, static_cast<std::uint32_t>(sizeof...(T)),
+                                               &count), "Count");
+            return count;
+        }
+
+        /// The entities that have all of these
+        template <detail::EntityData First, detail::EntityData... More>
+        [[nodiscard]] std::vector<Entity> All() const
+        {
+            const n2_world &world = detail::EntityWorld("All");
+            const n2_entity_type types[] = {detail::TypeOf<First>(), detail::TypeOf<More>()...};
+            constexpr auto typeCount = static_cast<std::uint32_t>(1 + sizeof...(More));
+            std::uint64_t count = 0;
+            detail::Check(world.find_entities(world.context, _object, types, typeCount, nullptr, 0, &count), "All");
+            std::vector<n2_entity> found(static_cast<std::size_t>(count));
+            detail::Check(world.find_entities(world.context, _object, types, typeCount, found.data(), count, &count), "All");
+            return Of(found);
+        }
+        /// The first of them, or nothing: for the one player, the one boss
+        template <detail::EntityData First, detail::EntityData... More>
+        [[nodiscard]] std::optional<Entity> FindFirst() const
+        {
+            const n2_world &world = detail::EntityWorld("FindFirst");
+            const n2_entity_type types[] = {detail::TypeOf<First>(), detail::TypeOf<More>()...};
+            n2_entity found{};
+            std::uint64_t count = 0;
+            detail::Check(world.find_entities(world.context, _object, types, static_cast<std::uint32_t>(1 + sizeof...(More)), &found,
+                                              1, &count), "FindFirst");
+            return count > 0 ? std::optional<Entity>({found.slot, found.generation}) : std::nullopt;
+        }
+
+        /// The entities within `radius` of a point that have all of these, the nearest first: by its edge for one with a Body,
+        /// else by its Position. At most `most`.
+        template <detail::EntityData... With>
+        [[nodiscard]] std::vector<NearEntity> Near(const Vector3 &point, const double radius,
+                                                   const std::uint64_t most = static_cast<std::uint64_t>(-1)) const
+        {
+            const n2_world &world = detail::EntityWorld("Near");
+            // (one more, as an array of nothing is not allowed)
+            const n2_entity_type types[] = {detail::TypeOf<With>()..., N2_NO_ENTITY_TYPE};
+            const double at[3] = {point.x, point.y, point.z};
+            std::vector<n2_near_entity> raw(static_cast<std::size_t>(most < 32 ? most : 32));
+            std::uint64_t count = 0;
+            const auto find = [&]
+            {
+                detail::Check(world.find_entities_near(world.context, _object, at, radius, types, sizeof...(With), raw.data(),
+                                                       raw.size(), &count), "Near");
+            };
+            find();
+            if (const std::uint64_t wanted = count < most ? count : most; wanted > raw.size())
+            {
+                raw.resize(static_cast<std::size_t>(wanted));
+                find();
+            }
+            std::vector<NearEntity> found;
+            for (std::size_t i = 0; i < raw.size() && i < count; ++i)
+            {
+                found.push_back({{raw[i].entity.slot, raw[i].entity.generation}, raw[i].distance});
+            }
+            return found;
+        }
+        /// The first entity with a Body that a ray meets. One that the ray starts in is not met.
+        template <detail::EntityData... With>
+        [[nodiscard]] std::optional<EntityRayHit> Raycast(const Vector3 &from, const Vector3 &direction, const double distance) const
+        {
+            const n2_world &world = detail::EntityWorld("Raycast");
+            const n2_entity_type types[] = {detail::TypeOf<With>()..., N2_NO_ENTITY_TYPE};
+            const double start[3] = {from.x, from.y, from.z};
+            const double way[3] = {direction.x, direction.y, direction.z};
+            n2_entity entity{};
+            double away = 0.0;
+            double point[3]{};
+            detail::Check(world.raycast_entities(world.context, _object, start, way, distance, types, sizeof...(With), &entity, &away,
+                                                 point), "Raycast");
+            return entity.generation == 0 ? std::nullopt
+                                          : std::optional(EntityRayHit{{entity.slot, entity.generation}, away, {point[0], point[1], point[2]}});
+        }
+
+    private:
+        static n2_entity Raw(const Entity entity) { return {entity.slot, entity.generation}; }
+        static std::vector<Entity> Of(const std::vector<n2_entity> &raw)
+        {
+            std::vector<Entity> entities;
+            entities.reserve(raw.size());
+            for (const n2_entity &entity : raw)
+            {
+                entities.push_back({entity.slot, entity.generation});
+            }
+            return entities;
+        }
+        static bool Found(const int code, const char *what)
+        {
+            if (code == N2_GONE || code == N2_NO_FIELD)
+            {
+                return false;
+            }
+            detail::Check(code, what);
+            return true;
+        }
+
+        n2_object _object;
+    };
+
+    /// The asset of that res:// path, or built-in mesh of that name ("Cube", "Sphere", "Quad"), which is loaded; nothing when
+    /// there is none. In a component's callbacks.
+    [[nodiscard]] inline std::optional<AssetId> FindAsset(const std::string &text)
+    {
+        const n2_world &world = detail::EntityWorld("FindAsset");
+        n2_asset_id found{};
+        const int code = world.find_asset(world.context, text.c_str(), &found);
+        if (code == N2_GONE)
+        {
+            return std::nullopt;
+        }
+        detail::Check(code, "FindAsset");
+        AssetId asset;
+        std::memcpy(asset.bytes, found.bytes, sizeof(asset.bytes));
+        return asset;
+    }
+
+    /// A Crowd component, which draws the entities it makes: n2::Crowd(Self().FindComponent("Crowd"))
+    class Crowd
+    {
+    public:
+        explicit Crowd(const ComponentRef &component) : _component(component) {}
+
+        /// Makes `count`, or fewer when the crowd is full, around its object or `at`; how many it made
+        std::uint32_t Spawn(const std::uint32_t count, const std::optional<Vector3> &at = {}) const
+        {
+            const n2_world &world = detail::EntityWorld("Spawn");
+            const double position[3] = {at ? at->x : 0.0, at ? at->y : 0.0, at ? at->z : 0.0};
+            std::uint32_t spawned = 0;
+            detail::Check(world.crowd_spawn(world.context, _component.Handle(), count, at ? position : nullptr, &spawned),
+                          "Spawn");
+            return spawned;
+        }
+        /// Destroys its entities
+        void Clear() const
+        {
+            const n2_world &world = detail::EntityWorld("Clear");
+            detail::Check(world.crowd_clear(world.context, _component.Handle()), "Clear");
+        }
+        [[nodiscard]] std::uint64_t Count() const
+        {
+            const n2_world &world = detail::EntityWorld("Count");
+            std::uint64_t count = 0;
+            detail::Check(world.crowd_count(world.context, _component.Handle(), &count), "Count");
+            return count;
+        }
+        /// What those it makes from now on start with; not Position, Velocity or Lifetime, which its fields decide
+        template <detail::EntityData T>
+        void SetValue(const T &value) const
+        {
+            const n2_world &world = detail::EntityWorld("SetValue");
+            detail::Check(world.crowd_set_value(world.context, _component.Handle(), detail::TypeOf<T>(), &value), "SetValue");
+        }
+
+    private:
+        ComponentRef _component;
+    };
+
     // ----- the plugin -----
 
     /// What RegisterPlugin hands to its function
@@ -1364,7 +2642,100 @@ namespace n2
             detail::hostOf<T> = &_host;
         }
 
+        /**
+         * Registers the entity component "<plugin>.<T::Name>" (see EntityFields). T is trivially copyable, at most 1024
+         * bytes. Throws when the engine refuses it or has no entities (N2_FEATURE_ENTITIES).
+         */
+        template <typename T>
+        void AddEntityComponent()
+        {
+            static_assert(detail::EntityData<T>, "an entity component is a plain struct (trivially copyable, standard layout) "
+                                                 "with a static constexpr const char *Name");
+            static_assert(!detail::EngineTypes::Has<T>, "the engine has this component already");
+            NeedEntities(T::Name);
+            if (detail::EngineTypes::HasName(T::Name))
+            {
+                throw Error(-1, std::string("entity component ") + T::Name + " has the name of one of the engine's");
+            }
+            EntityFields<T> fields;
+            if constexpr (requires { T::Describe(fields); })
+            {
+                T::Describe(fields);
+            }
+            else
+            {
+                static_assert(!requires { &T::Describe; }, "Describe is: static void Describe(n2::EntityFields<T> &)");
+            }
+            n2_entity_component description;
+            std::memset(&description, 0, sizeof(description));
+            description.struct_size = static_cast<std::uint32_t>(sizeof(description));
+            description.field_size = static_cast<std::uint32_t>(sizeof(n2_entity_field));
+            description.name = T::Name;
+            description.size = static_cast<std::uint32_t>(sizeof(T));
+            description.alignment = static_cast<std::uint32_t>(alignof(T));
+            description.fields = fields._fields.empty() ? nullptr : fields._fields.data();
+            description.field_count = static_cast<std::uint32_t>(fields._fields.size());
+            description.defaults = &fields._prototype;
+            description.type = &detail::entityType<T>;
+            if (_host.register_entity_component(_host.context, &description) != 0)
+            {
+                throw Error(-1, std::string("entity component ") + T::Name + " was refused");
+            }
+        }
+
+        /**
+         * Registers the system "<plugin>.<name>": a function called with a part of the entities that have what it takes,
+         * SEVERAL CALLS AT ONCE ON DIFFERENT THREADS.
+         *
+         *   plugin.AddSystem("Cool", [](n2::Chunk &chunk, std::span<Heat> heat, std::span<const n2::Velocity> velocity)
+         *   {
+         *       for (std::size_t i = 0; i < chunk.Count(); ++i) { heat[i].degrees -= chunk.DeltaTime(); }
+         *   });
+         *
+         * A std::span<T> is what it writes and a std::span<const T> what it reads, at the same index for the same entity. It
+         * is a lambda that captures nothing. It may touch those arrays, its Chunk, and data nobody writes meanwhile; no other
+         * function of this header but Error's. An exception is the system's failure: the engine logs it and drops what the
+         * system asked of the Chunk. SystemOptions::serial asks for one call at a time.
+         */
+        template <typename Function>
+        void AddSystem(const char *name, const Function &function, const SystemOptions &options = {})
+        {
+            static_assert(std::is_empty_v<Function> && std::is_default_constructible_v<Function>,
+                          "a system is a lambda that captures nothing");
+            using System = detail::SystemOf<decltype(+function)>;
+            NeedEntities(name);
+            std::vector<const char *> writes;
+            std::vector<const char *> reads;
+            System::Names(writes, reads);
+            n2_system description;
+            std::memset(&description, 0, sizeof(description));
+            description.struct_size = static_cast<std::uint32_t>(sizeof(description));
+            description.flags = options.serial ? N2_SYSTEM_SERIAL : 0u;
+            description.name = name;
+            description.stage = static_cast<std::uint32_t>(options.stage);
+            description.order = options.order;
+            description.writes = writes.data();
+            description.reads = reads.data();
+            description.without = options.without.data();
+            description.write_count = static_cast<std::uint32_t>(writes.size());
+            description.read_count = static_cast<std::uint32_t>(reads.size());
+            description.without_count = static_cast<std::uint32_t>(options.without.size());
+            description.update = &System::template Run<Function>;
+            if (_host.register_system(_host.context, &description) != 0)
+            {
+                throw Error(-1, std::string("system ") + name + " was refused");
+            }
+        }
+
     private:
+        void NeedEntities(const char *what) const
+        {
+            if (!Offers(N2_FEATURE_ENTITIES))
+            {
+                throw Error(-1, std::string("the engine has no entities, which ") + what + " needs");
+            }
+        }
+
         const n2_host &_host;
     };
 
@@ -1388,6 +2759,10 @@ namespace n2
         try
         {
             Plugin plugin(*host);
+            if (plugin.Offers(N2_FEATURE_ENTITIES))
+            {
+                detail::EngineTypes::Find(*host);
+            }
             add(plugin);
             return 0;
         }

@@ -435,7 +435,7 @@ local function classify(v, maxString)
     return "other"
 end
 
-local function readDeclarations(class, maxFields, maxString, maxName)
+local function readDeclarations(class, maxFields, maxString, maxName, plainVectors)
     local result = { fields = {} }
     if type(class) ~= "table" then
         result.notTable = true
@@ -484,7 +484,10 @@ local function readDeclarations(class, maxFields, maxString, maxName)
                     -- As DescribeFields reads it: a table is a definition, and so is a vector or colour (a userdata there), whose
                     -- `type` and `default` are nothing
                     field.definition = true
-                    if isVec[value] then
+                    if isVec[value] and plainVectors then
+                        field.definition = false
+                        field.kind, field.a, field.b, field.c, field.d = classify(value, maxString)
+                    elseif isVec[value] then
                         if vectorHasStub(value) then
                             field.kind = "stub"
                         else
@@ -525,8 +528,37 @@ local function readDeclarations(class, maxFields, maxString, maxName)
     return result
 end
 
+-- The components table of an entity system's file, each entry read as a class's fields are
+local function readComponents(components, result, maxFields, maxString, maxName)
+    if rawequal(components, STUB) then
+        result.stubComponents = true
+        return
+    end
+    if type(components) ~= "table" then return end
+    local list, count = {}, 0
+    local name, fields = next(components)
+    while name ~= nil do
+        if type(name) == "string" and #name <= maxName then
+            if count >= maxFields then
+                result.moreComponents = true
+                break
+            end
+            count = count + 1
+            local class = { __index = { SerializableFields = fields } }
+            list[count] = readDeclarations(class, maxFields, maxString, maxName, true)
+            list[count].name = name
+            result.memError = result.memError or list[count].memError
+        end
+        name, fields = next(components, name)
+    end
+    result.components = list
+end
+
 return function(class, maxFields, maxString, maxName)
     local result = readDeclarations(class, maxFields, maxString, maxName)
+    if type(class) == "table" and not rawequal(class, STUB) and not result.hasGc then
+        readComponents(rawget(class, "components"), result, maxFields, maxString, maxName)
+    end
     result.touches = touches
     return result
 end
@@ -788,6 +820,40 @@ end
             std::ranges::sort(result.fields, {}, &DeclaredField::name);
         }
 
+        // The answer's `components`, each an answer of its own
+        void ReadComponents(lua_State *L, const int answer, const DeclarationLimits &limits, DeclarationResult &result)
+        {
+            if (GetFlag(L, answer, "stubComponents"))
+            {
+                result.errors.push_back("The components come from an engine call");
+            }
+            if (GetFlag(L, answer, "moreComponents"))
+            {
+                result.errors.push_back(std::format("There are more than {} components: the rest are ignored", limits.maxFields));
+            }
+            lua_getfield(L, answer, "components");
+            const int list = lua_gettop(L);
+            const auto count = lua_type(L, list) == LUA_TTABLE ? static_cast<lua_Integer>(lua_rawlen(L, list)) : 0;
+            for (lua_Integer i = 1; i <= count; ++i)
+            {
+                lua_rawgeti(L, list, i);
+                const int entry = lua_gettop(L);
+                DeclaredComponent component;
+                GetString(L, entry, "name", component.name);
+                DeclarationResult read;
+                ReadAnswer(L, entry, limits, read);
+                component.fields = std::move(read.fields);
+                component.problem = read.unevaluable        ? "its fields come from an engine call"
+                                    : !read.errors.empty() ? read.errors.front()
+                                    : !read.declared       ? "it must be a table of fields"
+                                                           : "";
+                result.components.push_back(std::move(component));
+                lua_settop(L, list);
+            }
+            lua_settop(L, answer);
+            std::ranges::sort(result.components, {}, &DeclaredComponent::name);
+        }
+
         // The whole evaluation in the state of the Declarations profile (LuaSandbox: its own allocator with a cap, the
         // base, math, string and table libraries, the budget sandbox). The caller closes the state when this returns
         // or throws, before it reads the counters.
@@ -845,7 +911,9 @@ end
 
             // The answer is plain data; reading it makes a few small strings. The cap is for the script's own work.
             guard.cap = 0;
-            ReadAnswer(L, lua_gettop(L), limits, result);
+            const int answer = lua_gettop(L);
+            ReadAnswer(L, answer, limits, result);
+            ReadComponents(L, answer, limits, result);
         }
     }
 

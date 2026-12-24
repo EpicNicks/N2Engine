@@ -30,6 +30,9 @@ namespace N2Engine::Scripting
         /// is huge) still loops in C, where the hook cannot stop it: the caller's abandon deadline (see LuaSandbox)
         /// is what bounds that.
         EditorExtension,
+        /// One thread's state of an entity system with `parallel = true` (docs/entities.html#lua-parallel): the base, math,
+        /// string, table and utf8 libraries and the budget sandbox. LuaParallelSystem takes away what a system may not have.
+        ParallelSystem,
     };
 
     /// What one entry into a state (one chunk, later one callback) may spend: VM instructions and wall-clock time.

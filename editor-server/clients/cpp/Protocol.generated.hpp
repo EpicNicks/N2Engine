@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.47.0";
+inline constexpr const char *ProtocolVersion = "1.50.0";
 
 enum class CommandType : uint8_t
 {
@@ -68,6 +68,13 @@ enum class CommandType : uint8_t
     RemoveComponent = 0x62,
     SetComponentFields = 0x63,
     GetComponent = 0x64,
+    GetEntityComponentTypes = 0x66,
+    ListStoreEntities = 0x67,
+    GetStoreEntities = 0x68,
+    SetStoreEntityComponent = 0x69,
+    BakeNavMesh = 0x6A,
+    GetNavMesh = 0x6B,
+    GetDecisions = 0x6C,
     GetLuaFields = 0x65,
     GetProjectInfo = 0x70,
     SetProjectSettings = 0x71,
@@ -189,6 +196,11 @@ enum class ResponseType : uint8_t
     Port = 0x2D,
     RemotePlay = 0x2E,
     PickResults = 0x2F,
+    EntityComponentTypes = 0x30,
+    StoreEntityList = 0x31,
+    StoreEntities = 0x32,
+    NavMesh = 0x33,
+    Decisions = 0x34,
 };
 
 // Custom types
@@ -471,6 +483,45 @@ struct SetComponentFieldsCmd
 };
 
 struct GetComponentCmd
+{
+    std::string entityId;
+    std::string componentId;
+};
+
+struct ListStoreEntitiesCmd
+{
+    std::string components; // JSON: string[]
+    uint32_t maxEntities;
+};
+
+struct GetStoreEntitiesCmd
+{
+    std::string entities; // JSON: string[]
+};
+
+struct SetStoreEntityComponentCmd
+{
+    std::string entity;
+    std::string component;
+    std::string value; // JSON: any
+};
+
+struct BakeNavMeshCmd
+{
+    std::string entityId;
+    std::string componentId;
+    std::string path;
+    bool overwrite;
+};
+
+struct GetNavMeshCmd
+{
+    std::string entityId;
+    std::string componentId;
+    uint32_t maxTriangles;
+};
+
+struct GetDecisionsCmd
 {
     std::string entityId;
     std::string componentId;
@@ -886,6 +937,32 @@ struct ComponentAddedData
 struct ComponentDataData
 {
     std::string values; // JSON: any
+};
+
+struct EntityComponentTypesData
+{
+    std::string info; // JSON: EntityComponentTypesInfo
+};
+
+struct StoreEntityListData
+{
+    std::string list; // JSON: StoreEntityListInfo
+};
+
+struct StoreEntitiesData
+{
+    std::string entities; // JSON: StoreEntityInfo[]
+};
+
+struct NavMeshData
+{
+    std::string info; // JSON: NavMeshInfo
+    std::vector<uint8_t> triangles;
+};
+
+struct DecisionsData
+{
+    std::string decisions; // JSON: DecisionInfo[]
 };
 
 struct LuaFieldsData

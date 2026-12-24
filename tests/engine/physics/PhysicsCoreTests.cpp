@@ -132,6 +132,23 @@ namespace N2PhysicsTests
         EXPECT_NEAR(body->GetVelocity().x, 3.0f, 0.05f);
     }
 
+    TYPED_TEST(PhysicsCoreTest, AVelocitySetBeforeTheBodyIsMadeIsTheOneItStartsWith)
+    {
+        const auto go = this->Spawn("Shot", Vector3(0.0f, 0.0f, 0.0f));
+        go->template AddComponent<SphereCollider>()->SetRadius(0.5f);
+        auto *body = this->AddFloatingBody(*go, 1.0f);
+        body->SetVelocity(Vector3(3.0f, 0.0f, 0.0f));
+        body->SetAngularVelocity(Vector3(0.0f, 2.0f, 0.0f));
+        EXPECT_EQ(body->GetVelocity(), Vector3(3.0f, 0.0f, 0.0f));
+        EXPECT_FALSE(body->GetHandle().IsValid());
+        this->Step(1);
+
+        EXPECT_NEAR(body->GetVelocity().x, 3.0f, 0.05f);
+        EXPECT_NEAR(body->GetAngularVelocity().y, 2.0f, 0.05f);
+        this->Step(59);
+        EXPECT_NEAR(go->GetPositionable()->GetPosition().x, 3.0f, 0.1f);
+    }
+
     TYPED_TEST(PhysicsCoreTest, SetAngularVelocityTurnsTheBody)
     {
         const auto go = this->Spawn("Spinner", Vector3(0.0f, 0.0f, 0.0f));

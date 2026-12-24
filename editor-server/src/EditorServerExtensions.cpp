@@ -154,6 +154,15 @@ namespace N2Engine::Editor
             // Entities and components beyond what Editor.Scene has: the older commands and the readers it does not use
             {CommandType::CreateEntity, false},
             {CommandType::SetEntityTransform, false},
+            // The entities of a running scene's store (1.48.0): a play host runs no extension
+            {CommandType::GetEntityComponentTypes, false},
+            {CommandType::ListStoreEntities, false},
+            {CommandType::GetStoreEntities, false},
+            {CommandType::SetStoreEntityComponent, false},
+            // Navigation meshes (1.49.0): a bake writes an asset, which Editor.Scene does not
+            {CommandType::BakeNavMesh, false},
+            {CommandType::GetNavMesh, false},
+            {CommandType::GetDecisions, false},
             {CommandType::GetEntityTransform, false},
             {CommandType::GetAllEntities, false},
             {CommandType::GetLuaFields, false},

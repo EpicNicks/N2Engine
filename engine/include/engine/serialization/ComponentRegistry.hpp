@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <string>
@@ -114,6 +115,14 @@ namespace N2Engine
             }
             return nullptr;
         }
+
+        /**
+         * Adds a new component of that type to a live object, as AddComponent<T>() does: it attaches with the scene's
+         * next attach pass, so no callback of it runs now. For names that come from game code (a script's AddComponent of
+         * a plugin's component, a native plugin's add_component). An error says why not: no such type, a second one of a
+         * type an object can have once, or a NetworkObject, which only the netcode gives an object.
+         */
+        [[nodiscard]] std::expected<Component *, std::string> AddTo(GameObject &gameObject, const std::string &typeName);
 
         /**
          * Create the component saved data names (a scene's or a prefab's): Create, and for the type name of a native

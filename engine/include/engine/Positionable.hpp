@@ -86,6 +86,8 @@ namespace N2Engine
         const Transform &GetLocalTransform() const;
         const Transform &GetGlobalTransform() const;
         Matrix4 GetLocalToWorldMatrix() const;
+        /// GetLocalToWorldMatrix without the copy: valid until the object or one above it moves
+        const Matrix4 &GetWorldMatrix() const;
         Matrix4 GetWorldToLocalMatrix() const;
 
         // Utility methods

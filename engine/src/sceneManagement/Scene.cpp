@@ -7,6 +7,7 @@
 
 #include <math/UUID.hpp>
 
+#include "engine/prefabs/PrefabFile.hpp"
 #include "engine/prefabs/PrefabNesting.hpp"
 #include "engine/physics2d/Physics2DWorld.hpp"
 #include "engine/sceneManagement/Scene.hpp"
@@ -17,16 +18,32 @@
 #include "engine/serialization/ReferenceResolver.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/rendering/Light.hpp"
+#include "engine/rendering/EntityLooks.hpp"
+#include "engine/rendering/EntitySprites.hpp"
+#include "engine/rendering/MeshPass.hpp"
+#include "engine/rendering/MeshRenderer.hpp"
 #include "engine/rendering/RenderCamera.hpp"
 #include "engine/rendering/RenderSettings.hpp"
 #include "engine/rendering/SpriteBatcher.hpp"
 #include "engine/Logger.hpp"
+#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
+#include "engine/ecs/EntitiesSnapshot.hpp"
+#include "engine/ecs/EntityObject.hpp"
+#include "engine/ecs/EntityPrefab.hpp"
+#include "engine/navigation/Walkers.hpp"
+#include "engine/plugins/PluginEntities.hpp"
+#ifdef N2ENGINE_SCRIPTING_ENABLED
+#include "engine/scripting/LuaSystems.hpp"
+#endif
+#include "engine/jobs/WorkerPool.hpp"
 #include "engine/Positionable.hpp"
 
 using namespace N2Engine;
 
 Scene::Scene(std::string name)
-    : _coroutineScheduler(std::make_unique<Scheduling::CoroutineScheduler>(this)), sceneName(std::move(name)) {}
+    : _coroutineScheduler(std::make_unique<Scheduling::CoroutineScheduler>(this)), _walkers(std::make_unique<AI::Walkers>()),
+      sceneName(std::move(name)) {}
 
 Scene::~Scene()
 {
@@ -113,10 +130,18 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
 
     struct TransparentEntry
     {
-        IRenderable *renderable;
+        IRenderable *renderable; // null for entities
         int sortKey;
         float depth; // distance in front of the camera, along its view direction
+        Rendering::EntityLooks::Blended entities{};
     };
+
+    // MeshRenderers out of view are left out here, and the opaque ones that look alike share a draw below (issue #563)
+    if (!_meshPass)
+    {
+        _meshPass = std::make_unique<Rendering::MeshPass>();
+    }
+    _meshPass->Begin(*renderer, camera);
 
     // Split by queue before anything draws. Opaque keeps the traversal order exactly. A renderable that
     // draws in both queues (DrawsInQueue) goes in both lists.
@@ -126,7 +151,13 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
     const Matrix4 &view = camera.GetViewMatrix();
     for (IRenderable *renderable : renderables)
     {
-        const RenderQueueKey key = renderable->GetRenderQueue();
+        const Rendering::MeshRenderer *mesh = renderable->AsMeshRenderer();
+        if (mesh && !_meshPass->Admit(*mesh))
+        {
+            continue;
+        }
+        // A MeshRenderer's sort key is always 0, and which queues it draws in is asked just below
+        const RenderQueueKey key = mesh ? RenderQueueKey{} : renderable->GetRenderQueue();
         if (renderable->DrawsInQueue(RenderQueue::Opaque))
         {
             opaque.push_back(renderable);
@@ -147,7 +178,29 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
                 depth = 0.0f; // keeps the sort's ordering strict
             }
         }
-        transparent.push_back(TransparentEntry{renderable, key.sortKey, depth});
+        transparent.push_back(TransparentEntry{renderable, key.sortKey, depth, {}});
+    }
+
+    // The entities with a Look (issue #563, docs/entities.html#look): those blended among the others, by their depth
+    const bool drawsEntities = _entities != nullptr;
+    if (drawsEntities)
+    {
+        if (!_entityLooks)
+        {
+            _entityLooks = std::make_unique<Rendering::EntityLooks>();
+            _entitySprites = std::make_unique<Rendering::EntitySprites>();
+        }
+        _entitySprites->Begin(*renderer, camera, *_entities);
+        _entityLooks->Begin(*renderer, camera, *_entities);
+        for (const Rendering::EntityLooks::Blended &look : _entityLooks->GetBlended())
+        {
+            transparent.push_back(TransparentEntry{nullptr, 0, look.depth, look});
+        }
+    }
+    else
+    {
+        Rendering::EntityLooks::BeginWithout(*renderer);
+        Rendering::EntitySprites::BeginWithout(*renderer);
     }
 
     // Lower sort keys first; within a key, back to front
@@ -161,7 +214,18 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
 
     for (IRenderable *renderable : opaque)
     {
+        if (Rendering::MeshRenderer *mesh = renderable->AsMeshRenderer())
+        {
+            _meshPass->Submit(*mesh);
+            continue;
+        }
+        _meshPass->BeforeOther();
         renderable->RenderInQueue(renderer, Renderer::Common::RenderState::Opaque(), RenderQueue::Opaque);
+    }
+    _meshPass->Finish();
+    if (drawsEntities)
+    {
+        _entityLooks->DrawOpaque();
     }
     // Consecutive sprites that look alike are drawn as one batch (issue #445); everything else draws itself, in the same order
     if (!_spriteBatcher)
@@ -171,12 +235,26 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
     _spriteBatcher->BeginPass(*renderer, Renderer::Common::RenderState::Transparent());
     for (const TransparentEntry &entry : transparent)
     {
+        if (drawsEntities)
+        {
+            _entitySprites->DrawBefore(*_spriteBatcher, entry.sortKey, entry.depth);
+        }
+        if (entry.renderable == nullptr)
+        {
+            _spriteBatcher->Flush();
+            _entityLooks->DrawBlended(entry.entities);
+            continue;
+        }
         if (_spriteBatcher->Submit(*entry.renderable))
         {
             continue;
         }
         entry.renderable->RenderInQueue(renderer, Renderer::Common::RenderState::Transparent(),
                                         RenderQueue::Transparent);
+    }
+    if (drawsEntities)
+    {
+        _entitySprites->DrawRest(*_spriteBatcher);
     }
     _spriteBatcher->EndPass();
 }
@@ -487,6 +565,7 @@ void Scene::AddComponentToAttachQueue(Component *component)
     {
         component->_attachSlot = _attachQueue.size();
         _attachQueue.push_back(component);
+        _hasEntityObjects = _hasEntityObjects || component->AsEntityObject() != nullptr;
     }
 }
 
@@ -520,8 +599,15 @@ void Scene::ProcessAttachQueue()
     // Take one entry at a time from the live queue: OnAttach can queue more components, or remove
     // pending ones (DetachComponent nulls them in _attachQueue), and neither may leave a stale pointer. An OnAttach that
     // processes the queue again empties it, which ends this loop too.
-    while (_attachHead < _attachQueue.size())
+    while (true)
     {
+        // Before each: an OnAttach may have made such objects, and none of their components may attach
+        ConvertEntityObjects();
+        if (_attachHead >= _attachQueue.size())
+        {
+            break;
+        }
+        _hasAttached = true;
         Component *c = std::exchange(_attachQueue[_attachHead], nullptr);
         ++_attachHead;
         if (c == nullptr)
@@ -573,6 +659,7 @@ void Scene::Update() const
 
 void Scene::FixedUpdate() const
 {
+    _walkers->Begin(*this);
     OnAllActiveComponents(kFixedUpdateCallback, &Component::OnFixedUpdate);
 }
 
@@ -603,6 +690,10 @@ bool Scene::HasAttachedComponents() const
 
 void Scene::ClearImpl(const bool attachedOnly)
 {
+    if (_entities)
+    {
+        _entities->SetOpen(true); // a session's rule for its ticks (docs/entities.html#rollback), which are over
+    }
     // Same teardown as ProcessDestroyed, so leaving a scene releases what its components hold
     // (physics bodies, audio sources, script state) instead of leaving it pointing at freed objects
     // attachedOnly: only objects with a component that attached here are torn down; the others are just
@@ -680,9 +771,17 @@ void Scene::ClearImpl(const bool attachedOnly)
     _componentsHaveGaps = false;
     _attachQueue.clear();
     _attachHead = 0;
+    _hasEntityObjects = false;
+    _hasAttached = false;
     _sceneLights.clear();
     _markedForDestructionQueue = {};
     _physics2DWorld.reset(); // after every component let go of its body
+    _authoredGroup.reset();
+    _authoredEntities.reset();
+    _entityPrefabs.clear();
+    _entities.reset();       // after every OnDestroy, which may still use it
+    _entityLooks.reset();    // they hold the assets they were drawn with
+    _entitySprites.reset();
 }
 
 std::shared_ptr<Physics2D::Physics2DWorld> Scene::GetOrCreatePhysics2DWorld()
@@ -692,6 +791,29 @@ std::shared_ptr<Physics2D::Physics2DWorld> Scene::GetOrCreatePhysics2DWorld()
         _physics2DWorld = Physics2D::Physics2DWorld::Create();
     }
     return _physics2DWorld;
+}
+
+ECS::Entities &Scene::GetOrCreateEntities()
+{
+    if (!_entities)
+    {
+        auto entities = std::make_unique<ECS::Entities>();
+        ECS::AddBuiltInSystems(*entities, _walkers->Guests());
+        Plugins::AddPluginSystems(*entities);
+#ifdef N2ENGINE_SCRIPTING_ENABLED
+        Scripting::LuaSystems::Instance().AddTo(*entities);
+#endif
+        _entities = std::move(entities);
+    }
+    return *_entities;
+}
+
+void Scene::RunEntitySystems(const ECS::SystemStage stage, const float deltaTime) const
+{
+    if (_entities)
+    {
+        _entities->Run(stage, deltaTime, Jobs::WorkerPool::Shared());
+    }
 }
 
 void Scene::ProcessDestroyed()
@@ -722,6 +844,11 @@ void Scene::ProcessDestroyed()
     {
         CallOnDestroyForGameObject(obj);
     }
+    PurgeMarked(markedObjects);
+}
+
+void Scene::PurgeMarked(const std::vector<std::shared_ptr<GameObject>> &markedObjects)
+{
     // The destroyed roots leave the root list in one pass, whatever their number (markedObjects keeps them alive)
     std::vector<const GameObject *> destroyedRoots;
     for (const auto &obj : markedObjects)

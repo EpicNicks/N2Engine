@@ -35,8 +35,12 @@
 #include "engine/rendering/Sprite2D.hpp"
 #include "engine/rendering/TextRenderer.hpp"
 #include "engine/rendering/TrailRenderer.hpp"
+#include "engine/navigation/NavAgent.hpp"
+#include "engine/navigation/NavMeshSurface.hpp"
+#include "engine/rendering/Crowd.hpp"
 #include "engine/scripting/LuaComponent.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
+#include "engine/serialization/ComponentRegistry.hpp"
 #include "engine/ui/Button.hpp"
 #include "engine/ui/Canvas.hpp"
 #include "engine/ui/CanvasScaler.hpp"
@@ -109,7 +113,7 @@ namespace N2Engine::Scripting::Bindings
             };
         }
 
-        // Every type here needs a Lua usertype (see BindPhysics, BindAudio, BindComponents, BindGeometry2D and BindUI)
+        // Every type here needs a Lua usertype (see BindPhysics, BindAudio, BindComponents, BindGeometry2D, BindEntities, BindNavigation and BindUI)
         const std::map<std::string, ComponentAccess> &ComponentTable()
         {
             static const std::map<std::string, ComponentAccess> table{
@@ -135,6 +139,9 @@ namespace N2Engine::Scripting::Bindings
                 {"PostProcessStack", MakeAccess<Rendering::PostProcessStack>()},
                 {"LineRenderer", MakeAccess<Rendering::LineRenderer>()},
                 {"TrailRenderer", MakeAccess<Rendering::TrailRenderer>()},
+                {"Crowd", MakeAccess<Rendering::Crowd>()},
+                {"NavMeshSurface", MakeAccess<AI::NavMeshSurface>()},
+                {"NavAgent", MakeAccess<AI::NavAgent>()},
                 {"MeshRenderer2D", MakeAccess<Rendering::MeshRenderer2D>()},
                 {"SoftBody", MakeAccess<Physics::SoftBody>()},
                 {"Light", MakeAccess<Rendering::Light>()},
@@ -182,9 +189,15 @@ namespace N2Engine::Scripting::Bindings
     {
         if (Plugins::IsPluginComponentTypeName(typeName))
         {
-            throw std::runtime_error(std::format("AddComponent: '{}' is a native plugin's component, which scripts "
-                                                 "cannot add yet: add it to the object in the editor",
-                                                 typeName));
+            const auto added = ComponentRegistry::Instance().AddTo(gameObject, typeName);
+            if (!added)
+            {
+                throw std::runtime_error(std::format("AddComponent: {}{}", added.error(),
+                                                     ComponentRegistry::Instance().IsRegistered(typeName)
+                                                         ? ""
+                                                         : " (is its native plugin loaded?)"));
+            }
+            return PluginComponentToLua(**added, state);
         }
         return FindAccess(typeName).add(gameObject, state);
     }

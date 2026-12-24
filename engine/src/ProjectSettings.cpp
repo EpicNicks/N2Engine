@@ -9,6 +9,7 @@
 #include "engine/Time.hpp"
 #include "engine/Window.hpp"
 #include "engine/input/InputSystem.hpp"
+#include "engine/jobs/WorkerPool.hpp"
 #include "engine/network/NetworkPresets.hpp"
 #include "engine/physics/IPhysicsBackend.hpp"
 #include "engine/rendering/RenderSettings.hpp"
@@ -304,6 +305,16 @@ namespace N2Engine
             }
             (void)ReadMathSimdTier(nlohmann::json{{"math", math}}, &problems);
         });
+        // Validated only: the shared worker pool is made once (ReadJobWorkers), so a change needs a restart
+        apply("jobs", [&](const nlohmann::json &jobs)
+        {
+            if (!jobs.is_object())
+            {
+                problems.emplace_back("jobs: not an object");
+                return;
+            }
+            (void)ReadJobWorkers(nlohmann::json{{"jobs", jobs}}, &problems);
+        });
         // Validated only: the seed is read before the Lua state is created (ReadDeterminismLuaSeed), so a change needs a restart
         apply("determinism", [&](const nlohmann::json &determinism)
         {
@@ -491,6 +502,39 @@ namespace N2Engine
                 tier->dump()));
         }
         return Math::SIMDTierRequest::Auto;
+    }
+
+    std::optional<unsigned> ReadJobWorkers(const nlohmann::json &settings, std::vector<std::string> *problems)
+    {
+        if (!settings.is_object())
+        {
+            return std::nullopt;
+        }
+        const auto block = settings.find("jobs");
+        if (block == settings.end() || !block->is_object())
+        {
+            return std::nullopt;
+        }
+        const auto workers = block->find("workers");
+        if (workers == block->end() || workers->is_null() || *workers == "auto")
+        {
+            return std::nullopt;
+        }
+        constexpr unsigned most = Jobs::WorkerPool::kMaxWorkers;
+        if (workers->is_number_unsigned() && workers->get<std::uint64_t>() <= most)
+        {
+            return static_cast<unsigned>(workers->get<std::uint64_t>());
+        }
+        if (workers->is_number_integer() && workers->get<std::int64_t>() >= 0 && workers->get<std::int64_t>() <= most)
+        {
+            return static_cast<unsigned>(workers->get<std::int64_t>());
+        }
+        if (problems)
+        {
+            problems->push_back(
+                std::format("jobs.workers: {} is not \"auto\" or an integer from 0 to {}; using auto", workers->dump(), most));
+        }
+        return std::nullopt;
     }
 
     Network::NetworkSettings ReadNetworkSettings(const nlohmann::json &settings, std::vector<std::string> *problems)

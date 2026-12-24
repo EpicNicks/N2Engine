@@ -12,6 +12,7 @@
 #include <n2plugin.h>
 
 #include "engine/plugins/PluginComponentType.hpp"
+#include "engine/plugins/PluginEntities.hpp"
 
 namespace N2Engine::Plugins
 {
@@ -35,6 +36,9 @@ namespace N2Engine::Plugins
         /// The component types it registered, in that order; unchanged once the plugin is loaded (its components point
         /// at them). Each is in the ComponentRegistry under its typeName.
         std::vector<PluginComponentType> components;
+        /// The entity component types and systems it registered, in that order (docs/entities.html#plugins)
+        std::vector<PluginEntityType> entityTypes;
+        std::vector<PluginSystem> systems;
         /// The simulation state callbacks it registered (all three set), for rollback netcode (PluginState.hpp)
         std::optional<n2_state_hooks> state;
 
@@ -133,6 +137,10 @@ namespace N2Engine::Plugins
 
         PluginRegistry();
         ~PluginRegistry();
+
+        template <typename List, typename Read, typename NameOf>
+        static int AddDescription(void *context, std::string_view what, std::size_t most, List Plugin::*to, const Read &read,
+                                  const NameOf &nameOf);
 
         std::expected<const Plugin *, std::string> Start(n2_plugin_init_function init, const std::filesystem::path &path,
                                                          std::string_view expectedName);

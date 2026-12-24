@@ -1228,6 +1228,118 @@ namespace N2Engine::Editor::Protocol
         }
     };
 
+    /// Since 1.48.0
+    struct ListStoreEntitiesCmd
+    {
+        /// The most handles answered, whatever maxEntities asks
+        static constexpr uint32_t MaxEntities = 1000;
+
+        /// A JSON array of component names (the handler checks its shape)
+        nlohmann::json components;
+        uint32_t maxEntities;
+
+        static ListStoreEntitiesCmd Deserialize(BufferReader &r)
+        {
+            ListStoreEntitiesCmd cmd;
+            cmd.components = ReadBoundedJson(r);
+            cmd.maxEntities = r.ReadU32();
+            return cmd;
+        }
+    };
+
+    /// Since 1.48.0
+    struct GetStoreEntitiesCmd
+    {
+        static constexpr std::size_t MaxEntities = 256;
+
+        /// A JSON array of handles, "slot:generation" (the handler checks its shape and size)
+        nlohmann::json entities;
+
+        static GetStoreEntitiesCmd Deserialize(BufferReader &r)
+        {
+            GetStoreEntitiesCmd cmd;
+            cmd.entities = ReadBoundedJson(r);
+            return cmd;
+        }
+    };
+
+    /// Since 1.48.0
+    struct SetStoreEntityComponentCmd
+    {
+        /// "slot:generation"
+        std::string entity;
+        /// A component's name
+        std::string component;
+        /// The fields to set, the value of a whole component, or true
+        nlohmann::json value;
+
+        static SetStoreEntityComponentCmd Deserialize(BufferReader &r)
+        {
+            SetStoreEntityComponentCmd cmd;
+            cmd.entity = r.ReadString();
+            cmd.component = r.ReadString();
+            cmd.value = ReadBoundedJson(r);
+            return cmd;
+        }
+    };
+
+    /// Since 1.49.0
+    struct BakeNavMeshCmd
+    {
+        std::string entityId;
+        /// A NavMeshSurface's UUID string
+        std::string componentId;
+        /// The res:// path of the .navmesh file; empty: the one the surface has, or a new one
+        std::string path;
+        bool overwrite;
+
+        static BakeNavMeshCmd Deserialize(BufferReader &r)
+        {
+            BakeNavMeshCmd cmd;
+            cmd.entityId = r.ReadString();
+            cmd.componentId = r.ReadString();
+            cmd.path = r.ReadString();
+            cmd.overwrite = r.ReadBool();
+            return cmd;
+        }
+    };
+
+    /// Since 1.49.0
+    struct GetNavMeshCmd
+    {
+        /// The most triangles answered, whatever maxTriangles asks
+        static constexpr uint32_t MaxTriangles = 200000;
+
+        std::string entityId;
+        std::string componentId;
+        uint32_t maxTriangles;
+
+        static GetNavMeshCmd Deserialize(BufferReader &r)
+        {
+            GetNavMeshCmd cmd;
+            cmd.entityId = r.ReadString();
+            cmd.componentId = r.ReadString();
+            cmd.maxTriangles = r.ReadU32();
+            return cmd;
+        }
+    };
+
+    /// Since 1.50.0
+    struct GetDecisionsCmd
+    {
+        std::string entityId;
+        /// A LuaComponent's UUID string
+        std::string componentId;
+
+        static GetDecisionsCmd Deserialize(BufferReader &r)
+        {
+            GetDecisionsCmd cmd;
+            cmd.entityId = r.ReadString();
+            cmd.componentId = r.ReadString();
+            return cmd;
+        }
+    };
+
     struct GetComponentCmd
     {
         /// The GameObject's UUID string
@@ -1968,6 +2080,62 @@ namespace N2Engine::Editor::Protocol
         WriteJson(payload, schema);
 
         w.WriteU8(static_cast<uint8_t>(ResponseType::LuaFields));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// GetEntityComponentTypes' response (since 1.48.0): an EntityComponentTypesInfo as JSON
+    inline void WriteEntityComponentTypes(BufferWriter &w, const nlohmann::json &info)
+    {
+        BufferWriter payload;
+        WriteJson(payload, info);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::EntityComponentTypes));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// ListStoreEntities' response (since 1.48.0): a StoreEntityListInfo as JSON
+    inline void WriteStoreEntityList(BufferWriter &w, const nlohmann::json &list)
+    {
+        BufferWriter payload;
+        WriteJson(payload, list);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::StoreEntityList));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// GetStoreEntities' and SetStoreEntityComponent's response (since 1.48.0): a JSON array of StoreEntityInfo objects
+    inline void WriteStoreEntities(BufferWriter &w, const nlohmann::json &entities)
+    {
+        BufferWriter payload;
+        WriteJson(payload, entities);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::StoreEntities));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// GetNavMesh's response (since 1.49.0): a NavMeshInfo as JSON, then nine float32 a triangle
+    inline void WriteNavMesh(BufferWriter &w, const nlohmann::json &info, std::span<const std::uint8_t> triangles)
+    {
+        BufferWriter payload;
+        WriteJson(payload, info);
+        payload.WriteBytes(triangles);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::NavMesh));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
+    }
+
+    /// GetDecisions' response (since 1.50.0): a JSON array of DecisionInfo objects
+    inline void WriteDecisions(BufferWriter &w, const nlohmann::json &decisions)
+    {
+        BufferWriter payload;
+        WriteJson(payload, decisions);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::Decisions));
         w.WriteU32(static_cast<uint32_t>(payload.Size()));
         w.WriteBytes(payload.Data());
     }

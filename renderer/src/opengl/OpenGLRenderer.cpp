@@ -116,6 +116,11 @@ void OpenGLRenderer::Shutdown()
     EndLifetime(); // everything below is freed, so holders must not use their handles again
     DestroyOffscreenTarget();
     DestroyPostResources();
+    if (m_instanceBuffer != 0)
+    {
+        glDeleteBuffers(1, &m_instanceBuffer);
+        m_instanceBuffer = 0;
+    }
     m_materials.clear(); // Destroy materials first
     m_meshes.clear(); // Then meshes
     m_textures.clear();
@@ -817,9 +822,29 @@ void OpenGLRenderer::DrawMesh(Common::IMesh *mesh, const float *modelMatrix, Com
     DrawIndices(mesh, modelMatrix, material, state, range.first, range.count);
 }
 
+void OpenGLRenderer::DrawMeshInstanced(Common::IMesh *mesh, const std::span<const Common::MeshInstance> instances,
+                                       Common::IMaterial *material, const Common::RenderState &state,
+                                       const Common::IndexRange &range)
+{
+    const auto *glMaterial = dynamic_cast<OpenGLMaterial *>(material);
+    if (!mesh || !glMaterial || !glMaterial->GetShader() || instances.empty() || range.count == 0 ||
+        static_cast<std::uint64_t>(range.first) + range.count > mesh->GetIndexCount())
+    {
+        return;
+    }
+    // (a user shader may be destroyed already, so it is not asked)
+    if (glMaterial->IsUserShader() || glMaterial->GetShader()->GetCommonUniforms().instancedLoc == -1)
+    {
+        DrawOneByOne(mesh, instances, material, state, range);
+        return;
+    }
+    static constexpr float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    DrawIndices(mesh, identity, material, state, range.first, range.count, instances);
+}
+
 void OpenGLRenderer::DrawIndices(Common::IMesh *mesh, const float *modelMatrix, Common::IMaterial *material,
                                  const Common::RenderState &state, const std::uint32_t firstIndex,
-                                 const std::uint32_t indexCount)
+                                 const std::uint32_t indexCount, const std::span<const Common::MeshInstance> instances)
 {
     if (!mesh || !mesh->IsValid() || !material || !modelMatrix || indexCount == 0)
     {
@@ -976,10 +1001,44 @@ void OpenGLRenderer::DrawIndices(Common::IMesh *mesh, const float *modelMatrix, 
     glBindVertexArray(glMesh->GetVAO());
     // The offset into the bound index buffer is in bytes
     const auto offset = static_cast<std::uintptr_t>(firstIndex) * sizeof(std::uint32_t);
-    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexCount), GL_UNSIGNED_INT,
-                   reinterpret_cast<const void *>(offset));
+    if (uniforms.instancedLoc != -1)
+    {
+        glUniform1i(uniforms.instancedLoc, instances.empty() ? 0 : 1);
+    }
+    if (instances.empty())
+    {
+        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexCount), GL_UNSIGNED_INT,
+                       reinterpret_cast<const void *>(offset));
+        glBindVertexArray(0);
+        NoteDraw(indexCount, glMesh->GetVertexCount());
+        return;
+    }
+
+    if (m_instanceBuffer == 0)
+    {
+        glGenBuffers(1, &m_instanceBuffer);
+    }
+    // New storage each time: the driver keeps the old one until the draws that read it are done
+    glBindBuffer(GL_ARRAY_BUFFER, m_instanceBuffer);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(instances.size_bytes()), instances.data(), GL_STREAM_DRAW);
+    for (const Gpu::ShaderInterface::Attribute &attribute : Gpu::ShaderInterface::kInstanceAttributes)
+    {
+        glVertexAttribPointer(attribute.location, static_cast<GLint>(attribute.components), GL_FLOAT, GL_FALSE,
+                              sizeof(Common::MeshInstance),
+                              reinterpret_cast<const void *>(static_cast<std::uintptr_t>(attribute.offset)));
+        glVertexAttribDivisor(attribute.location, 1);
+        glEnableVertexAttribArray(attribute.location);
+    }
+    glDrawElementsInstanced(GL_TRIANGLES, static_cast<GLsizei>(indexCount), GL_UNSIGNED_INT,
+                            reinterpret_cast<const void *>(offset), static_cast<GLsizei>(instances.size()));
+    // The arrays belong to the mesh's vertex array object, whose other draws have no instances
+    for (const Gpu::ShaderInterface::Attribute &attribute : Gpu::ShaderInterface::kInstanceAttributes)
+    {
+        glDisableVertexAttribArray(attribute.location);
+    }
     glBindVertexArray(0);
-    NoteDraw(indexCount, glMesh->GetVertexCount());
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    NoteDraw(indexCount, glMesh->GetVertexCount(), static_cast<std::uint32_t>(instances.size()));
 }
 
 void OpenGLRenderer::BindUserTextures(const OpenGLMaterial &material)
@@ -1189,6 +1248,13 @@ void OpenGLRenderer::CreateStandardShaders()
         layout (location = 2) in vec2 aTexCoord;
         layout (location = 3) in vec4 aColor;
 
+        // Common::MeshInstance, one an instance of an instanced draw: the model matrix's first three rows and a colour
+        layout (location = 5) in vec4 iRow0;
+        layout (location = 6) in vec4 iRow1;
+        layout (location = 7) in vec4 iRow2;
+        layout (location = 8) in vec4 iColor;
+
+        uniform bool uInstanced;
         uniform mat4 uModel;
         uniform mat4 uView;
         uniform mat4 uProjection;
@@ -1197,9 +1263,10 @@ void OpenGLRenderer::CreateStandardShaders()
         out vec4 fragColor;
 
         void main() {
-            gl_Position = uProjection * uView * uModel * vec4(aPos, 1.0);
+            mat4 model = uInstanced ? transpose(mat4(iRow0, iRow1, iRow2, vec4(0.0, 0.0, 0.0, 1.0))) : uModel;
+            gl_Position = uProjection * uView * model * vec4(aPos, 1.0);
             fragTexCoord = aTexCoord;
-            fragColor = aColor;
+            fragColor = uInstanced ? aColor * iColor : aColor;
         }
     )";
 
@@ -1262,6 +1329,13 @@ void OpenGLRenderer::CreateStandardShaders()
         layout (location = 3) in vec4 aColor;
         layout (location = 4) in vec4 aTangent;
 
+        // Common::MeshInstance, one an instance of an instanced draw: the model matrix's first three rows and a colour
+        layout (location = 5) in vec4 iRow0;
+        layout (location = 6) in vec4 iRow1;
+        layout (location = 7) in vec4 iRow2;
+        layout (location = 8) in vec4 iColor;
+
+        uniform bool uInstanced;
         uniform mat4 uModel;
         uniform mat4 uView;
         uniform mat4 uProjection;
@@ -1273,23 +1347,24 @@ void OpenGLRenderer::CreateStandardShaders()
         out vec4 fragTangent;
 
         void main() {
-            vec4 worldPos = uModel * vec4(aPos, 1.0);
+            mat4 model = uInstanced ? transpose(mat4(iRow0, iRow1, iRow2, vec4(0.0, 0.0, 0.0, 1.0))) : uModel;
+            vec4 worldPos = model * vec4(aPos, 1.0);
             fragWorldPos = worldPos.xyz;
 
             // Transform normal to world space (proper method)
-            mat3 normalMatrix = transpose(inverse(mat3(uModel)));
+            mat3 normalMatrix = transpose(inverse(mat3(model)));
             fragNormal = normalize(normalMatrix * aNormal);
 
             // The tangent is a direction: it goes by the model matrix and is made unit length here, so a tiny model scale
             // can't shrink it below the fragment shader's test (a vertex with none, xyz = 0, stays 0). A mirroring model
             // matrix (negative determinant) flips the bitangent, so the handedness w too.
-            vec3 worldTangent = mat3(uModel) * aTangent.xyz;
+            vec3 worldTangent = mat3(model) * aTangent.xyz;
             float worldTangentLength = length(worldTangent);
             worldTangent = worldTangentLength > 0.0 ? worldTangent / worldTangentLength : vec3(0.0);
-            fragTangent = vec4(worldTangent, aTangent.w * (determinant(mat3(uModel)) < 0.0 ? -1.0 : 1.0));
+            fragTangent = vec4(worldTangent, aTangent.w * (determinant(mat3(model)) < 0.0 ? -1.0 : 1.0));
 
             fragTexCoord = aTexCoord;
-            fragColor = aColor;
+            fragColor = uInstanced ? aColor * iColor : aColor;
             gl_Position = uProjection * uView * worldPos;
         }
     )";

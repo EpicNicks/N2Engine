@@ -20,11 +20,14 @@ Scripts are Lua 5.4 files. The whole script API, as annotated declarations, is o
 - [Transforms](https://n2engine-docs.vercel.app/transforms): A GameObject's spatial state lives in an optional Positionable, which stores the local transform and computes the world transform lazily from its parent.
 - [Scenes & SceneManager](https://n2engine-docs.vercel.app/scenes): A Scene owns a hierarchy of root GameObjects and drives their components through the frame.
 - [Coroutines](https://n2engine-docs.vercel.app/coroutines): Coroutines are C++23 std::generator functions that yield wait objects.
+- [Entities & jobs](https://n2engine-docs.vercel.app/entities): A scene can hold thousands of simple things as entities: plain data in arrays, worked on by systems that share several threads.
 
 ## Systems
 
 - [Physics](https://n2engine-docs.vercel.app/physics): 3D rigid-body physics: the backend abstraction and its PhysX and Jolt implementations, how Rigidbody and collider components map onto physics bodies and shapes, the fixed-step order, collision and trigger events, scene queries and mass properties.
 - [2D physics](https://n2engine-docs.vercel.app/physics2d): 2D rigid bodies, colliders, triggers, events and queries on Box2D v3.
+- [Navigation](https://n2engine-docs.vercel.app/navigation): Characters find their way with a navigation mesh: the ground that an agent of one size can walk on, worked out from the scene.
+- [State machines and trees](https://n2engine-docs.vercel.app/decisions): Two ways to write down what a character does next, for scripts in Lua.
 - [Input](https://n2engine-docs.vercel.app/input): The input system polls GLFW once per frame and turns keyboard, mouse and gamepad state into named actions grouped in action maps.
 - [Audio](https://n2engine-docs.vercel.app/audio): Audio is built on OpenAL (OpenAL Soft).
 - [Text & fonts](https://n2engine-docs.vercel.app/text): The text library loads fonts, builds single-channel SDF glyph atlases and lays out UTF-8 text into glyph quads, all on the CPU.

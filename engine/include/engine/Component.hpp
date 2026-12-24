@@ -24,6 +24,11 @@ namespace N2Engine
     class Scene;
     class ReferenceResolver;
 
+    namespace ECS
+    {
+        class EntityObject;
+    }
+
     namespace Physics2D
     {
         struct Collision2D;
@@ -153,6 +158,13 @@ namespace N2Engine
         /// are resolved through `resolver` (the caller runs its ResolveAll). The default sets nothing.
         virtual void SetEditorFields(const nlohmann::json & /*values*/, ReferenceResolver * /*resolver*/) {}
 
+        /// One field by its name, without describing them all: for a caller that reads or sets a field often (a native
+        /// plugin, docs/scripting-lua.html#native-engine-components). Null when there is none, or when the component cannot
+        /// say without DescribeFields (the default, and a LuaComponent's script fields). Valid as long as the component.
+        [[nodiscard]] virtual const FieldInfo *FindFieldInfo(std::string_view /*name*/) const { return nullptr; }
+        /// Writes that field alone into `into`, as Serialize would. False when FindFieldInfo knows none of that name.
+        virtual bool SerializeField(std::string_view /*name*/, nlohmann::json & /*into*/) const { return false; }
+
         /// Whether `key` is an optional state member of this component (SerializableComponent::RegisterOptionalState, such as a
         /// Sprite2D's shaderState): saved only when set, in no field schema, but settable by the editor (protocol 1.35.0)
         [[nodiscard]] virtual bool HasOptionalState(std::string_view /*key*/) const { return false; }
@@ -217,6 +229,8 @@ namespace N2Engine
         /// This component as a renderable, or nullptr: what a dynamic_cast answers, without its cost (Scene::Render asks
         /// every component of every active object, every frame)
         [[nodiscard]] virtual IRenderable *AsRenderable() { return nullptr; }
+        /// This component as an EntityObject, or nullptr, likewise (asked once, when it joins a scene)
+        [[nodiscard]] virtual const ECS::EntityObject *AsEntityObject() const { return nullptr; }
 
         // Lifecycle methods
         virtual void OnAttach() {}

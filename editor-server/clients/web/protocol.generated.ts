@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.47.0";
+export const PROTOCOL_VERSION = "1.50.0";
 
 // ==================== Types ====================
 
@@ -279,6 +279,74 @@ export interface ComponentSchema {
   singleton: boolean;
   fields: FieldSchema[];
   defaults?: unknown;
+}
+
+export interface EntityComponentType {
+  typeName: string;
+  whole: boolean;
+  fields: FieldSchema[];
+  defaults: unknown;
+}
+
+export interface EntityComponentTypesInfo {
+  types: EntityComponentType[];
+  problems: string[];
+}
+
+export interface StoreEntitySet {
+  components: string[];
+  count: number;
+}
+
+export interface StoreEntitySystem {
+  name: string;
+  stage: string;
+}
+
+export interface NavMeshInfo {
+  path: string;
+  tiles: number;
+  polygons: number;
+  triangles: number;
+}
+
+export interface DecisionInfo {
+  kind: string;
+  field?: string;
+  state?: string;
+  seconds?: number;
+  states?: DecisionState[];
+  nodes?: DecisionNode[];
+}
+
+export interface DecisionState {
+  name: string;
+  active: boolean;
+  go?: string[];
+  ends?: string;
+  inner?: DecisionInfo;
+}
+
+export interface DecisionNode {
+  type: string;
+  name?: string;
+  parent: number;
+  status: string;
+}
+
+export interface StoreEntityListInfo {
+  total: number;
+  matching: number;
+  memoryBytes: number;
+  open: boolean;
+  sets: StoreEntitySet[];
+  entities: string[];
+  systems: StoreEntitySystem[];
+}
+
+export interface StoreEntityInfo {
+  entity: string;
+  components: unknown;
 }
 
 export interface ExtensionInfo {
@@ -778,6 +846,13 @@ export const CommandType = {
   RemoveComponent: 0x62,
   SetComponentFields: 0x63,
   GetComponent: 0x64,
+  GetEntityComponentTypes: 0x66,
+  ListStoreEntities: 0x67,
+  GetStoreEntities: 0x68,
+  SetStoreEntityComponent: 0x69,
+  BakeNavMesh: 0x6A,
+  GetNavMesh: 0x6B,
+  GetDecisions: 0x6C,
   GetLuaFields: 0x65,
   GetProjectInfo: 0x70,
   SetProjectSettings: 0x71,
@@ -900,6 +975,11 @@ export const ResponseType = {
   Port: 0x2D,
   RemotePlay: 0x2E,
   PickResults: 0x2F,
+  EntityComponentTypes: 0x30,
+  StoreEntityList: 0x31,
+  StoreEntities: 0x32,
+  NavMesh: 0x33,
+  Decisions: 0x34,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -959,6 +1039,13 @@ export const CommandResponse = {
   RemoveComponent: "Ok",
   SetComponentFields: "ComponentData",
   GetComponent: "ComponentData",
+  GetEntityComponentTypes: "EntityComponentTypes",
+  ListStoreEntities: "StoreEntityList",
+  GetStoreEntities: "StoreEntities",
+  SetStoreEntityComponent: "StoreEntities",
+  BakeNavMesh: "AssetCreated",
+  GetNavMesh: "NavMesh",
+  GetDecisions: "Decisions",
   GetLuaFields: "LuaFields",
   GetProjectInfo: "ProjectInfo",
   SetProjectSettings: "ProjectInfo",
@@ -1234,6 +1321,39 @@ export interface SetComponentFieldsRequest {
 }
 
 export interface GetComponentRequest {
+  entityId: string;
+  componentId: string;
+}
+
+export interface ListStoreEntitiesRequest {
+  components: string[];
+  maxEntities: number;
+}
+
+export interface GetStoreEntitiesRequest {
+  entities: string[];
+}
+
+export interface SetStoreEntityComponentRequest {
+  entity: string;
+  component: string;
+  value: unknown;
+}
+
+export interface BakeNavMeshRequest {
+  entityId: string;
+  componentId: string;
+  path: string;
+  overwrite: boolean;
+}
+
+export interface GetNavMeshRequest {
+  entityId: string;
+  componentId: string;
+  maxTriangles: number;
+}
+
+export interface GetDecisionsRequest {
   entityId: string;
   componentId: string;
 }
@@ -1589,6 +1709,27 @@ export interface ComponentAddedResponse {
 
 export interface ComponentDataResponse {
   values: unknown;
+}
+
+export interface EntityComponentTypesResponse {
+  info: EntityComponentTypesInfo;
+}
+
+export interface StoreEntityListResponse {
+  list: StoreEntityListInfo;
+}
+
+export interface StoreEntitiesResponse {
+  entities: StoreEntityInfo[];
+}
+
+export interface NavMeshResponse {
+  info: NavMeshInfo;
+  triangles: Uint8Array;
+}
+
+export interface DecisionsResponse {
+  decisions: DecisionInfo[];
 }
 
 export interface LuaFieldsResponse {
@@ -2667,6 +2808,108 @@ export function encodeGetComponentRequest(value: GetComponentRequest): Uint8Arra
 
 /** Reads GetComponent's request payload; bytes after the last field are ignored */
 export function decodeGetComponentRequest(payload: Uint8Array): GetComponentRequest {
+  const reader = new ProtocolReader(payload);
+  const entityId = reader.string();
+  const componentId = reader.string();
+  return { entityId, componentId };
+}
+
+/** ListStoreEntities's request payload (without the frame header) */
+export function encodeListStoreEntitiesRequest(value: ListStoreEntitiesRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.components);
+  writer.u32(value.maxEntities);
+  return writer.finish();
+}
+
+/** Reads ListStoreEntities's request payload; bytes after the last field are ignored */
+export function decodeListStoreEntitiesRequest(payload: Uint8Array): ListStoreEntitiesRequest {
+  const reader = new ProtocolReader(payload);
+  const components = reader.json() as string[];
+  const maxEntities = reader.u32();
+  return { components, maxEntities };
+}
+
+/** GetStoreEntities's request payload (without the frame header) */
+export function encodeGetStoreEntitiesRequest(value: GetStoreEntitiesRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.entities);
+  return writer.finish();
+}
+
+/** Reads GetStoreEntities's request payload; bytes after the last field are ignored */
+export function decodeGetStoreEntitiesRequest(payload: Uint8Array): GetStoreEntitiesRequest {
+  const reader = new ProtocolReader(payload);
+  const entities = reader.json() as string[];
+  return { entities };
+}
+
+/** SetStoreEntityComponent's request payload (without the frame header) */
+export function encodeSetStoreEntityComponentRequest(value: SetStoreEntityComponentRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.entity);
+  writer.string(value.component);
+  writer.json(value.value);
+  return writer.finish();
+}
+
+/** Reads SetStoreEntityComponent's request payload; bytes after the last field are ignored */
+export function decodeSetStoreEntityComponentRequest(payload: Uint8Array): SetStoreEntityComponentRequest {
+  const reader = new ProtocolReader(payload);
+  const entity = reader.string();
+  const component = reader.string();
+  const value = reader.json() as unknown;
+  return { entity, component, value };
+}
+
+/** BakeNavMesh's request payload (without the frame header) */
+export function encodeBakeNavMeshRequest(value: BakeNavMeshRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.entityId);
+  writer.string(value.componentId);
+  writer.string(value.path);
+  writer.bool(value.overwrite);
+  return writer.finish();
+}
+
+/** Reads BakeNavMesh's request payload; bytes after the last field are ignored */
+export function decodeBakeNavMeshRequest(payload: Uint8Array): BakeNavMeshRequest {
+  const reader = new ProtocolReader(payload);
+  const entityId = reader.string();
+  const componentId = reader.string();
+  const path = reader.string();
+  const overwrite = reader.bool();
+  return { entityId, componentId, path, overwrite };
+}
+
+/** GetNavMesh's request payload (without the frame header) */
+export function encodeGetNavMeshRequest(value: GetNavMeshRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.entityId);
+  writer.string(value.componentId);
+  writer.u32(value.maxTriangles);
+  return writer.finish();
+}
+
+/** Reads GetNavMesh's request payload; bytes after the last field are ignored */
+export function decodeGetNavMeshRequest(payload: Uint8Array): GetNavMeshRequest {
+  const reader = new ProtocolReader(payload);
+  const entityId = reader.string();
+  const componentId = reader.string();
+  const maxTriangles = reader.u32();
+  return { entityId, componentId, maxTriangles };
+}
+
+/** GetDecisions's request payload (without the frame header) */
+export function encodeGetDecisionsRequest(value: GetDecisionsRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.entityId);
+  writer.string(value.componentId);
+  return writer.finish();
+}
+
+/** Reads GetDecisions's request payload; bytes after the last field are ignored */
+export function decodeGetDecisionsRequest(payload: Uint8Array): GetDecisionsRequest {
   const reader = new ProtocolReader(payload);
   const entityId = reader.string();
   const componentId = reader.string();
@@ -3780,6 +4023,78 @@ export function decodeComponentDataResponse(payload: Uint8Array): ComponentDataR
   return { values };
 }
 
+/** EntityComponentTypes's payload (without the frame header) */
+export function encodeEntityComponentTypesResponse(value: EntityComponentTypesResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  return writer.finish();
+}
+
+/** Reads EntityComponentTypes's payload; bytes after the last field are ignored */
+export function decodeEntityComponentTypesResponse(payload: Uint8Array): EntityComponentTypesResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as EntityComponentTypesInfo;
+  return { info };
+}
+
+/** StoreEntityList's payload (without the frame header) */
+export function encodeStoreEntityListResponse(value: StoreEntityListResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.list);
+  return writer.finish();
+}
+
+/** Reads StoreEntityList's payload; bytes after the last field are ignored */
+export function decodeStoreEntityListResponse(payload: Uint8Array): StoreEntityListResponse {
+  const reader = new ProtocolReader(payload);
+  const list = reader.json() as StoreEntityListInfo;
+  return { list };
+}
+
+/** StoreEntities's payload (without the frame header) */
+export function encodeStoreEntitiesResponse(value: StoreEntitiesResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.entities);
+  return writer.finish();
+}
+
+/** Reads StoreEntities's payload; bytes after the last field are ignored */
+export function decodeStoreEntitiesResponse(payload: Uint8Array): StoreEntitiesResponse {
+  const reader = new ProtocolReader(payload);
+  const entities = reader.json() as StoreEntityInfo[];
+  return { entities };
+}
+
+/** NavMesh's payload (without the frame header) */
+export function encodeNavMeshResponse(value: NavMeshResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  writer.bytes(value.triangles);
+  return writer.finish();
+}
+
+/** Reads NavMesh's payload; bytes after the last field are ignored */
+export function decodeNavMeshResponse(payload: Uint8Array): NavMeshResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as NavMeshInfo;
+  const triangles = reader.rest();
+  return { info, triangles };
+}
+
+/** Decisions's payload (without the frame header) */
+export function encodeDecisionsResponse(value: DecisionsResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.decisions);
+  return writer.finish();
+}
+
+/** Reads Decisions's payload; bytes after the last field are ignored */
+export function decodeDecisionsResponse(payload: Uint8Array): DecisionsResponse {
+  const reader = new ProtocolReader(payload);
+  const decisions = reader.json() as DecisionInfo[];
+  return { decisions };
+}
+
 /** LuaFields's payload (without the frame header) */
 export function encodeLuaFieldsResponse(value: LuaFieldsResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4223,6 +4538,12 @@ export const RequestCodecs = {
   RemoveComponent: { encode: encodeRemoveComponentRequest, decode: decodeRemoveComponentRequest },
   SetComponentFields: { encode: encodeSetComponentFieldsRequest, decode: decodeSetComponentFieldsRequest },
   GetComponent: { encode: encodeGetComponentRequest, decode: decodeGetComponentRequest },
+  ListStoreEntities: { encode: encodeListStoreEntitiesRequest, decode: decodeListStoreEntitiesRequest },
+  GetStoreEntities: { encode: encodeGetStoreEntitiesRequest, decode: decodeGetStoreEntitiesRequest },
+  SetStoreEntityComponent: { encode: encodeSetStoreEntityComponentRequest, decode: decodeSetStoreEntityComponentRequest },
+  BakeNavMesh: { encode: encodeBakeNavMeshRequest, decode: decodeBakeNavMeshRequest },
+  GetNavMesh: { encode: encodeGetNavMeshRequest, decode: decodeGetNavMeshRequest },
+  GetDecisions: { encode: encodeGetDecisionsRequest, decode: decodeGetDecisionsRequest },
   GetLuaFields: { encode: encodeGetLuaFieldsRequest, decode: decodeGetLuaFieldsRequest },
   SetProjectSettings: { encode: encodeSetProjectSettingsRequest, decode: decodeSetProjectSettingsRequest },
   SetStartupScene: { encode: encodeSetStartupSceneRequest, decode: decodeSetStartupSceneRequest },
@@ -4295,6 +4616,11 @@ export const ResponseCodecs = {
   ComponentTypes: { encode: encodeComponentTypesResponse, decode: decodeComponentTypesResponse },
   ComponentAdded: { encode: encodeComponentAddedResponse, decode: decodeComponentAddedResponse },
   ComponentData: { encode: encodeComponentDataResponse, decode: decodeComponentDataResponse },
+  EntityComponentTypes: { encode: encodeEntityComponentTypesResponse, decode: decodeEntityComponentTypesResponse },
+  StoreEntityList: { encode: encodeStoreEntityListResponse, decode: decodeStoreEntityListResponse },
+  StoreEntities: { encode: encodeStoreEntitiesResponse, decode: decodeStoreEntitiesResponse },
+  NavMesh: { encode: encodeNavMeshResponse, decode: decodeNavMeshResponse },
+  Decisions: { encode: encodeDecisionsResponse, decode: decodeDecisionsResponse },
   LuaFields: { encode: encodeLuaFieldsResponse, decode: decodeLuaFieldsResponse },
   ProjectInfo: { encode: encodeProjectInfoResponse, decode: decodeProjectInfoResponse },
   EditorExtensions: { encode: encodeEditorExtensionsResponse, decode: decodeEditorExtensionsResponse },

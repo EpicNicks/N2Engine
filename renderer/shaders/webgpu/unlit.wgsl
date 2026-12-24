@@ -1,7 +1,7 @@
 // The WebGPU port of renderer/shaders/vulkan/unlit.{vert,frag} (itself the port of OpenGLRenderer.cpp's unlitVert and
 // unlitFrag): uAlbedo x texture x vertex colour, alpha-tested against uAlphaCutoff (0 keeps every fragment), then the colour
 // effects (uSaturation, uFlash). One module
-// with both entry points (vs_main, fs_main), hand-written (design W1 of #155), tied to renderer/common/GpuShaderInterface.hpp
+// with its entry points (vs_main, vs_instanced, fs_main), hand-written (design W1 of #155), tied to renderer/common/GpuShaderInterface.hpp
 // by tests/renderer/webgpu/WebGpuShaderParityTests.cpp (which reads this file as text) and validated by Tint and naga in CI
 // (scripts/validate-wgsl.sh).
 //
@@ -84,6 +84,14 @@ struct VertexInput {
     @location(3) aColor: vec4<f32>,
 }
 
+// Common::MeshInstance, one an instance (vs_instanced): the model matrix's first three rows and a colour
+struct InstanceInput {
+    @location(5) iRow0: vec4<f32>,
+    @location(6) iRow1: vec4<f32>,
+    @location(7) iRow2: vec4<f32>,
+    @location(8) iColor: vec4<f32>,
+}
+
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) fragTexCoord: vec2<f32>,
@@ -97,16 +105,27 @@ struct FragmentInput {
     @location(1) fragColor: vec4<f32>,
 }
 
-@vertex
-fn vs_main(input: VertexInput) -> VertexOutput {
+fn vertexOutput(input: VertexInput, model: mat4x4<f32>, tint: vec4<f32>) -> VertexOutput {
     var output: VertexOutput;
-    var clip = perDraw.uProjection * perDraw.uView * perDraw.uModel * vec4<f32>(input.aPos, 1.0);
+    var clip = perDraw.uProjection * perDraw.uView * model * vec4<f32>(input.aPos, 1.0);
     // OpenGL clip space has z from -w to w, WebGPU's from 0 to w
     clip.z = (clip.z + clip.w) * 0.5;
     output.position = clip;
     output.fragTexCoord = input.aTexCoord;
-    output.fragColor = input.aColor;
+    output.fragColor = input.aColor * tint;
     return output;
+}
+
+@vertex
+fn vs_main(input: VertexInput) -> VertexOutput {
+    return vertexOutput(input, perDraw.uModel, vec4<f32>(1.0));
+}
+
+// The same for an instanced draw, whose matrices come from the instances
+@vertex
+fn vs_instanced(input: VertexInput, instance: InstanceInput) -> VertexOutput {
+    let model = transpose(mat4x4<f32>(instance.iRow0, instance.iRow1, instance.iRow2, vec4<f32>(0.0, 0.0, 0.0, 1.0)));
+    return vertexOutput(input, model, instance.iColor);
 }
 
 @fragment

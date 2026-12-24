@@ -1,5 +1,5 @@
 {
-  "version": "1.47.0",
+  "version": "1.50.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -693,6 +693,106 @@
         "type": "ComponentData",
         "fields": {
           "values": "json"
+        }
+      }
+    },
+    "GetEntityComponentTypes": {
+      "id": "0x66",
+      "description": "Since 1.48.0 (a client checks Hello's version, as for the three commands after this one). The component types an entity of the scene's store can have (the many simple things beside the GameObjects: docs/entities.html), for the inspector of an EntityObject component, whose _components holds a value for each type's name. types is sorted by name: the engine's (Position, Look, ...), those of the native plugins and those that the project's Lua files in assets/entity-systems describe. An editing host runs no project script, so it reads those files as it reads a script's fields (GetLuaFields); what it cannot tell that way is in problems, a sentence each beginning with the file. fields are FieldSchemas; one whose typeName is \"entity\" is readOnly and its value cannot be written in a scene file. whole says the component's value is its one field's value itself, as Position's {x, y, z}, and not an object with the field in it. defaults is the value a new one has.",
+      "request": {},
+      "response": {
+        "type": "EntityComponentTypes",
+        "fields": {
+          "info": "json:EntityComponentTypesInfo"
+        }
+      }
+    },
+    "ListStoreEntities": {
+      "id": "0x67",
+      "description": "Since 1.48.0. What is in the running scene's store: how many entities have which components (sets, each with the names of all the components its entities have, the largest set first), and the handles of the first maxEntities (at most 1000) in the store's order. components narrows both to the entities that have all of the named ones; [] is every entity, and a name that no component has is an Error. total counts all entities whatever components says, matching those it lets through. open is false in a rollback or lockstep session, where SetStoreEntityComponent is refused. systems are the entity systems in the order they run. A scene that is only edited has no entities, only objects with an EntityObject. Never logs (a client polls it).",
+      "request": {
+        "components": "json:string[]",
+        "maxEntities": "uint32"
+      },
+      "response": {
+        "type": "StoreEntityList",
+        "fields": {
+          "list": "json:StoreEntityListInfo"
+        }
+      }
+    },
+    "GetStoreEntities": {
+      "id": "0x68",
+      "description": "Since 1.48.0. Every component of the entities asked for (at most 256 handles, as ListStoreEntities gives them), with its value; an entity that is gone is left out. A handle is \"slot:generation\" and never means another entity later. Fields that hold an entity are its handle, or \"\" for none, and an asset is its res:// path, its uuid when it has no path, or \"\". Never logs (a client polls it).",
+      "request": {
+        "entities": "json:string[]"
+      },
+      "response": {
+        "type": "StoreEntities",
+        "fields": {
+          "entities": "json:StoreEntityInfo[]"
+        }
+      }
+    },
+    "SetStoreEntityComponent": {
+      "id": "0x69",
+      "description": "Since 1.48.0. Sets fields of one component of one entity in the running scene, and adds the component when the entity has none: value is an object with the fields to set, or the value itself for a whole type, and true just adds it. All of it or nothing: a field that is not there, a number that is none or an asset that does not exist is an Error that names each. So is an entity that is gone, and any entity in a rollback or lockstep session, which would part this machine from the others. A system may write the same field again in the next frame. It is no edit: nothing to undo, nothing to save, no sceneChanged event. The answer has the one entity.",
+      "request": {
+        "entity": "string",
+        "component": "string",
+        "value": "json"
+      },
+      "response": {
+        "type": "StoreEntities",
+        "fields": {
+          "entities": "json:StoreEntityInfo[]"
+        }
+      }
+    },
+    "BakeNavMesh": {
+      "id": "0x6A",
+      "description": "Since 1.49.0 (a client checks Hello's version, as for GetNavMesh). Write command (a viewer is refused with forbidden, a --read-only host with readOnly; a play host refuses it, as it refuses every command that writes a project file). Works out where agents can walk in the open scene for one NavMeshSurface component, with the settings it has now, writes that to a .navmesh asset and sets the component's navMesh field to it. path is a res:// path inside the project's assets folder that ends in .navmesh, resolved as for CreatePrefab; empty takes the file the component already has, or a new one, res://navigation/<scene name>.navmesh with a number when that is taken. An existing file other than the component's own is an Error unless overwrite is true. The folders above it that are missing are created, the file is written atomically, and an assetsChanged event lists it. Setting the field is one undo step (nothing is recorded when it named the file already); the file is no undo step. A large scene takes seconds, in which the host answers nothing else. Answers AssetCreated. Error without a project or a scene, for a component that is no NavMeshSurface, on a host built without the navigation module, and when there is no ground to walk on or a setting is not valid (the message says which); nothing is written then.",
+      "request": {
+        "entityId": "string",
+        "componentId": "string",
+        "path": "string",
+        "overwrite": "bool"
+      },
+      "response": {
+        "type": "AssetCreated",
+        "fields": {
+          "path": "string",
+          "uuid": "string"
+        }
+      }
+    },
+    "GetNavMesh": {
+      "id": "0x6B",
+      "description": "Since 1.49.0. The ground of one NavMeshSurface component, to draw it: triangles is nine float32 for each triangle (x, y, z of its three corners in the world), at most maxTriangles of them and never more than 200000. info says how many tiles, polygons and triangles the whole mesh has, and path is its file, empty when it has none. In a scene that is edited this is the baked file, and all numbers are 0 before the first BakeNavMesh; on a play host it is the mesh the game uses, which it may have baked itself. Error for a component that is no NavMeshSurface.",
+      "request": {
+        "entityId": "string",
+        "componentId": "string",
+        "maxTriangles": "uint32"
+      },
+      "response": {
+        "type": "NavMesh",
+        "fields": {
+          "info": "json:NavMeshInfo",
+          "triangles": "bytes"
+        }
+      }
+    },
+    "GetDecisions": {
+      "id": "0x6C",
+      "description": "Since 1.50.0. What the running script of one LuaComponent decides with: each StateMachine and BehaviourTree it made, in the order it made them, with the shape of its definition and what runs in it now. kind is stateMachine or behaviourTree, and field the script's string field that holds its state, left out when it has none. A machine has state (left out before its first Update and after Stop), seconds (how long it has been in that state) and states, sorted by name: active is the one it is in, go the states its go list leads to, ends success or failure for one that ends the machine, inner the tree or machine that runs inside it. A tree has nodes, its nodes in the order they are written, a node before those under it: parent counts from 1 and is 0 for the first, type is the node's type (run and check for a function), name its name or that of its function, and status what it gave in the last Update: running, success, failure, or idle when it was not asked. An empty list in a scene that is edited, where no script runs, and for a script without any. Error for a component that is no LuaComponent. Never logs (a client polls it).",
+      "request": {
+        "entityId": "string",
+        "componentId": "string"
+      },
+      "response": {
+        "type": "Decisions",
+        "fields": {
+          "decisions": "json:DecisionInfo[]"
         }
       }
     },
@@ -1712,6 +1812,64 @@
       "fields": "FieldSchema[]",
       "defaults?": "json"
     },
+    "EntityComponentType": {
+      "typeName": "string",
+      "whole": "bool",
+      "fields": "FieldSchema[]",
+      "defaults": "json"
+    },
+    "EntityComponentTypesInfo": {
+      "types": "EntityComponentType[]",
+      "problems": "string[]"
+    },
+    "StoreEntitySet": {
+      "components": "string[]",
+      "count": "number"
+    },
+    "StoreEntitySystem": {
+      "name": "string",
+      "stage": "string"
+    },
+    "NavMeshInfo": {
+      "path": "string",
+      "tiles": "number",
+      "polygons": "number",
+      "triangles": "number"
+    },
+    "DecisionInfo": {
+      "kind": "string",
+      "field?": "string",
+      "state?": "string",
+      "seconds?": "number",
+      "states?": "DecisionState[]",
+      "nodes?": "DecisionNode[]"
+    },
+    "DecisionState": {
+      "name": "string",
+      "active": "bool",
+      "go?": "string[]",
+      "ends?": "string",
+      "inner?": "DecisionInfo"
+    },
+    "DecisionNode": {
+      "type": "string",
+      "name?": "string",
+      "parent": "number",
+      "status": "string"
+    },
+    "StoreEntityListInfo": {
+      "total": "number",
+      "matching": "number",
+      "memoryBytes": "number",
+      "open": "bool",
+      "sets": "StoreEntitySet[]",
+      "entities": "string[]",
+      "systems": "StoreEntitySystem[]"
+    },
+    "StoreEntityInfo": {
+      "entity": "string",
+      "components": "json"
+    },
     "ExtensionInfo": {
       "id": "string",
       "name": "string",
@@ -2162,7 +2320,12 @@
     "BuildArtifact": "0x2C",
     "Port": "0x2D",
     "RemotePlay": "0x2E",
-    "PickResults": "0x2F"
+    "PickResults": "0x2F",
+    "EntityComponentTypes": "0x30",
+    "StoreEntityList": "0x31",
+    "StoreEntities": "0x32",
+    "NavMesh": "0x33",
+    "Decisions": "0x34"
   },
   "extraResponses": {
     "ErrorCoded": {

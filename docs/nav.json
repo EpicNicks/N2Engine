@@ -35,6 +35,10 @@
         {
           "file": "coroutines.html",
           "title": "Coroutines"
+        },
+        {
+          "file": "entities.html",
+          "title": "Entities & jobs"
         }
       ]
     },
@@ -48,6 +52,14 @@
         {
           "file": "physics2d.html",
           "title": "2D physics"
+        },
+        {
+          "file": "navigation.html",
+          "title": "Navigation"
+        },
+        {
+          "file": "decisions.html",
+          "title": "State machines and trees"
         },
         {
           "file": "input.html",

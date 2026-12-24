@@ -1,4 +1,6 @@
 #include "engine/scripting/LuaComponent.hpp"
+#include "engine/scripting/LuaDecisions.hpp"
+#include "engine/scripting/LuaJson.hpp"
 #include "engine/scripting/LuaPrefab.hpp"
 #include "engine/scripting/LuaFieldDeclaration.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
@@ -2063,6 +2065,31 @@ namespace N2Engine::Scripting
         });
     }
 
+    nlohmann::json LuaComponent::DescribeDecisions()
+    {
+        nlohmann::json described = nlohmann::json::array();
+        if (!_scriptInstance.valid() || !LuaRuntime::RunsScripts())
+        {
+            return described;
+        }
+        const EntryScope budget;
+        GuardedAccess([&]
+        {
+            const sol::protected_function describe =
+                sol::state_view(_scriptInstance.lua_state()).registry()[kDescribeDecisions];
+            const sol::protected_function_result result = describe(_scriptInstance);
+            if (result.valid())
+            {
+                // An empty table is an object to LuaToJson
+                if (nlohmann::json list = LuaToJson(result.get<sol::object>()); list.is_array())
+                {
+                    described = std::move(list);
+                }
+            }
+        });
+        return described;
+    }
+
     nlohmann::json LuaComponent::SerializeReplicated(const std::span<const FieldInfo> replicated)
     {
         nlohmann::json json = Serialize();
@@ -2139,6 +2166,34 @@ namespace N2Engine::Scripting
                         data[field.name] = {{"x", vector.x}, {"y", vector.y}, {"z", vector.z}};
                     }
                     break;
+                // Not replicable from a script (IsLuaReplicableKind): read for a native plugin's get_field
+                case FieldKind::Vector2:
+                    if (sol::stack_object(state, -1).is<Math::Vector2>())
+                    {
+                        const auto vector = sol::stack_object(state, -1).as<Math::Vector2>();
+                        data[field.name] = {{"x", vector.x}, {"y", vector.y}};
+                    }
+                    break;
+                case FieldKind::Color:
+                    if (sol::stack_object(state, -1).is<Common::Color>())
+                    {
+                        const auto color = sol::stack_object(state, -1).as<Common::Color>();
+                        data[field.name] = {{"r", color.r}, {"g", color.g}, {"b", color.b}, {"a", color.a}};
+                    }
+                    break;
+                case FieldKind::GameObjectRef:
+                    if (type == LUA_TNIL)
+                    {
+                        data[field.name] = nullptr;
+                    }
+                    else if (sol::stack_object(state, -1).is<GameObjectRef>())
+                    {
+                        const GameObject::Ptr object = sol::stack_object(state, -1).as<GameObjectRef>().Lock();
+                        nlohmann::json reference = nlohmann::json::object();
+                        reference["$ref"] = object ? nlohmann::json(object->GetUUID().ToString()) : nlohmann::json();
+                        data[field.name] = std::move(reference);
+                    }
+                    break;
                 default:
                     break;
                 }
@@ -2149,7 +2204,44 @@ namespace N2Engine::Scripting
         return json;
     }
 
-    void LuaComponent::ApplyReplicated(const nlohmann::json &values, ReferenceResolver * /*resolver*/)
+    void LuaComponent::InjectReference(const std::string &key, const nlohmann::json &reference,
+                                       const ReferenceResolver &resolver)
+    {
+        if (!_scriptInstance.valid())
+        {
+            return;
+        }
+        const std::optional<Math::UUID> uuid =
+            reference.is_string() ? Math::UUID::FromString(reference.get<std::string>()) : std::nullopt;
+        GuardedAccess([&]
+        {
+            const sol::optional<sol::table> fieldsTable = _scriptInstance["SerializableFields"];
+            const sol::object declared = fieldsTable ? fieldsTable->get<sol::object>(key) : sol::object();
+            const std::string type =
+                declared.is<sol::table>() ? declared.as<sol::table>().get_or<std::string>("type", "") : std::string{};
+            _scriptInstance[key] = sol::lua_nil;
+            if (!uuid)
+            {
+                return;
+            }
+            if (type == "GameObject")
+            {
+                if (GameObject *object = resolver.FindGameObject(*uuid))
+                {
+                    _scriptInstance[key] = GameObjectRef(*object);
+                }
+            }
+            else if (IsComponentType(type))
+            {
+                if (Component *component = resolver.FindComponent(*uuid))
+                {
+                    _scriptInstance[key] = Bindings::ComponentToLua(*component, _scriptInstance.lua_state());
+                }
+            }
+        });
+    }
+
+    void LuaComponent::ApplyReplicated(const nlohmann::json &values, ReferenceResolver *resolver)
     {
         if (!values.is_object())
         {
@@ -2167,8 +2259,15 @@ namespace N2Engine::Scripting
         }
         for (const auto &entry : found->items())
         {
-            // Plain values only (the codecs make nothing else): no nesting to copy without recursion
+            // Plain values only (the codecs make nothing else, nor does a native plugin's set_field but for a reference):
+            // no nesting to copy without recursion
             _scriptData[entry.key()] = entry.value();
+            const bool isReference = entry.value().is_object() && entry.value().contains("$ref");
+            if (resolver != nullptr && (isReference || entry.value().is_null()))
+            {
+                InjectReference(entry.key(), isReference ? entry.value().at("$ref") : nlohmann::json(), *resolver);
+                continue;
+            }
             InjectField(entry.key(), entry.value());
         }
     }

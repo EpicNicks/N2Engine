@@ -28,6 +28,7 @@
 <li><a href="transforms.html" aria-current="page">Transforms</a></li>
 <li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
 <li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html">Entities &amp; jobs</a></li>
 </ul>
 </details>
 <details class="nav-section">
@@ -35,6 +36,8 @@
 <ul>
 <li><a href="physics.html">Physics</a></li>
 <li><a href="physics2d.html">2D physics</a></li>
+<li><a href="navigation.html">Navigation</a></li>
+<li><a href="decisions.html">State machines and trees</a></li>
 <li><a href="input.html">Input</a></li>
 <li><a href="audio.html">Audio</a></li>
 <li><a href="text.html">Text &amp; fonts</a></li>
@@ -223,6 +226,7 @@ weapon-&gt;GetPositionable()-&gt;SetLocalPosition(N2Engine::Math::Vector3{0.0f, 
 <li>If <code>GetComponent&lt;Physics::Rigidbody&gt;()</code> finds a Rigidbody that is not destroyed, only <code>Rigidbody::OnTransformChanged</code> is called.</li>
 <li>Otherwise every collider (<code>GetComponents&lt;Physics::ICollider&gt;()</code>) gets <code>ICollider::OnTransformChanged</code>.</li>
 </ul>
+<p>An object that never had a physics component skips all of this <span class="badge">issue #563</span>: each of those types calls <code>GameObject::NotePhysicsComponent()</code> in its constructor, and <code>NotifyPhysicsComponents</code> returns at once when nothing did. A component type that has to follow its object into a physics world must call it too. The mark stays when the component is removed.</p>
 <p>The Rigidbody is looked up on every notification, not cached: a cached pointer dangled after <code>RemoveComponent&lt;Rigidbody&gt;</code> (fixed in PR #19).</p>
 
 <div class="table-wrap">

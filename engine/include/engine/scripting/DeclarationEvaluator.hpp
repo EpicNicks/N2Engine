@@ -55,6 +55,15 @@ namespace N2Engine::Scripting
         std::string unevaluableReason;
     };
 
+    /// One entry of the `components` table of an entity system's file (docs/entities.html#lua-systems), as written: whether
+    /// its types mean anything is for the reader of it
+    struct DeclaredComponent
+    {
+        std::string name;
+        std::vector<DeclaredField> fields; ///< sorted by name
+        std::string problem;               ///< why the fields are not all of them; empty when they are
+    };
+
     /// What DeclarationEvaluator::Evaluate found. Every way an evaluation can go wrong is data here; none throws.
     struct DeclarationResult
     {
@@ -62,6 +71,9 @@ namespace N2Engine::Scripting
         bool declared = false;
         /// The entries of SerializableFields keyed by a string, sorted by name (as DescribeFields lists them)
         std::vector<DeclaredField> fields;
+        /// Of a script whose table has `components`, sorted by name: a component's fields may be bare vectors and colours, which
+        /// a script's own fields may not
+        std::vector<DeclaredComponent> components;
         /// Why the evaluation failed or was cut short: a syntax or runtime error of the script, "Script must return a
         /// table", an error of reading SerializableFields, a refused __gc, more fields than the limit, a budget or memory
         /// failure. Texts are sanitised and short.

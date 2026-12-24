@@ -320,7 +320,7 @@ TEST(NetworkProtocolTest, AWireVersionSevenPeerIsRefusedByBothEnds)
 {
     // Version 8 changed the replicated fields of a character (the ground it rides): version 7 hellos and accepts are
     // refused by version, never read as version 8 messages
-    ASSERT_EQ(kWireVersion, 9);
+    ASSERT_EQ(kWireVersion, 10);
     std::vector<std::uint8_t> hello = Encode(SampleHello());
     hello[1] = 7;
     hello[2] = 0;
@@ -331,9 +331,9 @@ TEST(NetworkProtocolTest, AWireVersionSevenPeerIsRefusedByBothEnds)
     accept[2] = 0;
     EXPECT_EQ(DecodeClientMessage(accept).error(), DecodeError::UnsupportedVersion);
     EXPECT_EQ(*PeekWireVersion(accept), 7);
-    // and the first two bytes of a version 9 hello say 9
+    // and the first two bytes of a version 10 hello say 10
     const std::vector<std::uint8_t> now = Encode(SampleHello());
-    EXPECT_EQ(now[1], 9);
+    EXPECT_EQ(now[1], 10);
     EXPECT_EQ(now[2], 0);
 }
 
@@ -349,8 +349,8 @@ TEST(NetworkProtocolTest, ADifferentWireVersionIsNamedNotParsed)
     EXPECT_EQ(*PeekWireVersion(hello), 77);
 
     // Even a hello whose body is garbage past the version says its version
-    const std::vector<std::uint8_t> bare = {static_cast<std::uint8_t>(MessageType::ServerHello), 10, 0};
-    EXPECT_EQ(*PeekWireVersion(bare), 10);
+    const std::vector<std::uint8_t> bare = {static_cast<std::uint8_t>(MessageType::ServerHello), 99, 0};
+    EXPECT_EQ(*PeekWireVersion(bare), 99);
     EXPECT_EQ(DecodeServerMessage(bare).error(), DecodeError::UnsupportedVersion);
 
     std::vector<std::uint8_t> accept = Encode(SampleAccept());

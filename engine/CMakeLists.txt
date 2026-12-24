@@ -48,6 +48,13 @@ foreach(_n2_module PARTICLES SOFTBODIES)
     endif()
 endforeach()
 
+# The navigation module (N2ENGINE_USE_NAVIGATION; docs/project-modules.html) is baking and searching meshes, with the vendored
+# Recast and Detour, which only these two files name. Without it NavMesh.cpp compiles to a mesh that cannot be made, and
+# NavMeshSurface and NavAgent keep their data. LINK_ONLY and the flags on the two files, as for Box2D below.
+if(NOT N2ENGINE_USE_NAVIGATION)
+    list(REMOVE_ITEM ENGINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/navigation/NavMeshBake.cpp")
+endif()
+
 # The audio and UI modules (N2ENGINE_USE_AUDIO, N2ENGINE_USE_UI; docs/project-modules.html), the same way. Audio is the audio system's device code (the
 # decoders in AudioLoaders.cpp stay, see below); without it the root
 # CMakeLists.txt links a no-op OpenAL in place of OpenAL Soft. UI is the layout, the drawing and the pointer hits. What stays
@@ -97,6 +104,8 @@ endif()
 # fingerprint (a registry hash, so it is the same whatever the option) and n2net, which the replay system uses and which is
 # its own library below. The few files that call a session get N2ENGINE_NETWORK_ENABLED on themselves only.
 set(N2ENGINE_NETWORK_SOURCES
+    src/network/ClientEntityReplicator.cpp
+    src/network/EntityWire.cpp
     src/network/LockstepInputMapping.cpp
     src/network/LockstepProtocol.cpp
     src/network/LockstepRelay.cpp
@@ -115,12 +124,15 @@ set(N2ENGINE_NETWORK_SOURCES
     src/network/RollbackRuntime.cpp
     src/network/RollbackSession.cpp
     src/network/RollbackWorld.cpp
+    src/network/ServerEntityReplicator.cpp
+    src/network/SessionEntities.cpp
     src/network/StateHash.cpp
     src/scripting/bindings/LuaNetworkBindings.cpp
     src/scripting/bindings/LuaNetworkInterestBindings.cpp
 )
 set(N2ENGINE_NETWORK_DEFINED_ON src/Application.cpp src/scripting/LuaComponent.cpp src/scripting/LuaRuntime.cpp
-    src/scripting/bindings/LuaPhysicsBindings.cpp src/scripting/bindings/LuaPrefabBindings.cpp)
+    src/scripting/bindings/LuaPhysicsBindings.cpp src/prefabs/PrefabSpawn.cpp src/navigation/NavAgent.cpp
+    src/navigation/Walkers.cpp)
 foreach(_n2_source IN LISTS N2ENGINE_NETWORK_SOURCES N2ENGINE_NETWORK_DEFINED_ON)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_n2_source}")
         message(FATAL_ERROR "The network module's lists name a file that does not exist: ${_n2_source}")
@@ -264,6 +276,17 @@ if (N2ENGINE_USE_BOX2D)
         COMPILE_DEFINITIONS N2ENGINE_BOX2D_ENABLED=1
         INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/external/box2d/include"
         COMPILE_OPTIONS "${_n2_box2d_compile_options}"
+    )
+endif ()
+
+if (N2ENGINE_USE_NAVIGATION)
+    target_link_libraries(engine PRIVATE $<LINK_ONLY:recastnavigation>)
+    get_target_property(_n2_recast_compile_options recastnavigation INTERFACE_COMPILE_OPTIONS)
+    get_target_property(_n2_recast_includes recastnavigation INTERFACE_INCLUDE_DIRECTORIES)
+    set_source_files_properties(src/navigation/NavMesh.cpp src/navigation/NavMeshBake.cpp PROPERTIES
+        COMPILE_DEFINITIONS "N2ENGINE_NAVIGATION_ENABLED=1;DT_POLYREF64=1"
+        INCLUDE_DIRECTORIES "${_n2_recast_includes}"
+        COMPILE_OPTIONS "${_n2_recast_compile_options}"
     )
 endif ()
 

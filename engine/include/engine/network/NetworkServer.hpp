@@ -20,6 +20,7 @@
 #include "engine/network/NetworkId.hpp"
 #include "engine/network/NetworkClock.hpp"
 #include "engine/network/NetworkInput.hpp"
+#include "engine/network/EntityReplication.hpp"
 #include "engine/network/NetworkReplication.hpp"
 #include "engine/network/NetworkRpc.hpp"
 #include "engine/network/NetworkWorld.hpp"
@@ -67,6 +68,8 @@ namespace N2Engine::Network
         std::uint32_t maxClientAcksPerSecond = 1024;
         /// The bounds of the state messages (see ServerReplicationOptions)
         ServerReplicationOptions replication;
+        /// The bounds of the entity messages, which come on top of the state messages (docs/netcode.html#entities)
+        EntityReplicationOptions entities;
         std::uint64_t lagCompMaxMicros = 200'000;
         bool autoCaptureHitboxes = true;
         /// The networked input layout (netcode stage B4), part of the fingerprint: every client must declare the same.
@@ -272,6 +275,9 @@ namespace N2Engine::Network
         [[nodiscard]] const ServerReplicationStats &ReplicationStats() const noexcept { return _replicator.Stats(); }
         [[nodiscard]] const ServerReplicator &Replicator() const noexcept { return _replicator; }
         bool SetObserver(ClientId client, NetworkId observer);
+        /// The entities with a Networked component. ServerEntityReplicator::Send has a component of the game's sent with them.
+        [[nodiscard]] ServerEntityReplicator &Entities() noexcept { return _entities; }
+        [[nodiscard]] const ServerEntityReplicator &Entities() const noexcept { return _entities; }
 
         /// True once the world's scene went away; the server then takes no more clients
         [[nodiscard]] bool WorldLost() const noexcept { return _worldLost; }
@@ -367,6 +373,7 @@ namespace N2Engine::Network
         Fingerprint _fingerprint;
         NetworkServerStats _stats;
         ServerReplicator _replicator;
+        ServerEntityReplicator _entities;
         LagCompensation _lagCompensation;
         std::uint64_t _lastHitboxTick = ~std::uint64_t{0};
         std::uint64_t _nextStateAt = 0;

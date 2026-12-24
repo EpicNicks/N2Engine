@@ -18,6 +18,7 @@
 #include "engine/network/NetworkFingerprint.hpp"
 #include "engine/network/NetworkId.hpp"
 #include "engine/network/NetworkInput.hpp"
+#include "engine/network/EntityReplication.hpp"
 #include "engine/network/NetworkInterpolation.hpp"
 #include "engine/network/NetworkPrediction.hpp"
 #include "engine/network/NetworkProtocol.hpp"
@@ -230,6 +231,8 @@ namespace N2Engine::Network
         [[nodiscard]] const NetworkClientStats &Stats() const noexcept { return _stats; }
         /// What the client did with the server's state updates (netcode stage B2)
         [[nodiscard]] const ClientReplicationStats &ReplicationStats() const noexcept { return _replicator.Stats(); }
+        /// The server's entities here (docs/netcode.html#entities)
+        [[nodiscard]] const ClientEntityReplicator &Entities() const noexcept { return _entities; }
         [[nodiscard]] NetworkWorld &World() noexcept { return _world; }
 
         /// Calls RPC `name` of `component` (a ClientToServer RPC on an object this client owns) with `args`: one JSON
@@ -346,6 +349,7 @@ namespace N2Engine::Network
         void OnStateMessage(std::uint32_t tick);
         void OnEntryApplied(NetworkObject &object, std::uint32_t tick);
         void ApplyInterpolation();
+        void ShowEntities();
         void UpdateDilation();
         struct PredictedObject;
         void Predict(const std::vector<float> &values, std::uint32_t tick);
@@ -367,6 +371,7 @@ namespace N2Engine::Network
         std::optional<Fingerprint> _serverFingerprint;
         NetworkClientStats _stats;
         ClientReplicator _replicator;
+        ClientEntityReplicator _entities;
         ClientInputSender _input;
         ClockSync _clock;
         SnapshotInterpolator _interpolator;

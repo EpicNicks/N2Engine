@@ -15,7 +15,9 @@
 #include <renderer/common/Renderer.hpp>
 
 #include "engine/Application.hpp"
+#include "engine/ecs/Entities.hpp"
 #include "engine/GameObjectScene.hpp"
+#include "engine/rendering/MeshPass.hpp"
 #include "engine/rendering/PostProcessStack.hpp"
 #include "engine/rendering/RenderTexture.hpp"
 #include "engine/Time.hpp"
@@ -26,6 +28,7 @@
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/ProjectSettings.hpp"
 #include "engine/io/ProjectFile.hpp"
+#include "engine/jobs/WorkerPool.hpp"
 #include "engine/network/NetworkClient.hpp"
 #include "engine/network/NetworkValidation.hpp"
 #include "engine/particles/ParticleBackendSelection.hpp"
@@ -355,6 +358,18 @@ EngineHealth Application::Init(const Config::ApplicationOptions &options)
     }
     Logger::Info(std::format("Math SIMD tier: {} ({})", Math::SIMDLevelName(simdLevel),
                              simdRequest == Math::SIMDTierRequest::Auto ? "auto-detected" : "forced by math.simdTier"));
+    // Likewise reported by ApplyProjectSettings
+    if (const auto workers = project ? ReadJobWorkers(project->settings) : std::nullopt)
+    {
+        if (Jobs::WorkerPool::SetSharedWorkers(*workers))
+        {
+            Logger::Info(std::format("Job workers: {} (jobs.workers)", *workers));
+        }
+        else
+        {
+            Logger::Warn("jobs.workers is not used: the worker pool was in use before Application::Init");
+        }
+    }
     Time::Init();
     // network.preset drives the simulation mode: authoritative and deterministic switch the fixed-step loop to the
     // tick loop (whole ticks owed, never dropped; fixed dt independent of timeScale). None does not touch it, so a
@@ -802,6 +817,7 @@ void Application::Tick(const TickOptions &options)
             curScene.Update();
             curScene.AdvanceCoroutines();
             curScene.LateUpdate();
+            curScene.RunEntitySystems(ECS::SystemStage::Frame, Time::GetDeltaTime());
         }
     }
     else
@@ -935,6 +951,7 @@ void Application::Shutdown()
     SetSimulationMode(SimulationMode::None);
     // A screen tint is the game's, like the mode: the next project starts in colour
     ClearScreenTint();
+    Rendering::MeshPass::SetBatching(Rendering::MeshBatching::Runs);
     ReleaseScreenTintBackdrop();
     _pendingCaptures.clear();
     _postProcessWarned = false;
@@ -1217,6 +1234,7 @@ void Application::PhysicsUpdate(const Scene &scene)
     {
         _3DphysicsBackend->ApplyPendingChanges();
         scene.FixedUpdate();
+        scene.RunEntitySystems(ECS::SystemStage::Fixed, Time::GetFixedDeltaTime());
         // The frame record's physicsMs: the backend's step, the sync and the callbacks (FixedUpdate is the game's)
         const Diagnostics::ScopedFrameSection physicsSection(_frameStats, Diagnostics::FrameSection::Physics);
         _3DphysicsBackend->Update(Time::GetFixedDeltaTime());
@@ -1230,6 +1248,7 @@ void Application::PhysicsUpdate(const Scene &scene)
     else
     {
         scene.FixedUpdate();
+        scene.RunEntitySystems(ECS::SystemStage::Fixed, Time::GetFixedDeltaTime());
         // Only with a 2D world: a project with no physics at all reports no physics time
         if (scene._physics2DWorld)
         {

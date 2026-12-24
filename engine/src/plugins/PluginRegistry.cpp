@@ -275,6 +275,57 @@ namespace N2Engine::Plugins
 #endif
     }
 
+    /// A registration of the host table: reads a description and adds it to the starting plugin's list `to`. 0, or 1 when
+    /// it is refused.
+    template <typename List, typename Read, typename NameOf>
+    int PluginRegistry::AddDescription(void *context, const std::string_view what, const std::size_t most, List Plugin::*to,
+                                       const Read &read, const NameOf &nameOf)
+    {
+        if (context == nullptr)
+        {
+            return 1;
+        }
+        auto &target = *static_cast<Record *>(context);
+        const auto refuse = [&target](std::string why)
+        {
+            if (target.refusal.empty())
+            {
+                target.refusal = std::move(why);
+            }
+            return 1;
+        };
+        if (!target.starting)
+        {
+            Logger::Error(std::format("Plugin {}: {} can only be registered while the plugin starts", LabelOf(target.plugin),
+                                      what));
+            return 1;
+        }
+        // Nothing may be thrown into the plugin
+        try
+        {
+            auto described = read();
+            if (!described)
+            {
+                return refuse(std::move(described.error()));
+            }
+            List &list = target.plugin.*to;
+            if (std::ranges::any_of(list, [&](const auto &other) { return nameOf(other) == nameOf(*described); }))
+            {
+                return refuse(std::format("two {} are called '{}'", what, nameOf(*described)));
+            }
+            if (list.size() >= most)
+            {
+                return refuse(std::format("more than {} {}", most, what));
+            }
+            list.push_back(std::move(*described));
+            return 0;
+        }
+        catch (...)
+        {
+            return refuse("a description could not be copied (out of memory?)");
+        }
+    }
+
     std::expected<const Plugin *, std::string> PluginRegistry::Start(const n2_plugin_init_function init,
                                                                      const std::filesystem::path &path,
                                                                      const std::string_view expectedName)
@@ -301,9 +352,12 @@ namespace N2Engine::Plugins
         record->host.abi = N2_PLUGIN_ABI;
         record->host.context = record.get();
         // What this engine offers beyond the first ABI 1 tables (n2plugin.h): the world table (P7a), the events (P7b),
-        // other components' fields (P7c) and component instance state (#546)
+        // other components' fields (P7c), component instance state (#546), and the engine's components, new objects,
+        // physics, input and entities (#563)
         record->host.engine_features =
-            N2_FEATURE_WORLD | N2_FEATURE_EVENTS | N2_FEATURE_FIELDS | N2_FEATURE_COMPONENT_STATE;
+            N2_FEATURE_WORLD | N2_FEATURE_EVENTS | N2_FEATURE_FIELDS | N2_FEATURE_COMPONENT_STATE |
+            N2_FEATURE_ENGINE_COMPONENTS | N2_FEATURE_SPAWN | N2_FEATURE_PHYSICS | N2_FEATURE_INPUT |
+            N2_FEATURE_ENTITIES;
         record->host.log = [](void *context, const std::int32_t level, const char *text)
         {
             if (context == nullptr || text == nullptr)
@@ -454,6 +508,33 @@ namespace N2Engine::Plugins
             target.plugin.state = copy;
             return 0;
         };
+        record->host.register_entity_component = [](void *context, const n2_entity_component *component) -> int
+        {
+            return AddDescription(context, "entity components", N2_PLUGIN_MAX_ENTITY_TYPES, &Plugin::entityTypes,
+                                  [component] { return ReadPluginEntityType(component); },
+                                  [](const PluginEntityType &type) -> const std::string & { return type.desc.name; });
+        };
+        record->host.register_system = [](void *context, const n2_system *system) -> int
+        {
+            return AddDescription(context, "systems", N2_PLUGIN_MAX_SYSTEMS, &Plugin::systems,
+                                  [system] { return ReadPluginSystem(system); },
+                                  [](const PluginSystem &added) -> const std::string & { return added.name; });
+        };
+        record->host.find_entity_type = [](void *context, const char *name) -> n2_entity_type
+        {
+            if (context == nullptr || name == nullptr)
+            {
+                return N2_NO_ENTITY_TYPE;
+            }
+            try
+            {
+                return FindEntityType(static_cast<Record *>(context)->plugin.name, name).index;
+            }
+            catch (...)
+            {
+                return N2_NO_ENTITY_TYPE;
+            }
+        };
 
         const std::string label = path.empty() ? std::string("(linked in)") : IO::PathToUtf8(path);
         n2_plugin_info info{};
@@ -485,8 +566,10 @@ namespace N2Engine::Plugins
         }
         if (code != 0)
         {
+            // One that passes on what the host answered says nothing itself: the host's own reason is the one to show
+            const std::string_view unsaid = record->refusal.empty() ? "no reason given" : std::string_view(record->refusal);
             return std::unexpected(std::format("Native plugin {}: it refused to start: {}", label,
-                                               message.front() != '\0' ? message.data() : "no reason given"));
+                                               message.front() != '\0' ? std::string_view(message.data()) : unsaid));
         }
         if (info.abi == 0)
         {
@@ -544,6 +627,10 @@ namespace N2Engine::Plugins
         {
             NamePluginComponentType(type, record->plugin.name);
         }
+        if (const auto refused = RegisterPluginEntityTypes(record->plugin))
+        {
+            return std::unexpected(std::format("Native plugin {} ({}): {}", info.name, label, *refused));
+        }
         _records.push_back(std::move(record));
         const Plugin &plugin = _records.back()->plugin;
         RegisterPluginComponents(plugin);
@@ -552,6 +639,14 @@ namespace N2Engine::Plugins
         for (const PluginComponentType &type : plugin.components)
         {
             Logger::Info(std::format("Native plugin {}: component {}", plugin.name, type.typeName));
+        }
+        for (const PluginEntityType &type : plugin.entityTypes)
+        {
+            Logger::Info(std::format("Native plugin {}: entity component {}", plugin.name, type.desc.name));
+        }
+        for (const PluginSystem &system : plugin.systems)
+        {
+            Logger::Info(std::format("Native plugin {}: entity system {}.{}", plugin.name, plugin.name, system.name));
         }
         return &plugin;
     }

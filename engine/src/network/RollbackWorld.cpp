@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <format>
+#include <optional>
 #include <set>
 #include <span>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "engine/GameObjectScene.hpp"
 #include "engine/Logger.hpp"
 #include "engine/Positionable.hpp"
+#include "engine/ecs/EntityTypes.hpp"
 #include "engine/physics/BodyState.hpp"
 #include "engine/physics/IPhysicsBackend.hpp"
 #include "engine/physics/Rigidbody.hpp"
@@ -221,8 +223,8 @@ namespace N2Engine::Network
         constexpr std::uint32_t kSnapshotMagic = 0x5357324Eu; // "N2WS" little-endian
         /// 2: each object carries its bodies' handles (a late joiner creates the same ones). 3: the 2D (Box2D) part and
         /// each object's 2D bodies. 4: the state of the native plugins with state callbacks. 5: each object's plugin
-        /// component instance states (docs/netcode.html#component-state)
-        constexpr std::uint32_t kSnapshotFormat = 5;
+        /// component instance states (docs/netcode.html#component-state). 6: the scene's entities (docs/entities.html#rollback)
+        constexpr std::uint32_t kSnapshotFormat = 6;
         /// The most body handles one object's record carries (a hierarchy with more Rigidbodies is cut there; the rest
         /// get handles as usual on a joiner)
         constexpr std::size_t kMaxBodyHandlesPerObject = 1024;
@@ -333,6 +335,203 @@ namespace N2Engine::Network
             std::size_t _at = 0;
             bool _ok = true;
         };
+
+        void WriteText(Writer &writer, const std::string &text)
+        {
+            const std::size_t size = std::min<std::size_t>(text.size(), 0xFFFFu);
+            writer.U16(static_cast<std::uint16_t>(size));
+            writer.Bytes(std::span(reinterpret_cast<const std::uint8_t *>(text.data()), size));
+        }
+
+        std::string ReadText(Reader &reader)
+        {
+            const std::span<const std::uint8_t> bytes = reader.Bytes(reader.U16());
+            return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+        }
+
+        /// The entities (format 6). A component type is written as its description, once, and is a number into those after.
+        void WriteEntities(Writer &writer, const EntitiesState &state)
+        {
+            writer.U8(state.present ? 1 : 0);
+            if (!state.present)
+            {
+                return;
+            }
+            const ECS::EntitiesSnapshot &store = state.store;
+            std::vector<ECS::ComponentId> types;
+            for (const ECS::EntitiesSnapshot::Kind &kind : store.kinds)
+            {
+                types.insert(types.end(), kind.types.begin(), kind.types.end());
+            }
+            std::ranges::sort(types);
+            types.erase(std::unique(types.begin(), types.end()), types.end());
+            writer.U32(static_cast<std::uint32_t>(types.size()));
+            for (const ECS::ComponentId type : types)
+            {
+                const ECS::ComponentDesc &desc = store.describesTypes ? store.types.at(type.index) : ECS::ComponentTypes::Get(type);
+                WriteText(writer, desc.name);
+                writer.U32(static_cast<std::uint32_t>(desc.size));
+                writer.U32(static_cast<std::uint32_t>(desc.alignment));
+                writer.U32(static_cast<std::uint32_t>(desc.fields.size()));
+                for (const ECS::FieldDesc &field : desc.fields)
+                {
+                    WriteText(writer, field.name);
+                    writer.U8(static_cast<std::uint8_t>(field.kind));
+                    writer.U32(static_cast<std::uint32_t>(field.offset));
+                }
+            }
+            writer.U32(static_cast<std::uint32_t>(store.kinds.size()));
+            for (const ECS::EntitiesSnapshot::Kind &kind : store.kinds)
+            {
+                writer.U32(kind.group);
+                writer.U32(static_cast<std::uint32_t>(kind.rows));
+                writer.U32(static_cast<std::uint32_t>(kind.types.size()));
+                for (const ECS::ComponentId type : kind.types)
+                {
+                    writer.U32(static_cast<std::uint32_t>(std::ranges::lower_bound(types, type) - types.begin()));
+                }
+            }
+            writer.U32(static_cast<std::uint32_t>(store.groups.size()));
+            for (const ECS::EntitiesSnapshot::Group &group : store.groups)
+            {
+                writer.U8(group.serial != 0 ? 1 : 0);
+                writer.U64(group.counter);
+            }
+            for (const std::vector<std::uint32_t> *const list : {&store.generations, &store.freeSlots})
+            {
+                writer.U32(static_cast<std::uint32_t>(list->size()));
+                for (const std::uint32_t value : *list)
+                {
+                    writer.U32(value);
+                }
+            }
+            writer.U32(static_cast<std::uint32_t>(state.owners.size()));
+            for (const EntitiesState::Owner &owner : state.owners)
+            {
+                writer.U32(owner.group);
+                writer.U32(owner.netId);
+                writer.U32(owner.node);
+                writer.U32(owner.component);
+                WriteText(writer, owner.object);
+            }
+            writer.U32(static_cast<std::uint32_t>(store.bytes.size()));
+            writer.Bytes(std::span(reinterpret_cast<const std::uint8_t *>(store.bytes.data()), store.bytes.size()));
+        }
+
+        /// Only what the bytes can say by themselves: Entities::Restore checks the rest
+        std::expected<void, std::string> ReadEntities(Reader &reader, EntitiesState &state)
+        {
+            state.present = reader.U8() != 0;
+            if (!state.present)
+            {
+                return {};
+            }
+            ECS::EntitiesSnapshot &store = state.store;
+            store.describesTypes = true;
+            // How many come next, each of at least `least` bytes
+            const auto count = [&reader](const std::size_t least) -> std::optional<std::uint32_t>
+            {
+                const std::uint32_t number = reader.U32();
+                return reader.Ok() && number <= reader.Remaining() / least ? std::optional(number) : std::nullopt;
+            };
+            const auto refuse = [](const char *what)
+            { return std::unexpected(std::format("the snapshot's entities are damaged: the number of {} is impossible", what)); };
+
+            const auto types = count(14);
+            if (!types)
+            {
+                return refuse("component types");
+            }
+            for (std::uint32_t i = 0; i < *types; ++i)
+            {
+                ECS::ComponentDesc &desc = store.types.emplace_back();
+                desc.name = ReadText(reader);
+                desc.size = reader.U32();
+                desc.alignment = reader.U32();
+                const auto fields = count(7);
+                if (!fields)
+                {
+                    return refuse("fields");
+                }
+                for (std::uint32_t f = 0; f < *fields; ++f)
+                {
+                    ECS::FieldDesc &field = desc.fields.emplace_back();
+                    field.name = ReadText(reader);
+                    field.kind = static_cast<ECS::FieldKind>(reader.U8());
+                    field.offset = reader.U32();
+                }
+            }
+            const auto kinds = count(12);
+            if (!kinds)
+            {
+                return refuse("sets of components");
+            }
+            for (std::uint32_t i = 0; i < *kinds; ++i)
+            {
+                ECS::EntitiesSnapshot::Kind &kind = store.kinds.emplace_back();
+                kind.group = reader.U32();
+                kind.rows = reader.U32();
+                const auto has = count(4);
+                if (!has)
+                {
+                    return refuse("components");
+                }
+                for (std::uint32_t t = 0; t < *has; ++t)
+                {
+                    kind.types.push_back({reader.U32()});
+                }
+            }
+            const auto groups = count(9);
+            if (!groups)
+            {
+                return refuse("groups");
+            }
+            for (std::uint32_t i = 0; i < *groups; ++i)
+            {
+                ECS::EntitiesSnapshot::Group &group = store.groups.emplace_back();
+                group.serial = reader.U8();
+                group.counter = reader.U64();
+            }
+            for (std::vector<std::uint32_t> *const list : {&store.generations, &store.freeSlots})
+            {
+                const auto slots = count(4);
+                if (!slots)
+                {
+                    return refuse("slots");
+                }
+                list->reserve(*slots);
+                for (std::uint32_t i = 0; i < *slots; ++i)
+                {
+                    list->push_back(reader.U32());
+                }
+            }
+            const auto owners = count(18);
+            if (!owners)
+            {
+                return refuse("owners");
+            }
+            for (std::uint32_t i = 0; i < *owners; ++i)
+            {
+                EntitiesState::Owner &owner = state.owners.emplace_back();
+                owner.group = reader.U32();
+                owner.netId = reader.U32();
+                owner.node = reader.U32();
+                owner.component = reader.U32();
+                owner.object = ReadText(reader);
+            }
+            const auto size = count(1);
+            if (!size)
+            {
+                return refuse("bytes");
+            }
+            const std::span<const std::uint8_t> bytes = reader.Bytes(*size);
+            store.bytes.resize(bytes.size());
+            if (!bytes.empty())
+            {
+                std::memcpy(store.bytes.data(), bytes.data(), bytes.size());
+            }
+            return {};
+        }
 
         void WriteVector(Writer &writer, const Math::Vector3 &value);
 
@@ -732,6 +931,7 @@ namespace N2Engine::Network
                                      "(docs/netcode.html#component-state). Said once.",
                                      stateBytes, Plugins::InstanceStateWarnBytes));
         }
+        SaveEntities(_world, out.entities);
         out.parked.clear();
         for (const auto &entry : _world.Parked())
         {
@@ -814,7 +1014,7 @@ namespace N2Engine::Network
         return RestoreImpl(snapshot, true);
     }
 
-    std::expected<void, std::string> RollbackWorld::RestoreImpl(const WorldSnapshot &snapshot, const bool with2D)
+    std::expected<void, std::string> RollbackWorld::RestoreImpl(const WorldSnapshot &snapshot, const bool whole)
     {
         if (snapshot.hasPhysics && !PhysicsActive())
         {
@@ -822,11 +1022,11 @@ namespace N2Engine::Network
         }
 
         Physics2D::Physics2DWorld *const world2D = Live2DWorld(_world);
-        if (with2D && snapshot.hasPhysics2d && world2D == nullptr)
+        if (whole && snapshot.hasPhysics2d && world2D == nullptr)
         {
             return std::unexpected(std::string("the snapshot has a 2D physics part but this scene has no 2D world"));
         }
-        if (with2D && !snapshot.hasPhysics2d && world2D != nullptr)
+        if (whole && !snapshot.hasPhysics2d && world2D != nullptr)
         {
             return std::unexpected(std::string("the scene has a 2D physics world that did not exist when the snapshot was "
                                                "saved: it cannot be rewound to a state without it. Create the 2D world "
@@ -943,12 +1143,19 @@ namespace N2Engine::Network
             }
             _physics->SyncTransforms();
         }
-        if (with2D && snapshot.hasPhysics2d)
+        if (whole && snapshot.hasPhysics2d)
         {
             // Last, like the 3D part: it writes the bodies' poses back to their transforms
             if (!world2D->RestoreState(std::span<const std::byte>(snapshot.physics2d.data(), snapshot.physics2d.size())))
             {
                 return std::unexpected(std::string("the 2D physics world refused RestoreState (see the log)"));
+            }
+        }
+        if (whole) // (a joiner's come from another machine: RestoreForJoin)
+        {
+            if (auto entities = RestoreEntities(_world, snapshot.entities); !entities.has_value())
+            {
+                return entities;
             }
         }
         // The instances' own state, after their fields (docs/netcode.html#component-state)
@@ -1378,6 +1585,10 @@ namespace N2Engine::Network
         {
             return std::unexpected(restored.error());
         }
+        if (const auto entities = JoinEntities(_world, snapshot.entities); !entities.has_value())
+        {
+            return std::unexpected(entities.error());
+        }
 
         if (snapshot.hasPhysics && PhysicsActive() &&
             _physics->RestoreState(std::span<const std::byte>(snapshot.physics.data(), snapshot.physics.size())))
@@ -1633,6 +1844,7 @@ namespace N2Engine::Network
                                                            bytes.size()));
             }
         }
+        WriteEntities(writer, snapshot.entities);
         writer.U64(Fnv1a(out));
         return out;
     }
@@ -1844,9 +2056,13 @@ namespace N2Engine::Network
                     WorldSnapshot::Object::InstanceState{component, static_cast<std::uint32_t>(offset), size});
             }
         }
+        if (auto entities = ReadEntities(reader, snapshot.entities); !entities.has_value())
+        {
+            return std::unexpected(entities.error());
+        }
         if (!reader.Ok() || reader.Remaining() != 0)
         {
-            return std::unexpected(std::string("the snapshot is cut short or has bytes after its instance states"));
+            return std::unexpected(std::string("the snapshot is cut short or has bytes after its entities"));
         }
         if (snapshot.hasPhysics2d == physics2d.empty())
         {

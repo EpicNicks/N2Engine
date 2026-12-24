@@ -86,12 +86,30 @@ namespace N2Engine::Rendering::MeshDrawing
                          const std::shared_ptr<const Material> &fallback, const Math::Matrix<float, 4, 4> &world,
                          const Common::Color &tint, RenderQueue queue, const Renderer::Common::RenderState &queueState);
 
+        /**
+         * Draws `mesh` as Draw does, once for each of `instances` instead of for one world matrix, with one
+         * IRenderer::DrawMeshInstanced a submesh. `mirrored`: the instances whose matrix mirrors, drawn by themselves
+         * because their winding is the other way around.
+         */
+        std::size_t DrawInstanced(const std::shared_ptr<const Mesh> &mesh,
+                                  std::span<const std::shared_ptr<Material>> materials,
+                                  const std::shared_ptr<const Material> &fallback,
+                                  std::span<const Renderer::Common::MeshInstance> instances,
+                                  std::span<const Renderer::Common::MeshInstance> mirrored, const Common::Color &tint,
+                                  RenderQueue queue, const Renderer::Common::RenderState &queueState);
+
         // Introspection, for tests
         [[nodiscard]] const GpuCache::Handle &GetMeshHandle() const { return _mesh; }
         /// The material shares held, one per submesh drawn so far (empty handles for slots not yet drawn)
         [[nodiscard]] std::span<const GpuCache::Handle> GetMaterialHandles() const { return _materials; }
 
     private:
+        /// Calls `draw(gpuMesh, material, gpuMaterial, range)` for each submesh in `queue`, with its uniforms set
+        template <typename DrawSubmesh>
+        std::size_t DrawSubmeshes(const std::shared_ptr<const Mesh> &mesh,
+                                  std::span<const std::shared_ptr<Material>> materials,
+                                  const std::shared_ptr<const Material> &fallback, const Common::Color &tint,
+                                  RenderQueue queue, const DrawSubmesh &draw);
         /// The material share for slot `index`, (re)acquired for `material`'s current version as needed
         Renderer::Common::IMaterial *EnsureMaterial(std::size_t index, const std::shared_ptr<const Material> &material);
 
