@@ -1,6 +1,6 @@
 {
   "description": "Golden vectors, generated from protocol.json by generators/generate_test_vectors.py - do not edit. payload is the hex of the payload (no frame header) that fields encode to. bytes fields are hex strings, mat4 16 numbers (column-major), json fields their parsed value (encoded as compact JSON with sorted keys only so this file is deterministic: compare json fields as parsed values, never as bytes); Error's payload is its message's raw UTF-8 bytes. shortPayloads are what a peer from before a message's optional trailing fields sends: the payload ends before the omitted fields (the last one to all of the message's optional ones) and fields holds what a reader decodes (the omitted ones at their zero defaults: false, 0, the empty string or a vec3 of zeros).",
-  "protocolVersion": "1.47.0",
+  "protocolVersion": "1.48.0",
   "requests": [
     {
       "command": "SetViewportSize",
@@ -476,6 +476,49 @@
         "componentId": "componentId 1 ✓ é"
       },
       "payload": "11000000656e746974794964203020e29c9320c3a914000000636f6d706f6e656e744964203120e29c9320c3a9"
+    },
+    {
+      "command": "ListStoreEntities",
+      "id": "0x67",
+      "fields": {
+        "components": [
+          "components 0 ✓",
+          "components 1 ✓"
+        ],
+        "maxEntities": 305419897
+      },
+      "payload": "270000005b22636f6d706f6e656e7473203020e29c93222c22636f6d706f6e656e7473203120e29c93225d79563412"
+    },
+    {
+      "command": "GetStoreEntities",
+      "id": "0x68",
+      "fields": {
+        "entities": [
+          "entities 0 ✓",
+          "entities 1 ✓"
+        ]
+      },
+      "payload": "230000005b22656e746974696573203020e29c93222c22656e746974696573203120e29c93225d"
+    },
+    {
+      "command": "SetStoreEntityComponent",
+      "id": "0x69",
+      "fields": {
+        "entity": "entity 0 ✓ é",
+        "component": "component 1 ✓ é",
+        "value": {
+          "list": [
+            2,
+            "two ✓",
+            true,
+            null
+          ],
+          "nested": {
+            "value": 1.5
+          }
+        }
+      },
+      "payload": "0f000000656e74697479203020e29c9320c3a912000000636f6d706f6e656e74203120e29c9320c3a9370000007b226c697374223a5b322c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d"
     },
     {
       "command": "GetLuaFields",
@@ -2078,6 +2121,431 @@
         }
       },
       "payload": "370000007b226c697374223a5b302c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d"
+    },
+    {
+      "response": "EntityComponentTypes",
+      "id": "0x30",
+      "fields": {
+        "info": {
+          "problems": [
+            "problems 1 ✓",
+            "problems 2 ✓"
+          ],
+          "types": [
+            {
+              "defaults": {
+                "list": [
+                  3,
+                  "two ✓",
+                  true,
+                  null
+                ],
+                "nested": {
+                  "value": 1.5
+                }
+              },
+              "fields": [
+                {
+                  "assetPath": "assetPath 10 ✓",
+                  "assetType": "assetType 9 ✓",
+                  "container": "container 14 ✓",
+                  "displayName": "displayName 3 ✓",
+                  "enumOptions": [
+                    "enumOptions 8 ✓",
+                    "enumOptions 9 ✓"
+                  ],
+                  "hidden": true,
+                  "kind": "kind 4 ✓",
+                  "max": 14.5,
+                  "min": 13.5,
+                  "name": "name 2 ✓",
+                  "readOnly": false,
+                  "tooltip": "tooltip 13 ✓",
+                  "typeName": "typeName 5 ✓",
+                  "visibleWhen": [
+                    {
+                      "equals": [
+                        {
+                          "list": [
+                            16,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        },
+                        {
+                          "list": [
+                            17,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        }
+                      ],
+                      "field": "field 15 ✓"
+                    },
+                    {
+                      "equals": [
+                        {
+                          "list": [
+                            17,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        },
+                        {
+                          "list": [
+                            18,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        }
+                      ],
+                      "field": "field 16 ✓"
+                    }
+                  ]
+                },
+                {
+                  "assetPath": "assetPath 11 ✓",
+                  "assetType": "assetType 10 ✓",
+                  "container": "container 15 ✓",
+                  "displayName": "displayName 4 ✓",
+                  "enumOptions": [
+                    "enumOptions 9 ✓",
+                    "enumOptions 10 ✓"
+                  ],
+                  "hidden": false,
+                  "kind": "kind 5 ✓",
+                  "max": 15.5,
+                  "min": 14.5,
+                  "name": "name 3 ✓",
+                  "readOnly": true,
+                  "tooltip": "tooltip 14 ✓",
+                  "typeName": "typeName 6 ✓",
+                  "visibleWhen": [
+                    {
+                      "equals": [
+                        {
+                          "list": [
+                            17,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        },
+                        {
+                          "list": [
+                            18,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        }
+                      ],
+                      "field": "field 16 ✓"
+                    },
+                    {
+                      "equals": [
+                        {
+                          "list": [
+                            18,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        },
+                        {
+                          "list": [
+                            19,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        }
+                      ],
+                      "field": "field 17 ✓"
+                    }
+                  ]
+                }
+              ],
+              "typeName": "typeName 0 ✓",
+              "whole": false
+            },
+            {
+              "defaults": {
+                "list": [
+                  4,
+                  "two ✓",
+                  true,
+                  null
+                ],
+                "nested": {
+                  "value": 1.5
+                }
+              },
+              "fields": [
+                {
+                  "assetPath": "assetPath 11 ✓",
+                  "assetType": "assetType 10 ✓",
+                  "container": "container 15 ✓",
+                  "displayName": "displayName 4 ✓",
+                  "enumOptions": [
+                    "enumOptions 9 ✓",
+                    "enumOptions 10 ✓"
+                  ],
+                  "hidden": false,
+                  "kind": "kind 5 ✓",
+                  "max": 15.5,
+                  "min": 14.5,
+                  "name": "name 3 ✓",
+                  "readOnly": true,
+                  "tooltip": "tooltip 14 ✓",
+                  "typeName": "typeName 6 ✓",
+                  "visibleWhen": [
+                    {
+                      "equals": [
+                        {
+                          "list": [
+                            17,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        },
+                        {
+                          "list": [
+                            18,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        }
+                      ],
+                      "field": "field 16 ✓"
+                    },
+                    {
+                      "equals": [
+                        {
+                          "list": [
+                            18,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        },
+                        {
+                          "list": [
+                            19,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        }
+                      ],
+                      "field": "field 17 ✓"
+                    }
+                  ]
+                },
+                {
+                  "assetPath": "assetPath 12 ✓",
+                  "assetType": "assetType 11 ✓",
+                  "container": "container 16 ✓",
+                  "displayName": "displayName 5 ✓",
+                  "enumOptions": [
+                    "enumOptions 10 ✓",
+                    "enumOptions 11 ✓"
+                  ],
+                  "hidden": true,
+                  "kind": "kind 6 ✓",
+                  "max": 16.5,
+                  "min": 15.5,
+                  "name": "name 4 ✓",
+                  "readOnly": false,
+                  "tooltip": "tooltip 15 ✓",
+                  "typeName": "typeName 7 ✓",
+                  "visibleWhen": [
+                    {
+                      "equals": [
+                        {
+                          "list": [
+                            18,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        },
+                        {
+                          "list": [
+                            19,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        }
+                      ],
+                      "field": "field 17 ✓"
+                    },
+                    {
+                      "equals": [
+                        {
+                          "list": [
+                            19,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        },
+                        {
+                          "list": [
+                            20,
+                            "two ✓",
+                            true,
+                            null
+                          ],
+                          "nested": {
+                            "value": 1.5
+                          }
+                        }
+                      ],
+                      "field": "field 18 ✓"
+                    }
+                  ]
+                }
+              ],
+              "typeName": "typeName 1 ✓",
+              "whole": true
+            }
+          ]
+        }
+      },
+      "payload": "540b00007b2270726f626c656d73223a5b2270726f626c656d73203120e29c93222c2270726f626c656d73203220e29c93225d2c227479706573223a5b7b2264656661756c7473223a7b226c697374223a5b332c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c226669656c6473223a5b7b22617373657450617468223a2261737365745061746820313020e29c93222c22617373657454797065223a22617373657454797065203920e29c93222c22636f6e7461696e6572223a22636f6e7461696e657220313420e29c93222c22646973706c61794e616d65223a22646973706c61794e616d65203320e29c93222c22656e756d4f7074696f6e73223a5b22656e756d4f7074696f6e73203820e29c93222c22656e756d4f7074696f6e73203920e29c93225d2c2268696464656e223a747275652c226b696e64223a226b696e64203420e29c93222c226d6178223a31342e352c226d696e223a31332e352c226e616d65223a226e616d65203220e29c93222c22726561644f6e6c79223a66616c73652c22746f6f6c746970223a22746f6f6c74697020313320e29c93222c22747970654e616d65223a22747970654e616d65203520e29c93222c2276697369626c655768656e223a5b7b22657175616c73223a5b7b226c697374223a5b31362c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c7b226c697374223a5b31372c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d5d2c226669656c64223a226669656c6420313520e29c93227d2c7b22657175616c73223a5b7b226c697374223a5b31372c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c7b226c697374223a5b31382c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d5d2c226669656c64223a226669656c6420313620e29c93227d5d7d2c7b22617373657450617468223a2261737365745061746820313120e29c93222c22617373657454797065223a2261737365745479706520313020e29c93222c22636f6e7461696e6572223a22636f6e7461696e657220313520e29c93222c22646973706c61794e616d65223a22646973706c61794e616d65203420e29c93222c22656e756d4f7074696f6e73223a5b22656e756d4f7074696f6e73203920e29c93222c22656e756d4f7074696f6e7320313020e29c93225d2c2268696464656e223a66616c73652c226b696e64223a226b696e64203520e29c93222c226d6178223a31352e352c226d696e223a31342e352c226e616d65223a226e616d65203320e29c93222c22726561644f6e6c79223a747275652c22746f6f6c746970223a22746f6f6c74697020313420e29c93222c22747970654e616d65223a22747970654e616d65203620e29c93222c2276697369626c655768656e223a5b7b22657175616c73223a5b7b226c697374223a5b31372c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c7b226c697374223a5b31382c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d5d2c226669656c64223a226669656c6420313620e29c93227d2c7b22657175616c73223a5b7b226c697374223a5b31382c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c7b226c697374223a5b31392c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d5d2c226669656c64223a226669656c6420313720e29c93227d5d7d5d2c22747970654e616d65223a22747970654e616d65203020e29c93222c2277686f6c65223a66616c73657d2c7b2264656661756c7473223a7b226c697374223a5b342c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c226669656c6473223a5b7b22617373657450617468223a2261737365745061746820313120e29c93222c22617373657454797065223a2261737365745479706520313020e29c93222c22636f6e7461696e6572223a22636f6e7461696e657220313520e29c93222c22646973706c61794e616d65223a22646973706c61794e616d65203420e29c93222c22656e756d4f7074696f6e73223a5b22656e756d4f7074696f6e73203920e29c93222c22656e756d4f7074696f6e7320313020e29c93225d2c2268696464656e223a66616c73652c226b696e64223a226b696e64203520e29c93222c226d6178223a31352e352c226d696e223a31342e352c226e616d65223a226e616d65203320e29c93222c22726561644f6e6c79223a747275652c22746f6f6c746970223a22746f6f6c74697020313420e29c93222c22747970654e616d65223a22747970654e616d65203620e29c93222c2276697369626c655768656e223a5b7b22657175616c73223a5b7b226c697374223a5b31372c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c7b226c697374223a5b31382c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d5d2c226669656c64223a226669656c6420313620e29c93227d2c7b22657175616c73223a5b7b226c697374223a5b31382c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c7b226c697374223a5b31392c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d5d2c226669656c64223a226669656c6420313720e29c93227d5d7d2c7b22617373657450617468223a2261737365745061746820313220e29c93222c22617373657454797065223a2261737365745479706520313120e29c93222c22636f6e7461696e6572223a22636f6e7461696e657220313620e29c93222c22646973706c61794e616d65223a22646973706c61794e616d65203520e29c93222c22656e756d4f7074696f6e73223a5b22656e756d4f7074696f6e7320313020e29c93222c22656e756d4f7074696f6e7320313120e29c93225d2c2268696464656e223a747275652c226b696e64223a226b696e64203620e29c93222c226d6178223a31362e352c226d696e223a31352e352c226e616d65223a226e616d65203420e29c93222c22726561644f6e6c79223a66616c73652c22746f6f6c746970223a22746f6f6c74697020313520e29c93222c22747970654e616d65223a22747970654e616d65203720e29c93222c2276697369626c655768656e223a5b7b22657175616c73223a5b7b226c697374223a5b31382c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c7b226c697374223a5b31392c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d5d2c226669656c64223a226669656c6420313720e29c93227d2c7b22657175616c73223a5b7b226c697374223a5b31392c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c7b226c697374223a5b32302c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d5d2c226669656c64223a226669656c6420313820e29c93227d5d7d5d2c22747970654e616d65223a22747970654e616d65203120e29c93222c2277686f6c65223a747275657d5d7d"
+    },
+    {
+      "response": "StoreEntityList",
+      "id": "0x31",
+      "fields": {
+        "list": {
+          "entities": [
+            "entities 5 ✓",
+            "entities 6 ✓"
+          ],
+          "matching": 3.5,
+          "memoryBytes": 4.5,
+          "open": false,
+          "sets": [
+            {
+              "components": [
+                "components 4 ✓",
+                "components 5 ✓"
+              ],
+              "count": 7.5
+            },
+            {
+              "components": [
+                "components 5 ✓",
+                "components 6 ✓"
+              ],
+              "count": 8.5
+            }
+          ],
+          "systems": [
+            {
+              "name": "name 6 ✓",
+              "stage": "stage 7 ✓"
+            },
+            {
+              "name": "name 7 ✓",
+              "stage": "stage 8 ✓"
+            }
+          ],
+          "total": 2.5
+        }
+      },
+      "payload": "5d0100007b22656e746974696573223a5b22656e746974696573203520e29c93222c22656e746974696573203620e29c93225d2c226d61746368696e67223a332e352c226d656d6f72794279746573223a342e352c226f70656e223a66616c73652c2273657473223a5b7b22636f6d706f6e656e7473223a5b22636f6d706f6e656e7473203420e29c93222c22636f6d706f6e656e7473203520e29c93225d2c22636f756e74223a372e357d2c7b22636f6d706f6e656e7473223a5b22636f6d706f6e656e7473203520e29c93222c22636f6d706f6e656e7473203620e29c93225d2c22636f756e74223a382e357d5d2c2273797374656d73223a5b7b226e616d65223a226e616d65203620e29c93222c227374616765223a227374616765203720e29c93227d2c7b226e616d65223a226e616d65203720e29c93222c227374616765223a227374616765203820e29c93227d5d2c22746f74616c223a322e357d"
+    },
+    {
+      "response": "StoreEntities",
+      "id": "0x32",
+      "fields": {
+        "entities": [
+          {
+            "components": {
+              "list": [
+                1,
+                "two ✓",
+                true,
+                null
+              ],
+              "nested": {
+                "value": 1.5
+              }
+            },
+            "entity": "entity 0 ✓"
+          },
+          {
+            "components": {
+              "list": [
+                2,
+                "two ✓",
+                true,
+                null
+              ],
+              "nested": {
+                "value": 1.5
+              }
+            },
+            "entity": "entity 1 ✓"
+          }
+        ]
+      },
+      "payload": "bf0000005b7b22636f6d706f6e656e7473223a7b226c697374223a5b312c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c22656e74697479223a22656e74697479203020e29c93227d2c7b22636f6d706f6e656e7473223a7b226c697374223a5b322c2274776f20e29c93222c747275652c6e756c6c5d2c226e6573746564223a7b2276616c7565223a312e357d7d2c22656e74697479223a22656e74697479203120e29c93227d5d"
     },
     {
       "response": "LuaFields",

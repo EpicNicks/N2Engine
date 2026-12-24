@@ -1397,3 +1397,54 @@ TEST_F(DeclarationProjectCorpusTest, EveryProjectScriptIsReadLikeTheRuntimeReads
     }
     EXPECT_GE(checked, 8) << "the project's scripts were not found";
 }
+
+// ==================== The components of an entity system's file (issue #563) ====================
+
+TEST_F(DeclarationEvaluatorTest, TheComponentsOfAnEntitySystemAreRead)
+{
+    const DeclarationResult result = Eval(R"(
+        return {
+            writes = { "Heat" },
+            components = {
+                Heat = { degrees = 20.0, ticks = { type = "int", default = 3 }, at = Vector3(1, 2, 3),
+                         turn = { type = "quaternion", default = Quaternion.Identity() } },
+                Frozen = {},
+                Wrong = 5,
+                Unknown = Application.Something(),
+            },
+            update = function(chunk, dt) end
+        }
+    )");
+    EXPECT_TRUE(result.errors.empty());
+    EXPECT_FALSE(result.declared) << "it is no script class";
+    ASSERT_EQ(result.components.size(), 4u);
+    EXPECT_EQ(result.components[0].name, "Frozen");
+    EXPECT_TRUE(result.components[0].problem.empty()) << result.components[0].problem;
+    EXPECT_TRUE(result.components[0].fields.empty());
+
+    const DeclaredComponent &heat = result.components[1];
+    EXPECT_EQ(heat.name, "Heat");
+    EXPECT_TRUE(heat.problem.empty()) << heat.problem;
+    ASSERT_EQ(heat.fields.size(), 4u);
+    EXPECT_EQ(heat.fields[0].name, "at");
+    EXPECT_FALSE(heat.fields[0].isDefinition) << "a bare vector is a value here";
+    EXPECT_EQ(heat.fields[0].defaultKind, LuaDefaultKind::Vector3);
+    EXPECT_EQ(heat.fields[0].defaultValue, (json{{"x", 1.0f}, {"y", 2.0f}, {"z", 3.0f}}));
+    EXPECT_EQ(heat.fields[1].defaultValue, 20.0);
+    EXPECT_EQ(heat.fields[2].declaredType, "int");
+    EXPECT_EQ(heat.fields[2].defaultValue, 3);
+    EXPECT_EQ(heat.fields[3].declaredType, "quaternion");
+    EXPECT_TRUE(heat.fields[3].unevaluable);
+
+    EXPECT_FALSE(result.components[2].problem.empty()) << "Unknown comes from the engine";
+    EXPECT_FALSE(result.components[3].problem.empty()) << "Wrong is no table";
+}
+
+TEST_F(DeclarationEvaluatorTest, AScriptWithoutComponentsHasNone)
+{
+    EXPECT_TRUE(Eval("local A = {} A.__index = A A.SerializableFields = { speed = 5 } return A").components.empty());
+    EXPECT_TRUE(Eval("return 5").components.empty());
+    const DeclarationResult many = Eval("local all = {} for i = 1, 300 do all['C' .. i] = {} end return { components = all }");
+    EXPECT_EQ(many.components.size(), 256u);
+    EXPECT_FALSE(many.errors.empty());
+}

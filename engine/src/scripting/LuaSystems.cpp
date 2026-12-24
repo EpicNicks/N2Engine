@@ -25,11 +25,13 @@
 #include "engine/Logger.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
+#include "engine/ecs/EntityJson.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/ResourcePath.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
 #include "engine/scripting/LuaScript.hpp"
+#include "engine/scripting/ScriptDeclarationCache.hpp"
 #include "engine/scripting/bindings/LuaBindings.hpp"
 
 namespace N2Engine::Scripting
@@ -89,6 +91,16 @@ namespace N2Engine::Scripting
             });
         }
 
+        /// A name that a file may give a component of its own
+        bool IsComponentName(const std::string &name)
+        {
+            // The chunk's own names, and the engine's types
+            static const std::set<std::string, std::less<>> taken{
+                "count", "entities", "Create", "Destroy", "Set", "Remove",
+                "Position", "Rotation", "Scale", "Velocity", "Lifetime", "Tint", "Parent", "Look"};
+            return IsName(name) && !taken.contains(name);
+        }
+
         std::vector<std::string> ReadNames(const sol::table &from, const char *key)
         {
             std::vector<std::string> names;
@@ -114,17 +126,6 @@ namespace N2Engine::Scripting
             return names;
         }
 
-        std::optional<ECS::FieldKind> KindCalled(const std::string_view name)
-        {
-            using enum ECS::FieldKind;
-            static constexpr std::array<std::pair<std::string_view, ECS::FieldKind>, 10> kinds{{
-                {"bool", Bool}, {"int", Int}, {"float", Float}, {"vector2", Vector2}, {"vector3", Vector3},
-                {"vector4", Vector4}, {"quaternion", Quaternion}, {"color", Color}, {"entity", Entity},
-                {"asset", Asset}}};
-            const auto found = std::ranges::find(kinds, name, &std::pair<std::string_view, ECS::FieldKind>::first);
-            return found != kinds.end() ? std::optional(found->second) : std::nullopt;
-        }
-
         /// The kind of a default value, or of a table {type = "int", default = 5}
         std::optional<ECS::FieldKind> KindOf(const sol::object &value, sol::object &byDefault)
         {
@@ -140,7 +141,7 @@ namespace N2Engine::Scripting
                 const auto table = value.as<sol::table>();
                 const sol::object type = table.raw_get<sol::object>("type");
                 byDefault = table.raw_get<sol::object>("default");
-                return type.get_type() == sol::type::string ? KindCalled(type.as<std::string>()) : std::nullopt;
+                return type.get_type() == sol::type::string ? ECS::FieldKindCalled(type.as<std::string>()) : std::nullopt;
             }
             default:
                 break;
@@ -189,36 +190,22 @@ namespace N2Engine::Scripting
                 field.kind = *kind;
                 read.push_back(std::move(field));
             }
-            // Lua gives them in any order. By name, those without alignment last, so none is misaligned.
-            std::ranges::sort(read, {}, [](const Field &field)
-                              { return std::pair(ECS::FieldAlignment(field.kind) == 1, std::string_view(field.name)); });
-            ECS::ComponentDesc desc;
-            desc.name = name;
-            desc.alignment = 1;
+            std::vector<ECS::FieldDesc> named;
             for (const Field &field : read)
             {
-                desc.fields.push_back({.name = field.name, .kind = field.kind, .offset = desc.size});
-                desc.size += ECS::FieldSize(field.kind);
-                desc.alignment = std::max(desc.alignment, ECS::FieldAlignment(field.kind));
+                named.push_back({.name = field.name, .kind = field.kind});
             }
-            desc.size = std::max<std::size_t>((desc.size + desc.alignment - 1) / desc.alignment * desc.alignment, 1);
-            desc.defaults.assign(desc.size, std::byte{0});
-            for (std::size_t i = 0; i < read.size(); ++i)
+            ECS::ComponentDesc desc = ECS::LayOut(name, std::move(named));
+            for (const Field &from : read)
             {
-                const ECS::FieldDesc &field = desc.fields[i];
-                std::byte *const at = desc.defaults.data() + field.offset;
-                if (field.kind == ECS::FieldKind::Quaternion)
-                {
-                    const float one = 1.0f;
-                    std::memcpy(at + 3 * sizeof(float), &one, sizeof(one)); // no turn, unless it says one
-                }
-                if (read[i].byDefault.get_type() == sol::type::lua_nil)
+                if (from.byDefault.get_type() == sol::type::lua_nil)
                 {
                     continue;
                 }
-                lua_State *const L = read[i].byDefault.lua_state();
-                const auto pushed = sol::stack::push(L, read[i].byDefault);
-                const bool fits = ReadFieldValue(L, -1, field.kind, at);
+                const ECS::FieldDesc &field = *std::ranges::find(desc.fields, from.name, &ECS::FieldDesc::name);
+                lua_State *const L = from.byDefault.lua_state();
+                const auto pushed = sol::stack::push(L, from.byDefault);
+                const bool fits = ReadFieldValue(L, -1, field.kind, desc.defaults.data() + field.offset);
                 lua_pop(L, pushed);
                 if (!fits)
                 {
@@ -239,14 +226,10 @@ namespace N2Engine::Scripting
             {
                 Wrong("'components' must be a table of components by name");
             }
-            // The chunk's own names, and the engine's types
-            static const std::set<std::string, std::less<>> taken{
-                "count", "entities", "Create", "Destroy", "Set", "Remove",
-                "Position", "Rotation", "Scale", "Velocity", "Lifetime", "Tint", "Parent", "Look"};
             for (const auto &[key, fields] : value.as<sol::table>())
             {
                 const std::string name = key.get_type() == sol::type::string ? key.as<std::string>() : std::string();
-                if (!IsName(name) || taken.contains(name) || fields.get_type() != sol::type::table)
+                if (!IsComponentName(name) || fields.get_type() != sol::type::table)
                 {
                     Wrong(std::format("components: '{}' must be a name of letters, digits and '_' that the engine does not "
                                       "use, with a table of fields", name));
@@ -255,6 +238,75 @@ namespace N2Engine::Scripting
             }
             std::ranges::sort(components, {}, &ECS::ComponentDesc::name);
             return components;
+        }
+
+        /// As KindOf, of a field that was read without running the file
+        std::optional<ECS::FieldKind> KindOf(const DeclaredField &field)
+        {
+            if (field.isDefinition)
+            {
+                return ECS::FieldKindCalled(field.declaredType);
+            }
+            switch (field.defaultKind)
+            {
+            case LuaDefaultKind::Integer:
+            case LuaDefaultKind::Float:
+                return ECS::FieldKind::Float;
+            case LuaDefaultKind::Bool:
+                return ECS::FieldKind::Bool;
+            case LuaDefaultKind::Vector2:
+                return ECS::FieldKind::Vector2;
+            case LuaDefaultKind::Vector3:
+                return ECS::FieldKind::Vector3;
+            case LuaDefaultKind::Vector4:
+                return ECS::FieldKind::Vector4;
+            case LuaDefaultKind::Color:
+                return ECS::FieldKind::Color;
+            default:
+                return std::nullopt;
+            }
+        }
+
+        /// ReadComponent, of a component that was read without running the file. Throws std::invalid_argument when nothing can
+        /// be said of it; a default that cannot be read goes to `problems`.
+        ECS::ComponentDesc ReadComponent(const DeclaredComponent &component, std::vector<std::string> &problems)
+        {
+            if (!IsComponentName(component.name))
+            {
+                Wrong("its name is not letters, digits and '_', or is one of the engine's");
+            }
+            if (!component.problem.empty())
+            {
+                Wrong(component.problem);
+            }
+            std::vector<ECS::FieldDesc> fields;
+            for (const DeclaredField &field : component.fields)
+            {
+                const auto kind = IsName(field.name) ? KindOf(field) : std::nullopt;
+                if (!kind)
+                {
+                    Wrong(std::format("the type of its field '{}' cannot be told without running the file: write "
+                                      "{{type = \"quaternion\", default = ...}}", field.name));
+                }
+                fields.push_back({.name = field.name, .kind = *kind});
+            }
+            ECS::ComponentDesc desc = ECS::LayOut(component.name, std::move(fields));
+            const bool whole = ECS::WholeField(desc) != nullptr;
+            for (const DeclaredField &field : component.fields)
+            {
+                std::vector<std::string> wrong;
+                if (field.unevaluable)
+                {
+                    wrong.push_back(std::format("{}.{}: {}", component.name, field.name, field.unevaluableReason));
+                }
+                else if (!field.defaultValue.is_null())
+                {
+                    wrong = ECS::SetFromJson(
+                        desc, whole ? field.defaultValue : nlohmann::json{{field.name, field.defaultValue}}, desc.defaults);
+                }
+                problems.insert(problems.end(), wrong.begin(), wrong.end());
+            }
+            return desc;
         }
 
         /// Throws std::invalid_argument with what is wrong
@@ -608,6 +660,47 @@ namespace N2Engine::Scripting
                 Impl::Add(entities, file.loaded);
             }
         }
+    }
+
+    std::vector<ECS::ComponentDesc> LuaSystems::DescribedComponents(std::vector<std::string> &problems)
+    {
+        std::map<std::string, ECS::ComponentDesc> components; // two files may describe the same one
+        IO::ResourceLoader &loader = IO::ResourceLoader::Instance();
+        for (const IO::ResourcePath &path : loader.AssetsUnder(IO::ResourcePath(IO::PathType::Resource, std::string(kFolder))))
+        {
+            if (!path.GetPath().ends_with(".lua"))
+            {
+                continue;
+            }
+            const auto say = [&](const std::string &what) { problems.push_back(std::format("{}: {}", path.ToString(), what)); };
+            const auto script = loader.Load<LuaScript>(path);
+            if (!script)
+            {
+                say("the file cannot be read");
+                continue;
+            }
+            const auto declaration = ScriptDeclarationCache::Instance().Get(path, script->GetSourceCode());
+            std::ranges::for_each(declaration->errors, say);
+            for (const DeclaredComponent &component : declaration->components)
+            {
+                std::vector<std::string> wrong;
+                try
+                {
+                    components.try_emplace(component.name, ReadComponent(component, wrong));
+                }
+                catch (const std::invalid_argument &e)
+                {
+                    wrong.push_back(std::format("{}: {}", component.name, e.what()));
+                }
+                std::ranges::for_each(wrong, say);
+            }
+        }
+        std::vector<ECS::ComponentDesc> described;
+        for (ECS::ComponentDesc &component : components | std::views::values)
+        {
+            described.push_back(std::move(component));
+        }
+        return described;
     }
 
     std::vector<std::string> LuaSystems::Names() const

@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.47.0";
+        public const string ProtocolVersion = "1.48.0";
     }
 
     public enum CommandType : byte
@@ -67,6 +67,10 @@ namespace N2Engine.Editor.Protocol
         RemoveComponent = 0x62,
         SetComponentFields = 0x63,
         GetComponent = 0x64,
+        GetEntityComponentTypes = 0x66,
+        ListStoreEntities = 0x67,
+        GetStoreEntities = 0x68,
+        SetStoreEntityComponent = 0x69,
         GetLuaFields = 0x65,
         GetProjectInfo = 0x70,
         SetProjectSettings = 0x71,
@@ -188,6 +192,9 @@ namespace N2Engine.Editor.Protocol
         Port = 0x2D,
         RemotePlay = 0x2E,
         PickResults = 0x2F,
+        EntityComponentTypes = 0x30,
+        StoreEntityList = 0x31,
+        StoreEntities = 0x32,
     }
 
     public struct Vec3
@@ -658,6 +665,68 @@ namespace N2Engine.Editor.Protocol
         public FieldSchema[] Fields { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("defaults")]
         public System.Text.Json.JsonElement? Defaults { get; set; }
+    }
+
+    public class EntityComponentType
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("typeName")]
+        public string TypeName { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("whole")]
+        public bool Whole { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("fields")]
+        public FieldSchema[] Fields { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("defaults")]
+        public System.Text.Json.JsonElement Defaults { get; set; }
+    }
+
+    public class EntityComponentTypesInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("types")]
+        public EntityComponentType[] Types { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("problems")]
+        public string[] Problems { get; set; }
+    }
+
+    public class StoreEntitySet
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("components")]
+        public string[] Components { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("count")]
+        public double Count { get; set; }
+    }
+
+    public class StoreEntitySystem
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("stage")]
+        public string Stage { get; set; }
+    }
+
+    public class StoreEntityListInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("total")]
+        public double Total { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("matching")]
+        public double Matching { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("memoryBytes")]
+        public double MemoryBytes { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("open")]
+        public bool Open { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("sets")]
+        public StoreEntitySet[] Sets { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("entities")]
+        public string[] Entities { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("systems")]
+        public StoreEntitySystem[] Systems { get; set; }
+    }
+
+    public class StoreEntityInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("entity")]
+        public string Entity { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("components")]
+        public System.Text.Json.JsonElement Components { get; set; }
     }
 
     public class ExtensionInfo
@@ -1711,6 +1780,27 @@ namespace N2Engine.Editor.Protocol
         public string ComponentId;
     }
 
+    public struct ListStoreEntitiesRequest
+    {
+        /// <summary>JSON text: string[]</summary>
+        public string Components;
+        public uint MaxEntities;
+    }
+
+    public struct GetStoreEntitiesRequest
+    {
+        /// <summary>JSON text: string[]</summary>
+        public string Entities;
+    }
+
+    public struct SetStoreEntityComponentRequest
+    {
+        public string Entity;
+        public string Component;
+        /// <summary>JSON text: any JSON value</summary>
+        public string Value;
+    }
+
     public struct GetLuaFieldsRequest
     {
         public string EntityId;
@@ -2150,6 +2240,24 @@ namespace N2Engine.Editor.Protocol
     {
         /// <summary>JSON text: any JSON value</summary>
         public string Values;
+    }
+
+    public struct EntityComponentTypesResponse
+    {
+        /// <summary>JSON text: EntityComponentTypesInfo</summary>
+        public string Info;
+    }
+
+    public struct StoreEntityListResponse
+    {
+        /// <summary>JSON text: StoreEntityListInfo</summary>
+        public string List;
+    }
+
+    public struct StoreEntitiesResponse
+    {
+        /// <summary>JSON text: StoreEntityInfo[]</summary>
+        public string Entities;
     }
 
     public struct LuaFieldsResponse

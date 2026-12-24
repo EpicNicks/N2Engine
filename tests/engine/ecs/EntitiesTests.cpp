@@ -870,3 +870,61 @@ TEST(EntityTypesTest, FieldsGoToNumbersAndBack)
     }
     EXPECT_EQ(real, 5.0f);
 }
+
+TEST(EntitiesTest, SetsAreTheComponentsThatEntitiesHaveTogether)
+{
+    Entities store;
+    EXPECT_TRUE(store.Sets().empty());
+    const EntityTemplate still = EntityTemplate().With<Position>();
+    const EntityTemplate moving = EntityTemplate().With<Position>().With<Velocity>();
+    store.Create(still, 2);
+    const Entity one = store.Create(moving);
+    const std::uint32_t group = store.NewGroup();
+    store.Create(moving, 4, nullptr, group);
+    const Entity gone = store.Create(EntityTemplate().With<Scale>());
+    store.Destroy(gone);
+
+    const auto sets = store.Sets();
+    ASSERT_EQ(sets.size(), 2u) << "an emptied set is none, and the groups are counted together";
+    EXPECT_EQ(sets[0].count, 5u);
+    EXPECT_EQ(sets[0].types, store.TypesOf(one));
+    EXPECT_EQ(sets[0].types.size(), 2u);
+    EXPECT_EQ(sets[1].count, 2u);
+    EXPECT_EQ(sets[1].types, std::vector{IdOf<Position>()});
+    EXPECT_TRUE(store.TypesOf(gone).empty());
+}
+
+TEST(EntityTypesTest, LayOutPutsFieldsWhereNoneIsMisaligned)
+{
+    const ComponentDesc desc = LayOut("EntitiesTest.LaidOut", {{"on", FieldKind::Bool},
+                                                               {"turn", FieldKind::Quaternion},
+                                                               {"big", FieldKind::Float},
+                                                               {"also", FieldKind::Bool}});
+    std::vector<std::string> names;
+    for (const FieldDesc &field : desc.fields)
+    {
+        names.push_back(field.name);
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"big", "turn", "also", "on"}));
+    EXPECT_EQ(desc.size, 24u);
+    EXPECT_EQ(desc.alignment, 4u);
+    float w = 0.0f;
+    std::memcpy(&w, desc.defaults.data() + desc.fields[1].offset + 12, sizeof(w));
+    EXPECT_EQ(w, 1.0f) << "no turn, rather than no rotation at all";
+    const ComponentId id = ComponentTypes::Register(desc);
+    EXPECT_EQ(std::ranges::count(ComponentTypes::All(), id), 1);
+
+    const ComponentDesc empty = LayOut("EntitiesTest.Nothing", {});
+    EXPECT_EQ(empty.size, 1u) << "a mark still has a size";
+}
+
+TEST(EntityTypesTest, EveryKindHasANameThatFindsIt)
+{
+    for (int i = 0; i <= static_cast<int>(FieldKind::Asset); ++i)
+    {
+        const auto kind = static_cast<FieldKind>(i);
+        EXPECT_FALSE(FieldKindName(kind).empty()) << i;
+        EXPECT_EQ(FieldKindCalled(FieldKindName(kind)), kind) << i;
+    }
+    EXPECT_FALSE(FieldKindCalled("Float").has_value());
+}

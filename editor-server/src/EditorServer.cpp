@@ -60,6 +60,7 @@
 #include "engine/scripting/LuaRuntime.hpp"
 #include "engine/scripting/LuaScript.hpp"
 #include "engine/scripting/LuaScriptTemplate.hpp"
+#include "engine/ecs/EntityInspection.hpp"
 #include "engine/scripting/ScriptDeclarationCache.hpp"
 #include "engine/serialization/ComponentRegistry.hpp"
 #include "engine/serialization/FieldInfo.hpp"
@@ -4599,6 +4600,9 @@ namespace N2Engine::Editor
         {CommandType::GetComponentTypes, "GetComponentTypes", EditorServer::CommandClass::Read},
         {CommandType::GetComponent, "GetComponent", EditorServer::CommandClass::Read},
         {CommandType::GetLuaFields, "GetLuaFields", EditorServer::CommandClass::Read},
+        {CommandType::GetEntityComponentTypes, "GetEntityComponentTypes", EditorServer::CommandClass::Read},
+        {CommandType::ListStoreEntities, "ListStoreEntities", EditorServer::CommandClass::Read},
+        {CommandType::GetStoreEntities, "GetStoreEntities", EditorServer::CommandClass::Read},
         {CommandType::GetProjectInfo, "GetProjectInfo", EditorServer::CommandClass::Read},
         {CommandType::GetHistory, "GetHistory", EditorServer::CommandClass::Read},
         {CommandType::GetPhysicsBackends, "GetPhysicsBackends", EditorServer::CommandClass::Read},
@@ -4680,6 +4684,7 @@ namespace N2Engine::Editor
         {CommandType::AddComponent, "AddComponent", EditorServer::CommandClass::Write},
         {CommandType::RemoveComponent, "RemoveComponent", EditorServer::CommandClass::Write},
         {CommandType::SetComponentFields, "SetComponentFields", EditorServer::CommandClass::Write},
+        {CommandType::SetStoreEntityComponent, "SetStoreEntityComponent", EditorServer::CommandClass::Write},
         {CommandType::SetProjectSettings, "SetProjectSettings", EditorServer::CommandClass::Write},
         {CommandType::SetStartupScene, "SetStartupScene", EditorServer::CommandClass::Write},
         {CommandType::SetBuildTargets, "SetBuildTargets", EditorServer::CommandClass::Write},
@@ -4801,6 +4806,9 @@ namespace N2Engine::Editor
         case CommandType::GetComponent:       // the inspector, for the components it shows
         case CommandType::GetComponentTypes:  // the inspector, once per session (and after Hello)
         case CommandType::GetLuaFields:       // the inspector, for a script component it shows
+        case CommandType::GetEntityComponentTypes: // the inspector, for an EntityObject it shows
+        case CommandType::ListStoreEntities:  // the Entities panel, every ~500 ms while a game plays
+        case CommandType::GetStoreEntities:   // the same, for the entity it shows
         case CommandType::GetHistory:         // the Edit menu, whenever historyChanged arrives
         case CommandType::GetAutosave:        // after opening a scene
             return true;
@@ -5123,6 +5131,18 @@ namespace N2Engine::Editor
             break;
         case CommandType::GetComponent:
             HandleGetComponent(clientSocket, payload);
+            break;
+        case CommandType::GetEntityComponentTypes:
+            HandleGetEntityComponentTypes(clientSocket);
+            break;
+        case CommandType::ListStoreEntities:
+            HandleListStoreEntities(clientSocket, payload);
+            break;
+        case CommandType::GetStoreEntities:
+            HandleGetStoreEntities(clientSocket, payload);
+            break;
+        case CommandType::SetStoreEntityComponent:
+            HandleSetStoreEntityComponent(clientSocket, payload);
             break;
         case CommandType::GetLuaFields:
             HandleGetLuaFields(clientSocket, payload);
@@ -7235,6 +7255,110 @@ namespace N2Engine::Editor
         {
             frameStats.SetEnabled(false);
         }
+    }
+
+    namespace
+    {
+        /// The texts of a JSON array of them, or nullopt when it is anything else
+        std::optional<std::vector<std::string>> TextsOf(const nlohmann::json &list)
+        {
+            if (!list.is_array() || !std::ranges::all_of(list, [](const nlohmann::json &one) { return one.is_string(); }))
+            {
+                return std::nullopt;
+            }
+            return list.get<std::vector<std::string>>();
+        }
+
+        ECS::Entities *CurrentStore()
+        {
+            const Scene *const scene = SceneManager::GetCurScene();
+            return scene != nullptr ? scene->GetEntities() : nullptr;
+        }
+    }
+
+    void EditorServer::HandleGetEntityComponentTypes(const int clientSocket)
+    {
+        BufferWriter response;
+        WriteEntityComponentTypes(response, ECS::DescribeTypes());
+        SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::HandleListStoreEntities(const int clientSocket, const std::vector<uint8_t> &payload)
+    {
+        BufferReader reader(payload);
+        const ListStoreEntitiesCmd cmd = ListStoreEntitiesCmd::Deserialize(reader);
+        // Polled: nothing here logs (IsPolledCommand)
+        const auto names = TextsOf(cmd.components);
+        if (!names)
+        {
+            SendError(clientSocket, "components must be a JSON array of component names");
+            return;
+        }
+        const auto list = ECS::ListEntities(CurrentStore(), *names,
+                                            std::min(cmd.maxEntities, ListStoreEntitiesCmd::MaxEntities));
+        if (!list)
+        {
+            SendError(clientSocket, list.error());
+            return;
+        }
+        BufferWriter response;
+        WriteStoreEntityList(response, *list);
+        SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::HandleGetStoreEntities(const int clientSocket, const std::vector<uint8_t> &payload)
+    {
+        BufferReader reader(payload);
+        const GetStoreEntitiesCmd cmd = GetStoreEntitiesCmd::Deserialize(reader);
+        const auto handles = TextsOf(cmd.entities);
+        if (!handles || handles->size() > GetStoreEntitiesCmd::MaxEntities)
+        {
+            SendError(clientSocket, std::format("entities must be a JSON array of at most {} handles",
+                                                GetStoreEntitiesCmd::MaxEntities));
+            return;
+        }
+        const ECS::Entities *const store = CurrentStore();
+        nlohmann::json entities = nlohmann::json::array();
+        for (const std::string &handle : *handles)
+        {
+            const std::optional<ECS::Entity> entity = ECS::EntityFromText(handle);
+            if (!entity)
+            {
+                SendError(clientSocket, std::format("'{}' is no entity handle (slot:generation)", SanitizeForLog(handle)));
+                return;
+            }
+            if (store != nullptr && store->IsAlive(*entity))
+            {
+                entities.push_back(ECS::DescribeEntity(*store, *entity));
+            }
+        }
+        BufferWriter response;
+        WriteStoreEntities(response, entities);
+        SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::HandleSetStoreEntityComponent(const int clientSocket, const std::vector<uint8_t> &payload)
+    {
+        BufferReader reader(payload);
+        const SetStoreEntityComponentCmd cmd = SetStoreEntityComponentCmd::Deserialize(reader);
+        const std::optional<ECS::Entity> entity = ECS::EntityFromText(cmd.entity);
+        ECS::Entities *const store = CurrentStore();
+        if (!entity || store == nullptr)
+        {
+            SendError(clientSocket, std::format("There is no entity {}", SanitizeForLog(cmd.entity)));
+            return;
+        }
+        if (const auto set = ECS::SetEntityValue(*store, *entity, cmd.component, cmd.value); !set)
+        {
+            SendError(clientSocket, SanitizeForLog(set.error()));
+            return;
+        }
+        NoteViewChanged(); // a paused game shows it; it is no edit of the scene
+        nlohmann::json entities = nlohmann::json::array();
+        entities.push_back(ECS::DescribeEntity(*store, *entity));
+        BufferWriter response;
+        WriteStoreEntities(response, entities);
+        SendResponse(clientSocket, response.Release());
     }
 
     void EditorServer::HandleGetEngineStats(const int clientSocket, const std::vector<uint8_t> &payload)
