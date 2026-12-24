@@ -78,6 +78,7 @@ sealed class Everything : Component, IComponent<Everything>, IOnAttach, IOnUpdat
                     var node = new Node { Value = i };
                     if (i % 1000 == 0) (node.Next, _kept[0]) = (_kept[0], node);
                 }
+                GC.Collect(); // how much garbage starts one depends on the processor's cache
                 Big = 0;
                 for (var node = _kept[0]; node != null; node = node.Next) ++Big;
                 Doing = GC.CollectionCount(0) > 0 ? Mode.Done : Mode.Idle;
