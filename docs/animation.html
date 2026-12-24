@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animation · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<details class="nav-section">
+<summary><h2>Start</h2></summary>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Core</h2></summary>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html">Entities &amp; jobs</a></li>
+</ul>
+</details>
+<details class="nav-section" open>
+<summary><h2>Systems</h2></summary>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="navigation.html">Navigation</a></li>
+<li><a href="decisions.html">State machines and trees</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html" aria-current="page">Animation</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Scripting</h2></summary>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Editor</h2></summary>
+<ul>
+<li><a href="editor/manual.html">Editor manual</a></li>
+<li><a href="editor/get-started.html">Get started</a></li>
+<li><a href="editor/window.html">The editor window</a></li>
+<li><a href="editor/projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor/inspector.html">Inspector and components</a></li>
+<li><a href="editor/scripting.html">Scripting in the editor</a></li>
+<li><a href="editor/play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor/remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor/building.html">Building and packaging</a></li>
+<li><a href="editor/remote-builds.html">Remote builds</a></li>
+<li><a href="editor/agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor/settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor/troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor/glossary.html">Glossary</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Tooling</h2></summary>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</details>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Animation</li></ol></nav>
+<!--/gen:trail-->
+<h1>Animation</h1>
+<!--gen:meta-->
+<p class="page-meta">13 min read</p>
+<!--/gen:meta-->
+<p class="lead">An <code>Animator</code> plays the animations of a model file on the objects the model was made into. A <code>SkinnedMesh</code> bends a character's mesh to the objects that are its bones. This page covers which objects a clip moves and when, fades between clips, skinning and what it costs, and what scripts can call.</p>
+
+<h2 id="start">In short <span class="badge">PR #596</span></h2>
+<p><code>Model.Instantiate</code> puts an <code>Animator</code> with the model's clips on the root object, when the file has animations. It plays nothing until it is told to:</p>
+<pre class="lang-lua"><code>local fox = Model.Instantiate("res://models/fox.glb", self.gameObject)
+local animator = fox:GetComponent("Animator")
+animator:Play("Run")
+animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
+<p>A mesh that the file binds to a skeleton gets a <a href="#skinning"><code>SkinnedMesh</code></a>, so it bends with its bones.</p>
+
+<h2 id="clips">Clips and the objects they move</h2>
+<p>A clip is an <code>AnimationClip</code>, a <a href="meshes.html#skins-animations">sub-asset of its model</a>. It moves the translation, rotation and scale of nodes.</p>
+<ul>
+<li>When a clip is played, its nodes are looked up <strong>by name and place</strong>, starting with the children of the Animator's object: a node <code>Hand</code> under <code>Arm</code> is the object <code>Hand</code> under the object <code>Arm</code>. An unnamed node is <code>"Node &lt;index&gt;"</code>, as <a href="meshes.html#instantiate">the instance names it</a>. Among siblings with one name, the first node is the first object.</li>
+<li>A node without an object is left out. So a clip also plays on another model whose skeleton has the same names. When it finds nothing at all to move, there is one warning.</li>
+<li>Objects that are renamed, added or moved to another parent later are not looked for until a clip is played again. A destroyed one is left out.</li>
+<li>Between two keys the value holds (step), goes in a straight line, or follows glTF's cubic spline. A rotation takes the shorter way round. Before the first key and after the last, the value of that key holds.</li>
+</ul>
+<p class="src">Source: <code>engine/src/animation/Animator.cpp</code> &mdash; <code>Bind</code>; <code>NodeTree.cpp</code> &mdash; <code>FindObjects</code>; <code>Sampling.cpp</code> &mdash; <code>SampleChannel</code>; tests: <code>AnimationSamplingTest.*</code>, <code>AnimatorTest.SiblingsWithOneNameAreTakenInOrder</code>, <code>AClipThatFindsNothingToMoveSaysSo</code></p>
+
+<h2 id="play">Playing, looping and fading</h2>
+<ul>
+<li><strong>Play</strong> starts a clip at its beginning. The clip that is playing already plays on, so a script may call it every frame. A clip that has ended starts again.</li>
+<li><strong>Loop.</strong> A clip that loops goes round at its end. Another one stands at its end: <code>IsPlaying</code> is false and the pose stays.</li>
+<li><strong>Fade.</strong> With <code>fade</code>, the objects go from the pose they have now to the new clip over that many seconds, while both clips play on. A fade may be interrupted by another without a jump. At most 8 clips fade at once on a layer; one more drops the oldest. The first clip fades in from where the objects are.</li>
+<li><strong>What a clip does not move</strong> goes back to where it was before the first clip, over the same fade. On a <a href="#layers">higher layer</a> it shows the layers below instead.</li>
+<li><strong>Fade out.</strong> With <code>fadeOut</code>, a clip that does not loop fades away over its last so many seconds and leaves its layer, for example a hit or a wave over a walk.</li>
+<li><strong>Stop</strong> puts every object back where it was before the first <code>Play</code>.</li>
+<li><strong>Speed</strong> (0 to 100) is how fast the clips' time passes; 0 holds them. A fade takes as long at any speed.</li>
+</ul>
+<p>The inspector's fields are the clips, <code>playOnStart</code> (plays the first clip when the object enters a scene), <code>loop</code> and <code>speed</code>. An object has at most one <code>Animator</code>.</p>
+<p class="src">Source: <code>Animator::Play</code>, <code>Step</code>, <code>Stop</code>; tests: <code>AnimatorTest.*</code></p>
+
+<h2 id="blend">Blending by a number <span class="badge">PR #600</span></h2>
+<p><code>PlayBlend</code> plays several clips as one, and <code>SetBlend</code> says how they mix. Each clip has the number at which it shows alone. Between two numbers it is a mix of those two clips, and past the first or last number it is that clip.</p>
+<pre class="lang-lua"><code>animator:PlayBlend({ { "Idle", 0 }, { "Walk", 2 }, { "Run", 6 } })
+
+function Player:OnUpdate()
+    animator:SetBlend(speed)
+end</code></pre>
+<ul>
+<li>The clips keep in step: each is as far through itself as the others, so make them begin on the same foot. The length is the two clips' lengths mixed the same way, and a change of the number keeps the place.</li>
+<li>A blend is what is played on its layer, like a clip: it fades, loops and stops the same way. Playing the same one again lets it play on.</li>
+<li>The numbers must rise. Otherwise, or with a name that is not there, <code>PlayBlend</code> returns <code>false</code> with a warning.</li>
+</ul>
+
+<h2 id="layers">Layers: a part of the body <span class="badge">PR #600</span></h2>
+<p>There are 8 layers, 0 to 7, and each plays a clip or a blend of its own. Without a <code>layer</code>, <code>Play</code> uses layer 0. A higher layer covers those below it, for the objects that its clip moves.</p>
+<pre class="lang-lua"><code>animator:SetLayerMask(1, { "Spine" })   -- the upper body
+animator:Play("Walk")
+animator:Play("Wave", { layer = 1, fade = 0.2, loop = false, fadeOut = 0.2 })</code></pre>
+<ul>
+<li><strong><code>SetLayerMask</code></strong> limits a layer to the objects with these names and everything under them. A name that is not there covers nothing.</li>
+<li><strong><code>SetLayerWeight</code></strong> (0 to 1) is how much the layer covers those below.</li>
+<li><strong><code>StopLayer</code></strong> stops one layer, over a fade if it is given one, and the layers below show again.</li>
+<li>Masks and weights belong to the layer and stay when another clip is played. They are not saved with the scene.</li>
+</ul>
+
+<h2 id="events">Events <span class="badge">PR #600</span></h2>
+<p>An event is a name at a moment of a clip, for a footstep or the moment a sword hits:</p>
+<pre class="lang-lua"><code>animator:AddEvent("Walk", 0.12, "step")
+
+function Player:OnAnimationEvent(name)
+    if name == "step" then footsteps:Play() end
+end</code></pre>
+<ul>
+<li>Every component on the Animator's object gets <code>OnAnimationEvent</code>, in C++ too, but not plugin components. A component that is off gets none.</li>
+<li>It comes after the objects of all Animators have moved and before <code>LateUpdate</code>, in the order in which the clip passed the events.</li>
+<li>An event comes once each time the clip passes it, and at most once a frame, however long the frame was. One at 0 comes when the clip begins and each time it goes round.</li>
+<li>Only what was played last on a layer sends events, not a clip that fades out. In a blend it is the clip that shows most. <code>SetTime</code> passes nothing.</li>
+<li>Events are saved with the component, up to 1,024 of them. The inspector does not show them yet.</li>
+</ul>
+<p class="src">Source: <code>Animator::Collect</code>, <code>Advance</code>, <code>Sample</code>, <code>Mask</code>; tests: <code>AnimatorTest.ABlendMixesTheTwoClipsAroundItsNumberInStep</code>, <code>AHigherLayerCoversOnlyWhatItMovesAndGivesItBack</code>, <code>EventsComeOnceEachTimeTheirMomentIsPassed</code></p>
+
+<h2 id="when">When the objects move</h2>
+<p>At the start of <code>Scene::LateUpdate</code>: after every <code>Update</code> and coroutine, and before any <code>LateUpdate</code>, by the frame's scaled delta time. So:</p>
+<ul>
+<li>A clip played in <code>Update</code> shows its first pose in that same frame.</li>
+<li><code>LateUpdate</code> sees the finished pose and may change it, for example to turn a head. The clip writes it again in the next frame.</li>
+<li>What a script or the physics does in <code>Update</code> or a fixed step to an object that a clip moves is overwritten. Move the Animator's own object instead: no clip moves that one.</li>
+</ul>
+<p>An Animator that is not active, or whose object is not, stands still.</p>
+<div class="callout note" id="design-animation-visual">
+<p class="callout-title">Design decision: animation is presentation, unless a game asks for more</p>
+<p>By default it runs once per frame and not per fixed step, and nothing of it is replicated or part of a rollback snapshot. That is smooth at any frame rate and costs the network nothing. A game that decides something by the pose, such as a hitbox on a hand, makes the Animator <a href="#simulated">simulated</a>.</p>
+</div>
+<p class="src">Source: <code>engine/src/sceneManagement/Scene.cpp</code> &mdash; <code>Scene::LateUpdate</code>; test: <code>AnimatorTest.TheSceneMovesThemBeforeLateUpdateAndPlaysTheFirstClipAtTheStart</code></p>
+
+<h2 id="skinning">Skinned meshes <span class="badge">PR #600</span></h2>
+<p>A <code>SkinnedMesh</code> beside a <code>MeshRenderer</code> makes the mesh follow the joints of a <a href="meshes.html#skins-animations">skin</a>. <code>Model::Instantiate</code> adds one wherever the file binds a mesh to a skin. It does not need an <code>Animator</code>: whatever moves the bones bends the mesh, a clip, a script, or a person in the editor.</p>
+<ul>
+<li><strong>The bones</strong> are the objects with the names and places of the skin's joints, under the nearest object above the mesh that has them all, or else the most of them. So a piece of clothing made for the same skeleton follows a character once it is put under the character's root. A mesh that is moved to another parent looks for its bones again.</li>
+<li><strong>A bone that is not there</strong> leaves the vertices that follow it where the file has them. That is one warning. With no bone at all the mesh draws as the file has it.</li>
+<li><strong>The object with the mesh</strong> may be anywhere: as in glTF, only the bones say where the mesh is.</li>
+<li><strong>When.</strong> Each time <code>Scene::Render</code> begins, so also after <code>LateUpdate</code>. A mesh whose bones have not moved since the last time costs no more than looking. A server that draws nothing bends nothing.</li>
+<li><strong>What is drawn</strong> is a copy (<a href="meshes.html#mesh-renderer"><code>SetDeformedMesh</code></a>), so bounds, culling and picking follow the pose, and <code>GetMesh</code> is still the file's mesh. Every skinned mesh has a copy of its own, and is a draw of its own.</li>
+<li><strong>Normals and tangents</strong> turn with the bones and stay 1 long. That is exact for turns and even scales, and close for a bone that is stretched along one axis.</li>
+<li>A mesh that a <a href="soft-bodies.html"><code>SoftBody</code></a> deforms is left to it.</li>
+</ul>
+<h3 id="skinning-cost">What it costs</h3>
+<p>The processor bends the meshes, on the <a href="entities.html#jobs">worker threads</a> and in pieces of 1,024 vertices. The result is the same with any number of workers. The changed vertices then go to the graphics card every frame. <code>SkinningBenchTest</code> times 1, 10 and 100 characters of 60 bones and 6,000 vertices, and CI puts the numbers into the job summary with the other benches. Bending on the graphics card comes only if those numbers call for it.</p>
+<p class="src">Source: <code>engine/src/animation/SkinnedMesh.cpp</code> &mdash; <code>Pose</code>, <code>Prepare</code>, <code>Bind</code>; <code>Skinning.cpp</code> &mdash; <code>SkinVertices</code>; <code>NodeTree.cpp</code> &mdash; <code>FindObjects</code>; tests: <code>SkinningTest.*</code>, <code>SkinnedMeshTest.*</code></p>
+
+<h2 id="lua">From Lua</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Call</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Play(clip [, {fade, loop, layer, fadeOut}])</code></td><td>Plays the clip with that name. <code>false</code>, with a warning, when there is none. A negative fade, or an option of the wrong type, is an error.</td></tr>
+<tr><td><code>PlayBlend({{clip, number}, ...} [, options])</code>, <code>SetBlend(value [, layer])</code>, <code>GetBlend([layer])</code></td><td><a href="#blend">Blending</a>, with the options of <code>Play</code>.</td></tr>
+<tr><td><code>Stop()</code>, <code>StopLayer(layer [, fade])</code></td><td>Stops everything and puts the objects back; or stops one layer.</td></tr>
+<tr><td><code>SetLayerMask(layer [, names])</code>, <code>SetLayerWeight(layer, weight)</code>, <code>GetLayerWeight(layer)</code></td><td><a href="#layers">Layers</a>. Without names the layer moves everything.</td></tr>
+<tr><td><code>AddEvent(clip, seconds, name)</code>, <code>ClearEvents()</code></td><td><a href="#events">Events</a>.</td></tr>
+<tr><td><code>IsPlaying()</code>, <code>GetClip()</code>, <code>GetDuration()</code></td><td>Whether a clip plays that has not ended; the name of the last one, or <code>nil</code>; its length in seconds. These and the next two take a layer as the last argument.</td></tr>
+<tr><td><code>SetTime(seconds)</code>, <code>GetTime()</code></td><td>Where the clip is.</td></tr>
+<tr><td><code>IsSimulated()</code></td><td>Whether it is <a href="#simulated">part of the simulation</a>.</td></tr>
+<tr><td><code>GetClipNames()</code></td><td>The names that <code>Play</code> takes.</td></tr>
+<tr><td><code>SetSpeed</code>, <code>SetLoop</code>, <code>SetPlayOnStart</code>, and their getters</td><td>The fields. <code>SetLoop</code> is for the clips played from then on.</td></tr>
+</tbody>
+</table>
+</div>
+<p>To choose clips by what a character does, call <code>Play</code> from the states of a <a href="decisions.html">state machine</a>.</p>
+<p class="src">Source: <code>LuaAnimationBindings.cpp</code>, <code>engine-api.lua</code>; tests: <code>LuaAnimatorTest.*</code></p>
+
+<h2 id="module">Leaving it out of a game</h2>
+<p><code>"animation": false</code> in <a href="project-modules.html">build.modules</a>, or <code>N2ENGINE_USE_ANIMATION=OFF</code>. The <code>Animator</code> keeps its settings; <code>Play</code> returns <code>false</code>, with one warning. A <code>SkinnedMesh</code> keeps its skin, and the mesh draws as the file has it. Models still import their skins and clips.</p>
+<p>The <a href="project-modules.html#scan">scan</a> looks for the names <code>Animator</code> and <code>SkinnedMesh</code> in scenes, prefabs and scripts. An instance that <code>Model.Instantiate</code> makes at run time is not a use by itself, since it plays nothing: a game that only moves a character's bones by script has to keep the module itself.</p>
+
+<h2 id="simulated">In the simulation <span class="badge">PR #600</span></h2>
+<p>The field <code>_simulated</code> of an <code>Animator</code> (off by default; <code>SetSimulated</code> in C++) makes what it plays part of the game's simulation. Turn it on when the game decides something by where a bone is.</p>
+<ul>
+<li><strong>When it steps.</strong> At the start of each fixed tick, before any <code>OnFixedUpdate</code>, by the fixed delta time. <code>OnAnimationEvent</code> comes in the tick as well, with <code>Time</code> as the tick clock as in <code>OnFixedUpdate</code>, and the <a href="netcode.html#lua-state-lint">session lint</a> reads it too. What <code>OnFixedUpdate</code> plays shows from the next tick on. The pose changes only as often as the ticks, so on a faster display it looks less smooth than one that is not simulated.</li>
+<li><strong>Rollback.</strong> On the root of an object with a <code>NetworkObject</code>, what it plays is in every rollback snapshot, in the state hash, and in what a late joiner receives: the clips and where they are, fades, blends, layers with their masks and weights, the speed and the loop setting. A tick that runs again moves the bones exactly as before, on every platform, since the engine's own rounding rules and trigonometry are used. It takes the way of a <a href="netcode.html#component-state">plugin component's instance state</a>, about 40 bytes for a clip that plays and 100 for the component. The poses are not saved but worked out again, to the bit, and wherever the objects stood before. When something was played after the tick's step, the state has both: what is played, and what the objects still show.</li>
+<li><strong>Play it from the simulation.</strong> Call <code>Play</code>, <code>SetBlend</code> and the others from <code>OnFixedUpdate</code>, from what is replicated or from the inputs. A call from <code>Update</code> is not repeated when a tick runs again, and the peers then differ.</li>
+<li><strong>Its own clips only.</strong> It plays clips of its list, which is the same on every peer. Another one is refused with a warning. <code>SetClips</code> with other clips stops what plays; do that before the session starts, since a snapshot names a clip by its place in the list. Events that are added by a script are not in a snapshot: add them when the object starts, on every peer.</li>
+<li><strong>Where the objects go back to.</strong> To where they were when the Animator was attached, not when it first played. Don't move an object of its clips by other means in the simulation: that is not in a snapshot.</li>
+</ul>
+<p>In a game without rollback the setting only moves the step into the fixed tick.</p>
+<p class="src">Source: <code>Animator::SaveSimulationState</code>, <code>LoadSimulationState</code>, <code>Capture</code>, <code>engine/src/network/InstanceState.cpp</code>; tests: <code>RollbackAnimationTest</code>, <code>RollbackLuaTest.AnEventOfASimulatedAnimatorIsATickCallback</code>, <code>AnimatorTest.AStateHasWhatTheObjectsShowBesideWhatWasPlayedSince</code>, <code>AnimatorTest.ASimulatedOneStepsInTheFixedStepAndPlaysOnlyItsOwnClips</code></p>
+
+<h2 id="editor">In the editor <span class="badge">protocol 1.51.0</span></h2>
+<p>The inspector shows the fields of an <code>Animator</code> and a <code>SkinnedMesh</code> like those of any component. A client can also show a clip in the editor view while the scene is edited:</p>
+<ul>
+<li><code>GetAnimations</code> lists the clips of an <code>Animator</code> with their lengths.</li>
+<li><code>PreviewAnimation</code> shows one of them at a moment, in seconds. To play it, a client sends the next moment for each frame. An empty clip name ends the preview.</li>
+<li>The preview is only in the picture. The objects are moved for the drawing and put back before anything else runs, so the scene, its files and Undo know nothing of it. The inspector's values, picking and the selection's bounds stay where the objects are.</li>
+<li>There is one preview on a host, for everyone who is connected, as there is one editor camera. It ends when another scene is opened. A play host refuses it.</li>
+</ul>
+<p class="src">Source: <code>Animation::PreviewPose</code>, <code>EditorServer::HandlePreviewAnimation</code>, <code>RenderEditorView</code>; tests: <code>EditorViewportTest.APreviewedClipIsInThePictureAndNowhereElse</code>, <code>APreviewEndsWithItsAnimatorOrItsScene</code></p>
+
+<p id="test-model">The tests use a character made by an artist: <code>tests/assets/models/skeleton_minion.glb</code> by Kay Lousberg (CC0) <span class="badge">PR #600</span>, with 41 joints and three clips. <code>RiggedModelTest</code> compares its bones and its bent meshes with places that a separate program worked out from the file.</p>
+
+<h2 id="not-yet">Not there yet</h2>
+<ul>
+<li>Blending by two numbers at once, and clips that add to a pose instead of replacing it.</li>
+<li>Editing events in the inspector.</li>
+<li>Morph targets, inverse kinematics and ragdolls.</li>
+</ul>
+
+<div class="page-footer">
+<span>Describes animation as of PR #600.</span>
+<a href="index.html">Back to overview</a>
+</div>
+
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="meshes.html"><span>Previous</span>Meshes, models &amp; textures</a>
+<a class="pager-next" rel="next" href="sprite2d.html"><span>Next</span>Sprites &amp; 2D shapes</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Animation&amp;body=Page%3A%20animation.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
+</div>
+</main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<details class="outline-details" open>
+<summary class="outline-title">On this page</summary>
+<ol>
+<li><a href="#start">In short</a></li>
+<li><a href="#clips">Clips and the objects they move</a></li>
+<li><a href="#play">Playing, looping and fading</a></li>
+<li><a href="#blend">Blending by a number</a></li>
+<li><a href="#layers">Layers: a part of the body</a></li>
+<li><a href="#events">Events</a></li>
+<li><a href="#when">When the objects move</a></li>
+<li><a href="#skinning">Skinned meshes</a>
+<ol>
+<li class="outline-sub"><a href="#skinning-cost">What it costs</a></li>
+</ol>
+</li>
+<li><a href="#lua">From Lua</a></li>
+<li><a href="#module">Leaving it out of a game</a></li>
+<li><a href="#simulated">In the simulation</a></li>
+<li><a href="#editor">In the editor</a></li>
+<li><a href="#not-yet">Not there yet</a></li>
+</ol>
+</details>
+</aside>
+<!--/gen:outline-->
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>

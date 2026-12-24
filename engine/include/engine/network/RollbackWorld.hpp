@@ -379,9 +379,9 @@ namespace N2Engine::Network
         /// A pooled object's Rigidbodies (the root's and its descendants') go back to their poses with zero velocities
         /// and awake
         void ResetBody(GameObject &gameObject) const;
-        /// The plugin components on `root` whose instance state a snapshot covers, with their component index
+        /// The components on `root` (plugin components and simulated Animators) whose instance state a snapshot covers, with their component index
         void InstanceComponents(GameObject &root,
-                                std::vector<std::pair<std::uint32_t, Plugins::PluginComponent *>> &out) const;
+                                std::vector<std::pair<std::uint32_t, Component *>> &out) const;
         /// Writes each covered instance's state of `root` into `object` and `out.instanceBytes`; `used` counts the bytes
         /// of all plugins and instances so far. False with _lastError set on a failure.
         [[nodiscard]] bool SaveInstances(GameObject &root, WorldSnapshot::Object &object, WorldSnapshot &out,

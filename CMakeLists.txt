@@ -52,6 +52,9 @@ message(STATUS "Engine modules: particles ${N2ENGINE_USE_PARTICLES}, softbodies 
 # OFF leaves out the baking and searching of navigation meshes, with the vendored Recast and Detour (external/recastnavigation,
 # cmake/recast): NavMeshSurface and NavAgent stay registered and keep their data, and nobody walks. The key is "navigation".
 option(N2ENGINE_USE_NAVIGATION "Build navigation meshes (NavMeshSurface, NavAgent)" ON)
+# OFF leaves out playing animations: Animator stays registered and keeps its data, and models still import their clips. The key
+# is "animation".
+option(N2ENGINE_USE_ANIMATION "Build playing animations (Animator)" ON)
 # OFF leaves sound out: no OpenAL Soft is fetched or built (a no-op OpenAL stands in, external/web-stubs/openal_stub.c, on every
 # platform; on the web it is N2ENGINE_WEB_AUDIO=stub), clip loads fail (the decoders stay for the editor server),
 # and the audio system never starts. OFF for UI leaves out its layout, drawing and pointer hits: canvases draw nothing and are

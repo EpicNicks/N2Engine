@@ -95,7 +95,9 @@ The pages describe `master`. `PR #nn` badges stay as history, pointing readers a
 | `apple.html` | The iOS and macOS targets: building on a Mac or in GitHub Actions, settings, the players, signing, CI |
 | `private-targets.html` | Private targets: a target folder outside the repository, with its own player, backend and renderer |
 | `physics2d.html` | 2D physics on Box2D: components, the world and fixed step, events, bodies and shapes, layers, queries, Lua, networking, leaving it out |
+| `animation.html` | The `Animator`: clips and the objects they move, playing, looping and fading, blends, layers, events, when objects move, skinned meshes and what they cost, Lua, leaving it out |
 | `sprite2d.html` | `Sprite2D`: shapes, fields, draw order, colour effects, the software renderer, Lua |
+| `tweens.html` | Tweens: values that change over time from Lua, easing curves, when they run and end; `SpriteAnimation`: frames of a sprite sheet on a sprite or a UI image |
 | `testing.html` | Test layout, CI, conventions, pixel tests with the headless software renderer, the Jolt smoke test and its cross-leg state hash, the typed physics tests over both backends and the Jolt backend determinism numbers |
 
 ## Adding or changing a page
@@ -118,7 +120,7 @@ The pages describe `master`. `PR #nn` badges stay as history, pointing readers a
   - `open-question`: unclear, undecided or inconsistent behaviour. Name the file and function. Never guess; an open question is better than invented behaviour.
   - **Design decisions** are `note` callouts titled `Design decision: …` with an `id="design-…"`. Explain *why* a behaviour was chosen, once, on the page that owns it, and link to it from elsewhere. `index.html#design-decisions` lists them all; add new ones there.
 - **Badges** mark the PR that introduced or changed a behaviour: `<span class="badge">PR #28</span>`. Use them on subsystem pages; on `index.html` only the one example in "What these docs cover" that explains them.
-- **Code samples** use `<pre class="lang-cpp"><code>…</code></pre>` (also `lang-lua`, `lang-json`, `lang-text`, `lang-cmake`, `lang-shell`). Escape `<`, `>` and `&`. Keep samples short and correct; prefer patterns from the tests or example projects.
+- **Code samples** use `<pre class="lang-cpp"><code>…</code></pre>` (also `lang-csharp`, `lang-lua`, `lang-json`, `lang-text`, `lang-cmake`, `lang-shell`). Escape `<`, `>` and `&`. Keep samples short and correct; prefer patterns from the tests or example projects.
 - **Tables** go inside `<div class="table-wrap">` so they scroll on narrow screens.
 - **Ordered sequences** (frame order, teardown order) use `<ol class="steps">`.
 - **Links** between pages are relative (`physics.html#events`). Give every `h2`/`h3` you might link to an `id`.

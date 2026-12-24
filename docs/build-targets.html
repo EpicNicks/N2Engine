@@ -43,7 +43,9 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -117,7 +119,7 @@
 node tools/n2build/n2build.mjs doctor --target web                    # what the target needs, and what is missing
 node tools/n2build/n2build.mjs build  --target windows --project path/to/game --archive zip
 node tools/n2build/n2build.mjs run    --target web --project path/to/game   # build, then serve on http://127.0.0.1:8080/</code></pre>
-<p>Three more commands: <code>plugins</code> builds a project's native plugins into its <code>plugins</code> folder (<a href="scripting-lua.html#native-plugins-into-project">Native plugins</a>), <code>cook</code> makes the game's pack alone (<a href="packs.html#cook">The cook step</a>), and <code>apple-workflow</code> writes the GitHub Actions workflow that builds iOS and macOS off a Mac (<a href="apple.html#remote">Building in GitHub Actions</a>).</p>
+<p>Three more commands: <code>plugins</code> builds a project's native plugins into its <code>plugins</code> folder (<a href="scripting-lua.html#native-plugins-into-project">Native plugins</a>), and <code>plugins add</code>, <code>remove</code> and <code>list</code> manage the ones that come <a href="scripting-lua.html#native-plugins-add">from a git repository</a>, <code>cook</code> makes the game's pack alone (<a href="packs.html#cook">The cook step</a>), and <code>apple-workflow</code> writes the GitHub Actions workflow that builds iOS and macOS off a Mac (<a href="apple.html#remote">Building in GitHub Actions</a>).</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th>Option</th><th>Commands</th><th>Meaning</th></tr></thead>
@@ -152,7 +154,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <li><strong>Compile</strong> the target's CMake target. Ninja rebuilds only what changed. A desktop player is then stored in the player cache.</li>
 <li><strong>Package</strong> into the package folder, then write the archive when asked.</li>
 </ol>
-<p class="src">Source: <code>tools/n2build/n2build.mjs</code>, <code>tools/n2build/lib/</code>; tests: <code>tools/n2build/n2build.test.mjs</code>, <code>tools/n2build/player-cache.test.mjs</code></p>
+<p class="src">Source: <code>tools/n2build/n2build.mjs</code>, <code>tools/n2build/lib/</code>; tests: <code>tools/n2build/n2build.test.mjs</code>, <code>tools/n2build/plugin-store.test.mjs</code>, <code>tools/n2build/player-cache.test.mjs</code></p>
 
 <div class="callout note" id="design-full-build"><p class="callout-title">Design decision: the final game is always built from source</p><p>Decided by the user on 2026-11-10 (D3 of <code>orchestrator/proposals/build-targets-design.md</code>), amended on 2026-12-10 (<code>orchestrator/proposals/player-cache.md</code>). While a game is being made it runs in the editor's play mode, on the machine running the editor. A shipped build compiles the player with the game's module list, so a stripped engine is the normal case, not a special one. Since the amendment, a desktop player compiled on this machine is reused for any later build whose player would compile the same (<a href="#player-cache">The player cache</a>), instead of being compiled again. Prebuilt players downloaded per engine version may still come later as a fast option for test builds, never as a replacement. The cost is that a target's compiler must be on the machine that first builds each player, which <code>doctor</code> checks.</p></div>
 

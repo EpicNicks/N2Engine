@@ -289,7 +289,7 @@ namespace N2Engine::Scripting
     }
 
     std::vector<std::string> LintTickState(lua_State *L, int classIndex,
-                                           const std::set<std::string, std::less<>> &replicatedFields)
+                                           const std::set<std::string, std::less<>> &replicatedFields, const bool animationEvents)
     {
         if (L == nullptr || !lua_checkstack(L, 6))
         {
@@ -305,6 +305,10 @@ namespace N2Engine::Scripting
         for (const std::string_view callback : kTickCallbacks)
         {
             linter.Callback(callback);
+        }
+        if (animationEvents)
+        {
+            linter.Callback("OnAnimationEvent");
         }
         lua_settop(L, top);
         return linter.TakeFindings();

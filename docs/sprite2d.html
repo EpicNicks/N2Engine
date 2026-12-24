@@ -43,7 +43,9 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html" aria-current="page">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -126,7 +128,7 @@
 <tr><td><code>flash</code> <span class="badge">PR #327</span></td><td>transparent</td><td>A colour mixed over the sprite by its own alpha, after the saturation. The sprite's alpha, and so its shape, does not change. Each component is stored clamped to 0..1 (a value that is not finite as 0)</td></tr>
 <tr><td><code>blendMode</code> <span class="badge">issue #445</span></td><td><code>Alpha</code></td><td><code>Alpha</code>, <code>Additive</code> or <code>Multiply</code>: how the sprite mixes with what is behind it, on every renderer and without a user shader. See <a href="#blend-mode">Blend modes</a></td></tr>
 <tr><td><code>texture</code></td><td>none</td><td>An image asset. Its <code>filter</code> setting (<code>nearest</code> for pixel art) applies</td></tr>
-<tr><td><code>regionOffset</code>, <code>regionSize</code></td><td>(0, 0), (1, 1)</td><td>The part of the texture shown, in uv with v up: one cell of a sprite sheet. The size box maps onto it, so a textured circle shows the middle of its cell</td></tr>
+<tr><td><code>regionOffset</code>, <code>regionSize</code></td><td>(0, 0), (1, 1)</td><td>The part of the texture shown, in uv with v up: one cell of a sprite sheet (<a href="tweens.html#sprites"><code>SpriteAnimation</code></a> <span class="badge">PR #599</span> plays them one after another). The size box maps onto it, so a textured circle shows the middle of its cell</td></tr>
 <tr><td><code>flipX</code>, <code>flipY</code></td><td>false</td><td>Mirror the shape and its texture around the object's position, as Unity's <code>flipX</code> does: with the pivot in the middle the sprite stays in place, with it at a corner the sprite turns over onto the other side</td></tr>
 <tr><td><code>pivot</code></td><td>(0.5, 0.5)</td><td>Where the object's position sits within the size: (0, 0) is the lower-left corner</td></tr>
 <tr><td><code>sortingOrder</code></td><td>0</td><td>Lower draws first, so further back</td></tr>
@@ -268,7 +270,7 @@ sprite:SetSortingOrder(10)
 local player = GameObject.Create('Player')
 local body = player:AddComponent('Sprite2D')
 body:SetTexture('res://sprites/player.png')
-body:SetRegion(Vector2(0, 0.5), Vector2(0.25, 0.5)) -- one cell of a 4 x 2 sheet
+body:SetRegion(Vector2(0, 0.5), Vector2(0.25, 0.5)) -- one cell of a 4 x 2 sheet; SpriteAnimation plays them all
 
 -- A white hit flash, then back to normal; a locked icon in grey
 body:SetFlash(Color(1, 1, 1, 0.8))
@@ -294,8 +296,8 @@ halo:SetBlendMode('Additive')</code></pre>
 
 <!--gen:footer-->
 <nav class="pager" aria-label="Previous and next page">
-<a class="pager-prev" rel="prev" href="meshes.html"><span>Previous</span>Meshes, models &amp; textures</a>
-<a class="pager-next" rel="next" href="post-processing.html"><span>Next</span>Post-processing &amp; render textures</a>
+<a class="pager-prev" rel="prev" href="animation.html"><span>Previous</span>Animation</a>
+<a class="pager-next" rel="next" href="tweens.html"><span>Next</span>Tweens &amp; sprite animation</a>
 </nav>
 <p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Sprites%20%26%202D%20shapes&amp;body=Page%3A%20sprite2d.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
 <!--/gen:footer-->

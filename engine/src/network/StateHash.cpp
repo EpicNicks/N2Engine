@@ -18,9 +18,10 @@
 #include "engine/network/ReplicationLayout.hpp"
 #include "engine/physics/IPhysicsBackend.hpp"
 #include "engine/physics2d/Physics2DWorld.hpp"
-#include "engine/plugins/PluginComponent.hpp"
+#include "engine/plugins/PluginRegistry.hpp"
 #include "engine/plugins/PluginState.hpp"
 #include "engine/sceneManagement/Scene.hpp"
+#include "InstanceState.hpp"
 
 namespace N2Engine::Network
 {
@@ -36,18 +37,17 @@ namespace N2Engine::Network
         /// plugin.
         std::map<const Plugins::Plugin *, std::string> g_loggedHashErrors;
         /// The same for component types' instance hashes: one line per type, not per instance
-        std::map<const Plugins::PluginComponentType *, std::string> g_loggedInstanceHashErrors;
+        std::map<std::string, std::string> g_loggedInstanceHashErrors;
 
-        /// The plugin components on `root` whose instance state the hash covers, in component order
-        void InstanceComponents(const GameObject &root, std::vector<Plugins::PluginComponent *> &out)
+        /// The components on `root` whose instance state the hash covers, in component order
+        void InstanceComponents(const GameObject &root, std::vector<Component *> &out)
         {
             out.clear();
             for (const std::unique_ptr<Component> &component : root.GetAllComponents())
             {
-                auto *const plugin = dynamic_cast<Plugins::PluginComponent *>(component.get());
-                if (plugin != nullptr && plugin->GetType() != nullptr && plugin->GetType()->HasInstanceState())
+                if (InstanceState::Covers(*component))
                 {
-                    out.push_back(plugin);
+                    out.push_back(component.get());
                 }
             }
         }
@@ -72,8 +72,8 @@ namespace N2Engine::Network
         // Whatever list the caller has (RollbackWorld::StatePlugins is already this): only those with callbacks, in name
         // order, one per name, at most MaxStatePlugins, so every peer gives each plugin the same leaf
         const std::vector<const Plugins::Plugin *> plugins = Plugins::StatefulPlugins(given);
-        const bool instances = Plugins::PluginRegistry::Instance().HasComponentState();
-        std::vector<Plugins::PluginComponent *> stateful;
+        const bool instances = InstanceState::Any();
+        std::vector<Component *> stateful;
         std::vector<std::byte> scratch;
         N2Net::HashTreeBuilder builder(tick);
         const WorldReferences references(world);
@@ -185,30 +185,29 @@ namespace N2Engine::Network
                 std::vector<std::uint8_t> bytes;
                 for (std::size_t k = 0; k < stateful.size(); ++k)
                 {
-                    Plugins::PluginComponent &component = *stateful[k];
-                    const std::string &name = component.GetType()->typeName;
+                    Component &component = *stateful[k];
+                    const std::string name = InstanceState::NameOf(component);
                     bytes.insert(bytes.end(), name.begin(), name.end());
                     bytes.push_back(0);
-                    if (component.GetInstance() == nullptr)
+                    if (!InstanceState::Exists(component))
                     {
                         bytes.push_back(0);
                     }
                     else
                     {
                         bytes.push_back(1);
-                        const Plugins::PluginComponentType *const type = component.GetType();
-                        if (const auto hash = Plugins::HashInstanceState(*type, component.GetInstance(), scratch);
+                        if (const auto hash = InstanceState::Hash(component, scratch);
                             hash.has_value())
                         {
                             const auto encoded = leaf(*hash);
                             bytes.insert(bytes.end(), encoded.begin(), encoded.end());
-                            g_loggedInstanceHashErrors.erase(type);
+                            g_loggedInstanceHashErrors.erase(name);
                         }
-                        else if (const auto logged = g_loggedInstanceHashErrors.find(type);
+                        else if (const auto logged = g_loggedInstanceHashErrors.find(name);
                                  logged == g_loggedInstanceHashErrors.end() || logged->second != hash.error())
                         {
                             Logger::Error(std::format("State hash of tick {}: net object {}: {}", tick, id, hash.error()));
-                            g_loggedInstanceHashErrors[type] = hash.error();
+                            g_loggedInstanceHashErrors[name] = hash.error();
                         }
                     }
                     // The last leaf takes the components past the leaves there are
@@ -272,14 +271,14 @@ namespace N2Engine::Network
             {
                 return {};
             }
-            std::vector<Plugins::PluginComponent *> stateful;
+            std::vector<Component *> stateful;
             InstanceComponents(networkObject->GetGameObject(), stateful);
             const std::size_t place = fieldId - kInstanceStateFieldId;
             if (place >= stateful.size())
             {
                 return {};
             }
-            std::string name = "<instance " + stateful[place]->GetType()->typeName;
+            std::string name = "<instance " + InstanceState::NameOf(*stateful[place]);
             if (place + 1 == kMaxInstanceStateLeaves && stateful.size() > kMaxInstanceStateLeaves)
             {
                 name += std::format(" and {} more", stateful.size() - kMaxInstanceStateLeaves);

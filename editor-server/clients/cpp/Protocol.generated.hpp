@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.50.0";
+inline constexpr const char *ProtocolVersion = "1.51.0";
 
 enum class CommandType : uint8_t
 {
@@ -75,6 +75,8 @@ enum class CommandType : uint8_t
     BakeNavMesh = 0x6A,
     GetNavMesh = 0x6B,
     GetDecisions = 0x6C,
+    GetAnimations = 0x6D,
+    PreviewAnimation = 0x6E,
     GetLuaFields = 0x65,
     GetProjectInfo = 0x70,
     SetProjectSettings = 0x71,
@@ -201,6 +203,7 @@ enum class ResponseType : uint8_t
     StoreEntities = 0x32,
     NavMesh = 0x33,
     Decisions = 0x34,
+    Animations = 0x35,
 };
 
 // Custom types
@@ -525,6 +528,20 @@ struct GetDecisionsCmd
 {
     std::string entityId;
     std::string componentId;
+};
+
+struct GetAnimationsCmd
+{
+    std::string entityId;
+    std::string componentId;
+};
+
+struct PreviewAnimationCmd
+{
+    std::string entityId;
+    std::string componentId;
+    std::string clip;
+    float time;
 };
 
 struct GetLuaFieldsCmd
@@ -963,6 +980,11 @@ struct NavMeshData
 struct DecisionsData
 {
     std::string decisions; // JSON: DecisionInfo[]
+};
+
+struct AnimationsData
+{
+    std::string info; // JSON: AnimationsInfo
 };
 
 struct LuaFieldsData

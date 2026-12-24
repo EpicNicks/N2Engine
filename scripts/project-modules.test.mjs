@@ -154,7 +154,7 @@ test('generated and hidden folders are not scanned, and a broken scene is report
 
 test('the suggestion is the smallest list the scan can justify', () => {
   const suggest = (project, files) => suggestList(scanProject(makeProject({ name: 'p', startupScene: 'res://scenes/a.scene', ...project }, files)));
-  const none = { physics3d: 'none', physics2d: false, particles: false, softbodies: false, navigation: false, audio: false, ui: false, scripting: false, network: false };
+  const none = { physics3d: 'none', physics2d: false, particles: false, softbodies: false, navigation: false, animation: false, audio: false, ui: false, scripting: false, network: false };
   const withLua = { ...none, scripting: true };
   assert.deepEqual(suggest({}, {}), none);
   assert.deepEqual(suggest({}, { 'assets/a.lua': 'Physics2D.Raycast(a, b)' }), { ...withLua, physics2d: true });
@@ -284,7 +284,7 @@ test('--suggest prints a block that can be pasted, and --json the whole report',
   const suggested = run(folder, '--suggest');
   assert.equal(suggested.status, 0);
   assert.deepEqual(JSON.parse(suggested.stdout), {
-    build: { modules: { physics3d: 'none', physics2d: true, particles: false, softbodies: false, navigation: false, audio: false, ui: false, scripting: true, network: false } },
+    build: { modules: { physics3d: 'none', physics2d: true, particles: false, softbodies: false, navigation: false, animation: false, audio: false, ui: false, scripting: true, network: false } },
   });
   assert.match(suggested.stderr, /computed name/);
 

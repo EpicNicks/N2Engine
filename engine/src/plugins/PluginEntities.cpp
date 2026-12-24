@@ -13,6 +13,7 @@
 #include "engine/Logger.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
+#include "engine/ecs/EntityQueries.hpp"
 #include "engine/ecs/Steering.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 
@@ -42,6 +43,12 @@ namespace N2Engine::Plugins
                       offsetof(n2_sprite, region_size) == offsetof(ECS::Sprite, regionSize) &&
                       offsetof(n2_sprite, sorting_order) == offsetof(ECS::Sprite, sortingOrder) &&
                       offsetof(n2_sprite, circle) == offsetof(ECS::Sprite, circle) && sizeof(bool) == 1);
+        static_assert(sizeof(n2_body_shape) == sizeof(ECS::BodyShape) &&
+                      offsetof(n2_body_shape, half_extents) == offsetof(ECS::BodyShape, halfExtents) &&
+                      offsetof(n2_body_shape, radius) == offsetof(ECS::BodyShape, radius) &&
+                      offsetof(n2_body_shape, height) == offsetof(ECS::BodyShape, height) &&
+                      offsetof(n2_body_shape, offset) == offsetof(ECS::BodyShape, offset) &&
+                      N2_BODY_CAPSULE == static_cast<int>(ECS::BodyShapeKind::Capsule));
         static_assert(sizeof(n2_body) == sizeof(ECS::Body) && sizeof(n2_steering) == sizeof(ECS::Steering) &&
                       offsetof(n2_steering, look_ahead) == offsetof(ECS::Steering, lookAhead) &&
                       offsetof(n2_steering, plane) == offsetof(ECS::Steering, plane) && sizeof(n2_seek) == sizeof(ECS::Seek) &&

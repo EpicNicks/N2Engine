@@ -1207,6 +1207,8 @@ namespace N2Engine::Editor
         void HandleBakeNavMesh(int clientSocket, const std::vector<uint8_t> &payload);
         void HandleGetNavMesh(int clientSocket, const std::vector<uint8_t> &payload);
         void HandleGetDecisions(int clientSocket, const std::vector<uint8_t> &payload);
+        void HandleGetAnimations(int clientSocket, const std::vector<uint8_t> &payload);
+        void HandlePreviewAnimation(int clientSocket, const std::vector<uint8_t> &payload);
 
         void HandleListEditorExtensions(int clientSocket);
         void HandleGetEditorUi(int clientSocket);
@@ -1708,6 +1710,18 @@ namespace N2Engine::Editor
         bool _editorUI = false;
         uint32_t _editorUIWidth = 0;
         uint32_t _editorUIHeight = 0;
+        /// PreviewAnimation (since 1.51.0): the clip that the editor view shows on an Animator's objects. By ids and names, which
+        /// may lead nowhere by the time a frame is drawn.
+        struct AnimationPreview
+        {
+            std::string entityId;
+            std::string componentId;
+            std::string clip;
+            float time = 0.0f;
+
+            bool operator==(const AnimationPreview &) const = default;
+        };
+        std::optional<AnimationPreview> _animationPreview;
         /// The screen size the editor view lays its UI out for and draws it in the world at: (0, 0) when ui is off.
         /// Picking (PickEntity, PickEntities) and GetEntityBounds use the same, so they match what is drawn (since 1.47.0).
         [[nodiscard]] Vector2i EditorUISize() const;

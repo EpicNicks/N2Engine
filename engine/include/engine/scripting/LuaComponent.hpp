@@ -143,6 +143,7 @@ namespace N2Engine::Scripting
         bool _hasOnTriggerStay2D = false;
         bool _hasOnTriggerExit2D = false;
         bool _hasOnJointBreak2D = false;
+        bool _hasOnAnimationEvent = false;
         bool _hasOnApplicationQuit = false;
         bool _hasOnApplicationFocus = false;
         bool _hasOnMouseEnter = false;
@@ -315,6 +316,7 @@ namespace N2Engine::Scripting
         void OnTriggerStay2D(const Physics2D::Trigger2D& trigger) override;
         void OnTriggerExit2D(const Physics2D::Trigger2D& trigger) override;
         void OnJointBreak2D(Physics2D::Joint2D& joint) override;
+        void OnAnimationEvent(const std::string& event) override;
 
         // Pointer events (PointerDispatcher)
         void OnMouseEnter() override;

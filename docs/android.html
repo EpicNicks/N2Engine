@@ -43,7 +43,9 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -258,6 +260,7 @@ The software renderer needs neither: its present finds the current window each f
 <ul>
 <li><strong>Built from source:</strong> a plugin with <code>plugins/&lt;name&gt;/CMakeLists.txt</code> is added to the engine&rsquo;s own CMake build, once per ABI, with the game&rsquo;s NDK, STL (<code>c++_shared</code>), API level and floating-point flags. Its CMake file follows <a href="scripting-lua.html#native-plugins-cmake">the rules for a plugin that a game build adds</a>. n2build names these plugins to Gradle (<code>-Pn2.plugins</code>), which builds and packages the libraries of the targets it is given.</li>
 <li><strong>Prebuilt:</strong> a plugin without a <code>CMakeLists.txt</code> brings <code>plugins/&lt;name&gt;/bin/&lt;folder&gt;/lib&lt;name&gt;.so</code> for every ABI built: <code>android-arm64</code> (<code>arm64-v8a</code>), <code>android-arm</code> (<code>armeabi-v7a</code>), <code>android-x86_64</code> and <code>android-x86</code>. n2build copies them into the build tree and passes the folder as <code>-Pn2.pluginLibsDir</code>. A missing one fails the build before Gradle starts. Such a library may depend only on libraries the app has: the system&rsquo;s, and <code>libc++_shared.so</code>.</li>
+<li><strong>Other libraries it needs:</strong> the plugin&rsquo;s <a href="scripting-lua.html#native-plugins-files"><code>n2plugin.json</code></a> lists them per ABI <span class="badge">issue #613</span>.</li>
 <li><strong>In the packages:</strong> <code>lib/&lt;abi&gt;/lib&lt;name&gt;.so</code> in the APK, <code>base/lib/&lt;abi&gt;/lib&lt;name&gt;.so</code> in the AAB. An app with plugins is packaged with <code>useLegacyPackaging</code> (<code>android:extractNativeLibs</code>): its libraries are compressed in the APK and extracted when it is installed, so it takes more space on the device. An app without plugins is packaged as before.</li>
 <li><strong>Loading:</strong> before any script runs, the player loads each one by its full path from the app&rsquo;s native library folder (the folder <code>libn2game.so</code> was loaded from). Nothing is loaded from the pack, the files folder or the system&rsquo;s search path, so a pack that a host app&rsquo;s <a href="#player-library"><code>source</code> hook</a> brings can only use libraries the app was packaged with. A plugin that cannot be loaded is an error in the log, and the game goes on without it.</li>
 <li><strong>Names:</strong> a plugin cannot be called <code>n2game</code>, <code>openal</code>, <code>c</code>, <code>m</code>, <code>dl</code>, <code>log</code>, <code>android</code> or <code>z</code> (compared without case): a library of that name is the app&rsquo;s or the system&rsquo;s.</li>
