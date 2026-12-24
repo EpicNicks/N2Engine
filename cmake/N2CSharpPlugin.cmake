@@ -103,6 +103,7 @@ function(n2_add_csharp_plugin name project_file)
             "${N2_DOTNET}" publish "${project_file}" -c "$<IF:$<CONFIG:Debug>,Debug,Release>" -r ${rid} -o "${publish}"
             "-p:N2CSharpDir=${N2_CSHARP_DIR}" "-p:BaseIntermediateOutputPath=${work}/obj/" "-p:BaseOutputPath=${work}/bin/"
             -p:Platform=AnyCPU # a Visual Studio environment has a Platform of its own
+            -nodeReuse:false -p:UseSharedCompilation=false # no process that stays behind for the next build
             ${options}
         # Newer than the sources: the runtime's keep the date of their package, and the compiler may find nothing to do
         COMMAND "${CMAKE_COMMAND}" -E touch_nocreate "${library}" ${runtime} ${javascript}
