@@ -82,6 +82,8 @@ public static class C
     public const uint N2_ACTION_ENDED = 4u;
     public const uint N2_ACTION_ACTIVE = 8u;
     public const uint N2_NO_ENTITY_TYPE = 0xFFFFFFFFu;
+    public const int N2_BODY_BOX = 0;
+    public const int N2_BODY_CAPSULE = 1;
     public const int N2_STEER_GROUND = 0;
     public const int N2_STEER_PICTURE = 1;
     public const int N2_STEER_SPACE = 2;
@@ -316,6 +318,16 @@ public unsafe struct n2_networked
 public unsafe struct n2_body
 {
     public float radius;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+public unsafe struct n2_body_shape
+{
+    public int kind;
+    public fixed float half_extents[3];
+    public float radius;
+    public float height;
+    public fixed float offset[3];
 }
 
 [StructLayout(LayoutKind.Sequential)]

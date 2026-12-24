@@ -304,8 +304,8 @@ typedef uint32_t n2_entity_type;
 #define N2_NO_ENTITY_TYPE 0xFFFFFFFFu
 
 /* The engine's entity component types, as they lie in memory, by the names "Position", "Rotation", "Scale", "Velocity",
- * "Lifetime", "Tint", "Parent", "Look", "Sprite", "Networked", "Body", "Steering", "Seek" and "Flee" (find_entity_type says
- * whether the engine has it) */
+ * "Lifetime", "Tint", "Parent", "Look", "Sprite", "Networked", "Body", "BodyShape", "Steering", "Seek" and "Flee" (find_entity_type
+ * says whether the engine has it) */
 typedef struct n2_position
 {
     float x, y, z; /* in the world, also with a parent */
@@ -379,6 +379,18 @@ typedef struct n2_body
 {
     float radius; /* 0.5 */
 } n2_body;
+#define N2_BODY_BOX 0
+#define N2_BODY_CAPSULE 1 /* standing along its own y axis */
+/* What the entity is for find_entities_near and raycast_entities instead of the ball: a box or a capsule. It turns with the
+ * entity's rotation; its scale does not count. Those that steer go by n2_body alone. */
+typedef struct n2_body_shape
+{
+    int32_t kind;          /* N2_BODY_BOX */
+    float half_extents[3]; /* 0.5, 0.5, 0.5: of a box, from its middle to its sides */
+    float radius;          /* 0.5: of a capsule */
+    float height;          /* 2: of a capsule, with its round ends */
+    float offset[3];       /* of its middle from the entity's position, turned with it */
+} n2_body_shape;
 #define N2_STEER_GROUND 0  /* in x and z */
 #define N2_STEER_PICTURE 1 /* in x and y, for 2D games */
 #define N2_STEER_SPACE 2   /* in all three; it does not look ahead there */

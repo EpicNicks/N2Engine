@@ -2021,6 +2021,25 @@ namespace n2
     };
     static_assert(sizeof(Body) == sizeof(n2_body));
 
+    enum class BodyShapeKind : std::int32_t
+    {
+        Box = N2_BODY_BOX,
+        Capsule = N2_BODY_CAPSULE, ///< standing along its own y axis
+    };
+
+    /// What the entity is for EntityStore's Near and Raycast instead of the ball. It turns with its Rotation; its Scale does not
+    /// count. Those that steer go by Body alone.
+    struct BodyShape
+    {
+        static constexpr const char *Name = "BodyShape";
+        BodyShapeKind kind = BodyShapeKind::Box;
+        Float3 halfExtents{0.5f, 0.5f, 0.5f}; ///< of a box: from its middle to its sides
+        float radius = 0.5f;                  ///< of a capsule
+        float height = 2.0f;                  ///< of a capsule, with its round ends
+        Float3 offset{};                      ///< of its middle from the entity's Position, turned with it
+    };
+    static_assert(sizeof(BodyShape) == sizeof(n2_body_shape));
+
     enum class SteerPlane : std::int32_t
     {
         Ground = N2_STEER_GROUND,   ///< in x and z

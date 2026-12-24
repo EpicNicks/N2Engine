@@ -234,6 +234,17 @@ static unsafe partial class Layout
             Add("n2_body.radius", (byte*)&s.radius - at, sizeof(float));
         }
         {
+            n2_body_shape s = default;
+            byte* at = (byte*)&s;
+            Aligned<n2_body_shape> a = default;
+            Add("n2_body_shape", (byte*)&a.Value - (byte*)&a, sizeof(n2_body_shape));
+            Add("n2_body_shape.kind", (byte*)&s.kind - at, sizeof(int));
+            Add("n2_body_shape.half_extents", (byte*)s.half_extents - at, sizeof(float) * 3);
+            Add("n2_body_shape.radius", (byte*)&s.radius - at, sizeof(float));
+            Add("n2_body_shape.height", (byte*)&s.height - at, sizeof(float));
+            Add("n2_body_shape.offset", (byte*)s.offset - at, sizeof(float) * 3);
+        }
+        {
             n2_steering s = default;
             byte* at = (byte*)&s;
             Aligned<n2_steering> a = default;
