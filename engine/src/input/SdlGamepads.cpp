@@ -95,32 +95,41 @@ namespace N2Engine::Input
         return g_current;
     }
 
+    void SdlGamepads::Start()
+    {
+        if (_tried)
+        {
+            return;
+        }
+        _tried = true;
+        // SDL has no window here, so to it the program is always in the background
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+        // Windows: devices coming and going are noticed on a thread of SDL's, not through a window it doesn't have
+        SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
+        // Ctrl+C stays the program's own
+        SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+        _started = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+        if (!_started)
+        {
+            Logger::Warn(std::format("No gamepads: SDL did not start ({})", SDL_GetError()));
+            return;
+        }
+        // Read by state, not by event: nobody takes button and axis events from the queue
+        SDL_SetJoystickEventsEnabled(false);
+        SDL_SetGamepadEventsEnabled(false);
+        // (those two calls also silence the coming and going of devices, which Update looks for)
+        SDL_SetEventEnabled(SDL_EVENT_JOYSTICK_ADDED, true);
+        SDL_SetEventEnabled(SDL_EVENT_JOYSTICK_REMOVED, true);
+        SDL_UpdateGamepads();
+        SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+        FindDevices();
+    }
+
     void SdlGamepads::Update()
     {
         if (!_tried)
         {
-            _tried = true;
-            // SDL has no window here, so to it the program is always in the background
-            SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-            // Windows: devices coming and going are noticed on a thread of SDL's, not through a window it doesn't have
-            SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
-            // Ctrl+C stays the program's own
-            SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
-            _started = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
-            if (!_started)
-            {
-                Logger::Warn(std::format("No gamepads: SDL did not start ({})", SDL_GetError()));
-                return;
-            }
-            // Read by state, not by event: nobody takes button and axis events from the queue
-            SDL_SetJoystickEventsEnabled(false);
-            SDL_SetGamepadEventsEnabled(false);
-            // (those two calls also silence the coming and going of devices, which Update looks for)
-            SDL_SetEventEnabled(SDL_EVENT_JOYSTICK_ADDED, true);
-            SDL_SetEventEnabled(SDL_EVENT_JOYSTICK_REMOVED, true);
-            SDL_UpdateGamepads();
-            SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
-            FindDevices();
+            Start();
             return;
         }
         if (!_started)

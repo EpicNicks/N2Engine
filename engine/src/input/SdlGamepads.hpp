@@ -16,7 +16,7 @@ namespace N2Engine::Input
      * random), and has no rumble. SDL speaks to PlayStation, Switch and Xbox controllers in their own protocols.
      *
      * Private to the engine: GlfwInputDevice owns the one instance and answers the gamepad half of InputDevice from it. SDL is
-     * started for its gamepads alone (no window, no signal handlers) at the first Update, so a program that never polls input
+     * started for its gamepads alone (no window, no signal handlers) at the first Update or question, so a program that never polls input
      * never touches a controller. Slots are kept as GLFW keeps them: a gamepad has the first free one until it is unplugged.
      *
      * Main thread only.
@@ -32,6 +32,8 @@ namespace N2Engine::Input
         /// The instance the window's device has, or nullptr (rumble goes through it)
         [[nodiscard]] static SdlGamepads *Current();
 
+        /// Starts SDL and finds the gamepads there are, the first time; nothing after that. For whoever asks before the first Update
+        void Start();
         /// Reads every gamepad, and finds those plugged in or out
         void Update();
 

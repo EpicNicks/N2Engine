@@ -128,7 +128,7 @@ TEST(SdlGamepadsTest, AVirtualGamepadIsReadAndRumbles)
 TEST(SdlGamepadsTest, TypesAndSlotsAreKept)
 {
     SdlGamepads gamepads;
-    gamepads.Update();
+    gamepads.Start(); // as asking for the list before the first update does
     ASSERT_TRUE(SDL_WasInit(SDL_INIT_GAMEPAD)) << SDL_GetError();
     Motors motors;
     const SDL_JoystickID first = Attach("N2 first", 0x6e32, 0x0001, &motors);
