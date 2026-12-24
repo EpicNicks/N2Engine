@@ -370,9 +370,9 @@ void TestEngine()
     if (const auto connectedGamepads = Input::InputSystem::GetConnectedGamepads(); !connectedGamepads.empty())
     {
         std::cout << "Connected Gamepads: {\n";
-        for (const auto &[gamePadName, gamePadId] : connectedGamepads)
+        for (const auto &gamepad : connectedGamepads)
         {
-            std::cout << "\tName: " << gamePadName << ", Id: " << gamePadId << "\n";
+            std::cout << "\tName: " << gamepad.name << ", Id: " << gamepad.gamepadId << "\n";
         }
         std::cout << "}\n";
     }
