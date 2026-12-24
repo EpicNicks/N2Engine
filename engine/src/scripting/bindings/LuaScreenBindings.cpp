@@ -13,6 +13,7 @@
 
 #include "engine/Application.hpp"
 #include "engine/common/Color.hpp"
+#include "engine/rendering/EntityLooks.hpp"
 #include "engine/rendering/MeshPass.hpp"
 #include "engine/rendering/PostProcessStack.hpp"
 #include "engine/rendering/RenderTexture.hpp"
@@ -384,6 +385,10 @@ namespace N2Engine::Scripting::Bindings
                 stats["culledMeshes"] = meshes.culled;
                 stats["meshBatches"] = meshes.batches;
                 stats["batchedMeshes"] = meshes.batched;
+                const Rendering::EntityLookStats entities = Rendering::EntityLooks::GetFrameStats(renderer);
+                stats["entities"] = entities.entities;
+                stats["culledEntities"] = entities.culled;
+                stats["entityBatches"] = entities.batches;
                 return stats;
             },
             // Which opaque MeshRenderers may share a draw call (issue #563, docs/meshes.html#batching)

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <sol/sol.hpp>
@@ -69,6 +70,7 @@ namespace N2Engine::Scripting
             std::size_t parent = 0;
         };
         std::vector<Node> _nodes;
+        std::vector<std::pair<std::uint32_t, std::string>> _assets; // fields without an array, by node: for the error
         std::vector<Array> _arrays;
         const ECS::ChunkView *_chunk = nullptr; // while Run runs
         std::string _error; // a command's, which a Lua error could not free if it were a local

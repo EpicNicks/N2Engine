@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -247,6 +248,36 @@ namespace MeshTestSupport
 
         Counts _own;
         Counts &_counts;
+    };
+
+    /// One draw call: how many copies, of what
+    struct Call
+    {
+        Renderer::Common::IMesh *mesh = nullptr;
+        std::size_t copies = 0; // 0 for a DrawMesh
+        Renderer::Common::RenderState state;
+        std::vector<Renderer::Common::MeshInstance> instances;
+    };
+
+    /// Records instanced draws too
+    class InstancingRenderer final : public RecordingMeshRenderer
+    {
+    public:
+        using IRenderer::DrawMesh;
+        void DrawMesh(Renderer::Common::IMesh *mesh, const float *model, Renderer::Common::IMaterial *material,
+                      const Renderer::Common::RenderState &state, const Renderer::Common::IndexRange &range) override
+        {
+            calls.push_back(Call{mesh, 0, state, {}});
+            RecordingMeshRenderer::DrawMesh(mesh, model, material, state, range);
+        }
+        void DrawMeshInstanced(Renderer::Common::IMesh *mesh, const std::span<const Renderer::Common::MeshInstance> instances,
+                               Renderer::Common::IMaterial *, const Renderer::Common::RenderState &state,
+                               const Renderer::Common::IndexRange &) override
+        {
+            calls.push_back(Call{mesh, instances.size(), state, {instances.begin(), instances.end()}});
+        }
+
+        std::vector<Call> calls;
     };
 
     /// Collects the warnings logged while it lives

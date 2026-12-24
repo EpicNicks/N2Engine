@@ -12,11 +12,14 @@
 #include <cstdio>
 #include <vector>
 
+#include "../rendering/MeshTestSupport.hpp"
+#include "engine/Camera.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/jobs/WorkerPool.hpp"
 #include "engine/rendering/Crowd.hpp"
+#include "engine/rendering/EntityLooks.hpp"
 #include "engine/rendering/Mesh.hpp"
 
 using namespace N2Engine::ECS;
@@ -115,6 +118,38 @@ TEST_P(EntitiesBenchTest, SystemsWithAndWithoutWorkers)
     }
 }
 
+// Half of the entities follow one of the others, eight each
+TEST_P(EntitiesBenchTest, Attached)
+{
+    const int count = GetParam();
+    for (const unsigned workers : {0u, WorkerPool::DefaultWorkerCount()})
+    {
+        WorkerPool pool(workers);
+        if (pool.WorkerCount() != workers)
+        {
+            continue; // a build without threads
+        }
+        Entities entities;
+        AddBuiltInSystems(entities);
+        std::vector<Entity> parents;
+        entities.Create(EntityTemplate().With<Position>().With<Velocity>({1, 2, 3}), static_cast<std::size_t>(count / 2), &parents);
+        std::vector<Entity> children;
+        for (std::size_t i = 0; i < parents.size(); i += 8)
+        {
+            EntityTemplate child = EntityTemplate().With<Parent>({.entity = parents[i], .position = {1, 0, 0}});
+            ASSERT_EQ(Place(child, entities), AttachProblem::None);
+            entities.Create(child, 8, &children);
+        }
+        std::vector<double> times;
+        for (int i = 0; i < 100; ++i)
+        {
+            times.push_back(Microseconds([&] { entities.Run(SystemStage::Fixed, 0.01f, pool); }));
+        }
+        ASSERT_NEAR(entities.Get<Position>(children.back())->x, 2.0f, 1e-3f);
+        Print("attached", count, workers, times);
+    }
+}
+
 // What a Crowd with a mesh does before its draw call: an instance an entity, on the shared pool
 TEST_P(EntitiesBenchTest, InstancesOfACrowd)
 {
@@ -137,6 +172,33 @@ TEST_P(EntitiesBenchTest, InstancesOfACrowd)
     }
     ASSERT_EQ(instances.size(), static_cast<std::size_t>(count));
     Print("instances", count, WorkerPool::Shared().WorkerCount(), times);
+}
+
+// Gathering the entities with a Look, in eight looks, for a camera that sees them all
+TEST_P(EntitiesBenchTest, Looks)
+{
+    const int count = GetParam();
+    Entities entities;
+    for (int look = 0; look < 8; ++look)
+    {
+        entities.Create(EntityTemplate()
+                            .With<Position>({0, 0, -10})
+                            .With<Rotation>()
+                            .With(Look{.mesh = N2Engine::Rendering::Mesh::GetBuiltinUUID(static_cast<N2Engine::Rendering::BuiltinMesh>(look % 2)),
+                                       .material = look < 2 ? N2Engine::Math::UUID::ZERO : N2Engine::Math::UUID::Random()}),
+                        static_cast<std::size_t>(count / 8));
+    }
+    MeshTestSupport::InstancingRenderer renderer;
+    N2Engine::Camera camera;
+    camera.SetPerspective(60.0f, 1.0f, 0.1f, 100.0f);
+    N2Engine::Rendering::EntityLooks looks;
+    std::vector<double> times;
+    for (int i = 0; i < 30; ++i)
+    {
+        times.push_back(Microseconds([&] { looks.Begin(renderer, camera, entities); }));
+    }
+    ASSERT_EQ(N2Engine::Rendering::EntityLooks::GetFrameStats(&renderer).entities, static_cast<std::uint32_t>(count));
+    Print("looks", count, WorkerPool::Shared().WorkerCount(), times);
 }
 
 INSTANTIATE_TEST_SUITE_P(Counts, EntitiesBenchTest, ::testing::Values(10000, 100000));

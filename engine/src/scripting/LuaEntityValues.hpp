@@ -18,6 +18,10 @@ namespace N2Engine::Scripting
     [[nodiscard]] lua_Integer EntityToLua(ECS::Entity entity);
     [[nodiscard]] ECS::Entity EntityFromLua(lua_Integer value);
 
+    /// Says that a state runs beside the game's, on any thread: asset fields then take no path there, only "" and a UUID,
+    /// since looking an asset up is for the main thread
+    void MarkWithoutAssets(lua_State *L);
+
     /// The letter of each number of a field ("xyzw" or "rgba"); empty for a kind that is one value
     [[nodiscard]] const char *FieldLetters(ECS::FieldKind kind);
 
@@ -33,8 +37,8 @@ namespace N2Engine::Scripting
     [[nodiscard]] std::optional<std::string> ReadComponentValue(lua_State *L, int index, const ECS::ComponentDesc &desc,
                                                                 std::byte *bytes);
 
-    /// One field from the Lua value at `index`: a boolean, a number, an entity's integer, an engine value of the kind, or a
-    /// table of its letters or of its numbers in order. False for anything else, writing nothing.
+    /// One field from the Lua value at `index`: a boolean, a number, an entity's integer, an asset's path, built-in
+    /// name or UUID as a string ("" for none), an engine value of the kind, or a table of its letters or of its numbers in order. False for anything else, writing nothing.
     [[nodiscard]] bool ReadFieldValue(lua_State *L, int index, ECS::FieldKind kind, std::byte *field);
 
     /// A table of components by name, each a value ReadComponentValue takes, over the types' defaults; or what is wrong.

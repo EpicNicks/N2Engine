@@ -35,6 +35,7 @@ namespace N2Engine
 
     namespace Rendering
     {
+        class EntityLooks;
         class MeshPass;
         class SpriteBatcher;
     }
@@ -83,6 +84,8 @@ namespace N2Engine
         std::unique_ptr<Rendering::SpriteBatcher> _spriteBatcher;
         // Leaves out the MeshRenderers out of view and draws alike opaque ones as instances (issue #563); made likewise
         std::unique_ptr<Rendering::MeshPass> _meshPass;
+        /// Draws the entities that have a Look (made with the first store that is drawn; it holds their assets)
+        std::unique_ptr<Rendering::EntityLooks> _entityLooks;
 
         std::queue<std::shared_ptr<GameObject>> _markedForDestructionQueue;
         // diagnostics

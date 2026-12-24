@@ -385,7 +385,7 @@ namespace n2
         inline const n2_world &EntityWorld(const char *what)
         {
             const n2_world &table = World(what);
-            if (table.struct_size < offsetof(n2_world, crowd_set_value) + sizeof(table.crowd_set_value))
+            if (table.struct_size < offsetof(n2_world, find_asset) + sizeof(table.find_asset))
             {
                 throw Error(-1, std::string(what) + ": the engine is older than this function");
             }
@@ -1910,6 +1910,13 @@ namespace n2
         friend constexpr bool operator==(const Entity &, const Entity &) = default;
     };
 
+    /// An asset by its UUID, for a member of an entity component. FindAsset gives it; this one is none.
+    struct AssetId
+    {
+        std::uint8_t bytes[16] = {};
+        friend bool operator==(const AssetId &, const AssetId &) = default;
+    };
+
     /// Members for entity components, whose numbers are floats
     struct Float2
     {
@@ -1928,7 +1935,7 @@ namespace n2
     struct Position
     {
         static constexpr const char *Name = "Position";
-        float x = 0.0f, y = 0.0f, z = 0.0f; ///< in the world
+        float x = 0.0f, y = 0.0f, z = 0.0f; ///< in the world, also with a Parent
     };
     struct Rotation
     {
@@ -1954,6 +1961,27 @@ namespace n2
     {
         static constexpr const char *Name = "Tint";
         float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f; ///< a Crowd multiplies its colour by it
+    };
+    /// The entity follows another: each fixed tick the engine writes its Position, Rotation and Scale from these, which are
+    /// relative to the parent, and destroys it when the parent is gone
+    struct Parent
+    {
+        static constexpr const char *Name = "Parent";
+        Entity entity{}; ///< none: position, rotation and scale are in the world
+        Position position{};
+        Rotation rotation{};
+        Scale scale{};
+    };
+
+    /// The entity is drawn as this mesh, at its Position, Rotation and Scale. No material is lit white.
+    struct Look
+    {
+        static constexpr const char *Name = "Look";
+        AssetId mesh{};
+        AssetId material{}; ///< of the first submesh, and so on
+        AssetId material2{};
+        AssetId material3{};
+        AssetId material4{};
     };
 
     /// The kind of an entity component's member. Specialise it for a type of your own of the same layout (floats).
@@ -1993,6 +2021,11 @@ namespace n2
     struct EntityFieldTraits<Entity>
     {
         static constexpr std::uint32_t Kind = N2_FIELD_ENTITY;
+    };
+    template <>
+    struct EntityFieldTraits<AssetId>
+    {
+        static constexpr std::uint32_t Kind = N2_FIELD_ASSET_ID;
     };
 
     /**
@@ -2062,22 +2095,18 @@ namespace n2
             return {TypeOf<T>(), 0, &value};
         }
 
-        /// Whether T is one of the structs above, and finds the numbers of them all
-        template <typename T>
-        inline constexpr bool isEngines =
-            std::same_as<T, Position> || std::same_as<T, Rotation> || std::same_as<T, Scale> || std::same_as<T, Velocity> ||
-            std::same_as<T, Lifetime> || std::same_as<T, Tint>;
+        template <typename... T>
+        struct TypeList
+        {
+            template <typename One>
+            static constexpr bool Has = (std::same_as<One, T> || ...);
+            static bool HasName(const std::string_view name) { return ((name == T::Name) || ...); }
+            /// Asks for the numbers of them all
+            static void Find(const n2_host &from) { ((entityType<T> = from.find_entity_type(from.context, T::Name)), ...); }
+        };
 
-        template <typename... T>
-        void FindTypes(const n2_host &from)
-        {
-            ((entityType<T> = from.find_entity_type(from.context, T::Name)), ...);
-        }
-        template <typename... T>
-        bool IsNameOf(const std::string_view name)
-        {
-            return ((name == T::Name) || ...);
-        }
+        /// Every struct above: the engine's own components. One that is not here has no number, so nothing can use it.
+        using EngineTypes = TypeList<Position, Rotation, Scale, Velocity, Lifetime, Tint, Parent, Look>;
     }
 
     /**
@@ -2293,6 +2322,23 @@ namespace n2
         n2_object _object;
     };
 
+    /// The asset of that res:// path, or built-in mesh of that name ("Cube", "Sphere", "Quad"), which is loaded; nothing when
+    /// there is none. In a component's callbacks.
+    [[nodiscard]] inline std::optional<AssetId> FindAsset(const std::string &text)
+    {
+        const n2_world &world = detail::EntityWorld("FindAsset");
+        n2_asset_id found{};
+        const int code = world.find_asset(world.context, text.c_str(), &found);
+        if (code == N2_GONE)
+        {
+            return std::nullopt;
+        }
+        detail::Check(code, "FindAsset");
+        AssetId asset;
+        std::memcpy(asset.bytes, found.bytes, sizeof(asset.bytes));
+        return asset;
+    }
+
     /// A Crowd component, which draws the entities it makes: n2::Crowd(Self().FindComponent("Crowd"))
     class Crowd
     {
@@ -2421,9 +2467,9 @@ namespace n2
         {
             static_assert(detail::EntityData<T>, "an entity component is a plain struct (trivially copyable, standard layout) "
                                                  "with a static constexpr const char *Name");
-            static_assert(!detail::isEngines<T>, "the engine has this component already");
+            static_assert(!detail::EngineTypes::Has<T>, "the engine has this component already");
             NeedEntities(T::Name);
-            if (detail::IsNameOf<Position, Rotation, Scale, Velocity, Lifetime, Tint>(T::Name))
+            if (detail::EngineTypes::HasName(T::Name))
             {
                 throw Error(-1, std::string("entity component ") + T::Name + " has the name of one of the engine's");
             }
@@ -2531,7 +2577,7 @@ namespace n2
             Plugin plugin(*host);
             if (plugin.Offers(N2_FEATURE_ENTITIES))
             {
-                detail::FindTypes<Position, Rotation, Scale, Velocity, Lifetime, Tint>(*host);
+                detail::EngineTypes::Find(*host);
             }
             add(plugin);
             return 0;

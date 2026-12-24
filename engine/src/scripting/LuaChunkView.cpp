@@ -124,6 +124,7 @@ namespace N2Engine::Scripting
         _strides.clear();
         _nodes = {{.name = "chunk"}};
         _arrays.clear();
+        _assets.clear();
         _arrays.push_back({.node = 0, .key = "entities", .label = "entities", .column = kHandles, .kind = FieldKind::Entity});
         for (std::uint32_t i = 0; i < _components.size(); ++i)
         {
@@ -135,6 +136,11 @@ namespace N2Engine::Scripting
             const ECS::FieldDesc *const whole = WholeField(desc);
             for (const ECS::FieldDesc &field : desc.fields)
             {
+                if (field.kind == FieldKind::Asset)
+                {
+                    _assets.emplace_back(top, field.name);
+                    continue;
+                }
                 const std::string_view letters = FieldLetters(field.kind);
                 if (letters.empty())
                 {
@@ -348,6 +354,11 @@ namespace N2Engine::Scripting
         Array *const array = self.Find(node, key);
         if (array == nullptr)
         {
+            if (std::ranges::any_of(self._assets, [&](const auto &asset) { return asset.first == node && asset.second == key; }))
+            {
+                return luaL_error(L, "%s.%s is an asset, and those have no array: use Entities.Get, or chunk:Set to change it",
+                                  self._nodes[node].name.c_str(), key);
+            }
             return node == 0 ? luaL_error(L, "the chunk has no '%s': name the component in 'reads' or 'writes'", key)
                              : luaL_error(L, "%s has no field '%s'", self._nodes[node].name.c_str(), key);
         }

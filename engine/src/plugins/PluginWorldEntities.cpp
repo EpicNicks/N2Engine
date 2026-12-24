@@ -12,7 +12,9 @@
 #include <vector>
 
 #include "engine/GameObjectScene.hpp"
+#include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
+#include "engine/io/AssetIds.hpp"
 #include "engine/plugins/PluginWorld.hpp"
 #include "engine/rendering/Crowd.hpp"
 
@@ -68,6 +70,13 @@ namespace N2Engine::Plugins
             return store != nullptr && store->IsAlive(Of(entity)) ? N2_OK : N2_GONE;
         }
 
+        int CodeOf(const ECS::AttachProblem problem)
+        {
+            return problem == ECS::AttachProblem::None         ? N2_OK
+                   : problem == ECS::AttachProblem::ParentGone ? N2_GONE
+                                                               : N2_BAD_VALUE;
+        }
+
         int CreateEntities(void *, const n2_object beside, const n2_entity_value *values, const std::uint32_t valueCount,
                            const std::uint32_t count, n2_entity *created)
         {
@@ -92,8 +101,13 @@ namespace N2Engine::Plugins
                     }
                     with.With(ComponentId{value.type}, BytesOf(*desc, value.value));
                 }
+                ECS::Entities &entities = scene->GetOrCreateEntities();
+                if (const ECS::AttachProblem problem = ECS::Place(with, entities); problem != ECS::AttachProblem::None)
+                {
+                    return CodeOf(problem);
+                }
                 std::vector<Entity> made;
-                scene->GetOrCreateEntities().Create(with, count, created != nullptr ? &made : nullptr);
+                entities.Create(with, count, created != nullptr ? &made : nullptr);
                 for (std::size_t i = 0; i < made.size(); ++i)
                 {
                     created[i] = {made[i].slot, made[i].generation};
@@ -148,6 +162,15 @@ namespace N2Engine::Plugins
             }
             return Guarded("set_entity_value", [&]
             {
+                if (ComponentId{type} == ECS::IdOf<ECS::Parent>())
+                {
+                    ECS::Parent parent;
+                    if (value != nullptr)
+                    {
+                        std::memcpy(&parent, value, sizeof(parent));
+                    }
+                    return CodeOf(ECS::Attach(*store, Of(entity), parent));
+                }
                 return store->Set(Of(entity), ComponentId{type}, BytesOf(*desc, value)) ? N2_OK : N2_GONE;
             });
         }
@@ -282,10 +305,33 @@ namespace N2Engine::Plugins
                 return N2_OK;
             });
         }
+
+        int FindAsset(void *, const char *text, n2_asset_id *asset)
+        {
+            if (const int code = Now("find_asset"); code != N2_OK)
+            {
+                return code;
+            }
+            if (text == nullptr || asset == nullptr)
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("find_asset", [&]
+            {
+                const std::optional<Math::UUID> uuid = IO::AssetIdFromText(text);
+                if (!uuid)
+                {
+                    return N2_GONE;
+                }
+                std::memcpy(asset->bytes, uuid->GetBytes().data(), sizeof(asset->bytes));
+                return N2_OK;
+            });
+        }
     }
 
     void Detail::AddEntities(n2_world &world)
     {
+        world.find_asset = &FindAsset;
         world.create_entities = &CreateEntities;
         world.destroy_entity = &DestroyEntity;
         world.get_entity_value = &GetEntityValue;

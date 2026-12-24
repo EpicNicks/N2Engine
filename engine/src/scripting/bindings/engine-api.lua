@@ -2656,6 +2656,9 @@ Entities = {}
 
 ---@alias EntityComponents table<string, table|Vector2|Vector3|Vector4|Quaternion|Color|true> values by component name
 
+---Look = { mesh = "res://rock.obj", material = "res://rock.mat" } draws it: "Cube", "Sphere" and "Quad" are meshes too.
+---With Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at
+---once, and is destroyed when e is gone. It is an error if e is gone already.
 ---@param components EntityComponents e.g. { Position = Vector3(0, 5, 0), Lifetime = { seconds = 3 } }
 ---@return integer entity
 function Entities.Create(components) end
@@ -5215,6 +5218,9 @@ function RenderTexture:GetCaptureCount() end
 ---@field culledMeshes integer MeshRenderer components left out because they are out of the camera's view
 ---@field meshBatches integer Groups of alike MeshRenderers drawn as instances of one mesh
 ---@field batchedMeshes integer MeshRenderers drawn inside those groups
+---@field entities integer Entities with a Look drawn (not those of a Crowd)
+---@field culledEntities integer Entities with a Look left out because they are out of the camera's view
+---@field entityBatches integer Groups of entities with the same Look
 
 ---What the latest frame drew (issue #445): the renderer's draw calls, triangles and vertices, and how Sprite2D components were
 ---batched (docs/sprite2d.html#batching), and MeshRenderers (docs/meshes.html#batching). All zeros without a renderer.

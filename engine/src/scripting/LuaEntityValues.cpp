@@ -7,15 +7,19 @@
 #include <cstring>
 #include <format>
 #include <limits>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
 #include <math/Quaternion.hpp>
+#include <math/UUID.hpp>
 #include <math/Vector2.hpp>
 #include <math/Vector3.hpp>
 #include <math/Vector4.hpp>
 
 #include "engine/common/Color.hpp"
+#include "engine/io/AssetIds.hpp"
 
 namespace N2Engine::Scripting
 {
@@ -30,6 +34,63 @@ namespace N2Engine::Scripting
     {
         const auto bits = static_cast<std::uint64_t>(value);
         return {static_cast<std::uint32_t>(bits), static_cast<std::uint32_t>(bits >> 32)};
+    }
+
+    namespace
+    {
+        const char kWithoutAssets = 0; // its address is the registry key
+
+        /// No exception may cross Lua's own frames, which call this
+        bool ReadAsset(lua_State *L, const int index, std::byte *field) noexcept
+        {
+            if (lua_type(L, index) != LUA_TSTRING)
+            {
+                return false;
+            }
+            try
+            {
+                std::size_t length = 0;
+                const char *const chars = lua_tolstring(L, index, &length);
+                const std::string text(chars, length);
+                const bool withoutAssets = lua_rawgetp(L, LUA_REGISTRYINDEX, &kWithoutAssets) != LUA_TNIL;
+                lua_pop(L, 1);
+                const std::optional<Math::UUID> uuid = !withoutAssets ? IO::AssetIdFromText(text)
+                                                       : text.empty() ? std::optional(Math::UUID::ZERO)
+                                                                      : Math::UUID::FromString(text);
+                if (!uuid)
+                {
+                    return false;
+                }
+                std::memcpy(field, uuid->GetBytes().data(), uuid->GetBytes().size());
+                return true;
+            }
+            catch (...)
+            {
+                return false;
+            }
+        }
+
+        void PushAsset(lua_State *L, const std::byte *field)
+        {
+            Math::UUID uuid;
+            std::memcpy(static_cast<void *>(&uuid), field, sizeof(uuid));
+            const std::string text = IO::AssetIdToText(uuid);
+            lua_pushlstring(L, text.data(), text.size());
+        }
+
+        std::string WhyNot(const std::string &name, const FieldKind kind)
+        {
+            return kind == FieldKind::Asset
+                       ? name + " cannot be that value: it takes the path of an asset that is there, a built-in mesh's name, or "
+                                "\"\" for none (in a parallel system \"\" or a UUID)"
+                       : name + " cannot be that value";
+        }
+    }
+
+    void MarkWithoutAssets(lua_State *L)
+    {
+        lua_pushboolean(L, 1);
+        lua_rawsetp(L, LUA_REGISTRYINDEX, &kWithoutAssets);
     }
 
     const char *FieldLetters(const FieldKind kind)
@@ -161,6 +222,8 @@ namespace N2Engine::Scripting
             std::memcpy(field, &entity, sizeof(entity));
             return true;
         }
+        case FieldKind::Asset:
+            return ReadAsset(L, index, field);
         default:
             ECS::LoadField(kind, field, numbers);
             if (type == LUA_TTABLE ? !FromTable(L, index, FieldLetters(kind), numbers)
@@ -221,7 +284,7 @@ namespace N2Engine::Scripting
                 if (field == desc.fields.end() || !ReadFieldValue(L, -1, field->kind, bytes + field->offset))
                 {
                     std::string error = field == desc.fields.end() ? std::format("{} has no field '{}'", desc.name, name)
-                                                                   : std::format("{}.{} cannot be that value", desc.name, name);
+                                                                   : WhyNot(std::format("{}.{}", desc.name, name), field->kind);
                     lua_pop(L, 2);
                     return error;
                 }
@@ -277,6 +340,11 @@ namespace N2Engine::Scripting
                 ECS::Entity entity;
                 std::memcpy(&entity, field, sizeof(entity));
                 lua_pushinteger(L, EntityToLua(entity));
+                return;
+            }
+            if (kind == FieldKind::Asset)
+            {
+                PushAsset(L, field);
                 return;
             }
             Numbers n{};

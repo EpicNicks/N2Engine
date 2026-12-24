@@ -324,7 +324,8 @@ TEST(EntitySystemTest, SystemsRunByOrderThenAsAdded)
     entities.Run(SystemStage::Fixed, 0.1f, none);
     EXPECT_EQ(ran, "abcz");
     EXPECT_EQ(entities.SystemNames(SystemStage::Fixed),
-              (std::vector<std::string>{"a", "b", "c", "MoveSystem", "LifetimeSystem", "z"}));
+              (std::vector<std::string>{"a", "b", "c", "MoveSystem", "MoveAttachedSystem", "LifetimeSystem",
+                                        "AttachSystem", "z"}));
     EXPECT_TRUE(entities.SystemNames(SystemStage::Frame).empty());
 }
 
@@ -414,6 +415,199 @@ TEST(EntitySystemTest, BuiltInSystemsMoveAndExpire)
     entities.Run(SystemStage::Fixed, 0.25f, none);
     EXPECT_FALSE(entities.IsAlive(entity));
     EXPECT_TRUE(entities.IsAlive(forever));
+}
+
+TEST(EntitySystemTest, OptionalColumnsAreWrittenWhereTheyAre)
+{
+    Entities entities;
+    const Entity with = entities.Create(EntityTemplate().With<Position>().With<Velocity>({1, 0, 0}));
+    const Entity without = entities.Create(EntityTemplate().With<Position>());
+    WorkerPool none(0);
+    entities.AddSystem({.name = "optional",
+                        .reads = {IdOf<Position>()},
+                        .optional = {IdOf<Velocity>()},
+                        .update = [](const ChunkView &chunk)
+                        {
+                            for (Velocity &velocity : chunk.TryWrite<Velocity>())
+                            {
+                                velocity.x += 1.0f;
+                            }
+                            EXPECT_THROW(static_cast<void>(chunk.TryWrite<Position>()), std::logic_error) << "only read";
+                            EXPECT_TRUE(chunk.TryWrite<Tint>().empty()) << "not named";
+                        }});
+    entities.Run(SystemStage::Fixed, 0.1f, none);
+    EXPECT_EQ(entities.Get<Velocity>(with)->x, 2.0f);
+    EXPECT_FALSE(entities.Has<Velocity>(without));
+    EXPECT_THROW(entities.AddSystem({.name = "twice", .reads = {IdOf<Position>()}, .optional = {IdOf<Position>()},
+                                     .update = [](const ChunkView &) {}}), std::invalid_argument);
+}
+
+namespace
+{
+    void ExpectAt(const Entities &entities, const Entity entity, const float x, const float y, const float z)
+    {
+        const Position *const at = entities.Get<Position>(entity);
+        ASSERT_NE(at, nullptr);
+        EXPECT_NEAR(at->x, x, 1e-4f);
+        EXPECT_NEAR(at->y, y, 1e-4f);
+        EXPECT_NEAR(at->z, z, 1e-4f);
+    }
+
+    /// A quarter turn about z: x becomes y
+    constexpr Rotation kQuarter{0.0f, 0.0f, 0.70710678f, 0.70710678f};
+}
+
+TEST(EntityParentTest, FollowsTheParentsPlaceTurnAndSize)
+{
+    Entities entities;
+    AddBuiltInSystems(entities);
+    WorkerPool none(0);
+    // Made before their parents' values are final, and without a place of their own
+    const Entity root = entities.Create(
+        EntityTemplate().With<Position>({10, 0, 0}).With(kQuarter).With<Scale>({2, 1, 1}).With<Velocity>({1, 0, 0}));
+    const Entity child = entities.Create(EntityTemplate().With<Parent>({.entity = root, .position = {3, 1, 0}, .rotation = kQuarter}));
+    const Entity grandchild = entities.Create(EntityTemplate().With<Parent>({.entity = child, .position = {1, 0, 0}, .scale = {1, 5, 1}}));
+    entities.Run(SystemStage::Fixed, 1.0f, none);
+    // (3, 1) sized is (6, 1), turned (-1, 6), from the root after its move at (11, 0)
+    ExpectAt(entities, child, 10, 6, 0);
+    // Right of the child is, for the root, up: not sized by its x. Turned that is to the left.
+    ExpectAt(entities, grandchild, 9, 6, 0);
+    EXPECT_NEAR(entities.Get<Rotation>(grandchild)->z, 1.0f, 1e-4f) << "half a turn";
+    EXPECT_EQ(entities.Get<Scale>(grandchild)->x, 2.0f);
+    EXPECT_EQ(entities.Get<Scale>(grandchild)->y, 5.0f);
+
+    entities.Get<Position>(child)->x = 1000; // not its place to say
+    entities.Get<Parent>(child)->entity = {}; // in the world now
+    entities.Run(SystemStage::Fixed, 1.0f, none);
+    ExpectAt(entities, child, 3, 1, 0);
+    ExpectAt(entities, grandchild, 3, 2, 0);
+}
+
+TEST(EntityParentTest, VelocityMovesItRelativeToTheParent)
+{
+    Entities entities;
+    AddBuiltInSystems(entities);
+    WorkerPool none(0);
+    const Entity root = entities.Create(EntityTemplate().With<Position>({1, 0, 0}).With(kQuarter));
+    const Entity child = entities.Create(EntityTemplate().With<Parent>({.entity = root}).With<Velocity>({4, 0, 0}));
+    entities.Run(SystemStage::Fixed, 0.5f, none);
+    entities.Run(SystemStage::Fixed, 0.5f, none);
+    ExpectAt(entities, child, 1, 4, 0);
+    EXPECT_NEAR(entities.Get<Parent>(child)->position.x, 4.0f, 1e-4f);
+}
+
+TEST(EntityParentTest, GoesWithItsParentInTheSameTick)
+{
+    Entities entities;
+    AddBuiltInSystems(entities);
+    WorkerPool none(0);
+    const Entity root = entities.Create(EntityTemplate().With<Position>().With<Lifetime>({0.5f}));
+    const Entity child = entities.Create(EntityTemplate().With<Parent>({.entity = root}));
+    const Entity grandchild = entities.Create(EntityTemplate().With<Parent>({.entity = child}));
+    const Entity other = entities.Create(EntityTemplate().With<Position>());
+    entities.Run(SystemStage::Fixed, 0.25f, none);
+    EXPECT_EQ(entities.Count(), 4u);
+    entities.Run(SystemStage::Fixed, 0.25f, none);
+    EXPECT_FALSE(entities.IsAlive(root));
+    EXPECT_FALSE(entities.IsAlive(child));
+    EXPECT_FALSE(entities.IsAlive(grandchild));
+    EXPECT_TRUE(entities.IsAlive(other));
+}
+
+TEST(EntityParentTest, CirclesAndEndlessChainsAreDestroyed)
+{
+    Entities entities;
+    AddBuiltInSystems(entities);
+    WorkerPool none(0);
+    const Entity a = entities.Create(EntityTemplate().With<Parent>());
+    const Entity b = entities.Create(EntityTemplate().With<Parent>({.entity = a}));
+    entities.Get<Parent>(a)->entity = b;
+    entities.Run(SystemStage::Fixed, 0.1f, none);
+    EXPECT_EQ(entities.Count(), 0u);
+
+    std::vector chain{entities.Create(EntityTemplate().With<Position>({0, 7, 0}))};
+    for (std::size_t i = 0; i < Parent::kMaxDepth + 1; ++i)
+    {
+        chain.push_back(entities.Create(EntityTemplate().With<Parent>({.entity = chain.back(), .position = {1, 0, 0}})));
+    }
+    entities.Run(SystemStage::Fixed, 0.1f, none);
+    EXPECT_FALSE(entities.IsAlive(chain.back())) << "one ancestor too many";
+    ASSERT_TRUE(entities.IsAlive(chain[Parent::kMaxDepth]));
+    ExpectAt(entities, chain[Parent::kMaxDepth], static_cast<float>(Parent::kMaxDepth), 7, 0);
+}
+
+TEST(EntityParentTest, PlacedAtOnceOutsideATick)
+{
+    Entities entities;
+    const Entity root = entities.Create(EntityTemplate().With<Position>({5, 0, 0}).With(kQuarter));
+    EntityTemplate with = EntityTemplate().With<Parent>({.entity = root, .position = {2, 0, 0}});
+    ASSERT_EQ(Place(with, entities), AttachProblem::None);
+    const Entity child = entities.Create(with);
+    ExpectAt(entities, child, 5, 2, 0);
+
+    const Entity late = entities.Create({});
+    ASSERT_EQ(Attach(entities, late, {.entity = child, .position = {1, 0, 0}}), AttachProblem::None);
+    ExpectAt(entities, late, 5, 3, 0);
+    // Its own Parent, from the store
+    ASSERT_EQ(Attach(entities, late, *entities.Get<Parent>(late)), AttachProblem::None);
+    ExpectAt(entities, late, 5, 3, 0);
+
+    EXPECT_EQ(Attach(entities, root, {.entity = late}), AttachProblem::TooDeep) << "a circle";
+    EXPECT_EQ(Attach(entities, late, {.entity = late}), AttachProblem::TooDeep);
+    EXPECT_FALSE(entities.Has<Parent>(root));
+    ExpectAt(entities, root, 5, 0, 0);
+    entities.Destroy(root);
+    EXPECT_EQ(Attach(entities, late, {.entity = child}), AttachProblem::ParentGone);
+    EXPECT_EQ(Place(with, entities), AttachProblem::ParentGone);
+    ExpectAt(entities, late, 5, 3, 0);
+}
+
+TEST(EntityParentTest, AnyNumberOfWorkersGivesTheSamePlaces)
+{
+    const auto simulate = [](const unsigned workers)
+    {
+        WorkerPool pool(workers, std::chrono::nanoseconds(0)); // shares out every loop
+        Entities entities;
+        AddBuiltInSystems(entities);
+        std::minstd_rand random(5);
+        std::vector<Entity> all;
+        for (int i = 0; i < 6000; ++i)
+        {
+            const auto f = [&random] { return static_cast<float>(random() % 100) * 0.013f; };
+            EntityTemplate with;
+            with.With<Velocity>({f(), f(), f()});
+            if (i < 200)
+            {
+                with.With<Position>({f(), f(), f()}).With<Lifetime>({f()}).With(kQuarter);
+            }
+            else
+            {
+                with.With<Parent>({.entity = all[random() % all.size()], .position = {f(), f(), f()}, .rotation = kQuarter,
+                                   .scale = {1, 1.01f, 1}});
+            }
+            all.push_back(entities.Create(with));
+        }
+        for (int tick = 0; tick < 8; ++tick)
+        {
+            entities.Run(SystemStage::Fixed, 0.1f, pool);
+        }
+        std::vector<Position> places;
+        for (const Entity entity : all)
+        {
+            const Position *const at = entities.Get<Position>(entity);
+            places.push_back(at != nullptr ? *at : Position{-1, -1, -1});
+        }
+        return std::pair(entities.Count(), places);
+    };
+    const auto expected = simulate(0);
+    EXPECT_GT(expected.first, 100u);
+    EXPECT_LT(expected.first, 5900u) << "some went with their parents";
+    for (const unsigned workers : {1u, 3u, 7u})
+    {
+        const auto got = simulate(workers);
+        ASSERT_EQ(got.first, expected.first);
+        ASSERT_EQ(std::memcmp(got.second.data(), expected.second.data(), expected.second.size() * sizeof(Position)), 0);
+    }
 }
 
 // The guarantee the rest builds on: entities, their order, their handles and every value are the same with any number of
@@ -660,6 +854,8 @@ TEST(EntityTypesTest, FieldsGoToNumbersAndBack)
     back(FieldKind::Color, std::array{1.0f, 0.5f, 0.25f, 0.0f});
     EXPECT_EQ(FieldNumbers(FieldKind::Vector3), 3u);
     EXPECT_EQ(FieldNumbers(FieldKind::Entity), 0u);
+    EXPECT_EQ(FieldNumbers(FieldKind::Asset), 0u);
+    EXPECT_EQ(FieldSize(FieldKind::Asset), 16u);
 
     std::int32_t whole = 0;
     EXPECT_TRUE(StoreField(FieldKind::Int, &whole, std::array{-2.9, 0.0, 0.0, 0.0}));

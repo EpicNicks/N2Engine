@@ -1,5 +1,7 @@
 #include "LuaParallelSystem.hpp"
 
+#include "LuaEntityValues.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <format>
@@ -168,6 +170,7 @@ namespace N2Engine::Scripting
                 const FixedSeed seed;
                 sandbox = LuaSandbox::Create(SandboxProfile::ParallelSystem);
             }
+            MarkWithoutAssets(L());
             if (deterministicMath)
             {
                 InstallDeterministicMath(sol::state_view(L()));

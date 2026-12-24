@@ -304,10 +304,10 @@ typedef uint32_t n2_entity_type;
 #define N2_NO_ENTITY_TYPE 0xFFFFFFFFu
 
 /* The engine's entity component types, as they lie in memory, by the names "Position", "Rotation", "Scale", "Velocity",
- * "Lifetime" and "Tint" */
+ * "Lifetime", "Tint", "Parent" and "Look" */
 typedef struct n2_position
 {
-    float x, y, z; /* in the world */
+    float x, y, z; /* in the world, also with a parent */
 } n2_position;
 typedef struct n2_rotation
 {
@@ -319,7 +319,7 @@ typedef struct n2_scale
 } n2_scale;
 typedef struct n2_velocity
 {
-    float x, y, z; /* units a second: the engine's MoveSystem adds it to the position each fixed tick */
+    float x, y, z; /* units a second: the engine's MoveSystem adds it to the position each fixed tick, or to the one in n2_parent */
 } n2_velocity;
 typedef struct n2_lifetime
 {
@@ -329,6 +329,26 @@ typedef struct n2_tint
 {
     float r, g, b, a; /* a Crowd multiplies its colour by it */
 } n2_tint;
+/* The entity follows another: each fixed tick the engine writes its position, rotation and scale from these, which are
+ * relative to the parent, and destroys it when the parent is gone. Without a parent (zeros) they are in the world. */
+typedef struct n2_parent
+{
+    n2_entity entity;
+    n2_position position;
+    n2_rotation rotation;
+    n2_scale scale;
+} n2_parent;
+/* An asset by its UUID, zeros for none: n2_world.find_asset gives it */
+typedef struct n2_asset_id
+{
+    uint8_t bytes[16];
+} n2_asset_id;
+/* The entity is drawn as this mesh, at its position, rotation and scale. A material of zeros is drawn lit white. */
+typedef struct n2_look
+{
+    n2_asset_id mesh;
+    n2_asset_id materials[4]; /* of the mesh's first four submeshes */
+} n2_look;
 
 /* A component and its value, for a new entity: `value` has the type's bytes, or null for its defaults */
 typedef struct n2_entity_value
@@ -340,12 +360,14 @@ typedef struct n2_entity_value
 
 /* The kind of a field that names an entity (n2_entity). Entity component fields only. */
 #define N2_FIELD_ENTITY 15u
+/* The kind of a field that names an asset (n2_asset_id). Entity component fields only: N2_FIELD_ASSET is text. */
+#define N2_FIELD_ASSET_ID 16u
 
 typedef struct n2_entity_field
 {
     const char *name;
     /* N2_FIELD_BOOL (one byte), INT (int32_t), FLOAT, VECTOR2, VECTOR3, VECTOR4, QUATERNION, COLOR (floats, not doubles, in
-     * the order of their letters) or ENTITY */
+     * the order of their letters), ENTITY or ASSET_ID */
     uint32_t kind;
     uint32_t offset; /* in the struct */
 } n2_entity_field;
@@ -577,7 +599,8 @@ typedef struct n2_world
     /* ----- Entities (docs/entities.html#plugins; N2_FEATURE_ENTITIES), those of `in_scene_of`'s scene. They change at
      * once. N2_BAD_VALUE for an object in no scene, an unknown type and a null pointer. ----- */
 
-    /* Makes `count` alike; `created` has room for as many handles, or is null */
+    /* Makes `count` alike; `created` has room for as many handles, or is null. With a "Parent" they are placed at once, here
+     * and in set_entity_value: N2_GONE when the parent is gone, N2_BAD_VALUE for a circle of parents. */
     int (*create_entities)(void *context, n2_object in_scene_of, const n2_entity_value *values, uint32_t value_count,
                            uint32_t count, n2_entity *created);
     /* N2_GONE for one that is gone, here and below */
@@ -598,6 +621,10 @@ typedef struct n2_world
     int (*crowd_count)(void *context, n2_component_handle crowd, uint64_t *count);
     /* What those spawned from now on start with, as Crowd::SetComponent; a null value is the defaults */
     int (*crowd_set_value)(void *context, n2_component_handle crowd, n2_entity_type type, const void *value);
+
+    /* The asset that `text` names, which is loaded: a res:// path, the name of a built-in mesh ("Cube", "Sphere", "Quad"), or
+     * "" for none. N2_GONE when there is no such asset. Comes with N2_FEATURE_ENTITIES. */
+    int (*find_asset)(void *context, const char *text, n2_asset_id *asset);
 } n2_world;
 
 /* What a callback gets. Valid during the call only. */

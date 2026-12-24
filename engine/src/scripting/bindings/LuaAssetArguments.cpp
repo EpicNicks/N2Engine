@@ -1,6 +1,4 @@
 #include <algorithm>
-#include <cctype>
-#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -11,7 +9,7 @@
 #include <vector>
 
 #include "LuaComponentBindingsInternal.hpp"
-#include <assetimport/ModelImporters.hpp>
+#include "engine/io/AssetIds.hpp"
 #include "engine/io/ResourcePath.hpp"
 #include "engine/io/Resources.hpp"
 #include "engine/rendering/Material.hpp"
@@ -24,46 +22,12 @@ namespace N2Engine::Scripting::Bindings
 {
     namespace
     {
-        /// Whether a (lower case) path names a model file: a built importer reads its extension
-        bool IsModelPath(const std::string &lowerPath)
-        {
-            const std::size_t dot = lowerPath.find_last_of('.');
-            return dot != std::string::npos &&
-                   AssetImport::FindModelImporter(std::string_view(lowerPath).substr(dot)) != nullptr;
-        }
-
-        /**
-         * A sub-asset reference, "res://models/robot.glb#mesh/Body": the model file before the '#' is loaded (or
-         * reused) and its sub-asset with the key after it returned (nullptr if there is none, or it isn't a T).
-         * nullopt for a reference with no '#' right after a model file extension (".glb", ".gltf", and ".fbx", ".obj" with ufbx built; any case), which is an ordinary path
-         * (a file or folder name may contain '#').
-         */
+        /// IO::LoadSubAssetReference, with nullptr for a sub-asset that is no T
         template <typename T>
         std::optional<std::shared_ptr<T>> LoadSubAssetReference(const std::string &reference)
         {
-            std::size_t hash = std::string::npos;
-            for (std::size_t at = reference.find('#'); at != std::string::npos; at = reference.find('#', at + 1))
-            {
-                std::string before = reference.substr(0, at);
-                std::ranges::transform(before, before.begin(),
-                                       [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                if (IsModelPath(before))
-                {
-                    hash = at;
-                    break;
-                }
-            }
-            if (hash == std::string::npos)
-            {
-                return std::nullopt;
-            }
-            const auto parent =
-                IO::Resources::Instance().Load<Base::Asset>(std::filesystem::path(reference.substr(0, hash)));
-            if (!parent)
-            {
-                return std::shared_ptr<T>{};
-            }
-            return std::dynamic_pointer_cast<T>(parent->FindSubAsset(std::string_view(reference).substr(hash + 1)));
+            const auto asset = IO::LoadSubAssetReference(reference);
+            return asset ? std::optional(std::dynamic_pointer_cast<T>(*asset)) : std::nullopt;
         }
     }
 
