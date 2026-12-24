@@ -29,7 +29,8 @@ add_executable(csharp_harness harness.c)
 target_include_directories(csharp_harness PRIVATE ../../plugins/include)
 
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/plugin")
-n2_add_csharp_plugin(n2cstest n2cstest.csproj)
+n2_add_csharp_plugin(n2cstest n2cstest.csproj
+    DEPENDS ../../samples/csharp-plugin/src/Follower.cs ../../samples/csharp-plugin/src/Dice.cs)
 
 if(EMSCRIPTEN)
     target_link_libraries(csharp_harness PRIVATE n2cstest)

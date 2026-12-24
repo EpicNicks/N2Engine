@@ -545,6 +545,17 @@ public readonly unsafe record struct ComponentRef(ulong Handle)
         Write(field, &value);
     }
 
+    /// <summary>A whole number, exactly in an INT field, also past 2^53, where a double has gaps</summary>
+    public void Set(string field, long number)
+    {
+        n2_field_value value = default;
+        var kind = Read(field, &value);
+        if (kind == C.N2_FIELD_INT) value.integer = number;
+        else if (kind == C.N2_FIELD_FLOAT) value.number[0] = number;
+        else throw OtherKind(field);
+        Write(field, &value);
+    }
+
     public void Set(string field, bool on)
     {
         n2_field_value value = default;

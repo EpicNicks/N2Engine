@@ -90,6 +90,8 @@ sealed class Everything : Component, IComponent<Everything>, IOnAttach, IOnUpdat
                 var body = Self.AddComponent("Rigidbody");
                 body.Set("mass", 2);
                 body.Set("bodyType", "Kinematic");
+                body.Set("serial", (1L << 53) + 1); // no double is this number
+                if (body.GetInteger("serial") != (1L << 53) + 1) throw new InvalidOperationException("serial");
                 Text = body.GetString("bodyType");
                 Exact = body.GetNumber("mass");
                 break;

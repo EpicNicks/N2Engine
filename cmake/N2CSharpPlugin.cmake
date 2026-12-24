@@ -9,6 +9,12 @@
 # plugins/csharp/N2CSharpPlugin.props and whose assembly is called <name>, to
 #   the desktop        a shared library, copied to CMAKE_LIBRARY_OUTPUT_DIRECTORY
 #   the web            a static library, linked into the player with .NET's runtime
+#
+#   n2_add_csharp_plugin(mine mine.csproj DEPENDS ../shared/Dice.cs)
+#
+# A change to any file of the project's folder publishes again (but for bin, obj, hidden files and the build tree). DEPENDS names
+# what the project takes from elsewhere.
+#
 # Only a configure that comes here needs dotnet. The first publish downloads packages of pinned versions
 # (plugins/csharp/NuGet.config) to NuGet's own folder.
 #
@@ -25,6 +31,10 @@ cmake_path(ABSOLUTE_PATH N2_CSHARP_DIR NORMALIZE)
 set(N2_CSHARP_DIR "${N2_CSHARP_DIR}" CACHE INTERNAL "")
 
 function(n2_add_csharp_plugin name project_file)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "" "DEPENDS")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "The C# plugin '${name}': n2_add_csharp_plugin does not know ${arg_UNPARSED_ARGUMENTS}")
+    endif()
     cmake_path(ABSOLUTE_PATH project_file BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
     if(NOT EXISTS "${project_file}")
         message(FATAL_ERROR "The C# plugin '${name}': there is no ${project_file}")
@@ -42,6 +52,11 @@ function(n2_add_csharp_plugin name project_file)
         if(NOT backend MATCHES "^(nativeaot|mono)$")
             message(FATAL_ERROR "The C# plugin '${name}': build.web.csharp is '${backend}', which is no web backend: \"nativeaot\" "
                 "(the default) or \"mono\"")
+        endif()
+        # .NET's compilers for browser-wasm are taken as they are made for these
+        if(NOT CMAKE_HOST_SYSTEM_NAME MATCHES "^(Windows|Linux)$" OR NOT CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64)$")
+            message(FATAL_ERROR "The C# plugin '${name}': a web build with C# runs on Windows and Linux on x86_64, not on "
+                "${CMAKE_HOST_SYSTEM_NAME} ${CMAKE_HOST_SYSTEM_PROCESSOR}: .NET's compiler for it is not set up there")
         endif()
     elseif(WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64)$")
         set(rid win-x64)
@@ -61,7 +76,8 @@ function(n2_add_csharp_plugin name project_file)
     # ----- the publish -----
     # Everything it writes is in the build tree, but for NuGet's packages
     set(work "${CMAKE_CURRENT_BINARY_DIR}/csharp")
-    set(publish "${work}/publish")
+    # One for each configuration: Visual Studio builds several in a tree
+    set(publish "${work}/publish/$<CONFIG>")
     set(options)
     set(environment)
     if(web)
@@ -104,8 +120,22 @@ function(n2_add_csharp_plugin name project_file)
         endif()
     endif()
     cmake_path(GET project_file PARENT_PATH folder)
-    file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${folder}/*.cs")
-    list(FILTER sources EXCLUDE REGEX "^${folder}/(bin|obj)/")
+    # Not only *.cs: a project can embed a file, import a .props or list its sources
+    file(GLOB_RECURSE found CONFIGURE_DEPENDS RELATIVE "${folder}" "${folder}/*")
+    set(sources)
+    foreach(file IN LISTS found)
+        cmake_path(IS_PREFIX CMAKE_BINARY_DIR "${folder}/${file}" NORMALIZE built)
+        if(NOT built AND NOT file MATCHES "^(bin|obj)/" AND NOT file MATCHES "(^|/)[.]")
+            list(APPEND sources "${folder}/${file}")
+        endif()
+    endforeach()
+    foreach(file IN LISTS arg_DEPENDS)
+        cmake_path(ABSOLUTE_PATH file BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE)
+        if(NOT EXISTS "${file}")
+            message(FATAL_ERROR "The C# plugin '${name}': DEPENDS names ${file}, which is not there")
+        endif()
+        list(APPEND sources "${file}")
+    endforeach()
     file(GLOB binding CONFIGURE_DEPENDS "${N2_CSHARP_DIR}/*.cs")
     if(web AND backend STREQUAL "mono")
         list(APPEND binding "${N2_CSHARP_DIR}/N2CSharpMono.targets" "${N2_CSHARP_DIR}/MonoEntry.c" "${N2_CSHARP_DIR}/../include/n2plugin.h")
@@ -164,11 +194,15 @@ function(n2_add_csharp_plugin name project_file)
     if(backend STREQUAL "mono")
         # The entry function is MonoEntry.c's, which starts the runtime first
         target_compile_definitions("${name}" PRIVATE n2_plugin_init=n2_mono_plugin_init)
-        target_link_options("${name}" INTERFACE "SHELL:--js-library \"${N2_CSHARP_DIR}/mono.lib.js\"")
+        set(library_script "${N2_CSHARP_DIR}/mono.lib.js")
     else()
         # C# is compiled for this address: a pointer below it is a null reference
-        target_link_options("${name}" INTERFACE -sGLOBAL_BASE=1024 "SHELL:--js-library \"${javascript}\"")
+        target_link_options("${name}" INTERFACE -sGLOBAL_BASE=1024)
+        set(library_script "${javascript}")
         # What the runtime's JavaScript reads of the module, added to the player's list by n2_link_project_plugins
         set_target_properties("${name}" PROPERTIES N2_WEB_RUNTIME_METHODS "HEAP16,HEAP32,HEAPU8")
     endif()
+    target_link_options("${name}" INTERFACE "SHELL:--js-library \"${library_script}\"")
+    # An option is no input: without this a change to the script links nothing again
+    set_property(TARGET "${name}" APPEND PROPERTY INTERFACE_LINK_DEPENDS "${library_script}")
 endfunction()

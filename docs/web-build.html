@@ -107,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Web build</h1>
 <!--gen:meta-->
-<p class="page-meta">113 min read</p>
+<p class="page-meta">114 min read</p>
 <!--/gen:meta-->
 <p class="lead">N2Engine can be configured with Emscripten to build for WebAssembly. This covers <strong>stages 0 to 5 and 7 (the WebGPU backend, up to G6)</strong> of <a href="https://github.com/EpicNicks/N2Engine/issues/155">issue #155</a>: the toolchain, the build profiles and a size report <span class="badge">PR #163</span>, the headless engine core (scene, components, Lua, serialization, the software renderer) built for WebAssembly and tested under node with a single-threaded fallback <span class="badge">PR #167</span>, and the first playable web build: a player that draws the software renderer on a canvas, reads keyboard and mouse from the page and is packaged as plain static files <span class="badge">PR #170</span>, and the packaging around it: a loader with download progress and a MIME-type fallback, a <code>manifest.json</code> of sizes and hashes, precompressed <code>.br</code>/<code>.gz</code> copies, and size budgets enforced in CI for all three profiles <span class="badge">PR #174</span>, and audio: Emscripten's OpenAL on WebAudio, unlocked by a user gesture <span class="badge">PR #181</span>, and physics: PhysX built from source for WebAssembly as CPU-only, single-threaded static libraries behind the existing physics backend <span class="badge">PR #184</span>. Since stage G4 of the WebGPU backend the WebGPU renderer is compiled into the player too, with Emscripten's emdawnwebgpu port, and the page now selects it when device acquisition succeeds, with software fallback <span class="badge">PR #208 (G4)</span>. Touch comes from the canvas&rsquo;s touch events <span class="badge">PR #332</span> (<a href="#touch">Touch</a>); this page says what exists, how to build and host it, and what does not. What only a browser can show is in the <a href="web-checklist.html">manual browser checklist</a>.</p>
 
@@ -261,7 +261,7 @@ cmake --build build-web --target web_tests web-package    # the player: see "Bui
 <li>A change to the list configures the build tree again, and a changed source file rebuilds as any other does.</li>
 </ul>
 <h3 id="plugins-csharp">Plugins written in C#</h3>
-<p>A <a href="scripting-lua.html#native-csharp">C# plugin</a> is compiled to WebAssembly and linked into <code>index.wasm</code> with .NET&rsquo;s runtime. The build needs the .NET SDK and no workload: it downloads compiler and runtime, at pinned versions, as NuGet packages.</p>
+<p>A <a href="scripting-lua.html#native-csharp">C# plugin</a> is compiled to WebAssembly and linked into <code>index.wasm</code> with .NET&rsquo;s runtime. The build needs the .NET SDK and no workload: it downloads compiler and runtime, at pinned versions, as NuGet packages. It runs on Windows and Linux on x86_64; the configure refuses macOS and arm64.</p>
 <p id="plugins-csharp-backends"><code>project.n2proj</code> chooses one of two backends <span class="badge">PR #601</span>. The plugin&rsquo;s sources are the same for both, and any other name is an error.</p>
 <pre class="lang-json"><code>"build": {
   "plugins": ["mine"],
@@ -282,12 +282,13 @@ cmake --build build-web --target web_tests web-package    # the player: see "Bui
 <tr><td>Start of the runtime</td><td>about 25 ms</td><td>about 65 ms</td></tr>
 </tbody>
 </table>
-<p>The sizes are the sample plugin&rsquo;s, in a small test program with the profile&rsquo;s flags. The times are from a benchmark plugin with the <code>size</code> profile&rsquo;s flags, the best of many runs under Node on one Windows computer, and the start is from the <code>speed</code> flags. Take <code>mono</code> when the experimental compiler fails on a game&rsquo;s code, or to stay on a runtime that Microsoft supports in browsers.</p>
+<p>The sizes are the sample plugin&rsquo;s, in a small test program with the profile&rsquo;s flags. In the engine&rsquo;s own player CI measured the same: 632 KB (205 KB with Brotli) and 3.7 MB (1.1 MB) on top of 12.5 MB (2.6 MB). The times are from a benchmark plugin with the <code>size</code> profile&rsquo;s flags, the best of many runs under Node on one Windows computer, and the start is from the <code>speed</code> flags. Take <code>mono</code> when the experimental compiler fails on a game&rsquo;s code, or to stay on a runtime that Microsoft supports in browsers.</p>
 <p><code>mono</code> compiles the plugin and .NET&rsquo;s library ahead of time and has Mono&rsquo;s interpreter in the player for what cannot be compiled, such as the copies of vector, quaternion and colour fields. It has no mode that only interprets. A changed C# file takes about a minute to build.</p>
 <ul>
 <li><strong>Size.</strong> Most of it is the runtime; more of .NET&rsquo;s library in the game&rsquo;s code adds more. Either backend is over what the <a href="#size-report">size limits</a> have left; C# games have no limits of their own yet.</li>
 <li><strong>One C# plugin per game.</strong> Each brings the whole runtime, so the configure refuses a second: put the components in one plugin. It can stand beside plugins in C and C++.</li>
 <li>To save size there are no stack traces, no time zones but UTC, no cultures, and an exception that .NET itself throws has a resource key for a message.</li>
+<li><code>System.IO.Compression</code> (zip, gzip and Brotli streams) does not work with either backend: the native library behind it is not linked.</li>
 <li>On Mono, a call through a C function pointer whose parameters are like none in <code>n2plugin.h</code> works in compiled code, but ends the player with an error in code that is left to the interpreter.</li>
 <li>CI runs both under Node. No browser has run either yet.</li>
 </ul>

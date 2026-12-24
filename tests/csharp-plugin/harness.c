@@ -136,6 +136,7 @@ static component *find_component(const char *name)
 
 static double positions[3][3];
 static double body_mass = 1.0;
+static int64_t body_serial;
 static int64_t body_type = 0;
 static int player_alive = 1;
 
@@ -256,6 +257,12 @@ static int world_get_field(void *context, n2_component_handle handle, const char
         value->integer = body_type;
         return N2_OK;
     }
+    if (strcmp(field, "serial") == 0)
+    {
+        *kind = N2_FIELD_INT;
+        value->integer = body_serial;
+        return N2_OK;
+    }
     return N2_NO_FIELD;
 }
 
@@ -266,6 +273,10 @@ static int world_set_field(void *context, n2_component_handle handle, const char
     if (strcmp(field, "mass") == 0)
     {
         body_mass = value->number[0];
+    }
+    else if (strcmp(field, "serial") == 0)
+    {
+        body_serial = value->integer;
     }
     else
     {
@@ -528,10 +539,10 @@ static void check_exceptions(void)
     CHECK_TEXT(of.error, "InvalidOperationException: a message of the plugin \xE2\x9C\x93");
     /* Cut to the room there is, between two characters */
     n2_component_call call = call_of(&of, 0.0);
-    char small[54];
-    memset(small, 'x', sizeof(small));
-    CHECK(update(of.instance, &call, small, sizeof(small)) != 0);
-    CHECK_TEXT(small, "InvalidOperationException: a message of the plugin ");
+    char cut[54];
+    memset(cut, 'x', sizeof(cut));
+    CHECK(update(of.instance, &call, cut, sizeof(cut)) != 0);
+    CHECK_TEXT(cut, "InvalidOperationException: a message of the plugin ");
     CHECK(update(of.instance, &call, NULL, 0) != 0);
 
     VALUE(of, "count").integer = 4;
@@ -582,6 +593,7 @@ static void check_world(void)
     memset(self_name, 'n', 200);
     CHECK(run(&of, of.type->description.on_update, 0.0) == 0);
     CHECK(strlen(last_log) == 202 && last_log[200] == ' ' && last_log[201] == '1');
+    CHECK(body_serial == ((int64_t)1 << 53) + 1);
     CHECK(body_mass == 2.0 && body_type == 2 && VALUE(of, "exact").number[0] == 2.0);
     /* "Kinematic" is longer than the field's 8 bytes */
     CHECK(VALUE(of, "text").text.length == 9);
