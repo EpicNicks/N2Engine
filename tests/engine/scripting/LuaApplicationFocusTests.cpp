@@ -87,9 +87,9 @@ TEST_F(LuaApplicationFocusTest, TextGoesToTheClipboardAndBack)
 {
     GiveClipboard();
     EXPECT_TRUE(Check("local text, why = Clipboard.GetText() return text == nil and why ~= nil")) << "an empty clipboard";
-    EXPECT_TRUE(Check("return (Clipboard.SetText('caf\u00e9'))"));
-    EXPECT_EQ(clipboard, "caf\u00e9");
-    EXPECT_TRUE(Check("return Clipboard.GetText() == 'caf\u00e9'"));
+    EXPECT_TRUE(Check("return (Clipboard.SetText('caf\xC3\xA9'))"));
+    EXPECT_EQ(clipboard, "caf\xC3\xA9");
+    EXPECT_TRUE(Check("return Clipboard.GetText() == 'caf\xC3\xA9'"));
 }
 
 TEST_F(LuaApplicationFocusTest, ThereIsNoClipboardWithoutTheFocus)
