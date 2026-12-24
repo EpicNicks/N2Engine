@@ -174,7 +174,8 @@ TEST_F(LuaCallbackTest, TheBudgetEndsBothWaysOfFindingAMethodAtTheSameInstructio
 }
 
 // Prints one "[BENCH] kind=lua-callback" line a case, which scripts/physics-bench-summary.py makes a table of in the CI job
-// summary. Nothing judges a time.
+// summary. Nothing judges a time. It runs only when it is asked for by name, as the CI step does: every test shares one Lua
+// state, whose registry keeps the room that 30,000 scripts took, and LuaRegistryReserveTest doubles that room again and again.
 class LuaCallbackBenchTest : public LuaCallbackTest
 {
 };
@@ -184,6 +185,10 @@ TEST_F(LuaCallbackBenchTest, AnEmptyUpdate)
 #ifndef NDEBUG
     GTEST_SKIP() << "timings are read from optimised builds only";
 #endif
+    if (GTEST_FLAG_GET(filter).find("LuaCallbackBenchTest") == std::string::npos)
+    {
+        GTEST_SKIP() << "runs only with --gtest_filter=LuaCallbackBenchTest.*";
+    }
     for (const int count : {100, 1'000, 10'000})
     {
         const std::string method = " function Class:OnUpdate() end return Class";
@@ -194,7 +199,7 @@ TEST_F(LuaCallbackBenchTest, AnEmptyUpdate)
         lua_State *L = LuaRuntime::Instance().GetState().lua_state();
         ASSERT_EQ(luaL_dostring(L, "return function(self) end"), LUA_OK);
 
-        const auto run = [count](const std::vector<GameObject::Ptr> &objects) {
+        const auto run = [](const std::vector<GameObject::Ptr> &objects) {
             std::vector<LuaComponent *> scripts;
             for (const auto &object : objects)
             {
