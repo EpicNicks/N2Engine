@@ -43,6 +43,7 @@ namespace N2Engine::AssetImport
         struct SceneFree
         {
             void operator()(ufbx_scene *scene) const { ufbx_free_scene(scene); }
+            void operator()(ufbx_baked_anim *anim) const { ufbx_free_baked_anim(anim); }
         };
         using ScenePtr = std::unique_ptr<ufbx_scene, SceneFree>;
 
@@ -219,7 +220,7 @@ namespace N2Engine::AssetImport
         /// at different indices)
         struct VertexKey
         {
-            std::array<std::uint32_t, 20> words{};
+            std::array<std::uint32_t, 21> words{};
             bool operator==(const VertexKey &other) const { return words == other.words; }
         };
 
@@ -245,7 +246,8 @@ namespace N2Engine::AssetImport
             return bits;
         }
 
-        VertexKey KeyOf(const ImportedVertex &vertex)
+        /// `controlPoint` is the vertex's own in a skinned mesh (its joint weights belong to it), else 0
+        VertexKey KeyOf(const ImportedVertex &vertex, const std::uint32_t controlPoint)
         {
             VertexKey key;
             std::size_t at = 0;
@@ -259,6 +261,7 @@ namespace N2Engine::AssetImport
                 key.words[at++] = Bits(v);
             for (const float v : vertex.tangent)
                 key.words[at++] = Bits(v);
+            key.words[at] = controlPoint;
             return key;
         }
 
@@ -592,6 +595,7 @@ namespace N2Engine::AssetImport
                 context.warnings.Add(std::format("mesh '{}': tangents could not be generated (it keeps what it had)", meshName));
                 return std::nullopt;
             }
+            CopySkinWeights(mesh, result);
             context.budget.vertices += result.verticesAdded;
             if (context.budget.vertices > kMaxSceneVertices)
             {
@@ -602,6 +606,54 @@ namespace N2Engine::AssetImport
                 mesh.generatedTangents = true;
             }
             return std::nullopt;
+        }
+
+        /// The skin a mesh is drawn with, or nullptr
+        const ufbx_skin_deformer *SkinOf(const ufbx_mesh &mesh)
+        {
+            return mesh.skin_deformers.count > 0 && mesh.skin_deformers.data[0]->clusters.count > 0 ? mesh.skin_deformers.data[0]
+                                                                                                    : nullptr;
+        }
+
+        /// A control point's four strongest joints (ufbx sorts them), the weights made to add up to 1
+        ImportedSkinWeights SkinWeightsOf(const ufbx_skin_deformer &skin, const std::uint32_t controlPoint, Warnings &warnings)
+        {
+            ImportedSkinWeights result;
+            result.weights[0] = 0.0f;
+            float sum = 0.0f;
+            if (controlPoint < skin.vertices.count)
+            {
+                const ufbx_skin_vertex &vertex = skin.vertices.data[controlPoint];
+                std::size_t used = 0;
+                for (std::size_t i = 0; i < vertex.num_weights; ++i)
+                {
+                    const ufbx_skin_weight &from = skin.weights.data[vertex.weight_begin + i];
+                    const float weight = F(from.weight);
+                    if (!(weight > 0.0f) || !std::isfinite(weight) || from.cluster_index >= kMaxSkinJoints)
+                    {
+                        continue;
+                    }
+                    if (used == 4)
+                    {
+                        warnings.Add("a vertex follows at most 4 joints; weaker ones are left out");
+                        break;
+                    }
+                    result.joints[used] = static_cast<std::uint16_t>(from.cluster_index);
+                    result.weights[used] = weight;
+                    sum += weight;
+                    ++used;
+                }
+            }
+            if (!(sum > 0.0f) || !std::isfinite(sum))
+            {
+                warnings.Add("some vertices of a skinned mesh have no joint weights and follow the skin's first joint");
+                return {};
+            }
+            for (float &weight : result.weights)
+            {
+                weight /= sum;
+            }
+            return result;
         }
 
         std::optional<ModelImportError> ConvertMesh(Context &context, const ufbx_mesh &source, const std::size_t meshIndex,
@@ -623,6 +675,16 @@ namespace N2Engine::AssetImport
             if (source.uv_sets.count > 1)
             {
                 context.warnings.Add("extra UV sets are ignored (only the first is read)");
+            }
+
+            const ufbx_skin_deformer *skin = SkinOf(source);
+            if (source.skin_deformers.count > 1)
+            {
+                context.warnings.Add(std::format("mesh '{}' has more than one skin; only the first is read", label));
+            }
+            if (skin && skin->skinning_method != UFBX_SKINNING_METHOD_LINEAR && skin->skinning_method != UFBX_SKINNING_METHOD_RIGID)
+            {
+                context.warnings.Add("dual quaternion skinning is read as linear skinning");
             }
 
             const bool flat = context.settings.generateNormals == NormalGeneration::Always;
@@ -707,7 +769,9 @@ namespace N2Engine::AssetImport
                     }
                 }
                 // Welded by value: corners that would write the same vertex share one
-                const VertexKey key = KeyOf(vertex);
+                const std::uint32_t controlPoint =
+                    skin && corner < source.vertex_indices.count ? source.vertex_indices.data[corner] : 0;
+                const VertexKey key = KeyOf(vertex, controlPoint);
                 if (const auto found = welded.find(key); found != welded.end())
                 {
                     return found->second;
@@ -718,6 +782,10 @@ namespace N2Engine::AssetImport
                 }
                 const auto index = static_cast<std::uint32_t>(mesh.vertices.size());
                 mesh.vertices.push_back(vertex);
+                if (skin)
+                {
+                    mesh.skinWeights.push_back(SkinWeightsOf(*skin, controlPoint, context.warnings));
+                }
                 welded.emplace(key, index);
                 return index;
             };
@@ -822,6 +890,7 @@ namespace N2Engine::AssetImport
             if (mesh.submeshes.empty())
             {
                 mesh.vertices.clear();
+                mesh.skinWeights.clear();
                 return std::nullopt;
             }
 
@@ -830,6 +899,193 @@ namespace N2Engine::AssetImport
             if (auto error = FinishTangents(context, label, mesh))
             {
                 return error;
+            }
+            return std::nullopt;
+        }
+
+        // ===== Skins and animations =====
+
+        /// Every skin deformer as an ImportedSkin (`nodeIndex`: a scene node's index, or -1). One with a bone that is not a
+        /// node of the scene has no joints.
+        std::optional<ModelImportError> ConvertSkins(Context &context, const ufbx_scene &scene,
+                                                     const std::vector<std::int32_t> &nodeIndex)
+        {
+            std::size_t total = 0;
+            context.scene.skins.resize(scene.skin_deformers.count);
+            for (std::size_t s = 0; s < scene.skin_deformers.count; ++s)
+            {
+                const ufbx_skin_deformer &source = *scene.skin_deformers.data[s];
+                ImportedSkin &skin = context.scene.skins[s];
+                skin.name = Text(source.name);
+                total += source.clusters.count;
+                if (source.clusters.count > kMaxSkinJoints || total > kMaxSceneSkinJoints)
+                {
+                    return ModelImportError{ModelImportErrorCode::TooLarge,
+                                            std::format("the model's skins have too many joints (over {} in one or {} in all)",
+                                                        kMaxSkinJoints, kMaxSceneSkinJoints)};
+                }
+                for (const ufbx_skin_cluster *cluster : source.clusters)
+                {
+                    const ufbx_node *bone = cluster->bone_node;
+                    const std::int32_t node = bone && bone->typed_id < nodeIndex.size() ? nodeIndex[bone->typed_id] : -1;
+                    if (node < 0)
+                    {
+                        context.warnings.Add(std::format("skin '{}' has a bone that is not in the scene; its meshes are not skinned",
+                                                         skin.name));
+                        skin.joints.clear();
+                        skin.inverseBindMatrices.clear();
+                        break;
+                    }
+                    std::array<float, 16> matrix = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+                    bool finite = true;
+                    for (std::size_t c = 0; c < 4; ++c)
+                    {
+                        const ufbx_vec3 &column = cluster->geometry_to_bone.cols[c];
+                        for (std::size_t r = 0; r < 3; ++r)
+                        {
+                            matrix[c * 4 + r] = F(column.v[r]);
+                            finite = finite && std::isfinite(matrix[c * 4 + r]);
+                        }
+                    }
+                    if (!finite)
+                    {
+                        context.warnings.Add("some inverse bind matrices were not finite numbers and were reset");
+                        matrix = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+                    }
+                    skin.joints.push_back(static_cast<std::uint32_t>(node));
+                    skin.inverseBindMatrices.push_back(matrix);
+                }
+            }
+            return std::nullopt;
+        }
+
+        std::array<float, 4> KeyValue(const ufbx_vec3 &v) { return {F(v.x), F(v.y), F(v.z), 0.0f}; }
+        std::array<float, 4> KeyValue(const ufbx_quat &q) { return {F(q.x), F(q.y), F(q.z), F(q.w)}; }
+
+        /// A baked key list as a linear channel whose time 0 is `begin`; keys before it only give the value at 0.
+        /// False when no key is usable.
+        template <typename List>
+        bool ConvertKeys(const List &keys, const bool constant, const double begin, ImportedAnimationChannel &channel)
+        {
+            const bool rotation = channel.path == ImportedAnimationPath::Rotation;
+            const auto push = [&](const double time, std::array<float, 4> value)
+            {
+                const auto at = static_cast<float>(time);
+                float norm = 1.0f;
+                if (rotation)
+                {
+                    norm = std::sqrt(value[0] * value[0] + value[1] * value[1] + value[2] * value[2] + value[3] * value[3]);
+                }
+                if (!std::isfinite(at) || !(norm > 0.0f) || (!channel.times.empty() && at <= channel.times.back()) ||
+                    !std::ranges::all_of(value, [](const float v) { return std::isfinite(v); }) || !std::isfinite(norm))
+                {
+                    return;
+                }
+                channel.times.push_back(at);
+                for (std::size_t c = 0; c < (rotation ? 4u : 3u); ++c)
+                {
+                    channel.values.push_back(value[c] / norm);
+                }
+            };
+            if (constant && keys.count > 0)
+            {
+                push(0.0, KeyValue(keys.data[0].value));
+                return !channel.times.empty();
+            }
+            for (std::size_t i = 0; i < keys.count; ++i)
+            {
+                const double time = keys.data[i].time - begin;
+                if (time < 0.0)
+                {
+                    if (i + 1 == keys.count)
+                    {
+                        push(0.0, KeyValue(keys.data[i].value)); // every key is before the start: the last one holds
+                    }
+                    continue;
+                }
+                if (i > 0 && time > 0.0 && channel.times.empty())
+                {
+                    const double before = keys.data[i - 1].time - begin;
+                    const auto blend = static_cast<float>(-before / (time - before));
+                    const std::array<float, 4> a = KeyValue(keys.data[i - 1].value);
+                    const std::array<float, 4> b = KeyValue(keys.data[i].value);
+                    const bool flip = rotation && a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0.0f;
+                    std::array<float, 4> value{};
+                    for (std::size_t c = 0; c < 4; ++c)
+                    {
+                        value[c] = a[c] + ((flip ? -b[c] : b[c]) - a[c]) * blend;
+                    }
+                    push(0.0, value);
+                }
+                push(time, KeyValue(keys.data[i].value));
+            }
+            return !channel.times.empty();
+        }
+
+        /// Every animation stack, evaluated by ufbx into linear keys (FBX's own curves work on Euler angles, layers and
+        /// pivots, which the scene handed out does not have)
+        std::optional<ModelImportError> ConvertAnimations(Context &context, const ufbx_scene &scene,
+                                                          const std::vector<std::int32_t> &nodeIndex)
+        {
+            std::size_t numbers = 0;
+            for (std::size_t s = 0; s < scene.anim_stacks.count; ++s)
+            {
+                const ufbx_anim_stack &stack = *scene.anim_stacks.data[s];
+                ufbx_bake_opts options = {};
+                options.temp_allocator.memory_limit = kMaxUfbxMemoryBytes;
+                options.result_allocator.memory_limit = kMaxUfbxMemoryBytes;
+                options.key_reduction_enabled = true;
+                options.key_reduction_rotation = true;
+                ufbx_error error = {};
+                const std::unique_ptr<ufbx_baked_anim, SceneFree> baked(ufbx_bake_anim(&scene, stack.anim, &options, &error));
+                if (!baked)
+                {
+                    return ModelImportError{CodeFor(error.type), std::format("ufbx could not read animation '{}': {}",
+                                                                             Text(stack.name), Text(error.description))};
+                }
+                ImportedAnimation animation;
+                animation.name = Text(stack.name);
+                const bool ranged = std::isfinite(baked->playback_duration) && baked->playback_duration > 0.0;
+                const double begin = ranged ? baked->playback_time_begin : std::min(baked->key_time_min, baked->key_time_max);
+                for (const ufbx_baked_node &from : baked->nodes)
+                {
+                    const std::int32_t node = from.typed_id < nodeIndex.size() ? nodeIndex[from.typed_id] : -1;
+                    if (node < 0)
+                    {
+                        continue;
+                    }
+                    numbers += from.translation_keys.count * 4 + from.rotation_keys.count * 5 + from.scale_keys.count * 4;
+                    if (numbers > kMaxSceneKeyNumbers)
+                    {
+                        return ModelImportError{ModelImportErrorCode::TooLarge,
+                                                std::format("the model's animations have over {} key times and values",
+                                                            kMaxSceneKeyNumbers)};
+                    }
+                    const auto add = [&](const ImportedAnimationPath path, const auto &keys, const bool constant)
+                    {
+                        ImportedAnimationChannel channel;
+                        channel.node = static_cast<std::uint32_t>(node);
+                        channel.path = path;
+                        if (ConvertKeys(keys, constant, begin, channel))
+                        {
+                            animation.duration = std::max(animation.duration, channel.times.back());
+                            animation.channels.push_back(std::move(channel));
+                        }
+                    };
+                    add(ImportedAnimationPath::Translation, from.translation_keys, from.constant_translation);
+                    add(ImportedAnimationPath::Rotation, from.rotation_keys, from.constant_rotation);
+                    add(ImportedAnimationPath::Scale, from.scale_keys, from.constant_scale);
+                }
+                if (ranged)
+                {
+                    animation.duration = static_cast<float>(baked->playback_duration);
+                }
+                if (animation.channels.empty())
+                {
+                    context.warnings.Add(std::format("animation '{}' moves no node and is skipped", animation.name));
+                    continue;
+                }
+                context.scene.animations.push_back(std::move(animation));
             }
             return std::nullopt;
         }
@@ -859,8 +1115,6 @@ namespace N2Engine::AssetImport
             options.temp_allocator.memory_limit = kMaxUfbxMemoryBytes;
             options.result_allocator.memory_limit = kMaxUfbxMemoryBytes;
             options.node_depth_limit = static_cast<std::uint32_t>(kMaxNodeDepth);
-            options.ignore_animation = true;
-            options.skip_skin_vertices = true;
             options.load_external_files = false;
             options.use_blender_pbr_material = true;
             options.generate_missing_normals = settings.generateNormals == NormalGeneration::IfMissing;
@@ -950,12 +1204,8 @@ namespace N2Engine::AssetImport
                 const ufbx_warning &warning = scene.metadata.warnings.data[i];
                 warnings.Add(std::format("ufbx: {}", Text(warning.description)));
             }
-            if (scene.skin_deformers.count > 0)
-                warnings.Add("skins are ignored (the mesh is drawn in its bind pose)");
             if (scene.blend_deformers.count > 0)
                 warnings.Add("blend shapes are ignored");
-            if (scene.anim_stacks.count > 0)
-                warnings.Add("animations are ignored");
             if (scene.cameras.count > 0)
                 warnings.Add("cameras are ignored");
             if (scene.lights.count > 0)
@@ -996,6 +1246,10 @@ namespace N2Engine::AssetImport
                     remap[i] = nodeCount++;
                 }
             }
+            if (auto failure = ConvertSkins(context, scene, remap))
+            {
+                return std::unexpected(*failure);
+            }
             result.nodes.resize(static_cast<std::size_t>(nodeCount));
             const auto indexOf = [&](const ufbx_node *node) -> std::int32_t
             {
@@ -1024,6 +1278,12 @@ namespace N2Engine::AssetImport
                 if (node.mesh != nullptr && node.mesh->typed_id < result.meshes.size())
                 {
                     out.meshIndex = static_cast<std::int32_t>(node.mesh->typed_id);
+                    if (const ufbx_skin_deformer *skin = SkinOf(*node.mesh);
+                        skin && !result.meshes[node.mesh->typed_id].skinWeights.empty() &&
+                        !result.skins[skin->typed_id].joints.empty())
+                    {
+                        out.skinIndex = static_cast<std::int32_t>(skin->typed_id);
+                    }
                 }
                 for (const ufbx_node *child : node.children)
                 {
@@ -1042,6 +1302,10 @@ namespace N2Engine::AssetImport
                         result.rootNodes.push_back(static_cast<std::uint32_t>(childIndex));
                     }
                 }
+            }
+            if (auto failure = ConvertAnimations(context, scene, remap))
+            {
+                return std::unexpected(*failure);
             }
             return result;
         }

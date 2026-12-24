@@ -296,11 +296,13 @@ namespace N2Engine::AssetImport
             if (vertices.size() + added.size() >= maxVertices)
             {
                 result.ok = false;
+                result.copiedFrom.clear(); // the mesh is unchanged
                 return result;
             }
             const auto index = static_cast<std::uint32_t>(vertices.size() + added.size());
             known.push_back(Copy{index, tangent});
             added.push_back(vertices[original]);
+            result.copiedFrom.push_back(original);
             addedTangents.push_back(tangent);
             newIndices[c] = index;
         }
@@ -328,5 +330,19 @@ namespace N2Engine::AssetImport
         vertices.insert(vertices.end(), added.begin(), added.end());
         indices = std::move(newIndices);
         return result;
+    }
+
+    void CopySkinWeights(ImportedMesh &mesh, const TangentResult &result)
+    {
+        if (mesh.skinWeights.empty())
+        {
+            return;
+        }
+        mesh.skinWeights.reserve(mesh.skinWeights.size() + result.copiedFrom.size());
+        for (const std::uint32_t original : result.copiedFrom)
+        {
+            const ImportedSkinWeights weights = mesh.skinWeights[original];
+            mesh.skinWeights.push_back(weights);
+        }
     }
 }

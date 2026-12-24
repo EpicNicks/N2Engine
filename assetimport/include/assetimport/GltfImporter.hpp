@@ -17,8 +17,12 @@ namespace N2Engine::AssetImport
      *   MikkTSpace tangents from its positions, normals and (flipped) texture coordinates, which may duplicate
      *   vertices where a vertex needs two tangents (ModelImportSettings::generateTangents).
      * - KHR_materials_unlit gives unlit materials; roughness becomes smoothness = 1 - roughness.
-     * - Draco and meshopt compression are errors. KHR_texture_transform, other extensions, TEXCOORD_1, cameras,
-     *   lights, skins, morph targets and animations are ignored, each with one warning.
+     * - Skins: JOINTS_0 and WEIGHTS_0 (four joints a vertex, the weights made to add up to 1), the joints and the inverse
+     *   bind matrices. A skin that lacks a joint its mesh uses is left off the node, with a warning.
+     * - Animations of a node's translation, rotation and scale, with every interpolation. Keys that are out of order,
+     *   negative or not finite are left out, with a warning.
+     * - Draco and meshopt compression are errors. KHR_texture_transform, other extensions, TEXCOORD_1, JOINTS_1, cameras,
+     *   lights and morph targets are ignored, each with one warning.
      */
     class GltfImporter final : public IModelImporter
     {

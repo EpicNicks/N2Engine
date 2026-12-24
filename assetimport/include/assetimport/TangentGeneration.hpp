@@ -33,7 +33,13 @@ namespace N2Engine::AssetImport
         std::size_t fallbackVertices = 0;
         /// Vertices given a tangent in all, the appended ones included
         std::size_t verticesWritten = 0;
+        /// For each appended vertex, in order, the vertex it is a copy of
+        std::vector<std::uint32_t> copiedFrom;
     };
+
+    /// Gives the vertices GenerateTangents appended to `mesh` the skin weights of those they are copies of. Nothing for a
+    /// mesh without skin weights.
+    void CopySkinWeights(ImportedMesh &mesh, const TangentResult &result);
 
     /**
      * Generates MikkTSpace tangents for a triangle-list mesh, from its positions, normals and texture
