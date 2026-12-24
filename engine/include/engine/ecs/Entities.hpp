@@ -172,6 +172,9 @@ namespace N2Engine::ECS
         /// data nobody writes, and nothing else. With `serial` it is called on the caller's thread, chunk by chunk.
         std::function<void(const ChunkView &)> update;
         bool serial = false;
+        /// When set, called on the caller's thread before the chunks of a run (if there are any), with how many threads
+        /// may call `update`: ChunkView::Worker is below that. For memory each needs its own of.
+        std::function<void(unsigned)> begin{};
         /// When set, an exception out of `update` ends here (its message, on the caller's thread) and the later systems
         /// still run: for a system that is not the engine's own. The commands of every chunk are dropped either way.
         std::function<void(const std::string &)> onError{};

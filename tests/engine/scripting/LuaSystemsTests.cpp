@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <math/UUID.hpp>
@@ -20,6 +21,7 @@
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/io/ResourceLoader.hpp"
+#include "engine/jobs/WorkerPool.hpp"
 #include "engine/io/ResourcePath.hpp"
 #include "engine/io/ResourceUUID.hpp"
 #include "engine/rendering/Crowd.hpp"
@@ -292,6 +294,29 @@ TEST_F(LuaSystemsTest, OneThatNeverEndsIsStopped)
     EXPECT_TRUE(Logged("it is stopped until"));
 }
 
+TEST_F(LuaSystemsTest, AParallelSystemRunsWithoutTheEngine)
+{
+    Write("grow", "return { parallel = true, writes = { 'Size' }, components = { Size = { value = 1.0 } }, "
+                  "update = function(chunk, dt) local v = chunk.Size.value "
+                  "for i = 1, chunk.count do v[i] = v[i] + dt * i / i end end }");
+    // The game's state has the engine, so this one loads there; a thread's state does not
+    Write("wrong", "local up = Vector3(0, 1, 0) return { parallel = true, reads = { 'Position' }, update = function() end }");
+    Write("maybe", "return { parallel = 1, reads = { 'Position' }, update = function() end }");
+    Scene &scene = Start();
+    EXPECT_EQ(Run("many = Entities.CreateMany({ Size = true }, 5000)"), "");
+    EXPECT_TRUE(Logged("entity-systems.wrong is left out: "));
+    EXPECT_TRUE(Logged("a parallel system has no 'Vector3'"));
+    EXPECT_TRUE(Logged("'parallel' must be true or false"));
+    scene.RunEntitySystems(SystemStage::Fixed, 0.5f);
+    scene.RunEntitySystems(SystemStage::Fixed, 0.5f);
+    EXPECT_EQ(Run("for _, e in ipairs(many) do assert(Entities.Get(e, 'Size').value == 2) end"), "");
+
+    Reload("grow", "return { parallel = true, writes = { 'Size' }, components = { Size = { value = 1.0 } }, "
+                   "update = function(chunk) chunk.Size.value[1] = 100 end }");
+    scene.RunEntitySystems(SystemStage::Fixed, 0.5f);
+    EXPECT_EQ(Run("assert(Entities.Get(many[1], 'Size').value == 100 and Entities.Get(many[2], 'Size').value == 2)"), "");
+}
+
 TEST_F(LuaSystemsTest, AHotReloadReplacesTheSystem)
 {
     const auto adds = [](const std::string &amount)
@@ -371,8 +396,8 @@ TEST_F(LuaEntitiesBenchTest, AMovementSystem)
 #ifndef NDEBUG
     GTEST_SKIP() << "timings are read from optimised builds only";
 #endif
-    Write("move", R"(
-        return { writes = { 'Position' }, reads = { 'Velocity' }, update = function(chunk, dt)
+    const std::string body = R"(
+        writes = { 'Position' }, reads = { 'Velocity' }, update = function(chunk, dt)
             local x, y, z = chunk.Position.x, chunk.Position.y, chunk.Position.z
             local vx, vy, vz = chunk.Velocity.x, chunk.Velocity.y, chunk.Velocity.z
             for i = 1, chunk.count do
@@ -381,9 +406,11 @@ TEST_F(LuaEntitiesBenchTest, AMovementSystem)
                 z[i] = z[i] + vz[i] * dt
             end
         end }
-    )");
-    for (const int count : {10'000, 100'000})
+    )";
+    const std::vector<std::pair<int, bool>> cases{{10'000, false}, {10'000, true}, {100'000, false}, {100'000, true}};
+    for (const auto &[count, parallel] : cases)
     {
+        Write("move", std::string("return { parallel = ") + (parallel ? "true," : "false,") + body);
         Scene &scene = Start();
         ECS::Entities &store = scene.GetOrCreateEntities();
         ASSERT_TRUE(store.RemoveSystem("MoveSystem"));
@@ -399,8 +426,8 @@ TEST_F(LuaEntitiesBenchTest, AMovementSystem)
         }
         EXPECT_EQ(store.Get<ECS::Position>(all.back())->z, 30.0f);
         std::ranges::sort(times);
-        std::printf("[BENCH] kind=entities case=lua entities=%d workers=0 median_us=%.0f worst_us=%.0f\n", count,
-                    times[times.size() / 2], times.back());
+        std::printf("[BENCH] kind=entities case=lua entities=%d workers=%u median_us=%.0f worst_us=%.0f\n", count,
+                    parallel ? Jobs::WorkerPool::Shared().WorkerCount() : 0u, times[times.size() / 2], times.back());
         std::fflush(stdout);
     }
 }

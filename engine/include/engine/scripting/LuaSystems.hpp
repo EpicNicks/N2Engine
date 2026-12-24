@@ -13,7 +13,7 @@ namespace N2Engine::Scripting
     /**
      * Entity systems written in Lua (issue #563, docs/entities.html#lua-systems): each file in assets/entity-systems/ returns a
      * table that describes one. They run in the game's Lua state, one chunk after another on the main thread, with the whole script
-     * API.
+     * API; one with `parallel = true` runs on several threads instead, in Lua states of its own (LuaParallelSystem).
      *
      * The files are read when a scene first has entities, and again for the next scene when they changed. A hot reload
      * replaces the system in the current scene. Main thread only. Nothing is loaded where scripts do not run
