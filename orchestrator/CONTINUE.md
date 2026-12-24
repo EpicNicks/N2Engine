@@ -2,42 +2,25 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
-## Current state (2026-12-23): issue #563 (jobs, entities, native components, game AI), being built stage by stage
+## Current state (2026-12-23): issue #563 (jobs, entities, native components, game AI) built and merged
 
-The owner's standing instruction for this issue (2026-12-22): build all of the plan, merge at major checkpoints when green, keep the documentation current. A question that would need the owner goes to a reviewing agent first; only what that does not settle is asked, and only when the answer is needed. Decisions, design and stages: `orchestrator/proposals/ecs-jobs-563.md`.
+The owner's standing instruction for this issue (2026-12-22): build all of the plan, merge at major checkpoints when green, keep the documentation current. Every stage is built and merged. Decisions, design and stages: `orchestrator/proposals/ecs-jobs-563.md`; stage O: `orchestrator/proposals/entity-objects-563.md`. What came out: `docs/entities.html`, `docs/navigation.html`, `docs/decisions.html`.
 
-**Merged:** engine #564, #565, #566, #567, #568, #569, #570, frontend #121 (a601f95).
+**Merged:** engine #564 to #573, #575 to #583, #585 to #587, #589, #590, #592 (issue #574), #588 (`Audio.ReleaseClip`, not part of the plan), #594 (editor manual, the bridge pin at c3fb0a4b, 53 tools) and #597 (speed-profile web limits, the NDK retry, two small fixes); frontend #121 to #124 (c3fb0a4b).
 
-**Open, a linear stack: each branch contains the one before.** Merge in this order, retargeting the next to `master` each time:
+- **Taken: snapshot format 6 (#576), network world wire version 10 (#585), protocol 1.48.0 (#582), 1.49.0 (#587) and 1.50.0 (#590). Next free on `master`: 7, 11 and 1.51.0, but the animation branch (`animation-simulated`) already uses 1.51.0.**
+- **How it was tested:** the stack's top ran locally (Windows Release, all 16 test programs) and was merged on that, by the owner's rule; the other platforms by CI (the progress log's last entry has the details).
+- **Web size limits** (`web/budgets.json`): the dev limits are at the most the owner allowed (590 MB raw, 114 MB gzip), which left 3 to 4 % before the animation pull requests. More is a question for the owner. The size and speed limits are the measured sizes plus about 5 %; CI only warns about them, and only a push to `master` builds the speed profile.
 
-| PR | Stage | Branch |
-|---|---|---|
-| #571 | E2: `Crowd`, systems in C++ plugins | `ecs-systems-563` |
-| #572 | E3: systems in Lua | `lua-systems-563` |
-| #573 | E4: parallel Lua systems | `lua-parallel-563` |
-| #575 | E5: instanced meshes, crowds of meshes | `mesh-instancing-563` |
-| #576 | E6: entities in lockstep and rollback | `ecs-rollback-563` |
-| #577 | F: moves without physics, view culling, mesh batching | `transform-fastpath-563` |
-| #579 | O1, O2: parents, looks | `entity-objects-563` |
-| #580 | O3, O4: `EntityObject`, also in lockstep and rollback | `entity-scenes-563` |
-| #581 | O5: prefabs as entities | `entity-spawn-563` |
-| #582 | O6: the editor protocol 1.48.0 | `entity-editor-563` |
-| #583 | O7: `Sprite` | `entity-sprites-563` |
-| #585 | O8: entities from a server to its clients (world wire version 10) | `entity-net-563` |
-| #586 | A1: navigation meshes, `NavAgent` | `navigation-563` |
-| #587 | A1: baking in the editor (protocol 1.49.0) | `nav-editor-563` |
-| #589 | A2: steering, avoidance, queries | `steering-563` |
-| #590 | A3: `StateMachine`, `BehaviourTree` (protocol 1.50.0) | `decisions-563` |
+**For the owner:**
 
-#579 and all below it in the table share one worktree, `n2engine-entity-objects`. Every stage of the plan is built; what is left is CI, the merges and what follows them. **The web size limits:** the owner allowed raising them in `web/budgets.json` (2026-12-23). Dev profile: what the top of the stack measures plus about 5 %, at most 590 MB raw and 114 MB gzip. Ship profiles: the same, only for limits that are exceeded or have under 1 % left. Set them in #571 with the reason in `comment`, merge upwards, then push every branch. Until then the local branches are ahead of GitHub's. Frontend #122, #123 and #124 (stacked in that order) merge after the stack, each with `engine-ref.txt` moved to a merged engine commit; what follows them is in the progress log.
+- Skeletal animation, shadows, a Lua debugger, background scene loading and the rest of that list are not part of #563. Animation has pull requests of its own (#595, #596).
+- The new editor parts (the Entities panel, an `EntityObject`'s components, Bake and the ground in the scene view, decisions while playing) were never tried in a real Electron window.
+- Entity physics queries (`Entities.Near`, `Nearest`, `Raycast`) only know balls (`Body`). Is that enough?
+- Closed on 2026-12-23 at the owner's go: #574 (the engine stays on PUC Lua; #592 cut the cost of the budget's hook), #478, #424 (threaded web build, not planned) and frontend #108.
+- Not looked at closely (the one box left on #563): what a single Lua callback costs in `CallLuaMethod`.
 
-Beside the stack, based on `master`: #578 (the MCP bridge's pin and tool tables) and #592 (issue #574: the script budget's hook costs less). Worktrees are `E:\Code\Projects\n2engine-*`. CI is slow (the free runners run 20 jobs at once), not broken.
-
-- **Taken: snapshot format 6 (#576), network world wire version 10 (#585), protocol 1.48.0 (#582), 1.49.0 (#587) and 1.50.0 (#590). Next free: 7, 11 and 1.51.0.**
-- A fix goes to the lowest branch that has the fault and is merged upwards.
-- **Next:** the merges, then the engine docs pull request that follows the frontend (bridge pin, tool counts, the editor manual): written, on the local branch `editor-docs-563` (worktree `n2engine-editor-docs`), without the pin. The design note of stage O is `orchestrator/proposals/entity-objects-563.md`, on the stack.
-
-## Current state (2026-12-17): issue #478 (leftovers of #445) finished in three open PRs, none merged
+## Current state (2026-12-17): issue #478 (leftovers of #445) finished in three PRs (merged since, #478 closed)
 
 Owner's rule for this run: separate PRs, checks green, **do not merge**; close #478 once they are merged and nothing is left without a home.
 
