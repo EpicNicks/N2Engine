@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -548,7 +549,11 @@ bool VulkanRenderer::AddRingChunk(const uint32_t slot, const VkDeviceSize minimu
 {
     FrameDrawState& frame = _draw->frames[slot];
     VkDeviceSize size = frame.chunks.empty() ? FirstChunkSize : std::min(frame.chunks.back().size * 2, MaxChunkSize);
-    size = std::max(size, AlignUp(minimumSize, 4096));
+    if (minimumSize > size)
+    {
+        // An instanced draw: with room to grow, so that a crowd that gains one a frame does not take a new chunk each time
+        size = std::bit_ceil(minimumSize);
+    }
 
     VkBufferCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
