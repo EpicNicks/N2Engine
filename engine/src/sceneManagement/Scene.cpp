@@ -33,6 +33,8 @@
 #include "engine/ecs/EntityPrefab.hpp"
 #include "engine/navigation/Walkers.hpp"
 #include "engine/plugins/PluginEntities.hpp"
+#include "engine/Time.hpp"
+#include "engine/tween/Tweens.hpp"
 #ifdef N2ENGINE_SCRIPTING_ENABLED
 #include "engine/scripting/LuaSystems.hpp"
 #endif
@@ -42,7 +44,8 @@
 using namespace N2Engine;
 
 Scene::Scene(std::string name)
-    : _coroutineScheduler(std::make_unique<Scheduling::CoroutineScheduler>(this)), _walkers(std::make_unique<AI::Walkers>()),
+    : _coroutineScheduler(std::make_unique<Scheduling::CoroutineScheduler>(this)),
+      _tweens(std::make_unique<Tweening::Tweens>(*this)), _walkers(std::make_unique<AI::Walkers>()),
       sceneName(std::move(name)) {}
 
 Scene::~Scene()
@@ -652,6 +655,11 @@ void Scene::ProcessAttachQueue()
     _attachHead = 0;
 }
 
+void Scene::AdvanceTweens() const
+{
+    _tweens->Advance(Time::GetDeltaTime());
+}
+
 void Scene::Update() const
 {
     OnAllActiveComponents(kUpdateCallback, &Component::OnUpdate);
@@ -775,6 +783,7 @@ void Scene::ClearImpl(const bool attachedOnly)
     _hasAttached = false;
     _sceneLights.clear();
     _markedForDestructionQueue = {};
+    _tweens->Clear();
     _physics2DWorld.reset(); // after every component let go of its body
     _authoredGroup.reset();
     _authoredEntities.reset();

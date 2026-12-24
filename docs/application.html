@@ -44,6 +44,7 @@
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -254,7 +255,7 @@ app.Run(); // returns after OnApplicationQuit and Shutdown
 <li><code>Window::PollEvents()</code>: GLFW events, then <code>InputSystem::Update()</code> (actions fire here; see <a href="input.html">Input</a>).</li>
 <li><code>Time::Update()</code>: measure the frame delta and advance the clocks.</li>
 <li>Add <code>min(unscaled delta, 0.25 s)</code> to the fixed-step accumulator. With no scene loaded the accumulator is reset to 0 instead of being drained <span class="badge">PR #34</span>. (In a network <a href="#sim-clock">simulation mode</a> the whole delta is added, <span class="badge">PR #186</span>.)</li>
-<li><em>If a scene is loaded</em>: <code>Scene::ProcessAttachQueue()</code>, so components added since the last frame get attached before anything updates. (A network <a href="#sim-clock">simulation mode</a> skips this step and processes the queue at each tick boundary instead <span class="badge">PR #186</span>.)</li>
+<li><em>If a scene is loaded</em>: <code>Scene::AdvanceTweens()</code> (<a href="tweens.html#when">Tweens</a>) <span class="badge">PR #NNN</span>, then <code>Scene::ProcessAttachQueue()</code>, so components added since the last frame get attached before anything updates. (A network <a href="#sim-clock">simulation mode</a> leaves the queue out here and processes it at each tick boundary instead <span class="badge">PR #186</span>.)</li>
 <li><em>If a scene is loaded</em>: zero or more fixed steps (<a href="#fixed-step">below</a>).</li>
 <li><em>If a scene is loaded</em>: <code>PointerDispatcher::Update()</code>: the <code>OnMouse*</code> callbacks for the object under the cursor, where Unity sends them (see <a href="input.html#picking">Picking</a>) <span class="badge">PR #48</span>.</li>
 <li><em>If a scene is loaded</em>: <code>Scene::Update()</code>.</li>
@@ -756,7 +757,7 @@ app.Run(); // returns after OnApplicationQuit and Shutdown
 <tbody>
 <tr><td><code>fixedMs</code>, <code>fixedTicks</code></td><td>The fixed-step loop (or a network session's fixed-tick driver), and how many fixed ticks <code>RunFixedTick</code> ran in it (the driver's <code>StepTicks</code> included).</td></tr>
 <tr><td><code>physicsMs</code></td><td>Inside each tick, the physics backend's <code>Update</code>, <code>SyncTransforms</code> and <code>ProcessCollisionCallbacks</code> (not <code>FixedUpdate</code>, which is the game's). 0 without a backend.</td></tr>
-<tr><td><code>updateMs</code></td><td>The pointer dispatch, <code>Update</code>, coroutines and <code>LateUpdate</code>.</td></tr>
+<tr><td><code>updateMs</code></td><td>The tweens, the pointer dispatch, <code>Update</code>, coroutines and <code>LateUpdate</code>.</td></tr>
 <tr><td><code>audioMs</code></td><td><code>AudioSystem::AdvanceStream</code> and <code>Update</code>.</td></tr>
 <tr><td><code>renderMs</code></td><td><code>Render()</code>, when <code>TickOptions::render</code> is on (0 on the editor's play host, which draws on request).</td></tr>
 <tr><td><code>commandsMs</code>, <code>renderRequestMs</code>, <code>readbackMs</code></td><td>Filled by a host, not by <code>Tick</code>: the play host adds the commands it handles after a frame to that frame's record (<code>AddToNewestFrame</code>, open until the next <code>BeginFrame</code> or <code>CloseNewestFrame</code>).</td></tr>

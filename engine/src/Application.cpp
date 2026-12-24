@@ -781,6 +781,12 @@ void Application::Tick(const TickOptions &options)
     if (SceneManager::GetCurSceneIndex() != -1)
     {
         Scene &curScene = SceneManager::GetCurSceneRef();
+        // First, so that everything started in a frame begins to count in the next one, and what is moved is where it belongs
+        // for the fixed ticks and for OnUpdate
+        {
+            const Diagnostics::ScopedFrameSection tweenSection(_frameStats, Diagnostics::FrameSection::Update);
+            curScene.AdvanceTweens();
+        }
         // None: once per frame, before the fixed steps. A network mode processes it at each tick boundary instead.
         if (!_simulationClock.IsNetworked())
         {

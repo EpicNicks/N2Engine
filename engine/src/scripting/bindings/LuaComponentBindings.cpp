@@ -33,6 +33,7 @@
 #include "engine/rendering/ParticleSystem.hpp"
 #include "engine/rendering/PostProcessStack.hpp"
 #include "engine/rendering/Sprite2D.hpp"
+#include "engine/rendering/SpriteAnimation.hpp"
 #include "engine/rendering/TextRenderer.hpp"
 #include "engine/rendering/TrailRenderer.hpp"
 #include "engine/navigation/NavAgent.hpp"
@@ -113,7 +114,7 @@ namespace N2Engine::Scripting::Bindings
             };
         }
 
-        // Every type here needs a Lua usertype (see BindPhysics, BindAudio, BindComponents, BindGeometry2D, BindEntities, BindNavigation and BindUI)
+        // Every type here needs a Lua usertype (see BindPhysics, BindAudio, BindComponents, BindGeometry2D, BindEntities, BindNavigation, BindTweens and BindUI)
         const std::map<std::string, ComponentAccess> &ComponentTable()
         {
             static const std::map<std::string, ComponentAccess> table{
@@ -133,6 +134,7 @@ namespace N2Engine::Scripting::Bindings
                 {"SphereRenderer", MakeAccess<Example::SphereRenderer>()},
                 {"QuadRenderer", MakeAccess<Example::QuadRenderer>()},
                 {"Sprite2D", MakeAccess<Rendering::Sprite2D>()},
+                {"SpriteAnimation", MakeAccess<Rendering::SpriteAnimation>()},
                 {"MeshRenderer", MakeAccess<Rendering::MeshRenderer>()},
                 {"TextRenderer", MakeAccess<Rendering::TextRenderer>()},
                 {"ParticleSystem", MakeAccess<Rendering::ParticleSystem>()},

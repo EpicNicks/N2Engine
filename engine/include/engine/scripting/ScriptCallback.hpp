@@ -63,6 +63,56 @@ namespace N2Engine::Scripting
         InputActionRef ToLuaArg(Input::InputAction &action);
     }
 
+    enum class ScriptCallResult : std::uint8_t
+    {
+        Ok,
+        Failed,
+        OutOfLimits ///< of instructions or memory: calling it again would only fail again
+    };
+
+    /// Calls a Lua function that C++ kept, from outside Lua: an entry of its own, with a budget of its own (LuaBudgetScope). An
+    /// error is logged, with `eventName` in front, and never thrown.
+    template <typename... LuaArgs>
+    ScriptCallResult CallScriptFunction(const sol::protected_function &callback, const std::string &eventName, LuaArgs &&...args)
+    {
+        const LuaBudgetScope budget;
+        const std::uint64_t panicsBefore = LuaRuntime::Instance().PanicCount();
+        std::string message;
+        try
+        {
+            const sol::protected_function_result result = callback(std::forward<LuaArgs>(args)...);
+            if (result.valid())
+            {
+                return ScriptCallResult::Ok;
+            }
+            // The budget error from the runtime's state when it is spent (the scope above is still open), a
+            // memory error from the call's status, not from an error object that can be displaced, and the text
+            // read without converting (ErrorText)
+            message = LuaRuntime::Instance().LimitAwareError(LuaRuntime::ErrorText(result),
+                                                             result.status() == sol::call_status::memory);
+        }
+        catch (const std::exception &e)
+        {
+            // sol pushes the arguments (a handle is a userdata) before its protected call: at the memory cap that
+            // allocation fails down the panic path, and sol throws. It must not leave into the caller.
+            LuaRuntime::Instance().RecoverAfterPanic(panicsBefore);
+            message = LuaRuntime::Instance().LimitAwareError(e.what());
+        }
+        catch (...)
+        {
+            LuaRuntime::Instance().RecoverAfterPanic(panicsBefore);
+            message = LuaRuntime::Instance().LimitAwareError("unknown error");
+        }
+
+        if (LuaRuntime::IsLimitError(message))
+        {
+            Logger::Error(std::format("{} callback aborted: {}. It is switched off.", eventName, message));
+            return ScriptCallResult::OutOfLimits;
+        }
+        Logger::Error(std::format("{} callback error: {}", eventName, message));
+        return ScriptCallResult::Failed;
+    }
+
     /// Wraps a Lua function for storage in a C++ event. If a component script registered it, the
     /// callback is skipped once that component is destroyed, instead of running with freed
     /// `self.component`/`self.gameObject`. Errors are logged, never thrown into the event dispatch.
@@ -83,42 +133,10 @@ namespace N2Engine::Scripting
                 return; // the script that subscribed belongs to a destroyed component, or the callback was switched off
             }
 
-            const LuaBudgetScope budget;
-            const std::uint64_t panicsBefore = LuaRuntime::Instance().PanicCount();
-            std::string message;
-            try
-            {
-                const sol::protected_function_result result = (*callback)(Detail::ToLuaArg(args)...);
-                if (result.valid())
-                {
-                    return;
-                }
-                // The budget error from the runtime's state when it is spent (the scope above is still open), a
-                // memory error from the call's status, not from an error object that can be displaced, and the text
-                // read without converting (ErrorText)
-                message = LuaRuntime::Instance().LimitAwareError(LuaRuntime::ErrorText(result),
-                                                                 result.status() == sol::call_status::memory);
-            }
-            catch (const std::exception &e)
-            {
-                // sol pushes the arguments (a handle is a userdata) before its protected call: at the memory cap that
-                // allocation fails down the panic path, and sol throws. It must not leave into the event dispatch.
-                LuaRuntime::Instance().RecoverAfterPanic(panicsBefore);
-                message = LuaRuntime::Instance().LimitAwareError(e.what());
-            }
-            catch (...)
-            {
-                LuaRuntime::Instance().RecoverAfterPanic(panicsBefore);
-                message = LuaRuntime::Instance().LimitAwareError("unknown error");
-            }
-
-            if (LuaRuntime::IsLimitError(message))
+            if (CallScriptFunction(*callback, eventName, Detail::ToLuaArg(args)...) == ScriptCallResult::OutOfLimits)
             {
                 *faulted = true;
-                Logger::Error(std::format("{} callback aborted: {}. It is switched off.", eventName, message));
-                return;
             }
-            Logger::Error(std::format("{} callback error: {}", eventName, message));
         };
     }
 }

@@ -19,6 +19,7 @@
 #include "engine/physics/Joint.hpp"
 #include "engine/physics/Rigidbody.hpp"
 #include "engine/rendering/Sprite2D.hpp"
+#include "engine/rendering/SpriteAnimation.hpp"
 #include "engine/physics2d/Collider2D.hpp"
 #include "engine/physics2d/Joint2D.hpp"
 #include "engine/physics2d/Rigidbody2D.hpp"
@@ -91,6 +92,7 @@ namespace N2Engine
         Add<Example::SphereRenderer>(registry, "SphereRenderer");
         Add<Example::QuadRenderer>(registry, "QuadRenderer");
         Add<Rendering::Sprite2D>(registry, "Sprite2D");
+        Add<Rendering::SpriteAnimation>(registry, "SpriteAnimation");
         Add<Rendering::MeshRenderer>(registry, "MeshRenderer");
         Add<Rendering::TextRenderer>(registry, "TextRenderer");
         Add<Rendering::ParticleSystem>(registry, "ParticleSystem");
