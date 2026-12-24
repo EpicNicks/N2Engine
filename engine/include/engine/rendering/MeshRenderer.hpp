@@ -44,6 +44,7 @@ namespace N2Engine::Rendering
         [[nodiscard]] std::string GetTypeName() const override { return "MeshRenderer"; }
 
         // IRenderable
+        [[nodiscard]] MeshRenderer *AsMeshRenderer() override { return this; }
         /// Opaque when any submesh draws opaque (or there is no mesh), else Transparent; sort key 0
         [[nodiscard]] RenderQueueKey GetRenderQueue() const override;
         /// Whether any submesh's material belongs in `queue`
@@ -93,6 +94,12 @@ namespace N2Engine::Rendering
         /// What slot `index` draws with: its material, or the default (lit white) for an empty slot
         [[nodiscard]] std::shared_ptr<const Material> GetEffectiveMaterial(std::size_t index) const;
 
+        /// Whether `other` draws the same mesh with the same materials, so the two can be one instanced draw
+        [[nodiscard]] bool DrawsTheSameAs(const MeshRenderer &other) const;
+        /// Whether its box in the world touches `frustum`: false only when nothing of it can be on the screen. True for a mesh
+        /// with a material whose shader has a vertex stage of its own, which may draw it anywhere
+        [[nodiscard]] bool MayBeInView(const Frustum &frustum) const;
+
         /// The mesh's bounds in its own space (before the object's transform); nullopt without a mesh
         [[nodiscard]] std::optional<BoundingBox> GetBounds() const;
 
@@ -102,6 +109,9 @@ namespace N2Engine::Rendering
         static constexpr bool IsSingleton = false;
 
     private:
+        /// GetEffectiveMaterial without a share of it
+        [[nodiscard]] const Material &MaterialOf(std::size_t index) const;
+
         std::shared_ptr<Mesh> _mesh;                    // serialized as "_mesh"
         std::shared_ptr<Mesh> _deformed;                // runtime only: never registered, so never serialized
         std::vector<std::shared_ptr<Material>> _materials; // serialized as "_materials"

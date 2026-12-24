@@ -35,6 +35,7 @@ namespace N2Engine
 
     namespace Rendering
     {
+        class MeshPass;
         class SpriteBatcher;
     }
 
@@ -80,6 +81,8 @@ namespace N2Engine
         // Draws runs of alike Sprite2D components of the Transparent queue as one draw call (issue #445); made by the first Render,
         // and keeps its GPU meshes between frames
         std::unique_ptr<Rendering::SpriteBatcher> _spriteBatcher;
+        // Leaves out the MeshRenderers out of view and draws alike opaque ones as instances (issue #563); made likewise
+        std::unique_ptr<Rendering::MeshPass> _meshPass;
 
         std::queue<std::shared_ptr<GameObject>> _markedForDestructionQueue;
         // diagnostics

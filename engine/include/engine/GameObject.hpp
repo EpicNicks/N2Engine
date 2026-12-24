@@ -61,6 +61,8 @@ namespace N2Engine
         bool _isTornDown = false;
         mutable bool _activeInHierarchyCached = true;
         mutable bool _activeInHierarchyDirty = true;
+        // Set by NotePhysicsComponent, never cleared
+        bool _mayHavePhysics = false;
 
         WeakPtr _parent;
         std::vector<Ptr> _children;
@@ -204,6 +206,11 @@ namespace N2Engine
         // Transform/Positionable management
         Positionable* GetPositionable() const;
         void CreatePositionable();
+        /// A component that follows this object's transform into a physics world (a rigidbody, a collider, a 2D soft body)
+        /// says so when it is made. An object nothing said it of skips looking for one every time it moves. It stays set
+        /// when the component goes: the look then finds nothing.
+        void NotePhysicsComponent() { _mayHavePhysics = true; }
+        [[nodiscard]] bool MayHavePhysicsComponents() const { return _mayHavePhysics; }
         bool HasPositionable() const;
 
         // Component system - Template declarations

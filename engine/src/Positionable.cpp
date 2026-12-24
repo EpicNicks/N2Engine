@@ -184,6 +184,10 @@ Vector3 Positionable::GetDown() const
 
 void Positionable::NotifyPhysicsComponents() const
 {
+    if (!_gameObject.MayHavePhysicsComponents())
+    {
+        return;
+    }
     // Looked up each time: a cached pointer dangled once the Rigidbody was removed
     if (const auto *rigidbody = _gameObject.GetComponent<Physics::Rigidbody>(); rigidbody && !rigidbody->IsDestroyed())
     {
@@ -311,6 +315,11 @@ Positionable* Positionable::GetParentPositionable() const
 }
 
 Positionable::Matrix4 Positionable::GetLocalToWorldMatrix() const
+{
+    return GetGlobalTransform().GetMatrix();
+}
+
+const Positionable::Matrix4 &Positionable::GetWorldMatrix() const
 {
     return GetGlobalTransform().GetMatrix();
 }

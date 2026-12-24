@@ -17,6 +17,7 @@
 #include "engine/Application.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/GameObjectScene.hpp"
+#include "engine/rendering/MeshPass.hpp"
 #include "engine/rendering/PostProcessStack.hpp"
 #include "engine/rendering/RenderTexture.hpp"
 #include "engine/Time.hpp"
@@ -950,6 +951,7 @@ void Application::Shutdown()
     SetSimulationMode(SimulationMode::None);
     // A screen tint is the game's, like the mode: the next project starts in colour
     ClearScreenTint();
+    Rendering::MeshPass::SetBatching(Rendering::MeshBatching::Runs);
     ReleaseScreenTintBackdrop();
     _pendingCaptures.clear();
     _postProcessWarned = false;
