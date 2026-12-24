@@ -5,9 +5,11 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "engine/ecs/EntityTypes.hpp"
@@ -83,6 +85,7 @@ namespace N2Engine::ECS
         std::vector<Command> _commands;
         std::vector<std::byte> _bytes;
         std::vector<EntityTemplate> _templates;
+        std::uint32_t _group = 0; // the chunk's: what it creates belongs to the same
 
         void Clear();
     };
@@ -124,6 +127,15 @@ namespace N2Engine::ECS
         }
         /// The same without a C++ type: Count() components in a row
         [[nodiscard]] void *Column(ComponentId type, bool write) const;
+        /// The array of an optional component (Entities::Chunks), empty when these entities have none
+        template <ComponentStruct T>
+        [[nodiscard]] std::span<const T> TryRead() const
+        {
+            const void *column = Find(IdOf<T>());
+            return {static_cast<const T *>(column), column != nullptr ? Count() : 0};
+        }
+        /// Null for a component that was not named, or that these entities do not have
+        [[nodiscard]] const void *Find(ComponentId type) const;
 
     private:
         friend class Entities;
@@ -157,6 +169,9 @@ namespace N2Engine::ECS
         /// data nobody writes, and nothing else. With `serial` it is called on the caller's thread, chunk by chunk.
         std::function<void(const ChunkView &)> update;
         bool serial = false;
+        /// When set, an exception out of `update` ends here (its message, on the caller's thread) and the later systems
+        /// still run: for a system that is not the engine's own. The commands of every chunk are dropped either way.
+        std::function<void(const std::string &)> onError{};
 
         static constexpr int kEngineOrder = 1000;
     };
@@ -183,11 +198,37 @@ namespace N2Engine::ECS
 
         Entity Create(const EntityTemplate &with);
         /// The handles go into `created` when it is not null (appended)
-        void Create(const EntityTemplate &with, std::size_t count, std::vector<Entity> *created = nullptr);
+        void Create(const EntityTemplate &with, std::size_t count, std::vector<Entity> *created = nullptr,
+                    std::uint32_t group = kNoGroup);
         /// False when it is gone already
         bool Destroy(Entity entity);
-        /// Destroys every entity. The systems stay.
+        /// Destroys every entity. The systems and the groups stay.
         void Clear();
+
+        /**
+         * Groups: entities that belong together, such as those of one Crowd. An entity keeps the group it was created in,
+         * and one that a system creates gets the group of the chunk it worked on. Entities of two groups never share a
+         * chunk, so a group is counted, walked and destroyed without looking at the others. Systems see all of them.
+         */
+        static constexpr std::uint32_t kNoGroup = 0;
+        /// A number no group has. EntityGroup is the safe way to hold one.
+        [[nodiscard]] std::uint32_t NewGroup();
+        void ClearGroup(std::uint32_t group);
+        /// Destroys its entities; the number may be given out again
+        void DestroyGroup(std::uint32_t group);
+        [[nodiscard]] std::size_t CountIn(std::uint32_t group) const;
+        [[nodiscard]] std::uint32_t GroupOf(Entity entity) const; ///< kNoGroup for one that is gone
+
+        /// The chunks of the entities that have all of `reads`, with the arrays of those and of any of `optional` they have
+        /// (ChunkView::TryRead). Read only, in the store's order, and valid until the next change to the store.
+        [[nodiscard]] std::vector<ChunkView> Chunks(std::span<const ComponentId> reads,
+                                                    std::span<const ComponentId> optional = {},
+                                                    std::optional<std::uint32_t> group = {}) const;
+        /// How many entities have all of `types`
+        [[nodiscard]] std::size_t CountWith(std::span<const ComponentId> types) const;
+
+        /// Expires with the store
+        [[nodiscard]] std::weak_ptr<const void> Lifetime() const { return _lifetime; }
 
         [[nodiscard]] bool IsAlive(Entity entity) const;
         [[nodiscard]] std::size_t Count() const { return _count; }
@@ -240,7 +281,9 @@ namespace N2Engine::ECS
         static constexpr std::uint32_t kNone = 0xFFFFFFFFu;
 
         std::vector<std::unique_ptr<Archetype>> _archetypes;
-        std::map<std::vector<ComponentId>, std::uint32_t> _byTypes;
+        std::map<std::pair<std::uint32_t, std::vector<ComponentId>>, std::uint32_t> _byTypes; // with the group
+        std::vector<bool> _groups{true}; // which numbers are taken; kNoGroup is
+        std::shared_ptr<const int> _lifetime = std::make_shared<const int>(0);
         std::vector<Slot> _slots;
         std::vector<std::uint32_t> _freeSlots; // the last one freed is used first
         std::size_t _count = 0;
@@ -249,12 +292,38 @@ namespace N2Engine::ECS
         bool _running = false;
 
         void CheckNotRunning() const;
-        std::uint32_t ArchetypeOf(const std::vector<ComponentId> &types);
+        std::uint32_t ArchetypeOf(std::uint32_t group, const std::vector<ComponentId> &types);
+        void EmptyArchetype(Archetype &archetype);
         const Slot *Find(Entity entity) const;
         Entity TakeSlot();
         void RemoveRow(std::uint32_t archetype, std::size_t row);
         void MoveTo(Entity entity, std::uint32_t archetype);
         void Apply(EntityCommands &commands);
         void RunSystem(const EntitySystem &system, float deltaTime, Jobs::WorkerPool &pool);
+    };
+
+    /// A group of a store and its entities, which end with it. Safe to keep past the store's end.
+    class EntityGroup
+    {
+    public:
+        EntityGroup() = default;
+        explicit EntityGroup(Entities &store) : _store(&store), _lifetime(store.Lifetime()), _group(store.NewGroup()) {}
+        ~EntityGroup() { Reset(); }
+        EntityGroup(const EntityGroup &) = delete;
+        EntityGroup &operator=(const EntityGroup &) = delete;
+
+        /// Destroys the entities. Not from inside a system.
+        void Reset();
+        /// Gives this group up and takes a new one of `store`, unless it is one of that store already
+        void MoveTo(Entities &store);
+        /// The store, or null without one or once it is gone
+        [[nodiscard]] Entities *Store() const { return _lifetime.expired() ? nullptr : _store; }
+        [[nodiscard]] std::uint32_t Number() const { return _group; }
+        [[nodiscard]] std::size_t Count() const { return Store() != nullptr ? _store->CountIn(_group) : 0; }
+
+    private:
+        Entities *_store = nullptr;
+        std::weak_ptr<const void> _lifetime;
+        std::uint32_t _group = Entities::kNoGroup;
     };
 }

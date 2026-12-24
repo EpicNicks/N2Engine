@@ -1,0 +1,300 @@
+// The world table's entities and crowds (n2plugin.h; docs/entities.html#plugins): the store of a scene, used from a component's
+// callback. A system gets its chunk instead (PluginEntities.cpp).
+
+#include "PluginWorldInternal.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <vector>
+
+#include "engine/GameObjectScene.hpp"
+#include "engine/ecs/Entities.hpp"
+#include "engine/plugins/PluginWorld.hpp"
+#include "engine/rendering/Crowd.hpp"
+
+namespace N2Engine::Plugins
+{
+    namespace
+    {
+        using namespace Detail;
+        using ECS::ComponentId;
+        using ECS::Entity;
+
+        Entity Of(const n2_entity entity) { return {entity.slot, entity.generation}; }
+
+        /// The type's description, or null for a number nobody has
+        const ECS::ComponentDesc *Describe(const n2_entity_type type)
+        {
+            try
+            {
+                return &ECS::ComponentTypes::Get(ComponentId{type});
+            }
+            catch (const std::out_of_range &)
+            {
+                return nullptr;
+            }
+        }
+
+        std::span<const std::byte> BytesOf(const ECS::ComponentDesc &desc, const void *value)
+        {
+            return value == nullptr ? std::span<const std::byte>(desc.defaults)
+                                    : std::span(static_cast<const std::byte *>(value), desc.size);
+        }
+
+        int ResolveScene(const char *function, const n2_object handle, Scene *&scene)
+        {
+            GameObject::Ptr object;
+            if (const int code = Resolve(function, handle, object); code != N2_OK)
+            {
+                return code;
+            }
+            scene = object->GetScene();
+            return scene != nullptr ? N2_OK : N2_BAD_VALUE;
+        }
+
+        /// The store of the scene when it has `entity`
+        int ResolveEntity(const char *function, const n2_object handle, const n2_entity entity, ECS::Entities *&store)
+        {
+            Scene *scene = nullptr;
+            if (const int code = ResolveScene(function, handle, scene); code != N2_OK)
+            {
+                return code;
+            }
+            store = scene->GetEntities();
+            return store != nullptr && store->IsAlive(Of(entity)) ? N2_OK : N2_GONE;
+        }
+
+        int CreateEntities(void *, const n2_object beside, const n2_entity_value *values, const std::uint32_t valueCount,
+                           const std::uint32_t count, n2_entity *created)
+        {
+            Scene *scene = nullptr;
+            if (const int code = ResolveScene("create_entities", beside, scene); code != N2_OK)
+            {
+                return code;
+            }
+            if (valueCount > 0 && values == nullptr)
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("create_entities", [&]
+            {
+                ECS::EntityTemplate with;
+                for (const n2_entity_value &value : std::span(values, valueCount))
+                {
+                    const ECS::ComponentDesc *desc = Describe(value.type);
+                    if (desc == nullptr)
+                    {
+                        return N2_BAD_VALUE;
+                    }
+                    with.With(ComponentId{value.type}, BytesOf(*desc, value.value));
+                }
+                std::vector<Entity> made;
+                scene->GetOrCreateEntities().Create(with, count, created != nullptr ? &made : nullptr);
+                for (std::size_t i = 0; i < made.size(); ++i)
+                {
+                    created[i] = {made[i].slot, made[i].generation};
+                }
+                return N2_OK;
+            });
+        }
+
+        int DestroyEntity(void *, const n2_object beside, const n2_entity entity)
+        {
+            ECS::Entities *store = nullptr;
+            if (const int code = ResolveEntity("destroy_entity", beside, entity, store); code != N2_OK)
+            {
+                return code;
+            }
+            return Guarded("destroy_entity", [&] { return store->Destroy(Of(entity)) ? N2_OK : N2_GONE; });
+        }
+
+        int GetEntityValue(void *, const n2_object beside, const n2_entity entity, const n2_entity_type type, void *value)
+        {
+            ECS::Entities *store = nullptr;
+            if (const int code = ResolveEntity("get_entity_value", beside, entity, store); code != N2_OK)
+            {
+                return code;
+            }
+            const ECS::ComponentDesc *desc = Describe(type);
+            if (desc == nullptr || value == nullptr)
+            {
+                return N2_BAD_VALUE;
+            }
+            const void *found = store->Get(Of(entity), ComponentId{type});
+            if (found == nullptr)
+            {
+                return N2_NO_FIELD;
+            }
+            std::memcpy(value, found, desc->size);
+            return N2_OK;
+        }
+
+        int SetEntityValue(void *, const n2_object beside, const n2_entity entity, const n2_entity_type type,
+                           const void *value)
+        {
+            ECS::Entities *store = nullptr;
+            if (const int code = ResolveEntity("set_entity_value", beside, entity, store); code != N2_OK)
+            {
+                return code;
+            }
+            const ECS::ComponentDesc *desc = Describe(type);
+            if (desc == nullptr)
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("set_entity_value", [&]
+            {
+                return store->Set(Of(entity), ComponentId{type}, BytesOf(*desc, value)) ? N2_OK : N2_GONE;
+            });
+        }
+
+        int RemoveEntityValue(void *, const n2_object beside, const n2_entity entity, const n2_entity_type type)
+        {
+            ECS::Entities *store = nullptr;
+            if (const int code = ResolveEntity("remove_entity_value", beside, entity, store); code != N2_OK)
+            {
+                return code;
+            }
+            if (Describe(type) == nullptr)
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("remove_entity_value",
+                           [&] { return store->Remove(Of(entity), ComponentId{type}) ? N2_OK : N2_NO_FIELD; });
+        }
+
+        int CountEntities(void *, const n2_object beside, const n2_entity_type *types, const std::uint32_t typeCount,
+                          std::uint64_t *count)
+        {
+            Scene *scene = nullptr;
+            if (const int code = ResolveScene("count_entities", beside, scene); code != N2_OK)
+            {
+                return code;
+            }
+            if (count == nullptr || (typeCount > 0 && types == nullptr))
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("count_entities", [&]
+            {
+                std::vector<ComponentId> wanted;
+                for (const n2_entity_type type : std::span(types, typeCount))
+                {
+                    if (Describe(type) == nullptr)
+                    {
+                        return N2_BAD_VALUE;
+                    }
+                    wanted.push_back({type});
+                }
+                const ECS::Entities *store = scene->GetEntities();
+                *count = store != nullptr ? store->CountWith(wanted) : 0;
+                return N2_OK;
+            });
+        }
+
+        // ----- crowds -----
+
+        int ResolveCrowd(const char *function, const n2_component_handle handle, Rendering::Crowd *&crowd)
+        {
+            Component *component = nullptr;
+            if (const int code = Resolve(function, handle, component); code != N2_OK)
+            {
+                return code;
+            }
+            crowd = dynamic_cast<Rendering::Crowd *>(component);
+            return crowd != nullptr ? N2_OK : N2_BAD_VALUE;
+        }
+
+        int CrowdSpawn(void *, const n2_component_handle handle, const std::uint32_t count, const double *position,
+                       std::uint32_t *spawned)
+        {
+            Rendering::Crowd *crowd = nullptr;
+            if (const int code = ResolveCrowd("crowd_spawn", handle, crowd); code != N2_OK)
+            {
+                return code;
+            }
+            std::optional<Math::Vector3> at;
+            if (position != nullptr && !ReadVector(position, at.emplace()))
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("crowd_spawn", [&]
+            {
+                const int wanted = static_cast<int>(
+                    std::min(count, static_cast<std::uint32_t>(Rendering::Crowd::kMaxCountLimit)));
+                const std::size_t made = crowd->Spawn(wanted, at);
+                if (spawned != nullptr)
+                {
+                    *spawned = static_cast<std::uint32_t>(made);
+                }
+                return N2_OK;
+            });
+        }
+
+        int CrowdClear(void *, const n2_component_handle handle)
+        {
+            Rendering::Crowd *crowd = nullptr;
+            if (const int code = ResolveCrowd("crowd_clear", handle, crowd); code != N2_OK)
+            {
+                return code;
+            }
+            return Guarded("crowd_clear", [&]
+            {
+                crowd->Clear();
+                return N2_OK;
+            });
+        }
+
+        int CrowdCount(void *, const n2_component_handle handle, std::uint64_t *count)
+        {
+            Rendering::Crowd *crowd = nullptr;
+            if (const int code = ResolveCrowd("crowd_count", handle, crowd); code != N2_OK)
+            {
+                return code;
+            }
+            if (count == nullptr)
+            {
+                return N2_BAD_VALUE;
+            }
+            *count = crowd->GetCount();
+            return N2_OK;
+        }
+
+        int CrowdSetValue(void *, const n2_component_handle handle, const n2_entity_type type, const void *value)
+        {
+            Rendering::Crowd *crowd = nullptr;
+            if (const int code = ResolveCrowd("crowd_set_value", handle, crowd); code != N2_OK)
+            {
+                return code;
+            }
+            const ECS::ComponentDesc *desc = Describe(type);
+            if (desc == nullptr)
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("crowd_set_value", [&]
+            {
+                crowd->SetComponent(ComponentId{type}, BytesOf(*desc, value));
+                return N2_OK;
+            });
+        }
+    }
+
+    void Detail::AddEntities(n2_world &world)
+    {
+        world.create_entities = &CreateEntities;
+        world.destroy_entity = &DestroyEntity;
+        world.get_entity_value = &GetEntityValue;
+        world.set_entity_value = &SetEntityValue;
+        world.remove_entity_value = &RemoveEntityValue;
+        world.count_entities = &CountEntities;
+        world.crowd_spawn = &CrowdSpawn;
+        world.crowd_clear = &CrowdClear;
+        world.crowd_count = &CrowdCount;
+        world.crowd_set_value = &CrowdSetValue;
+    }
+}

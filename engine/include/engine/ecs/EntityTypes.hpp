@@ -42,6 +42,14 @@ namespace N2Engine::ECS
     [[nodiscard]] std::size_t FieldSize(FieldKind kind);
     [[nodiscard]] std::size_t FieldAlignment(FieldKind kind);
 
+    /// How many numbers make up a field of the kind, 1 to 4; 0 for Entity
+    [[nodiscard]] std::size_t FieldNumbers(FieldKind kind);
+    /// A field as numbers, in the order of its letters (a Bool is 0 or 1). `field` points at the field itself. Not for Entity.
+    void LoadField(FieldKind kind, const void *field, std::span<double, 4> numbers);
+    /// Back again: an Int is cut to a whole number and to its range. Returns false, writing nothing, when a number is not
+    /// finite as a float.
+    bool StoreField(FieldKind kind, void *field, std::span<const double, 4> numbers);
+
     struct FieldDesc
     {
         std::string name;

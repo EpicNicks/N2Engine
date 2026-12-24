@@ -27,6 +27,7 @@
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/ProjectSettings.hpp"
 #include "engine/io/ProjectFile.hpp"
+#include "engine/jobs/WorkerPool.hpp"
 #include "engine/network/NetworkClient.hpp"
 #include "engine/network/NetworkValidation.hpp"
 #include "engine/particles/ParticleBackendSelection.hpp"
@@ -356,6 +357,18 @@ EngineHealth Application::Init(const Config::ApplicationOptions &options)
     }
     Logger::Info(std::format("Math SIMD tier: {} ({})", Math::SIMDLevelName(simdLevel),
                              simdRequest == Math::SIMDTierRequest::Auto ? "auto-detected" : "forced by math.simdTier"));
+    // Likewise reported by ApplyProjectSettings
+    if (const auto workers = project ? ReadJobWorkers(project->settings) : std::nullopt)
+    {
+        if (Jobs::WorkerPool::SetSharedWorkers(*workers))
+        {
+            Logger::Info(std::format("Job workers: {} (jobs.workers)", *workers));
+        }
+        else
+        {
+            Logger::Warn("jobs.workers is not used: the worker pool was in use before Application::Init");
+        }
+    }
     Time::Init();
     // network.preset drives the simulation mode: authoritative and deterministic switch the fixed-step loop to the
     // tick loop (whole ticks owed, never dropped; fixed dt independent of timeScale). None does not touch it, so a

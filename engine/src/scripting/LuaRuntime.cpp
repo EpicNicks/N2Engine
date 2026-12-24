@@ -764,6 +764,7 @@ namespace N2Engine::Scripting
         Bindings::BindCamera(*this);
         Bindings::BindComponents(*this);
         Bindings::BindGeometry2D(*this);
+        Bindings::BindEntities(*this);
         Bindings::BindPrefab(*this);
         Bindings::BindUI(*this);
 

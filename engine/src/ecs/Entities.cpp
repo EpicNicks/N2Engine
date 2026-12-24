@@ -104,9 +104,15 @@ namespace N2Engine::ECS
                                            ComponentTypes::Get(type).name));
     }
 
+    const void *ChunkView::Find(const ComponentId type) const
+    {
+        const auto found = std::ranges::find(_columns, type, &ColumnRef::type);
+        return found != _columns.end() ? found->data : nullptr;
+    }
+
     // ===== The store =====
 
-    // The entities that have exactly one set of components. Rows are packed: every chunk but the last is full.
+    // The entities of one group that have exactly one set of components. Rows are packed: every chunk but the last is full.
     struct Entities::Archetype
     {
         struct Column
@@ -116,6 +122,7 @@ namespace N2Engine::ECS
             std::size_t offset = 0; // of its array in a chunk; the handles' array is at 0
         };
 
+        std::uint32_t group = kNoGroup;
         std::vector<ComponentId> types; // sorted
         std::vector<Column> columns;    // as types
         std::size_t rowsPerChunk = 0;
@@ -123,7 +130,7 @@ namespace N2Engine::ECS
         std::vector<ChunkMemory> chunks;
         std::size_t rows = 0;
 
-        explicit Archetype(std::vector<ComponentId> of) : types(std::move(of))
+        Archetype(const std::uint32_t ofGroup, std::vector<ComponentId> of) : group(ofGroup), types(std::move(of))
         {
             std::size_t rowBytes = sizeof(Entity);
             for (const ComponentId type : types)
@@ -194,15 +201,16 @@ namespace N2Engine::ECS
         }
     }
 
-    std::uint32_t Entities::ArchetypeOf(const std::vector<ComponentId> &types)
+    std::uint32_t Entities::ArchetypeOf(const std::uint32_t group, const std::vector<ComponentId> &types)
     {
-        if (const auto it = _byTypes.find(types); it != _byTypes.end())
+        std::pair key(group, types);
+        if (const auto it = _byTypes.find(key); it != _byTypes.end())
         {
             return it->second;
         }
         const auto index = static_cast<std::uint32_t>(_archetypes.size());
-        _archetypes.push_back(std::make_unique<Archetype>(types));
-        _byTypes.emplace(types, index);
+        _archetypes.push_back(std::make_unique<Archetype>(group, types));
+        _byTypes.emplace(std::move(key), index);
         return index;
     }
 
@@ -239,9 +247,14 @@ namespace N2Engine::ECS
         return created.front();
     }
 
-    void Entities::Create(const EntityTemplate &with, const std::size_t count, std::vector<Entity> *created)
+    void Entities::Create(const EntityTemplate &with, const std::size_t count, std::vector<Entity> *created,
+                          const std::uint32_t group)
     {
         CheckNotRunning();
+        if (group >= _groups.size() || !_groups[group])
+        {
+            throw std::invalid_argument("no such group of entities");
+        }
         std::vector<ComponentId> types;
         std::vector<const std::byte *> values;
         for (const auto &[type, value] : with.Values())
@@ -249,7 +262,7 @@ namespace N2Engine::ECS
             types.push_back(type);
             values.push_back(value.data());
         }
-        const std::uint32_t index = ArchetypeOf(types);
+        const std::uint32_t index = ArchetypeOf(group, types);
         Archetype &archetype = *_archetypes[index];
         for (std::size_t i = 0; i < count; ++i)
         {
@@ -310,6 +323,122 @@ namespace N2Engine::ECS
             _freeSlots.push_back(entity.slot);
         }
         return true;
+    }
+
+    // The entities in the order they lie, so the slots are free in an order that only the calls decide
+    void Entities::EmptyArchetype(Archetype &archetype)
+    {
+        for (std::size_t row = 0; row < archetype.rows; ++row)
+        {
+            const std::uint32_t index = archetype.HandleAt(row).slot;
+            Slot &slot = _slots[index];
+            slot.archetype = kNone;
+            if (++slot.generation != 0)
+            {
+                _freeSlots.push_back(index);
+            }
+        }
+        _count -= archetype.rows;
+        archetype.rows = 0;
+        archetype.chunks.clear();
+    }
+
+    std::uint32_t Entities::NewGroup()
+    {
+        const auto free = std::ranges::find(_groups, false);
+        const auto group = static_cast<std::uint32_t>(free - _groups.begin());
+        if (free == _groups.end())
+        {
+            _groups.push_back(true);
+        }
+        else
+        {
+            *free = true;
+        }
+        return group;
+    }
+
+    void Entities::ClearGroup(const std::uint32_t group)
+    {
+        CheckNotRunning();
+        for (const auto &archetype : _archetypes)
+        {
+            if (archetype->group == group)
+            {
+                EmptyArchetype(*archetype);
+            }
+        }
+    }
+
+    void Entities::DestroyGroup(const std::uint32_t group)
+    {
+        ClearGroup(group);
+        // Its empty archetypes stay: the next group of that number starts with them
+        if (group != kNoGroup && group < _groups.size())
+        {
+            _groups[group] = false;
+        }
+    }
+
+    std::size_t Entities::CountIn(const std::uint32_t group) const
+    {
+        std::size_t count = 0;
+        for (const auto &archetype : _archetypes)
+        {
+            count += archetype->group == group ? archetype->rows : 0;
+        }
+        return count;
+    }
+
+    std::uint32_t Entities::GroupOf(const Entity entity) const
+    {
+        const Slot *slot = Find(entity);
+        return slot != nullptr ? _archetypes[slot->archetype]->group : kNoGroup;
+    }
+
+    std::vector<ChunkView> Entities::Chunks(const std::span<const ComponentId> reads,
+                                            const std::span<const ComponentId> optional,
+                                            const std::optional<std::uint32_t> group) const
+    {
+        std::vector<ChunkView> views;
+        for (const auto &archetype : _archetypes)
+        {
+            if (archetype->rows == 0 || (group && archetype->group != *group) ||
+                !std::ranges::all_of(reads, [&](const ComponentId type) { return archetype->Find(type) != nullptr; }))
+            {
+                continue;
+            }
+            for (std::size_t chunk = 0; chunk < archetype->UsedChunks(); ++chunk)
+            {
+                ChunkView &view = views.emplace_back();
+                view._system = "Entities::Chunks";
+                view._handles = {archetype->Handles(chunk), archetype->RowsIn(chunk)};
+                for (const std::span<const ComponentId> list : {reads, optional})
+                {
+                    for (const ComponentId type : list)
+                    {
+                        if (const Archetype::Column *column = archetype->Find(type))
+                        {
+                            view._columns.push_back({type, archetype->chunks[chunk].get() + column->offset, false});
+                        }
+                    }
+                }
+            }
+        }
+        return views;
+    }
+
+    std::size_t Entities::CountWith(const std::span<const ComponentId> types) const
+    {
+        std::size_t count = 0;
+        for (const auto &archetype : _archetypes)
+        {
+            if (std::ranges::all_of(types, [&](const ComponentId type) { return archetype->Find(type) != nullptr; }))
+            {
+                count += archetype->rows;
+            }
+        }
+        return count;
     }
 
     void Entities::Clear()
@@ -405,7 +534,7 @@ namespace N2Engine::ECS
         const std::vector<std::byte> copy(value.begin(), value.end());
         std::vector<ComponentId> types = _archetypes[slot->archetype]->types;
         types.insert(std::ranges::lower_bound(types, type), type);
-        MoveTo(entity, ArchetypeOf(types));
+        MoveTo(entity, ArchetypeOf(_archetypes[slot->archetype]->group, types));
         std::memcpy(Get(entity, type), copy.data(), copy.size());
         return true;
     }
@@ -420,7 +549,7 @@ namespace N2Engine::ECS
         }
         std::vector<ComponentId> types = _archetypes[slot->archetype]->types;
         std::erase(types, type);
-        MoveTo(entity, ArchetypeOf(types));
+        MoveTo(entity, ArchetypeOf(_archetypes[slot->archetype]->group, types));
         return true;
     }
 
@@ -532,6 +661,7 @@ namespace N2Engine::ECS
             view._deltaTime = deltaTime;
             view._worker = worker;
             view._commands = &_commands[index];
+            view._commands->_group = archetype->group;
             view._columns.reserve(system.writes.size() + system.reads.size());
             for (const auto &[list, writable] : {std::pair{&system.writes, true}, std::pair{&system.reads, false}})
             {
@@ -570,7 +700,23 @@ namespace N2Engine::ECS
             {
                 _commands[i].Clear();
             }
-            throw;
+            if (!system.onError)
+            {
+                throw;
+            }
+            try
+            {
+                throw;
+            }
+            catch (const std::exception &e)
+            {
+                system.onError(e.what());
+            }
+            catch (...)
+            {
+                system.onError("an unknown exception");
+            }
+            return;
         }
         for (std::size_t i = 0; i < pieces.size(); ++i)
         {
@@ -585,7 +731,7 @@ namespace N2Engine::ECS
             switch (command.action)
             {
             case EntityCommands::Action::Create:
-                Create(commands._templates[command.data], command.count);
+                Create(commands._templates[command.data], command.count, nullptr, commands._group);
                 break;
             case EntityCommands::Action::Destroy:
                 Destroy(command.entity);
@@ -599,5 +745,30 @@ namespace N2Engine::ECS
             }
         }
         commands.Clear();
+    }
+
+    // ===== EntityGroup =====
+
+    void EntityGroup::Reset()
+    {
+        if (Entities *const store = Store())
+        {
+            store->DestroyGroup(_group);
+        }
+        _store = nullptr;
+        _lifetime.reset();
+        _group = Entities::kNoGroup;
+    }
+
+    void EntityGroup::MoveTo(Entities &store)
+    {
+        if (Store() == &store)
+        {
+            return;
+        }
+        Reset();
+        _store = &store;
+        _lifetime = store.Lifetime();
+        _group = store.NewGroup();
     }
 }

@@ -70,8 +70,14 @@ namespace N2Engine::Jobs
                 const_cast<void *>(static_cast<const void *>(std::addressof(body))));
         }
 
-        /// The process's own pool, with DefaultWorkerCount() workers
+        /// The most threads a pool can be asked for
+        static constexpr unsigned kMaxWorkers = 64;
+
+        /// The process's own pool, with DefaultWorkerCount() workers or what SetSharedWorkers said
         static WorkerPool &Shared();
+        /// How many workers the shared pool has (at most kMaxWorkers), when nothing has used it yet: true. Later it does
+        /// nothing and returns false. The project setting jobs.workers.
+        static bool SetSharedWorkers(unsigned workers);
         /// The hardware's threads less two (the main thread and the software renderer's), from 0 to 8
         [[nodiscard]] static unsigned DefaultWorkerCount();
 

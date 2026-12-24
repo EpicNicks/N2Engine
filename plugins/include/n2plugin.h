@@ -283,6 +283,156 @@ typedef struct n2_action
     double x, y;    /* the value as two: a stick, or the number in x: GetVector2Value */
 } n2_action;
 
+/*
+ * ----- Entities (docs/entities.html#plugins; N2_FEATURE_ENTITIES) -----
+ *
+ * Many simple things beside a scene's objects: an entity is a handle and a set of plain structs, which lie in arrays that
+ * systems walk on several threads. A plugin describes structs of its own (n2_host.register_entity_component) and systems
+ * (register_system), and its components make, read and count entities through n2_world.
+ */
+
+/* An entity's handle; a generation of 0 is none. Like an object's it is never given out twice, and it is refused once the
+ * entity is gone. It belongs to one scene, and may be a field of an entity component. */
+typedef struct n2_entity
+{
+    uint32_t slot;
+    uint32_t generation;
+} n2_entity;
+
+/* An entity component type in this process: from n2_host.find_entity_type or n2_entity_component.type. Never save one. */
+typedef uint32_t n2_entity_type;
+#define N2_NO_ENTITY_TYPE 0xFFFFFFFFu
+
+/* The engine's entity component types, as they lie in memory, by the names "Position", "Rotation", "Scale", "Velocity",
+ * "Lifetime" and "Tint" */
+typedef struct n2_position
+{
+    float x, y, z; /* in the world */
+} n2_position;
+typedef struct n2_rotation
+{
+    float x, y, z, w;
+} n2_rotation;
+typedef struct n2_scale
+{
+    float x, y, z;
+} n2_scale;
+typedef struct n2_velocity
+{
+    float x, y, z; /* units a second: the engine's MoveSystem adds it to the position each fixed tick */
+} n2_velocity;
+typedef struct n2_lifetime
+{
+    float seconds; /* the engine's LifetimeSystem counts it down and destroys the entity at 0 */
+} n2_lifetime;
+typedef struct n2_tint
+{
+    float r, g, b, a; /* a Crowd multiplies its colour by it */
+} n2_tint;
+
+/* A component and its value, for a new entity: `value` has the type's bytes, or null for its defaults */
+typedef struct n2_entity_value
+{
+    n2_entity_type type;
+    uint32_t reserved;
+    const void *value;
+} n2_entity_value;
+
+/* The kind of a field that names an entity (n2_entity). Entity component fields only. */
+#define N2_FIELD_ENTITY 15u
+
+typedef struct n2_entity_field
+{
+    const char *name;
+    /* N2_FIELD_BOOL (one byte), INT (int32_t), FLOAT, VECTOR2, VECTOR3, VECTOR4, QUATERNION, COLOR (floats, not doubles, in
+     * the order of their letters) or ENTITY */
+    uint32_t kind;
+    uint32_t offset; /* in the struct */
+} n2_entity_field;
+
+/* An entity component type: a plain struct, which is copied as bytes and forgotten. The fields are what scripts and the
+ * tools see of it; bytes that none covers are zero in a new one. */
+typedef struct n2_entity_component
+{
+    uint32_t struct_size; /* sizeof(n2_entity_component) */
+    uint32_t field_size;  /* sizeof(n2_entity_field) */
+    const char *name;     /* letters, digits and '_': the type is "<plugin>.<name>" */
+    uint32_t size;        /* at most 1024 */
+    uint32_t alignment;   /* 1, 2, 4, 8 or 16 */
+    const n2_entity_field *fields;
+    uint32_t field_count;
+    uint32_t reserved;
+    const void *defaults; /* `size` bytes, or null for zeros */
+    n2_entity_type *type; /* kept: the type is written here when the plugin has loaded. May be null */
+} n2_entity_component;
+
+/* Changes a system asks for. They are made when it has finished with every chunk, chunk by chunk and in the order asked,
+ * so they come out the same however many threads ran it. A change to an entity that is gone by then does nothing. Each
+ * returns N2_OK, or N2_BAD_VALUE for an unknown type or a null pointer. */
+typedef struct n2_entity_commands
+{
+    uint32_t struct_size;
+    uint32_t reserved;
+    int (*create)(void *context, const n2_entity_value *values, uint32_t value_count, uint32_t count);
+    int (*destroy)(void *context, n2_entity entity);
+    /* Adds the component, or sets the one there is; a null value is the defaults */
+    int (*set)(void *context, n2_entity entity, n2_entity_type type, const void *value);
+    int (*remove)(void *context, n2_entity entity, n2_entity_type type);
+} n2_entity_commands;
+
+/* What a system gets: some of the entities that have what it named, their data in arrays. Valid during the call only. */
+typedef struct n2_chunk
+{
+    uint32_t struct_size;
+    uint32_t count;            /* how long each array is */
+    const n2_entity *entities; /* the handles */
+    void *const *columns;      /* one array per component: those of n2_system.writes, then those of n2_system.reads */
+    double delta_time;
+    uint32_t worker; /* which thread, for scratch memory: it differs from run to run, so no result may depend on it */
+    uint32_t reserved;
+    const n2_entity_commands *commands;
+    void *commands_context; /* pass it to the functions of `commands` */
+} n2_chunk;
+
+/*
+ * Called for each chunk, SEVERAL AT ONCE ON DIFFERENT THREADS. It may touch the chunk's arrays, its commands, and data that
+ * nobody writes meanwhile. It calls no other function of the engine: not n2_world's, not the host's. With N2_SYSTEM_SERIAL
+ * the chunks come one after another on the main thread, and the same holds. Non-zero, with a message in `error`, is a
+ * failure: it is logged (each message once), what the system asked for through commands is dropped, and the frame goes on.
+ */
+typedef int (*n2_system_function)(void *user, const n2_chunk *chunk, char *error, uint32_t error_capacity);
+
+/* When a system runs */
+#define N2_STAGE_FIXED 0u /* every fixed tick, after on_fixed_update and before the physics step: what the game depends on */
+#define N2_STAGE_FRAME 1u /* every frame, after on_late_update and before drawing: what is only seen */
+
+#define N2_SYSTEM_SERIAL 1u /* n2_system.flags: one chunk after another, on the main thread */
+
+/* Component types are named as "Position" (the engine's, or this plugin's own when it has one of that name) or
+ * "<plugin>.<name>". A system naming one that is not there when a scene first has entities is left out, with an error. */
+typedef struct n2_system
+{
+    uint32_t struct_size; /* sizeof(n2_system) */
+    uint32_t flags;       /* N2_SYSTEM_* */
+    const char *name;     /* letters, digits and '_': the system is "<plugin>.<name>" */
+    uint32_t stage;       /* N2_STAGE_* */
+    int32_t order;        /* lowest first within a stage; the engine's own have 1000 */
+    const char *const *writes;
+    const char *const *reads;
+    const char *const *without; /* entities that have one of these are left out */
+    uint32_t write_count;
+    uint32_t read_count;
+    uint32_t without_count;
+    uint32_t reserved;
+    n2_system_function update;
+    void *user;
+} n2_system;
+
+/* The most entity component types and the most systems one plugin may register, and the most components a system names */
+#define N2_PLUGIN_MAX_ENTITY_TYPES 256u
+#define N2_PLUGIN_MAX_SYSTEMS 256u
+#define N2_SYSTEM_MAX_COMPONENTS 64u
+
 /* Functions are only appended to n2_world: call one that a later header added only when world->struct_size covers it */
 typedef struct n2_world
 {
@@ -423,6 +573,31 @@ typedef struct n2_world
     /* An action of the map named `map`, or of the current map when it is null. N2_NO_ACTION when there is none. It is this
      * machine's input: in a network game, only the player's own object may read it. */
     int (*get_action)(void *context, const char *map, const char *action, n2_action *state);
+
+    /* ----- Entities (docs/entities.html#plugins; N2_FEATURE_ENTITIES), those of `in_scene_of`'s scene. They change at
+     * once. N2_BAD_VALUE for an object in no scene, an unknown type and a null pointer. ----- */
+
+    /* Makes `count` alike; `created` has room for as many handles, or is null */
+    int (*create_entities)(void *context, n2_object in_scene_of, const n2_entity_value *values, uint32_t value_count,
+                           uint32_t count, n2_entity *created);
+    /* N2_GONE for one that is gone, here and below */
+    int (*destroy_entity)(void *context, n2_object in_scene_of, n2_entity entity);
+    /* Copies the component into `value`, which has the type's size; N2_NO_FIELD when the entity has none */
+    int (*get_entity_value)(void *context, n2_object in_scene_of, n2_entity entity, n2_entity_type type, void *value);
+    /* Adds the component, or sets the one there is; a null value is the defaults */
+    int (*set_entity_value)(void *context, n2_object in_scene_of, n2_entity entity, n2_entity_type type, const void *value);
+    int (*remove_entity_value)(void *context, n2_object in_scene_of, n2_entity entity, n2_entity_type type);
+    /* How many have all of `types` (none: how many there are) */
+    int (*count_entities)(void *context, n2_object in_scene_of, const n2_entity_type *types, uint32_t type_count,
+                          uint64_t *count);
+
+    /* A Crowd component's own entities. N2_BAD_VALUE for a component of another type. crowd_spawn makes `count`, or fewer
+     * when the crowd is full, around `position` (null: around its object), and says how many in `spawned` (may be null). */
+    int (*crowd_spawn)(void *context, n2_component_handle crowd, uint32_t count, const double *position, uint32_t *spawned);
+    int (*crowd_clear)(void *context, n2_component_handle crowd);
+    int (*crowd_count)(void *context, n2_component_handle crowd, uint64_t *count);
+    /* What those spawned from now on start with, as Crowd::SetComponent; a null value is the defaults */
+    int (*crowd_set_value)(void *context, n2_component_handle crowd, n2_entity_type type, const void *value);
 } n2_world;
 
 /* What a callback gets. Valid during the call only. */
@@ -631,6 +806,16 @@ typedef struct n2_host
      * before it offers none of the features below. ----- */
 
     uint64_t engine_features; /* N2_FEATURE_* bits */
+
+    /* ----- Entities (docs/entities.html#plugins). Call them only with N2_FEATURE_ENTITIES in engine_features. ----- */
+
+    /* Only while the entry function runs. What the descriptions point at is copied, but for n2_entity_component.type and
+     * n2_system.user, which are kept. Return 0, or non-zero when refused (the plugin then fails to load). */
+    int (*register_entity_component)(void *context, const n2_entity_component *component);
+    int (*register_system)(void *context, const n2_system *system);
+    /* The type of that name, or N2_NO_ENTITY_TYPE. The engine's are there from the start, a plugin's once it has loaded. On
+     * the main thread. */
+    n2_entity_type (*find_entity_type)(void *context, const char *name);
 } n2_host;
 
 /* n2_host.engine_features. A plugin that needs a feature refuses to load without its bit (an error from the entry
@@ -643,6 +828,7 @@ typedef struct n2_host
 #define N2_FEATURE_SPAWN 32u   /* n2_world has create_object to set_layer */
 #define N2_FEATURE_PHYSICS 64u /* n2_world has push_body to get_layer_mask */
 #define N2_FEATURE_INPUT 128u  /* n2_world has get_action */
+#define N2_FEATURE_ENTITIES 256u /* n2_host has register_entity_component to find_entity_type, and n2_world the entities */
 
 /* What the plugin says about itself. The host sets struct_size; the entry function fills in the rest. */
 typedef struct n2_plugin_info

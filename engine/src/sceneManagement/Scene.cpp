@@ -23,6 +23,7 @@
 #include "engine/Logger.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
+#include "engine/plugins/PluginEntities.hpp"
 #include "engine/jobs/WorkerPool.hpp"
 #include "engine/Positionable.hpp"
 
@@ -704,6 +705,7 @@ ECS::Entities &Scene::GetOrCreateEntities()
     {
         auto entities = std::make_unique<ECS::Entities>();
         ECS::AddBuiltInSystems(*entities);
+        Plugins::AddPluginSystems(*entities);
         _entities = std::move(entities);
     }
     return *_entities;

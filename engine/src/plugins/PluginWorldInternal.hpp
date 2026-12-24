@@ -70,4 +70,5 @@ namespace N2Engine::Plugins::Detail
     void AddFields(n2_world &world);
     void AddPhysics(n2_world &world);
     void AddInput(n2_world &world);
+    void AddEntities(n2_world &world);
 }

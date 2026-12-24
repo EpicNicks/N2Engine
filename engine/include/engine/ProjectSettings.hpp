@@ -40,6 +40,10 @@ namespace N2Engine
      *               anything else is refused with a warning and means auto). Read by ReadMathSimdTier before
      *               Application::Init selects the math tier, so applying it afterwards only validates it (a change
      *               needs a restart)
+     *     jobs      {"workers": "auto" | 0 to 64} (default auto: the hardware's threads less two, at most 8; anything else
+     *               is refused with a warning and means auto): the threads of Jobs::WorkerPool::Shared besides the main
+     *               one. Read by ReadJobWorkers in Application::Init, so applying it afterwards only validates it (a
+     *               change needs a restart). Results do not depend on it
      *     determinism {"luaSeed": integer >= 0}: unset by default. Set, Lua's string hash seed is a constant and
      *               math.random starts from that seed, so pairs() order over string keys and math.random are the same
      *               on every run (LuaRuntime::SetLuaSeed); anything but a non-negative integer is refused with a
@@ -109,6 +113,14 @@ namespace N2Engine
      * scene loads. problems, when given, gets one message for an unknown value.
      */
     [[nodiscard]] Math::SIMDTierRequest ReadMathSimdTier(const nlohmann::json &settings,
+                                                         std::vector<std::string> *problems = nullptr);
+
+    /**
+     * jobs.workers from a project's settings object: empty (auto) when it is absent, null, "auto" or not an integer from 0
+     * to Jobs::WorkerPool::kMaxWorkers. Application::Init gives it to WorkerPool::SetSharedWorkers. problems, when given,
+     * gets one message for a refused value.
+     */
+    [[nodiscard]] std::optional<unsigned> ReadJobWorkers(const nlohmann::json &settings,
                                                          std::vector<std::string> *problems = nullptr);
 
     /**

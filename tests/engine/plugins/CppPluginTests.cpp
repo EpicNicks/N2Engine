@@ -22,15 +22,19 @@
 #include "engine/Positionable.hpp"
 #include "engine/Time.hpp"
 #include "engine/Window.hpp"
+#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
 #include "engine/input/ActionMap.hpp"
 #include "engine/input/InputBinding.hpp"
 #include "engine/input/InputSystem.hpp"
+#include "engine/jobs/WorkerPool.hpp"
 #include "engine/physics/Rigidbody.hpp"
 #include "engine/physics/SphereCollider.hpp"
 #include "engine/plugins/PluginComponent.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 #include "engine/plugins/PluginState.hpp"
 #include "engine/plugins/PluginWorld.hpp"
+#include "engine/rendering/Crowd.hpp"
 #include "engine/serialization/ComponentRegistry.hpp"
 
 using namespace N2Engine;
@@ -357,6 +361,31 @@ TEST_F(CppPluginTest, TheSamplesFollowerMovesToItsTargetAndFindsTheNextOne)
     follower->OnUpdate();
     EXPECT_EQ(follower->Serialize().at("state"), "Arrived");
     follower->OnDestroy();
+}
+
+TEST_F(CppPluginTest, TheSamplesSystemTurnsACrowd)
+{
+    const std::unique_ptr<Scene> scene = Scene::Create("Flock");
+    const auto object = GameObject::Create("Flock");
+    auto *crowd = object->AddComponent<Rendering::Crowd>();
+    crowd->SetStartCount(500);
+    crowd->SetVelocity({2.0f, 0.0f, 0.0f});
+    crowd->SetComponents("n2samplecpp.Circling");
+    scene->AddRootGameObject(object);
+    scene->ProcessAttachQueue();
+    ECS::Entities &store = scene->GetOrCreateEntities();
+    // A quarter turn, at one radian a second
+    store.Run(ECS::SystemStage::Fixed, 1.57079633f, Jobs::WorkerPool::Shared());
+    const std::array types{ECS::IdOf<ECS::Velocity>(), ECS::ComponentTypes::Find("n2samplecpp.Circling")};
+    ASSERT_EQ(store.CountWith(types), 500u);
+    for (const ECS::ChunkView &chunk : store.Chunks(types))
+    {
+        for (const ECS::Velocity &velocity : chunk.Read<ECS::Velocity>())
+        {
+            EXPECT_NEAR(velocity.x, 0.0f, 1e-5f);
+            EXPECT_NEAR(velocity.z, -2.0f, 1e-5f);
+        }
+    }
 }
 
 TEST_F(CppPluginTest, TheSamplesLauncherFiresABallWhenItsActionBegins)
