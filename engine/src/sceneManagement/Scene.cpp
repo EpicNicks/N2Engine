@@ -7,6 +7,7 @@
 
 #include <math/UUID.hpp>
 
+#include "engine/prefabs/PrefabFile.hpp"
 #include "engine/prefabs/PrefabNesting.hpp"
 #include "engine/physics2d/Physics2DWorld.hpp"
 #include "engine/sceneManagement/Scene.hpp"
@@ -28,6 +29,7 @@
 #include "engine/ecs/Entities.hpp"
 #include "engine/ecs/EntitiesSnapshot.hpp"
 #include "engine/ecs/EntityObject.hpp"
+#include "engine/ecs/EntityPrefab.hpp"
 #include "engine/plugins/PluginEntities.hpp"
 #ifdef N2ENGINE_SCRIPTING_ENABLED
 #include "engine/scripting/LuaSystems.hpp"
@@ -761,6 +763,7 @@ void Scene::ClearImpl(const bool attachedOnly)
     _physics2DWorld.reset(); // after every component let go of its body
     _authoredGroup.reset();
     _authoredEntities.reset();
+    _entityPrefabs.clear();
     _entities.reset();       // after every OnDestroy, which may still use it
     _entityLooks.reset();    // it holds the assets they were drawn with
 }

@@ -14,6 +14,7 @@
 #include "engine/GameObjectScene.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
+#include "engine/ecs/EntityPrefab.hpp"
 #include "engine/io/AssetIds.hpp"
 #include "engine/plugins/PluginWorld.hpp"
 #include "engine/rendering/Crowd.hpp"
@@ -77,6 +78,21 @@ namespace N2Engine::Plugins
                                                                : N2_BAD_VALUE;
         }
 
+        /// False for a type that is not registered
+        bool AddValues(ECS::EntityTemplate &with, const std::span<const n2_entity_value> values)
+        {
+            for (const n2_entity_value &value : values)
+            {
+                const ECS::ComponentDesc *desc = Describe(value.type);
+                if (desc == nullptr)
+                {
+                    return false;
+                }
+                with.With(ComponentId{value.type}, BytesOf(*desc, value.value));
+            }
+            return true;
+        }
+
         int CreateEntities(void *, const n2_object beside, const n2_entity_value *values, const std::uint32_t valueCount,
                            const std::uint32_t count, n2_entity *created)
         {
@@ -92,14 +108,9 @@ namespace N2Engine::Plugins
             return Guarded("create_entities", [&]
             {
                 ECS::EntityTemplate with;
-                for (const n2_entity_value &value : std::span(values, valueCount))
+                if (!AddValues(with, std::span(values, valueCount)))
                 {
-                    const ECS::ComponentDesc *desc = Describe(value.type);
-                    if (desc == nullptr)
-                    {
-                        return N2_BAD_VALUE;
-                    }
-                    with.With(ComponentId{value.type}, BytesOf(*desc, value.value));
+                    return N2_BAD_VALUE;
                 }
                 ECS::Entities &entities = scene->GetOrCreateEntities();
                 if (const ECS::AttachProblem problem = ECS::Place(with, entities); problem != ECS::AttachProblem::None)
@@ -111,6 +122,39 @@ namespace N2Engine::Plugins
                 for (std::size_t i = 0; i < made.size(); ++i)
                 {
                     created[i] = {made[i].slot, made[i].generation};
+                }
+                return N2_OK;
+            });
+        }
+
+        int SpawnEntities(void *, const n2_object beside, const char *prefab, const n2_entity_value *values,
+                          const std::uint32_t valueCount, const std::uint32_t count, n2_entity *created)
+        {
+            Scene *scene = nullptr;
+            if (const int code = ResolveScene("spawn_entities", beside, scene); code != N2_OK)
+            {
+                return code;
+            }
+            if (prefab == nullptr || (valueCount > 0 && values == nullptr))
+            {
+                return N2_BAD_VALUE;
+            }
+            return Guarded("spawn_entities", [&]
+            {
+                const auto found = scene->GetEntityPrefab(prefab, "spawn_entities");
+                ECS::EntityTemplate root = found->Root();
+                if (!AddValues(root, std::span(values, valueCount)))
+                {
+                    return N2_BAD_VALUE;
+                }
+                const auto made = found->Spawn(scene->GetOrCreateEntities(), std::move(root), count);
+                if (!made)
+                {
+                    return CodeOf(made.error());
+                }
+                for (std::size_t i = 0; created != nullptr && i < made->size(); ++i)
+                {
+                    created[i] = {(*made)[i].slot, (*made)[i].generation};
                 }
                 return N2_OK;
             });
@@ -373,6 +417,7 @@ namespace N2Engine::Plugins
         world.get_entity_value = &GetEntityValue;
         world.set_entity_value = &SetEntityValue;
         world.remove_entity_value = &RemoveEntityValue;
+        world.spawn_entities = &SpawnEntities;
         world.count_entities = &CountEntities;
         world.find_entities = &FindEntities;
         world.crowd_spawn = &CrowdSpawn;

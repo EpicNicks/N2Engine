@@ -4,6 +4,7 @@
 #include <string>
 #include <memory>
 #include <set>
+#include <string_view>
 #include <vector>
 #include <initializer_list>
 #include <functional>
@@ -18,6 +19,8 @@
 
 namespace N2Engine
 {
+    class PrefabFile;
+
     namespace Scheduling
     {
         class CoroutineScheduler;
@@ -32,6 +35,7 @@ namespace N2Engine
     {
         class Entities;
         class EntityGroup;
+        class EntityPrefab;
         struct EntitiesSnapshot;
         enum class SystemStage : std::uint8_t;
     }
@@ -91,6 +95,15 @@ namespace N2Engine
         std::unique_ptr<ECS::EntityGroup> _authoredGroup;
         std::unique_ptr<ECS::EntitiesSnapshot> _authoredEntities;
 
+        struct KeptPrefab
+        {
+            Math::UUID uuid;
+            std::shared_ptr<const ECS::EntityPrefab> prefab;
+            std::shared_ptr<const PrefabFile> file;
+            std::uint64_t types = 0; // ComponentTypes::Redefinitions when it was made
+        };
+        std::vector<KeptPrefab> _entityPrefabs; // few: looked through
+
         // Draws runs of alike Sprite2D components of the Transparent queue as one draw call (issue #445); made by the first Render,
         // and keeps its GPU meshes between frames
         std::unique_ptr<Rendering::SpriteBatcher> _spriteBatcher;
@@ -136,6 +149,10 @@ namespace N2Engine
         /// Makes entities of the objects with an EntityObject that are about to attach (docs/entities.html#objects). Part of
         /// ProcessAttachQueue; a network session does it first, so that it knows the scene's own.
         void ConvertEntityObjects();
+        /// A prefab as entities, for EntityPrefab::Spawn. Kept until its file is loaded again or the scene is cleared, so only the
+        /// first call builds its objects. Throws std::runtime_error, beginning with `caller`, when there is none to be had.
+        [[nodiscard]] std::shared_ptr<const ECS::EntityPrefab> GetEntityPrefab(const std::string &pathOrUuid,
+                                                                               std::string_view caller = "GetEntityPrefab");
         /// How many of the store's entities the scene's own objects became. Not those a session made again.
         [[nodiscard]] std::size_t CountAuthoredEntities() const;
         /// For a session, at the start of each of its ticks: makes the entities that the scene's own objects became, in a
@@ -288,6 +305,8 @@ namespace N2Engine
         /// Whether any component has attached to this scene (got OnAttach here) and is still registered
         [[nodiscard]] bool HasAttachedComponents() const;
 
+        /// Warns, once for each `what`, that an object became an entity without it
+        void NoteLostByEntity(const std::string &what, const GameObject &object);
         /// Clears the references that the rest of the scene has to objects that are about to be freed
         void ForgetObjects(const std::vector<std::shared_ptr<GameObject>> &objects) const;
         /// Takes objects that are marked, and had their OnDestroy, out of the scene and frees their components

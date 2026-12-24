@@ -629,6 +629,11 @@ typedef struct n2_world
      * with a capacity of 0, and how many there are into `count`. In the store's order. Comes with N2_FEATURE_ENTITIES. */
     int (*find_entities)(void *context, n2_object in_scene_of, const n2_entity_type *types, uint32_t type_count,
                          n2_entity *entities, uint64_t capacity, uint64_t *count);
+    /* A prefab's objects as entities, `count` times: the root, with `values` in the place of its own, and all that is under it.
+     * `prefab` is a res:// path or a UUID; `created` has room for the `count` roots, or is null. N2_GONE and N2_BAD_VALUE as
+     * create_entities; N2_REFUSED, with the reason in the log, for a prefab that is not there or has a NetworkObject. */
+    int (*spawn_entities)(void *context, n2_object in_scene_of, const char *prefab, const n2_entity_value *values,
+                          uint32_t value_count, uint32_t count, n2_entity *created);
 } n2_world;
 
 /* What a callback gets. Valid during the call only. */

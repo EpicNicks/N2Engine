@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <format>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -35,6 +36,11 @@ namespace N2Engine
         {
             constexpr std::size_t MaxShown = 200;
             return text.size() > MaxShown ? text.substr(0, MaxShown) + "..." : text;
+        }
+
+        [[noreturn]] void Fail(const std::string_view caller, const std::string &message)
+        {
+            throw std::runtime_error(std::format("{}: {}", caller, message));
         }
 
         /// What one walk over a prefab's root object finds, before anything is built
@@ -102,7 +108,7 @@ namespace N2Engine
         }
     }
 
-    IO::AssetMetadata PrefabSpawn::Resolve(const std::string &pathOrUuid)
+    IO::AssetMetadata PrefabSpawn::Resolve(const std::string &pathOrUuid, const std::string_view caller)
     {
         const IO::AssetMetadata *meta = nullptr;
         if (const auto uuid = pathOrUuid.size() == 36 ? Math::UUID::FromString(pathOrUuid) : std::nullopt)
@@ -116,50 +122,30 @@ namespace N2Engine
         }
         if (meta == nullptr)
         {
-            throw std::runtime_error(std::format("Prefab.Instantiate: no prefab '{}'", Shown(pathOrUuid)));
+            Fail(caller, std::format("no prefab '{}'", Shown(pathOrUuid)));
         }
         if (meta->resourceType != PrefabFile::ResourceTypeName)
         {
-            throw std::runtime_error(std::format("Prefab.Instantiate: '{}' is a {}, not a Prefab", Shown(pathOrUuid),
-                                                 meta->resourceType.empty() ? std::string("file") : meta->resourceType));
+            Fail(caller, std::format("'{}' is a {}, not a Prefab", Shown(pathOrUuid),
+                                     meta->resourceType.empty() ? std::string("file") : meta->resourceType));
         }
         return *meta;
     }
 
-    std::shared_ptr<GameObject> PrefabSpawn::Spawn(const IO::AssetMetadata &meta, const Placement &placement)
+    std::shared_ptr<GameObject> PrefabSpawn::Build(const IO::AssetMetadata &meta, const std::string_view caller,
+                                                   const std::size_t levelsAbove)
     {
-        const auto &[parent, wantedScene, position, rotation] = placement;
         const std::string shown = meta.resourcePath.ToString();
-        if (position && !IsFinite(*position))
-        {
-            throw std::runtime_error("Prefab.Instantiate: the position has a value that isn't a finite number");
-        }
-        if (rotation && !(std::isfinite(rotation->GetW()) && std::isfinite(rotation->GetX()) &&
-                          std::isfinite(rotation->GetY()) && std::isfinite(rotation->GetZ())))
-        {
-            throw std::runtime_error("Prefab.Instantiate: the rotation has a value that isn't a finite number");
-        }
-
-        Scene *scene = nullptr;
-        if (!parent)
-        {
-            scene = wantedScene != nullptr ? wantedScene : SceneManager::GetCurScene();
-            if (scene == nullptr)
-            {
-                throw std::runtime_error("Prefab.Instantiate: no scene is loaded to add the instance to");
-            }
-        }
-
         const auto prefab = IO::ResourceLoader::Instance().LoadByUUID<PrefabFile>(meta.uuid);
         if (!prefab)
         {
-            throw std::runtime_error(std::format("Prefab.Instantiate: can't load prefab '{}' (see the log)", shown));
+            Fail(caller, std::format("can't load prefab '{}' (see the log)", shown));
         }
         const nlohmann::json &data = prefab->GetData();
         const auto root = data.find("rootObject");
         if (root == data.end() || !root->is_object())
         {
-            throw std::runtime_error(std::format("Prefab.Instantiate: prefab '{}' has no root object", shown));
+            Fail(caller, std::format("prefab '{}' has no root object", shown));
         }
 
         // Prefab links inside it (nested prefabs) are expanded first, so the checks below count their objects
@@ -168,7 +154,7 @@ namespace N2Engine
         if (PrefabNesting::ContainsLinks(*root))
         {
             expandedRoot = JsonLimits::IterativeCopy(*root);
-            PrefabNesting::Expand(expandedRoot, "Prefab.Instantiate");
+            PrefabNesting::Expand(expandedRoot, std::string(caller).c_str());
             rootJson = &expandedRoot;
         }
 
@@ -176,15 +162,12 @@ namespace N2Engine
         const PrefabScan scan = Scan(*rootJson);
         if (scan.objects > MaxObjects)
         {
-            throw std::runtime_error(
-                std::format("Prefab.Instantiate: prefab '{}' has more than {} objects", shown, MaxObjects));
+            Fail(caller, std::format("prefab '{}' has more than {} objects", shown, MaxObjects));
         }
-        const std::size_t levelsAbove = parent ? parent->GetHierarchyDepth() + 1 : 0;
         if (levelsAbove + scan.levels > JsonLimits::MaxHierarchyDepth)
         {
-            throw std::runtime_error(std::format("Prefab.Instantiate: prefab '{}' would nest deeper than the {} "
-                                                 "levels a scene may have",
-                                                 shown, JsonLimits::MaxHierarchyDepth));
+            Fail(caller, std::format("prefab '{}' would nest deeper than the {} levels a scene may have",
+                                     shown, JsonLimits::MaxHierarchyDepth));
         }
         // A local copy of a networked object would not replicate, have no net id, and on a client diverge: refused
         // while a session runs (replicating spawns by prefab UUID is a later stage)
@@ -192,8 +175,7 @@ namespace N2Engine
         if (scan.hasNetworkObject &&
             (Network::NetworkServer::Active() != nullptr || Network::NetworkClient::Active() != nullptr))
         {
-            throw std::runtime_error(std::format(
-                "Prefab.Instantiate: prefab '{}' has a NetworkObject: use Network.Spawn (not available yet)", shown));
+            Fail(caller, std::format("prefab '{}' has a NetworkObject: use Network.Spawn (not available yet)", shown));
         }
 #endif
 
@@ -203,18 +185,47 @@ namespace N2Engine
         std::vector<GameObject::Ptr> roots = PrefabManager::InstantiatePrefabs({rootJson}, nullptr, &cleared);
         if (roots.empty() || !roots.front())
         {
-            throw std::runtime_error(std::format("Prefab.Instantiate: can't instantiate '{}' (see the log)", shown));
+            Fail(caller, std::format("can't instantiate '{}' (see the log)", shown));
         }
         const GameObject::Ptr instance = roots.front();
         instance->SetPrefabReference(meta.uuid);
+        WarnClearedOnce(meta, cleared);
+        return instance;
+    }
+
+    std::shared_ptr<GameObject> PrefabSpawn::Spawn(const IO::AssetMetadata &meta, const Placement &placement)
+    {
+        constexpr std::string_view caller = "Prefab.Instantiate";
+        const auto &[parent, wantedScene, position, rotation] = placement;
+        const std::string shown = meta.resourcePath.ToString();
+        if (position && !IsFinite(*position))
+        {
+            Fail(caller, "the position has a value that isn't a finite number");
+        }
+        if (rotation && !(std::isfinite(rotation->GetW()) && std::isfinite(rotation->GetX()) &&
+                          std::isfinite(rotation->GetY()) && std::isfinite(rotation->GetZ())))
+        {
+            Fail(caller, "the rotation has a value that isn't a finite number");
+        }
+
+        Scene *scene = nullptr;
+        if (!parent)
+        {
+            scene = wantedScene != nullptr ? wantedScene : SceneManager::GetCurScene();
+            if (scene == nullptr)
+            {
+                Fail(caller, "no scene is loaded to add the instance to");
+            }
+        }
+
+        const GameObject::Ptr instance = Build(meta, caller, parent ? parent->GetHierarchyDepth() + 1 : 0);
 
         if (parent)
         {
             parent->AddChild(instance, false);
             if (instance->GetParent() != parent)
             {
-                throw std::runtime_error(
-                    std::format("Prefab.Instantiate: the instance of '{}' could not be added to the parent", shown));
+                Fail(caller, std::format("the instance of '{}' could not be added to the parent", shown));
             }
         }
         else
@@ -239,7 +250,6 @@ namespace N2Engine
             }
         }
 
-        WarnClearedOnce(meta, cleared);
         return instance; // the parent or the scene owns it
     }
 }

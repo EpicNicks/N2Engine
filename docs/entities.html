@@ -105,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Entities &amp; jobs</h1>
 <!--gen:meta-->
-<p class="page-meta">33 min read</p>
+<p class="page-meta">34 min read</p>
 <!--/gen:meta-->
 <p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
 
@@ -274,10 +274,23 @@ Entities.Set(turret, "Parent", {})   -- lets go: without an entity the values ar
 <li><strong>What is switched off makes no entity</strong>, nor does what is under it, and it is gone with the others. With the <code>EntityObject</code> itself switched off, the object stays an object.</li>
 <li><strong>A tree with a <code>NetworkObject</code> stays as it is</strong>, with an error: entities are not replicated.</li>
 <li>In the editor&rsquo;s scene view they are objects. In play mode the hierarchy does not have them any more.</li>
-<li><code>Prefab.Instantiate</code> of a prefab with one gives an object that is gone by the next frame. Do not keep it.</li>
+<li><code>Prefab.Instantiate</code> of a prefab with one gives an object that is gone by the next frame. Do not keep it; use <a href="#prefabs"><code>Entities.Spawn</code></a>.</li>
 </ul>
 <p>The scene is loaded as objects all the same. This makes a running scene cheaper, not its loading.</p>
 <p class="src">Source: <code>engine/src/ecs/EntityObject.cpp</code> &mdash; <code>Scene::ConvertEntityObjects</code>, <code>engine/src/ecs/EntityJson.cpp</code>, <code>engine/src/sceneManagement/Scene.cpp</code> &mdash; <code>Scene::ProcessAttachQueue</code>; tests: <code>EntityObjectTest</code>, <code>EntityJsonTest</code></p>
+
+<h3 id="prefabs">Prefabs as entities</h3>
+<pre class="lang-lua"><code>local fish = Entities.Spawn("res://enemies/fish.prefab", { Position = Vector3(0, 5, 0), Heat = { degrees = 80 } })
+local many = Entities.SpawnMany("res://enemies/fish.prefab", nil, 500)   -- a list of the roots' handles</code></pre>
+<ul>
+<li>It makes the entities that the prefab&rsquo;s objects would <a href="#objects">become</a>, and returns the root&rsquo;s. What is under the root follows it and goes with it. The prefab needs no <code>EntityObject</code>, but one is where its <code>components</code> are.</li>
+<li><strong>The values given change the root&rsquo;s</strong>, field by field: with <code>{ Position = { x = 10 } }</code>, <code>y</code> and <code>z</code> are the prefab&rsquo;s. With a <a href="#parents"><code>Parent</code></a> among them the copy follows that entity from the start.</li>
+<li><strong>Only the first call for a prefab builds its objects.</strong> The scene keeps what they became, so each copy after it costs as much as <code>Entities.Create</code> for each of its objects. In a session, it is to be called in a tick, as any other change (<a href="#rollback">rollback</a>).</li>
+<li>In native plugins: <code>n2::EntityStore(Self()).Spawn("res://enemies/fish.prefab", n2::Position{0, 5, 0})</code> and <code>SpawnMany(count, prefab, ...)</code>. A component given there replaces the prefab&rsquo;s as a whole. In C++: <code>Scene::GetEntityPrefab</code> and <code>ECS::EntityPrefab::Spawn</code>.</li>
+<li>From inside a system, use <code>chunk:Create</code> with the components instead: <code>Spawn</code> is not for there.</li>
+</ul>
+<p>An error: a prefab that is not there, is switched off, or has a <code>NetworkObject</code>.</p>
+<p class="src">Source: <code>engine/include/engine/ecs/EntityPrefab.hpp</code>, <code>engine/src/ecs/EntityObject.cpp</code> &mdash; <code>EntityPrefab::Spawn</code>, <code>Scene::GetEntityPrefab</code>, <code>engine/src/prefabs/PrefabSpawn.cpp</code>; tests: <code>LuaPrefabSpawnTest.EntitiesSpawn&hellip;</code></p>
 
 <h2 id="handles">Handles and lifetime</h2>
 <p><code>Entity</code> is a slot and a generation. When an entity is destroyed its slot can be used again, with a new generation, so an old handle names nobody: <code>IsAlive</code> is false, <code>Get</code> gives null, and <code>Set</code>, <code>Remove</code> and <code>Destroy</code> give false. This holds after <code>Clear</code> too.</p>
@@ -582,7 +595,7 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's systems, which move them and count their time), <code>attached</code> (half of them follow another one), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>instances</code> is what a <code>Crowd</code> with a mesh does each frame before it draws, and <code>looks</code> what entities with a <code>Look</code> take, in eight looks. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
 
 <h2 id="not-yet">Not there yet</h2>
-<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Next for the entities of a scene: spawning a prefab as entities, the editor&rsquo;s inspector and a view of them in play mode, sprites, and replication.</p>
+<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Next for the entities of a scene: the editor&rsquo;s inspector and a view of them in play mode, sprites, and replication.</p>
 
 <div class="page-footer">
 <span>Describes master through PR #577 and the entity object model (issue #563).</span>
@@ -615,7 +628,11 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <li class="outline-sub"><a href="#parents">Parents: entities that follow another</a></li>
 </ol>
 </li>
-<li><a href="#objects">Entities in a scene: EntityObject</a></li>
+<li><a href="#objects">Entities in a scene: EntityObject</a>
+<ol>
+<li class="outline-sub"><a href="#prefabs">Prefabs as entities</a></li>
+</ol>
+</li>
 <li><a href="#handles">Handles and lifetime</a></li>
 <li><a href="#storage">Storage</a>
 <ol>

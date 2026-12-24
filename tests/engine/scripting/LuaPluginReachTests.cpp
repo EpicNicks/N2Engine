@@ -206,6 +206,29 @@ TEST_F(LuaPluginReachTest, SpawnsAPrefabByItsPathAndItsUuid)
               3);
 }
 
+TEST_F(LuaPluginReachTest, SpawnsAPrefabAsEntities)
+{
+    const std::size_t objects = _scene->GetAllGameObjects().size();
+    Run([](const n2::Object &self)
+    {
+        const n2::EntityStore store(self);
+        const n2::Entity first = store.Spawn("res://prefabs/enemy.prefab");
+        EXPECT_EQ(store.Get<n2::Position>(first)->y, 2.0f) << "the prefab's own place";
+        EXPECT_EQ(store.Count<>(), 2u) << "it and its eye";
+        const std::vector<n2::Entity> more =
+            store.SpawnMany(3, "res://prefabs/enemy.prefab", n2::Position{5.0f, 6.0f, 7.0f}, n2::Lifetime{});
+        ASSERT_EQ(more.size(), 3u);
+        EXPECT_EQ(store.Get<n2::Position>(more.back())->z, 7.0f);
+        EXPECT_EQ(store.Count<n2::Lifetime>(), 3u) << "the roots";
+        EXPECT_EQ(store.Count<n2::Parent>(), 4u) << "the eyes";
+        EXPECT_EQ(CodeOf([&] { static_cast<void>(store.Spawn("res://prefabs/none.prefab")); }), N2_REFUSED);
+        EXPECT_EQ(CodeOf([&] { static_cast<void>(store.Spawn("res://prefabs/enemy.prefab", n2::Parent{.entity = {9999, 9}})); }),
+                  N2_GONE);
+        EXPECT_EQ(store.Count<>(), 8u);
+    });
+    EXPECT_EQ(_scene->GetAllGameObjects().size(), objects);
+}
+
 TEST_F(LuaPluginReachTest, ReadsAndSetsAScriptsFieldsAsTheScriptHasThem)
 {
     auto *script = _object->AddComponent<Scripting::LuaComponent>();

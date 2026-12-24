@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <math/Vector2.hpp>
@@ -24,9 +25,11 @@
 #include "engine/common/Color.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
+#include "engine/ecs/EntityPrefab.hpp"
 #include "engine/ecs/EntityTypes.hpp"
 #include "engine/rendering/Crowd.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
+#include "engine/scripting/LuaPrefab.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
 #include "engine/scripting/LuaSystems.hpp"
 
@@ -128,6 +131,47 @@ namespace N2Engine::Scripting::Bindings
             return with;
         }
 
+        /// What Entities.Spawn makes: `count` of a prefab, their roots changed by the table of components at `components`, if
+        /// there is one
+        std::vector<ECS::Entity> SpawnPrefab(const sol::stack_object &prefab, const int components, const lua_Integer count,
+                                             const std::string_view caller)
+        {
+            Scene *const scene = SceneManager::GetCurScene();
+            if (scene == nullptr)
+            {
+                Raise(caller, "no scene is loaded");
+            }
+            std::string name;
+            if (prefab.is<PrefabHandle>())
+            {
+                name = prefab.as<PrefabHandle>().GetUUID().ToString();
+            }
+            else if (prefab.get_type() == sol::type::string)
+            {
+                name = prefab.as<std::string>();
+            }
+            else
+            {
+                Raise(caller, "expected a Prefab, a res:// path or a UUID");
+            }
+            if (count < 0 || count > 1'000'000)
+            {
+                Raise(caller, "the count must be from 0 to 1000000");
+            }
+            const auto found = scene->GetEntityPrefab(name, caller);
+            ECS::EntityTemplate root = found->Root();
+            if (lua_State *const L = prefab.lua_state(); !lua_isnoneornil(L, components))
+            {
+                if (const auto error = ReadEntityTemplate(L, components, root))
+                {
+                    Raise(caller, *error);
+                }
+            }
+            auto spawned = found->Spawn(scene->GetOrCreateEntities(), std::move(root), static_cast<std::size_t>(count));
+            Check(spawned ? ECS::AttachProblem::None : spawned.error(), caller);
+            return std::move(*spawned);
+        }
+
         void BindStore(sol::state &lua)
         {
             // An entity is an integer: what chunk.entities holds
@@ -151,6 +195,16 @@ namespace N2Engine::Scripting::Bindings
                     std::vector<lua_Integer> handles;
                     handles.reserve(made.size());
                     std::ranges::transform(made, std::back_inserter(handles), &EntityToLua);
+                    return sol::as_table(std::move(handles));
+                },
+                // A prefab's objects as entities. The components change those of its root.
+                "Spawn", [](const sol::stack_object &prefab, const sol::variadic_args components)
+                { return EntityToLua(SpawnPrefab(prefab, components.stack_index(), 1, "Entities.Spawn").front()); },
+                "SpawnMany", [](const sol::stack_object &prefab, const sol::stack_object &components, const lua_Integer count)
+                {
+                    std::vector<lua_Integer> handles;
+                    std::ranges::transform(SpawnPrefab(prefab, components.stack_index(), count, "Entities.SpawnMany"),
+                                           std::back_inserter(handles), &EntityToLua);
                     return sol::as_table(std::move(handles));
                 },
                 "Destroy", [](const lua_Integer entity)
