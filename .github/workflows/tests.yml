@@ -97,6 +97,10 @@ jobs:
       - name: Generator and TypeScript codec tests
         run: python3 editor-server/protocol/tests/run_tests.py
 
+      # plugins/csharp (docs/scripting-lua.html#native-csharp) is made from the plugin interface's C header
+      - name: The C# binding of n2plugin.h is up to date
+        run: node plugins/csharp/generate-native.mjs --check
+
   windows:
     # A matrix job skipped by a job-level if reports ONE skipped check with an unexpanded name, not the three leg names, so
     # this job always runs and each step skips itself on a docs-only pull request (the legs keep their names and report success
@@ -847,7 +851,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-14 g++-14 cmake ninja-build libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev xvfb xauth libgl1-mesa-dri
 
       - name: n2build unit tests
-        run: node --test tools/n2build/n2build.test.mjs tools/n2build/shaders.test.mjs tools/n2build/player-cache.test.mjs
+        run: node --test tools/n2build/n2build.test.mjs tools/n2build/plugin-store.test.mjs tools/n2build/shaders.test.mjs tools/n2build/player-cache.test.mjs
 
       # The user-shader cook tool (stage 1 of orchestrator/proposals/user-shaders.md): no glslang, Tint or naga on this leg, so
       # the stages that need them are skipped; the "wgsl (Tint, naga)" job runs them all
@@ -942,6 +946,23 @@ jobs:
       - name: Native plugins in a package (build, package, run)
         timeout-minutes: 15
         run: node scripts/native-plugin-package-check.mjs --target linux --project lua_project --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/plugin-packages"
+
+      # Plugins written in C# (docs/testing.html#csharp-plugin): the binding against a C program that plays the engine's part,
+      # then the same package check with the C# sample
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.401
+
+      - name: The C# plugin binding
+        timeout-minutes: 10
+        run: |
+          cmake -S tests/csharp-plugin -B "$RUNNER_TEMP/csharp-test" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/csharp-test"
+          ctest --test-dir "$RUNNER_TEMP/csharp-test" --output-on-failure
+
+      - name: A C# plugin in a package (build, package, run)
+        timeout-minutes: 15
+        run: node scripts/native-plugin-package-check.mjs --target linux --project lua_project --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/csharp-packages" --sample csharp-plugin
 
   # The Windows and web packages through n2build too (build targets follow-up): the same commands the editor's Build button
   # runs, so the packaging the other jobs do with CMake directly is also checked the way people get it. Windows: the
@@ -2637,6 +2658,61 @@ jobs:
           cmake --build build-web-plugins --target web-package -- -k 0
           node scripts/web-package-smoke.mjs build-web-plugins/web-package 30 320x180 --precompressed 2>&1 | tee smoke-plugins.log
           grep -q "two_plugins: n2sample.sum=250.0 n2-second.sum=55" smoke-plugins.log
+
+      # A plugin written in C#, linked into the web player with .NET's runtime (docs/web-build.html#plugins-csharp). First the
+      # binding's own tests in this profile, then tests/projects/csharp_plugin in the tree of the step above, so only the
+      # plugins are compiled and the player linked again. The sizes are what C# adds to a game's download: the player of
+      # build-web-size has the same engine and no plugin. The compiler comes from .NET's experimental package feed
+      - uses: actions/setup-dotnet@v6
+        if: matrix.profile == 'size'
+        with:
+          dotnet-version: 10.0.401
+
+      - name: Build and run a project with a C# plugin
+        if: matrix.profile == 'size'
+        run: |
+          set -e -o pipefail
+          . "$HOME/emsdk/emsdk_env.sh"
+          emcmake cmake -S tests/csharp-plugin -B build-web-csharp-test -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-web-csharp-test
+          ctest --test-dir build-web-csharp-test --output-on-failure
+          rm -rf build-web-csharp-project
+          cp -r tests/projects/csharp_plugin build-web-csharp-project
+          mkdir -p build-web-csharp-project/plugins
+          cp -r samples/csharp-plugin build-web-csharp-project/plugins/n2samplecs
+          emcmake cmake -S . -B build-web-plugins -DN2ENGINE_PROJECT="$PWD/build-web-csharp-project" 2>&1 | tee configure-csharp.log
+          grep -q "Native plugins linked into N2WebPlayer: n2samplecs" configure-csharp.log
+          cmake --build build-web-plugins --target web-package -- -k 0
+          node scripts/web-package-smoke.mjs build-web-plugins/web-package 30 320x180 --precompressed 2>&1 | tee smoke-csharp.log
+          grep -q "csharp_plugin: the follower arrived and the die rolled" smoke-csharp.log
+          for tree in build-web-size build-web-plugins; do
+            w="$tree/web-package/index.wasm"
+            j="$tree/web-package/index.js"
+            line="$tree: index.wasm raw $(wc -c < "$w") gzip $(gzip -9 -c "$w" | wc -c) brotli $(wc -c < "$w.br"); index.js raw $(wc -c < "$j") brotli $(wc -c < "$j.br")"
+            echo "[CSHARP-SIZE] $line"
+            echo "    $line" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      # The same with the other backend, "build": {"web": {"csharp": "mono"}}. Its packages come from nuget.org
+      - name: Build and run the project with its C# plugin on Mono
+        if: matrix.profile == 'size'
+        run: |
+          set -e -o pipefail
+          . "$HOME/emsdk/emsdk_env.sh"
+          emcmake cmake -S tests/csharp-plugin -B build-web-csharp-mono-test -G Ninja -DCMAKE_BUILD_TYPE=Release -DN2_CSHARP_WEB_BACKEND=mono
+          cmake --build build-web-csharp-mono-test
+          ctest --test-dir build-web-csharp-mono-test --output-on-failure
+          sed -i 's/"csharp": "nativeaot"/"csharp": "mono"/' build-web-csharp-project/project.n2proj
+          grep -q '"csharp": "mono"' build-web-csharp-project/project.n2proj
+          cmake --build build-web-plugins --target web-package -- -k 0
+          grep -q libmonosgen build-web-plugins/build.ninja
+          node scripts/web-package-smoke.mjs build-web-plugins/web-package 30 320x180 --precompressed 2>&1 | tee smoke-csharp-mono.log
+          grep -q "csharp_plugin: the follower arrived and the die rolled" smoke-csharp-mono.log
+          w=build-web-plugins/web-package/index.wasm
+          j=build-web-plugins/web-package/index.js
+          line="build-web-plugins, mono: index.wasm raw $(wc -c < "$w") gzip $(gzip -9 -c "$w" | wc -c) brotli $(wc -c < "$w.br"); index.js raw $(wc -c < "$j") brotli $(wc -c < "$j.br")"
+          echo "[CSHARP-SIZE] $line"
+          echo "    $line" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build and check the web package (speed profile)
         if: matrix.profile == 'speed'

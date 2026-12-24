@@ -1,0 +1,11 @@
+<!-- The plugin that harness.c tests plugins/csharp with (docs/testing.html#csharp-plugin), the sample's components among it:
+     a web program can hold one C# plugin -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <N2CSharpDir Condition="'$(N2CSharpDir)' == ''">$(MSBuildThisFileDirectory)../../plugins/csharp</N2CSharpDir>
+  </PropertyGroup>
+  <Import Project="$(N2CSharpDir)/N2CSharpPlugin.props" />
+  <ItemGroup>
+    <Compile Include="../../samples/csharp-plugin/src/Follower.cs;../../samples/csharp-plugin/src/Dice.cs" LinkBase="Sample" />
+  </ItemGroup>
+</Project>

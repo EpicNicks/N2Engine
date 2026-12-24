@@ -107,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Entities &amp; jobs</h1>
 <!--gen:meta-->
-<p class="page-meta">44 min read</p>
+<p class="page-meta">46 min read</p>
 <!--/gen:meta-->
 <p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
 
@@ -218,6 +218,7 @@ crowd:SetFaceVelocity(true)</code></pre>
 <tr><td><code>Sprite</code></td><td>a <code>texture</code>, its size and which part of it, the order</td><td>drawing (<a href="#sprite">sprites</a>)</td></tr>
 <tr><td><code>Networked</code></td><td>its number in a session, and who gets it</td><td>a server, which <a href="#networked">sends the entity to its clients</a></td></tr>
 <tr><td><code>Body</code></td><td>its <code>radius</code>, 0.5 by default</td><td><a href="#steering">those that steer</a>, which keep off it, and <a href="#queries">questions about who is where</a></td></tr>
+<tr><td><code>BodyShape</code> <span class="badge">issue #603</span></td><td>a box or a capsule</td><td><a href="#body-shape">the same questions</a>, for what is no ball</td></tr>
 <tr><td><code>Steering</code>, <code>Seek</code>, <code>Flee</code></td><td>how it moves, where to and away from what</td><td><code>SteerSystem</code> (<a href="#steering">steering</a>)</td></tr>
 <tr><td><code>Parent</code></td><td>the <code>entity</code> it follows, and its <code>position</code>, <code>rotation</code> and <code>scale</code> relative to that</td><td><code>AttachSystem</code> (<a href="#parents">parents</a>)</td></tr>
 </tbody></table></div>
@@ -332,15 +333,39 @@ Entities.Set(turret, "Parent", {})   -- lets go: without an entity the values ar
     Entities.Set(enemy, "Health", health)
 end
 local target, distance = Entities.Nearest(tower, 30, "Enemy")      -- nil when there is none
-local hit, away, where = Entities.Raycast(muzzle, forward, 100)    -- the first Body on the line</code></pre>
+local hit, away, where = Entities.Raycast(muzzle, forward, 100)    -- the first one on the line</code></pre>
 <ul>
-<li>After the numbers come the names of components that an entity must have to count. <code>Near</code> and <code>Nearest</code> take every entity with a <code>Position</code>, by the edge of its <code>Body</code> if it has one. <code>Raycast</code> needs a <code>Body</code>.</li>
+<li>After the numbers come the names of components that an entity must have to count. <code>Near</code> and <code>Nearest</code> take every entity with a <code>Position</code>, by the edge of its <code>Body</code> or <a href="#body-shape"><code>BodyShape</code></a> if it has one. <code>Raycast</code> needs one of the two.</li>
 <li>An entity that asks about its own place finds itself. A ray does not meet the body it starts in, so an entity can look out of itself.</li>
 <li>Entities only: colliders are found with <a href="physics.html"><code>Physics.Raycast</code></a> and its kin.</li>
 <li>Each question looks at all entities once (<a href="#bench">the bench</a> has the time as <code>near</code>). Ask some tens of them a tick, not one for each of thousands: that is what steering is for. In C++ a system can sort the bodies once for all its questions, with <code>ECS::SteerField</code>.</li>
 <li>In C++ they are <code>ECS::Near</code> and <code>ECS::Raycast</code> (<code>engine/ecs/EntityQueries.hpp</code>); in a plugin, functions of <code>n2::EntityStore</code>.</li>
 </ul>
 <p class="src">Tests: <code>EntityQueryTest</code>, <code>SteerFieldTest.NearestFindsTheNearest</code>, <code>LuaSystemsTest.AScriptAsksWhoIsWhere</code></p>
+
+<h3 id="body-shape">BodyShape: a box or a capsule instead of a ball <span class="badge">issue #603</span></h3>
+<p>For <code>Near</code>, <code>Nearest</code> and <code>Raycast</code> an entity with a <code>BodyShape</code> is that shape, and the radius of its <code>Body</code> does not count. Use it for long or flat things: walls, crates, vehicles.</p>
+<pre class="lang-lua"><code>Entities.Create({
+    Position = Vector3(0, 1, 20), Rotation = Quaternion.FromEulerAngles(0, 0.5, 0),
+    BodyShape = { halfExtents = Vector3(4, 1, 0.1) },              -- a wall
+})
+Entities.Set(guard, "BodyShape", { kind = 1, radius = 0.4, height = 1.8, offset = Vector3(0, 0.9, 0) })  -- a capsule</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>kind</code></td><td>0</td><td>0: a box. 1: a capsule, standing along its own y axis. In C++ a <code>BodyShapeKind</code></td></tr>
+<tr><td><code>halfExtents</code></td><td>0.5, 0.5, 0.5</td><td>of a box: from its middle to its sides, as for a <code>BoxCollider</code></td></tr>
+<tr><td><code>radius</code>, <code>height</code></td><td>0.5, 2</td><td>of a capsule; the height includes the round ends, as for a <code>CapsuleCollider</code>, and one lower than it is wide is a ball</td></tr>
+<tr><td><code>offset</code></td><td>0, 0, 0</td><td>of its middle from the entity&rsquo;s <code>Position</code>, for things whose position is at their feet; it turns with the entity</td></tr>
+</tbody></table></div>
+<ul>
+<li>It turns with the entity&rsquo;s <code>Rotation</code>, if it has one. As for a <code>Body</code>, <code>Scale</code> does not count.</li>
+<li>The distance is to the nearest point of its surface, and below 0 inside. A ray meets the surface itself, and not a shape that it starts in.</li>
+<li><a href="#steering">Steering</a> goes by <code>Body</code> alone, so to it everything is a ball. A shape without a <code>Body</code> is not gone round: keep crowds off walls with a <a href="navigation.html">nav mesh</a>.</li>
+<li>Entities without a <code>BodyShape</code> cost what they did. The answers use only arithmetic and square roots, so they are the same on every platform, and the component is in snapshots, scenes and prefabs like every other. A server <a href="#networked">sends it</a> only when the game says <code>Network.SendComponent("BodyShape")</code>, as for a <code>Body</code>.</li>
+<li>In C++ it is <code>ECS::BodyShape</code> (<code>engine/ecs/EntityQueries.hpp</code>), in a plugin <code>n2::BodyShape</code>.</li>
+</ul>
+<p class="src">Source: <code>engine/src/ecs/EntityQueries.cpp</code>; tests: <code>BodyShapeTest</code></p>
 
 <h2 id="objects">Entities in a scene: EntityObject</h2>
 <p>Place an entity as any other object, in the editor or in a prefab, and give it an <strong><code>EntityObject</code></strong> component. When the scene runs, the object and everything under it are turned into entities, and the objects are gone. A game can have all of its things as entities that way.</p>
@@ -689,7 +714,7 @@ plugin.AddSystem("Circle",
 <li>The options are <code>.stage</code> (<code>n2::Stage::Fixed</code> or <code>Frame</code>), <code>.order</code>, <code>.without</code> (names of components) and <code>.serial</code>.</li>
 <li>An exception is the system&rsquo;s failure. It is logged once for each message, the system&rsquo;s commands of that run are dropped, and the other systems go on.</li>
 <li>Members of an entity component are <code>bool</code>, <code>std::int32_t</code>, <code>float</code>, <code>n2::Float2</code>, <code>n2::Float3</code>, <code>n2::Float4</code>, <code>n2::Entity</code> and <code>n2::AssetId</code>. A <code>Float4</code> can be described as <code>N2_FIELD_COLOR</code> or <code>N2_FIELD_QUATERNION</code>. A type of your own of the same layout needs an <code>n2::EntityFieldTraits</code>. Describe every member: one that is not a field starts as zero.</li>
-<li>The engine&rsquo;s types are <code>n2::Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code>, <code>Lifetime</code>, <code>Tint</code>, <code>Parent</code>, <code>Look</code>, <code>Sprite</code>, <code>Networked</code>, <code>Body</code>, <code>Steering</code>, <code>Seek</code> and <code>Flee</code>. <code>EntityStore</code> has <code>FindFirst&lt;Player&gt;()</code> and <code>All&lt;Enemy&gt;()</code>, a list of handles, and <code>Near&lt;Enemy&gt;(point, 5.0)</code> and <code>Raycast(from, direction, 100.0)</code> (<a href="#queries">who is where</a>). <code>n2::FindAsset("res://rock.obj")</code> gives the <code>n2::AssetId</code> for a <code>Look</code>, in a component&rsquo;s callbacks.</li>
+<li>The engine&rsquo;s types are <code>n2::Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code>, <code>Lifetime</code>, <code>Tint</code>, <code>Parent</code>, <code>Look</code>, <code>Sprite</code>, <code>Networked</code>, <code>Body</code>, <code>BodyShape</code>, <code>Steering</code>, <code>Seek</code> and <code>Flee</code>. <code>EntityStore</code> has <code>FindFirst&lt;Player&gt;()</code> and <code>All&lt;Enemy&gt;()</code>, a list of handles, and <code>Near&lt;Enemy&gt;(point, 5.0)</code> and <code>Raycast(from, direction, 100.0)</code> (<a href="#queries">who is where</a>). <code>n2::FindAsset("res://rock.obj")</code> gives the <code>n2::AssetId</code> for a <code>Look</code>, in a component&rsquo;s callbacks.</li>
 <li>A name with a dot is another plugin&rsquo;s type (<code>"other.Heat"</code>). One without is the plugin&rsquo;s own, else the engine&rsquo;s. A system that names a type nobody has when a scene first gets entities is left out there, with an error in the log.</li>
 </ul>
 <p>A plugin&rsquo;s component reaches the entities of its object&rsquo;s scene in its callbacks, at once and on the main thread:</p>
@@ -767,7 +792,11 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 </ol>
 </li>
 <li><a href="#steering">Steering: Steering, Seek, Flee and Body</a></li>
-<li><a href="#queries">Who is where: Near, Nearest and Raycast</a></li>
+<li><a href="#queries">Who is where: Near, Nearest and Raycast</a>
+<ol>
+<li class="outline-sub"><a href="#body-shape">BodyShape: a box or a capsule instead of a ball</a></li>
+</ol>
+</li>
 <li><a href="#objects">Entities in a scene: EntityObject</a>
 <ol>
 <li class="outline-sub"><a href="#prefabs">Prefabs as entities</a></li>
