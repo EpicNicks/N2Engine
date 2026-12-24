@@ -391,6 +391,26 @@ TEST(MeshTest, SetDataReplacesTheGeometryAndBumpsTheVersion)
     EXPECT_EQ(mesh->GetVertices().size(), 6u);
 }
 
+TEST(MeshTest, SkinWeightsAreOnePerVertexAndGoWithTheGeometry)
+{
+    const auto mesh = Mesh::Create(OldQuad());
+    ASSERT_NE(mesh, nullptr);
+    EXPECT_TRUE(mesh->GetSkinWeights().empty());
+    const std::uint64_t version = mesh->GetVersion();
+    ASSERT_TRUE(mesh->SetSkinWeights(std::vector<Rendering::SkinWeights>(mesh->GetVertices().size())));
+    EXPECT_EQ(mesh->GetSkinWeights().size(), mesh->GetVertices().size());
+    EXPECT_EQ(mesh->GetVersion(), version) << "the GPU copy is still right";
+
+    WarningCapture capture;
+    EXPECT_FALSE(mesh->SetSkinWeights(std::vector<Rendering::SkinWeights>(1)));
+    EXPECT_EQ(mesh->GetSkinWeights().size(), mesh->GetVertices().size()) << "a refusal changes nothing";
+    const auto cube = Mesh::GetBuiltin(BuiltinMesh::Cube);
+    EXPECT_FALSE(cube->SetSkinWeights(std::vector<Rendering::SkinWeights>(cube->GetVertices().size())));
+
+    ASSERT_TRUE(mesh->SetData(TwoTriangles()));
+    EXPECT_TRUE(mesh->GetSkinWeights().empty()) << "they belonged to the old vertices";
+}
+
 TEST(MeshTest, ComputeBoundsOfNothingIsAZeroBox)
 {
     const BoundingBox box = Mesh::ComputeBounds({});

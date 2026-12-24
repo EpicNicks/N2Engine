@@ -108,7 +108,7 @@
 <!--/gen:trail-->
 <h1>Inspector and components</h1>
 <!--gen:meta-->
-<p class="page-meta">4 min read</p>
+<p class="page-meta">5 min read</p>
 <!--/gen:meta-->
 <p class="lead">The Inspector shows the selected object: its name, active flag, tag, layer and local transform, and its components as collapsible cards. Each field has an editor that matches its kind.</p>
 
@@ -156,6 +156,24 @@
 <h2 id="lua-components">Lua components</h2>
 <p>A script's <code>SerializableFields</code> appear as fields of its component. How to declare them, and what is not available for them, is on <a href="scripting.html#script-fields">Scripting in the editor</a>.</p>
 
+<h2 id="entity-object">EntityObject: what the entity is made of <span class="badge">1.48.0</span></h2>
+<p>An object with an <code>EntityObject</code> becomes an <a href="../entities.html">entity</a> when the scene runs. The Inspector shows one group of fields for each entity component it is to have.</p>
+<ul>
+<li><strong>Add entity component</strong> lists the engine's types and those the project's systems describe. The button beside a group's name removes it.</li>
+<li>Only the fields you set are saved. The others show their default.</li>
+<li>With an older host, or when the types cannot be read, the components are shown as a JSON box, with the reason.</li>
+</ul>
+
+<h2 id="navigation">NavMeshSurface: baking <span class="badge">1.49.0</span></h2>
+<p>Under a <code>NavMeshSurface</code> is a <strong>Bake</strong> button. It works out where agents can walk in the scene as it is now, and saves that to the file the surface has, or to a new one under <code>res://navigation/</code>.</p>
+<ul>
+<li>The file does not follow the scene: choose <strong>Bake again</strong> after a change. A surface without a file is baked by the game when the scene starts.</li>
+<li>The host answers nothing else while it bakes, which can take seconds in a large scene.</li>
+<li>Undo takes back the component's field, not the file.</li>
+<li>The ground of the selected surface is drawn over the scene view, at most 20,000 triangles of it. <strong>Selected navigation surface</strong> among the <a href="window.html#overlays">view overlays</a> switches that off.</li>
+</ul>
+<p>What a surface takes as ground, and its settings: <a href="../navigation.html">Navigation</a>.</p>
+
 <h2 id="several">Several objects at once</h2>
 <p>With two or more objects selected the Inspector shows "N objects" and their shared fields: active, tag, layer, the local transform per axis, and the first component of each type that every object has. Where the objects differ the box shows a mixed mark, and one edit sets all of them.</p>
 
@@ -166,7 +184,7 @@
 <p>Every editor is disabled, with the reason, while a game is playing, on a read-only host and for a viewer. See <a href="remote-hosts.html#roles">Users and roles</a>.</p>
 <div class="callout open-question">
 <p class="callout-title">Not verified</p>
-<p>The Inspector has been tested against a stand-in host, not by hand in a real window. The details of the Color picker, the reference slots and the multi-object mixed marks are described from the code, not from use.</p>
+<p>The Inspector, with the entity components and the Bake button, has been tested against a stand-in host, not by hand in a real window. The details of the Color picker, the reference slots and the multi-object mixed marks are described from the code, not from use.</p>
 </div>
 
 <div class="page-footer">
@@ -193,6 +211,8 @@
 <li><a href="#transform">Transform</a></li>
 <li><a href="#components">Adding and removing components</a></li>
 <li><a href="#lua-components">Lua components</a></li>
+<li><a href="#entity-object">EntityObject: what the entity is made of</a></li>
+<li><a href="#navigation">NavMeshSurface: baking</a></li>
 <li><a href="#several">Several objects at once</a></li>
 <li><a href="#lock">The padlock</a></li>
 <li><a href="#readonly">When it is read-only</a></li>

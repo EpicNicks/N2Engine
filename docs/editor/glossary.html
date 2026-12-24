@@ -123,6 +123,7 @@
 <dt id="edit-host">Edit host</dt><dd>The host that holds the open project. Play uses a second one, the <em>play host</em>.</dd>
 <dt id="extension">Editor extension</dt><dd>A Lua file in a project's <code>editor/</code> folder that adds Tools menu items; it runs on the host in a sandbox. See <a href="scripting.html#extensions">Editor extensions</a>.</dd>
 <dt id="editor-role">Editor (role)</dt><dd>May change the project but not shut the host down.</dd>
+<dt id="entity">Entity</dt><dd>One of the many simple things a scene keeps outside its objects (projectiles, a crowd), made of components that systems work on. See <a href="../entities.html">Entities and jobs</a>. In the MCP tools and the protocol, "entity" on its own means an object of the scene.</dd>
 <dt id="fingerprint">Fingerprint</dt><dd>The SHA-256 hash of a host's TLS certificate, used to pin it.</dd>
 <dt id="gizmo">Gizmo</dt><dd>The handles in the viewport that move, rotate or scale the selection.</dd>
 <dt id="host">Host (<code>N2EditorHost</code>)</dt><dd>The engine's editor program: it owns the project, the scene, the undo history and the engine. The editor is a client of it.</dd>

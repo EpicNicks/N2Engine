@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -28,6 +29,17 @@ namespace N2Engine::AssetImport
         float tangent[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     };
 
+    /**
+     * How one vertex of a skinned mesh follows the skin's joints: up to four of them, by their place in
+     * ImportedSkin::joints, with weights that are at least 0 and add up to 1. A joint whose weight is 0 is 0. The default
+     * follows the skin's first joint alone, which is what a vertex the file gives no weights gets.
+     */
+    struct ImportedSkinWeights
+    {
+        std::uint16_t joints[4] = {0, 0, 0, 0};
+        float weights[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    };
+
     /// A run of a mesh's indices drawn with one material (one glTF primitive)
     struct ImportedSubmesh
     {
@@ -45,6 +57,8 @@ namespace N2Engine::AssetImport
         /// Every primitive's vertices, one after the other (primitives with the same attribute accessors share theirs,
         /// unless their normals are generated)
         std::vector<ImportedVertex> vertices;
+        /// One per vertex, in the same order, when the file binds any of the mesh to a skin; empty for a mesh it does not
+        std::vector<ImportedSkinWeights> skinWeights;
         /// Triangle-list indices into `vertices`, each checked to be in range
         std::vector<std::uint32_t> indices;
         /// One per primitive kept (in file order, or grouped by material with mergeSubmeshesByMaterial). Empty
@@ -126,8 +140,67 @@ namespace N2Engine::AssetImport
         float scale[3] = {1.0f, 1.0f, 1.0f};
         /// An index into ImportedScene::meshes, or -1
         std::int32_t meshIndex = -1;
+        /// An index into ImportedScene::skins, or -1. Only ever set on a node whose mesh has skinWeights, all of whose
+        /// joints the skin has.
+        std::int32_t skinIndex = -1;
         /// Indices into ImportedScene::nodes
         std::vector<std::uint32_t> children;
+    };
+
+    /**
+     * A skeleton as a mesh is bound to it: the nodes that move the mesh, and for each the matrix from the mesh's space to
+     * the node's own at the moment of binding. A skinned vertex is the sum over its joints of
+     * weight * jointToWorld * inverseBindMatrix * position, so the mesh's own node plays no part.
+     */
+    struct ImportedSkin
+    {
+        std::string name;
+        /// Indices into ImportedScene::nodes
+        std::vector<std::uint32_t> joints;
+        /// One per joint, column-major (the translation is elements 12 to 14)
+        std::vector<std::array<float, 16>> inverseBindMatrices;
+    };
+
+    /// Which part of a node's local transform a channel animates
+    enum class ImportedAnimationPath : std::uint8_t
+    {
+        Translation,
+        Rotation,
+        Scale
+    };
+
+    /// What a channel's value is between two keys
+    enum class ImportedInterpolation : std::uint8_t
+    {
+        /// The earlier key's
+        Step,
+        /// On the line between them (for a rotation, on the shorter arc)
+        Linear,
+        /// glTF's cubic Hermite spline
+        CubicSpline
+    };
+
+    /// One part of one node's transform over time
+    struct ImportedAnimationChannel
+    {
+        /// An index into ImportedScene::nodes
+        std::uint32_t node = 0;
+        ImportedAnimationPath path = ImportedAnimationPath::Translation;
+        ImportedInterpolation interpolation = ImportedInterpolation::Linear;
+        /// Seconds: at least one, none negative, each later than the one before
+        std::vector<float> times;
+        /// Per key 3 numbers, or 4 for a rotation (a unit quaternion, x, y, z, w). With CubicSpline three such groups
+        /// per key: the tangent into it, the value, and the tangent out of it.
+        std::vector<float> values;
+    };
+
+    struct ImportedAnimation
+    {
+        std::string name;
+        /// Seconds: the last key's time, or the length the file gives (FBX), before or after which a channel may end
+        float duration = 0.0f;
+        /// At least one, and at most one for each node and path
+        std::vector<ImportedAnimationChannel> channels;
     };
 
     struct ImportedScene
@@ -140,6 +213,10 @@ namespace N2Engine::AssetImport
         std::vector<std::uint32_t> rootNodes;
         /// Every mesh in the file, in file order
         std::vector<ImportedMesh> meshes;
+        /// Every skin in the file, in file order. One the importer could not use has no joints.
+        std::vector<ImportedSkin> skins;
+        /// The file's animations, in file order, without those that move no node
+        std::vector<ImportedAnimation> animations;
         /// Every material in the file, in file order; empty when ModelImportSettings::importMaterials is off
         std::vector<ImportedMaterial> materials;
         /// Every image in the file, in file order

@@ -23,7 +23,11 @@ namespace N2Engine::AssetImport
      *   emission textures. An FBX texture's embedded bytes are used, else the file it names, read from inside the
      *   model's folder (by its relative path, then by its bare file name).
      * - An OBJ's first `mtllib` is read from the model's folder.
-     * - Only the first UV set is read (a warning says when there are more). Skins, blend shapes, animation, cameras, lights and non-mesh geometry (NURBS, curves) are ignored with a
+     * - Skins: each vertex's four strongest bones, their weights made to add up to 1, and the bind matrices. Dual
+     *   quaternion skins are read as linear ones, with a warning.
+     * - Animations: every animation stack, evaluated by ufbx into linear keys (at 30 a second where the file's curves are
+     *   not straight lines), with the stack's start as time 0.
+     * - Only the first UV set is read (a warning says when there are more). Blend shapes, cameras, lights and non-mesh geometry (NURBS, curves) are ignored with a
      *   warning. Per-instance material overrides are ignored: a mesh uses its own materials.
      */
     class UfbxImporter final : public IModelImporter
