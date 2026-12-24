@@ -59,6 +59,50 @@ namespace N2Engine::Scripting
             }
         };
 
+        /// Pushes sol's error handler (or nil), the function `name` of a script's table and the table, for a call with
+        /// lua_pcall. True when the function was found by plain reads of the table and of the tables its __index names, as
+        /// nearly every script's is: those run no script code and make nothing, so they need no protected call and no
+        /// registry reference, which cost more than the call itself (issue #604). False leaves the lookup to the caller
+        /// (the script's own __index function, no such method, something else than a function): the stack then holds
+        /// scraps for the caller to drop. The method is looked up each time, so a script may replace it whenever it likes.
+        bool PushPlainMethod(lua_State *L, const sol::table &instance, const std::string &name)
+        {
+            constexpr int kLongestChain = 16; // of classes; a longer one goes the other way
+            if (lua_checkstack(L, LUA_MINSTACK) == 0)
+            {
+                return false;
+            }
+            lua_pushglobaltable(L);
+            lua_pushstring(L, sol::detail::default_handler_name()); // kept by the runtime, so found and not made
+            lua_rawget(L, -2);
+            lua_remove(L, -2);
+            instance.push(L);
+            lua_pushvalue(L, -1); // handler, instance, and the table to look in
+            for (int i = 0; i < kLongestChain; ++i)
+            {
+                lua_pushlstring(L, name.data(), name.size());
+                const int type = lua_rawget(L, -2);
+                if (type == LUA_TFUNCTION)
+                {
+                    lua_replace(L, -2);
+                    lua_insert(L, -2);
+                    return true;
+                }
+                if (type != LUA_TNIL || lua_getmetatable(L, -2) == 0)
+                {
+                    return false;
+                }
+                lua_pushliteral(L, "__index");
+                if (lua_rawget(L, -2) != LUA_TTABLE)
+                {
+                    return false;
+                }
+                lua_replace(L, -4); // the next table to look in; the nil and the metatable go
+                lua_pop(L, 2);
+            }
+            return false;
+        }
+
         /// The list of fields is known. That is so for a script that declares them, and for one that declares none (it
         /// returned a table and no SerializableFields table: declared is false and nothing went wrong), as long as no
         /// limit was hit and nothing in the LIST came from the engine. A partial list (an error such as "more fields than
@@ -256,6 +300,33 @@ namespace N2Engine::Scripting
         const std::uint64_t panicsBefore = LuaRuntime::Instance().PanicCount();
         try
         {
+            lua_State *L = _scriptInstance.lua_state();
+            const int base = lua_gettop(L);
+            if (PushPlainMethod(L, _scriptInstance, methodName))
+            {
+                const int pushed = sol::stack::multi_push_reference(L, std::forward<Args>(args)...);
+                int status = LUA_OK;
+                try
+                {
+                    status = lua_pcall(L, 1 + pushed, 0, lua_isnil(L, base + 1) ? 0 : base + 1);
+                }
+                catch (const std::exception &e)
+                {
+                    // Not an error of Lua's: reported as one, as RunSource does
+                    lua_pushstring(L, e.what());
+                    status = LUA_ERRRUN;
+                }
+                if (status != LUA_OK)
+                {
+                    const sol::protected_function_result failed(L, lua_gettop(L), 0, 1, static_cast<sol::call_status>(status));
+                    ReportScriptError(methodName, LuaRuntime::Instance().LimitAwareError(LuaRuntime::ErrorText(failed),
+                                                                                         status == LUA_ERRMEM));
+                }
+                lua_settop(L, base);
+                return;
+            }
+            lua_settop(L, base);
+
             // Reading the method can run the script's __index: do it in a protected call
             sol::protected_function func;
             if (!GuardedAccess([&] { func = _scriptInstance[methodName].get<sol::protected_function>(); }, 2))
