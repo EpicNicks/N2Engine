@@ -97,6 +97,8 @@ endif()
 # fingerprint (a registry hash, so it is the same whatever the option) and n2net, which the replay system uses and which is
 # its own library below. The few files that call a session get N2ENGINE_NETWORK_ENABLED on themselves only.
 set(N2ENGINE_NETWORK_SOURCES
+    src/network/ClientEntityReplicator.cpp
+    src/network/EntityWire.cpp
     src/network/LockstepInputMapping.cpp
     src/network/LockstepProtocol.cpp
     src/network/LockstepRelay.cpp
@@ -115,6 +117,7 @@ set(N2ENGINE_NETWORK_SOURCES
     src/network/RollbackRuntime.cpp
     src/network/RollbackSession.cpp
     src/network/RollbackWorld.cpp
+    src/network/ServerEntityReplicator.cpp
     src/network/SessionEntities.cpp
     src/network/StateHash.cpp
     src/scripting/bindings/LuaNetworkBindings.cpp

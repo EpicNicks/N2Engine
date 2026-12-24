@@ -51,7 +51,7 @@ namespace N2Engine::Network
 
     NetworkClient::NetworkClient(N2Net::ITransport &transport, NetworkWorld &world, NetworkClientOptions options)
         : _transport(transport), _world(world), _options(std::move(options)),
-          _input(_options.inputLayout, _options.inputRedundancy), _clock(_options.clock),
+          _entities(_options.interpolation), _input(_options.inputLayout, _options.inputRedundancy), _clock(_options.clock),
           _interpolator(_options.interpolation), _dilation(_options.timeDilation)
     {
         _options.serverInputDelayTicks = std::min(_options.serverInputDelayTicks, kMaxInputDelayTicks);
@@ -134,6 +134,10 @@ namespace N2Engine::Network
         {
             (void)_connection->SendUnreliable(Encode(_replicator.TakeAck()));
         }
+        if (_connection != nullptr && _state == NetworkClientState::Joined && !_disconnectPending && _entities.AckPending())
+        {
+            (void)_connection->SendUnreliable(_entities.TakeAck());
+        }
 
         // The input frames queued since the last update, with the unacknowledged ones before them
         if (_connection != nullptr && _state == NetworkClientState::Joined && !_disconnectPending && _input.HasPending())
@@ -167,6 +171,7 @@ namespace N2Engine::Network
 
         // Remote objects at the interpolated time of this update
         ApplyInterpolation();
+        ShowEntities();
 
         // Out while the connection is up, a refusal's reject included
         if (_connection != nullptr && _serverPeer != N2Net::kInvalidPeer &&
@@ -285,10 +290,19 @@ namespace N2Engine::Network
                 OnStreamTick(message);
                 return;
             }
+            if (!message.empty() && message[0] == kEntityUpdateType)
+            {
+                if (_state == NetworkClientState::Joined && _world.HasScene() &&
+                    !_entities.OnUpdate(_world.GetScene()->GetOrCreateEntities(), message))
+                {
+                    Fail("the server sent a malformed entity update");
+                }
+                return;
+            }
             if (message.empty() || message[0] != kStateUpdateType)
             {
-                Fail("the server sent a message on the unreliable channel that is not a state update, an input acknowledgement, "
-                     "a clock pong or a stream tick");
+                Fail("the server sent a message on the unreliable channel that is not a state or entity update, an input "
+                     "acknowledgement, a clock pong or a stream tick");
                 return;
             }
             if (_state != NetworkClientState::Joined)
@@ -307,6 +321,15 @@ namespace N2Engine::Network
         if (!message.empty() && message[0] == kRpcServerReliableType)
         {
             OnRpc(message);
+            return;
+        }
+
+        if (!message.empty() && message[0] == kEntityTypeType)
+        {
+            if ((_state != NetworkClientState::Joining && _state != NetworkClientState::Joined) || !_entities.OnType(message))
+            {
+                Fail("the server described a component type wrongly or at the wrong time");
+            }
             return;
         }
 
@@ -602,6 +625,7 @@ namespace N2Engine::Network
 
     void NetworkClient::OnStateMessage(const std::uint32_t tick)
     {
+        _entities.NoteTick(tick);
         if (_options.interpolate)
         {
             _interpolator.NoteMessage(tick);
@@ -685,6 +709,23 @@ namespace N2Engine::Network
                 positionable->SetLocalScale(pose->scale);
             }
         }
+    }
+
+    void NetworkClient::ShowEntities()
+    {
+        if (_state != NetworkClientState::Joined || !_world.HasScene() || _world.GetScene()->GetEntities() == nullptr)
+        {
+            return;
+        }
+        ECS::Entities &store = *_world.GetScene()->GetEntities();
+        _entities.RemoveForeign(store);
+        const double rate = static_cast<double>(_clock.TickRate());
+        std::optional<double> at;
+        if (_options.interpolate && _clock.Synced() && rate > 0.0)
+        {
+            at = _clock.ServerTick(_now) - static_cast<double>(_interpolator.Options().delayMicros) * rate / kMicrosPerSecond;
+        }
+        _entities.Show(store, at, rate);
     }
 
     std::expected<std::uint32_t, std::string> NetworkClient::QueueInput(const std::uint32_t tick,

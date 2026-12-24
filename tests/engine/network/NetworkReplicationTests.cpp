@@ -24,6 +24,8 @@
 #include "NetworkTestSupport.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/Positionable.hpp"
+#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
 #include "engine/network/LagCompensatedHitbox.hpp"
 #ifdef N2ENGINE_SCRIPTING_ENABLED
 #include "engine/scripting/LuaRuntime.hpp"
@@ -1904,5 +1906,97 @@ TEST(NetworkReplicationTest, LuaQueriesAndInterestPoliciesUseTheBoundAuthoritati
     if(!result.valid()) {const sol::error error=result;FAIL()<<error.what();}
     EXPECT_EQ(session.serverSide.world.Find(NetworkId{2})->GetInterestPolicy().relevance,Relevance::OwnerOnly);
     lua["b8910Object"]=sol::lua_nil;lua["b8910Client"]=sol::lua_nil;lua["b8910Time"]=sol::lua_nil;
+}
+#endif
+
+// Issue #563: entities with a Networked (docs/netcode.html#entities), over the session. EntityReplicationTests.cpp has the rules.
+TEST(NetworkReplicationTest, EntitiesComeOverALinkThatLosesAndThoseOfTheClientsSceneGo)
+{
+    SessionConfig config;
+    config.link.latencyMicros = 20'000;
+    config.link.jitterMicros = 10'000;
+    config.link.lossPpm = 200'000;
+    Session session(config);
+    ClientRig &client = session.AddClient();
+    ECS::Entities &there = client.side.scene->GetOrCreateEntities();
+    const ECS::Entity own = there.Create(ECS::EntityTemplate().With<ECS::Position>());
+    there.Create(ECS::EntityTemplate().With<ECS::Position>().With<ECS::Networked>());
+    ASSERT_TRUE(session.RunUntil([&] { return client.client->IsJoined(); }));
+
+    ECS::Entities &store = session.serverSide.scene->GetOrCreateEntities();
+    std::vector<ECS::Entity> made;
+    store.Create(ECS::EntityTemplate().With<ECS::Position>().With<ECS::Networked>(), 100, &made);
+    for (std::uint32_t tick = 1; tick <= 120; ++tick)
+    {
+        session.server->SetCurrentTick(tick);
+        for (std::size_t i = 0; i < made.size(); i += 2)
+        {
+            store.Get<ECS::Position>(made[i])->x += 0.1f;
+        }
+        session.RunFor(17'000);
+    }
+    store.Destroy(made[1]);
+    ASSERT_TRUE(session.RunUntil(
+        [&]
+        {
+            if (there.Count() != 100u) // 99 of the server's and its own
+            {
+                return false;
+            }
+            return std::ranges::all_of(store.With(std::vector{ECS::IdOf<ECS::Networked>()}),
+                                       [&](const ECS::Entity entity)
+                                       {
+                                           const auto number = static_cast<std::uint32_t>(store.Get<ECS::Networked>(entity)->id);
+                                           const auto *const at = there.Get<ECS::Position>(client.client->Entities().Find(number));
+                                           return at != nullptr && NearlyEqual(at->x, store.Get<ECS::Position>(entity)->x, 0.01);
+                                       });
+        }));
+    EXPECT_TRUE(there.IsAlive(own));
+    EXPECT_EQ(client.client->Entities().Stats().foreignRemoved, 1u);
+    EXPECT_GT(session.server->Entities().Stats().messagesLost, 0u);
+    EXPECT_TRUE(client.client->IsJoined());
+    EXPECT_EQ(session.server->JoinedClientCount(), 1u);
+}
+
+TEST(NetworkReplicationTest, AClientThatAcknowledgesEntitiesItWasNotSentIsDropped)
+{
+    Session session;
+    RawPeer &raw = session.AddRaw();
+    JoinRaw(session, raw);
+    raw.SendUnreliable({kEntityAckType, 9, 0, 0, 0, 0, 0, 0, 0});
+    ASSERT_TRUE(session.RunUntil([&] { return session.server->JoinedClientCount() == 0; }, 5'000'000));
+    EXPECT_EQ(session.server->Stats().droppedProtocol, 1u);
+}
+
+#ifdef N2ENGINE_SCRIPTING_ENABLED
+TEST(NetworkReplicationTest, LuaSendsAComponentAndFindsAnEntityByItsNumber)
+{
+    auto &runtime = Scripting::LuaRuntime::Instance();
+    ASSERT_TRUE(runtime.Initialize());
+    auto &lua = runtime.GetState();
+    const auto run = [&](const char *const code)
+    {
+        const auto result = lua.safe_script(code, sol::script_pass_on_error);
+        if (!result.valid())
+        {
+            const sol::error error = result;
+            ADD_FAILURE() << error.what();
+        }
+    };
+    run("assert(Network.SendComponent('Position') == false and Network.FindEntity(1) == nil)");
+
+    Session session;
+    session.server->BindPhysicsQueries();
+    ClientRig &client = session.AddClient();
+    ASSERT_TRUE(session.RunUntil([&] { return client.client->IsJoined(); }));
+    session.serverSide.scene->GetOrCreateEntities().Create(
+        ECS::EntityTemplate().With<ECS::Position>().With<ECS::Networked>());
+    ASSERT_TRUE(session.RunUntil([&] { return client.client->Entities().EntityCount() == 1; }));
+    run(R"(
+        assert(Network.SendComponent("Position") and Network.SendComponent("NotThereYet", 0.5))
+        local ok, message = pcall(Network.SendComponent, "Velocity")
+        assert(not ok and tostring(message):find("the clients' own systems", 1, true), tostring(message))
+        assert(math.type(Network.FindEntity(1)) == "integer" and Network.FindEntity(2) == nil and Network.FindEntity(-1) == nil)
+    )");
 }
 #endif

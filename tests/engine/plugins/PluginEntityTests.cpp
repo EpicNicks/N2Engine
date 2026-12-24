@@ -294,6 +294,9 @@ TEST_F(PluginEntityTest, AComponentMakesReadsAndCountsEntities)
         const n2::Entity flat = store.Create(n2::Position{}, n2::Sprite{.sortingOrder = 3});
         EXPECT_EQ(store.Get<n2::Sprite>(flat)->sortingOrder, 3);
         EXPECT_TRUE(store.Destroy(flat));
+        const n2::Entity shared = store.Create(n2::Networked{});
+        EXPECT_TRUE(store.Get<n2::Networked>(shared).has_value());
+        EXPECT_TRUE(store.Destroy(shared));
 
         // Found by what they have
         EXPECT_FALSE(store.FindFirst<n2::Tint>().has_value());

@@ -51,6 +51,12 @@ namespace N2Engine::Network
         return true;
     }
 
+    NetworkId ServerReplicator::Observer(const ClientId client) const
+    {
+        const auto found = _clients.find(client);
+        return found == _clients.end() ? NetworkId{} : found->second.observer;
+    }
+
     void ServerReplicator::ForgetObject(const NetworkId id)
     {
         _layouts.Forget(id);

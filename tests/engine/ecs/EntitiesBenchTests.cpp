@@ -23,6 +23,9 @@
 #include "engine/rendering/EntitySprites.hpp"
 #include "engine/rendering/Mesh.hpp"
 #include "engine/rendering/SpriteBatcher.hpp"
+#ifdef N2ENGINE_NETWORK_ENABLED
+#include "engine/network/EntityReplication.hpp"
+#endif
 
 using namespace N2Engine::ECS;
 using N2Engine::Jobs::WorkerPool;
@@ -248,5 +251,64 @@ TEST_P(EntitiesBenchTest, Sprites)
         }
     }
 }
+
+#ifdef N2ENGINE_NETWORK_ENABLED
+// Entities with a Networked, a tenth of which move: what a send tick costs the server for itself and for each client, and an
+// update and the showing cost a client
+TEST_P(EntitiesBenchTest, Networked)
+{
+    using namespace N2Engine::Network;
+    const auto count = std::min(static_cast<std::size_t>(GetParam()), kMaxNetworkedEntities);
+    Entities store;
+    std::vector<Entity> all;
+    store.Create(EntityTemplate().With<Position>().With<Rotation>().With<Look>().With<Networked>(), count, &all);
+    ServerEntityReplicator server;
+    server.AddClient(1);
+    Entities there;
+    ClientEntityReplicator client;
+    std::vector<double> read, build, apply;
+    std::uint32_t tick = 0;
+    const auto step = [&]
+    {
+        tick += 2;
+        read.push_back(Microseconds([&] { server.BeginTick(&store, tick); }));
+        std::vector<std::vector<std::uint8_t>> messages;
+        build.push_back(Microseconds([&] { messages = server.BuildForClient(1, tick * 16'667ull, 1100, std::nullopt); }));
+        apply.push_back(Microseconds(
+            [&]
+            {
+                for (const auto &message : messages)
+                {
+                    ASSERT_TRUE(client.OnUpdate(there, message));
+                }
+                client.NoteTick(tick);
+                client.Show(there, tick - 6.0, 60.0);
+            }));
+        if (client.AckPending())
+        {
+            ASSERT_TRUE(server.OnAck(1, *DecodeEntityAck(client.TakeAck())));
+        }
+    };
+    for (int i = 0; i < 2000 && there.Count() < count; ++i)
+    {
+        step();
+    }
+    ASSERT_EQ(there.Count(), count);
+    read.clear();
+    build.clear();
+    apply.clear();
+    for (int i = 0; i < 100; ++i)
+    {
+        for (std::size_t e = 0; e < count; e += 10)
+        {
+            store.Get<Position>(all[e])->x += 0.1f;
+        }
+        step();
+    }
+    Print("net_read", static_cast<int>(count), 0, read);
+    Print("net_build", static_cast<int>(count), 0, build);
+    Print("net_show", static_cast<int>(count), 0, apply);
+}
+#endif
 
 INSTANTIATE_TEST_SUITE_P(Counts, EntitiesBenchTest, ::testing::Values(10000, 100000));

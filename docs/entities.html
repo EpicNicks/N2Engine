@@ -105,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Entities &amp; jobs</h1>
 <!--gen:meta-->
-<p class="page-meta">37 min read</p>
+<p class="page-meta">40 min read</p>
 <!--/gen:meta-->
 <p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
 
@@ -114,7 +114,7 @@
 <p>Use entities for many simple, similar things: bullets, debris, birds, a crowd. Use a GameObject for everything else. The two live side by side in a scene.</p>
 <div class="callout warning">
 <p class="callout-title">An entity is not a GameObject</p>
-<p>It is not replicated, no inspector shows it, and it has no collider and no scripts. It can <a href="#parents">follow another entity</a>. A scene file has it as an <a href="#objects">object that becomes an entity</a> when the scene runs. See <a href="#not-yet">what is not there yet</a>.</p>
+<p>It has no collider and no scripts. It can <a href="#parents">follow another entity</a>, and a server <a href="#networked">sends it to its clients</a> when it is told to. A scene file has it as an <a href="#objects">object that becomes an entity</a> when the scene runs. See <a href="#not-yet">what is not there yet</a>.</p>
 </div>
 <p>The ways to them:</p>
 <ul>
@@ -171,7 +171,7 @@ crowd:Spawn(5000)</code></pre>
 <li><code>SetComponent(name, fields)</code> gives those spawned from then on a component with these values. It is not saved with the scene; <code>components</code> is. <code>Position</code>, <code>Velocity</code> and <code>Lifetime</code> are refused there, because the fields above decide them.</li>
 <li><code>Clear()</code> destroys its entities. They also end with the component, and with the scene. None is made in a scene opened for editing.</li>
 <li>The whole crowd is one draw call. Its quads are built each frame on the <a href="#jobs">worker pool</a>. Sprites are not lit. Nothing is left out when it is off screen.</li>
-<li>In a network game each machine makes its own. Nothing about them is replicated.</li>
+<li>In a network game each machine makes its own. A <code>Crowd</code> draws only what it made, so entities that a server <a href="#networked">sends</a> need a <code>Look</code> or a <code>Sprite</code>.</li>
 </ul>
 <h3 id="crowd-meshes">Crowds of meshes</h3>
 <pre class="lang-lua"><code>crowd:SetMesh("res://models/fish.glb#mesh/Body")   -- or "Cube", "Sphere", "Quad", or a ProceduralMesh
@@ -214,6 +214,7 @@ crowd:SetFaceVelocity(true)</code></pre>
 <tr><td><code>Tint</code></td><td><code>r, g, b, a</code>, white by default; its one field is the colour <code>value</code></td><td>a <code>Crowd</code> multiplies its colour by it</td></tr>
 <tr><td><code>Look</code></td><td>the <code>mesh</code> and up to four materials</td><td>drawing (<a href="#look">looks</a>)</td></tr>
 <tr><td><code>Sprite</code></td><td>a <code>texture</code>, its size and which part of it, the order</td><td>drawing (<a href="#sprite">sprites</a>)</td></tr>
+<tr><td><code>Networked</code></td><td>its number in a session, and who gets it</td><td>a server, which <a href="#networked">sends the entity to its clients</a></td></tr>
 <tr><td><code>Parent</code></td><td>the <code>entity</code> it follows, and its <code>position</code>, <code>rotation</code> and <code>scale</code> relative to that</td><td><code>AttachSystem</code> (<a href="#parents">parents</a>)</td></tr>
 </tbody></table></div>
 <p class="src">Source: <code>engine/src/ecs/EntityTypes.cpp</code>, <code>engine/src/ecs/BuiltIn.cpp</code>; tests: <code>EntityTypesTest.AWrongDescriptionIsRefusedAndTheSameOneAgainIsNot</code>, <code>EntitySystemTest.BuiltInSystemsMoveAndExpire</code></p>
@@ -304,7 +305,7 @@ Entities.Set(turret, "Parent", {})   -- lets go: without an entity the values ar
 <li><strong>References to such an object are empty</strong> once the scene runs. Find the entity by what it has: <code>Entities.First("Player")</code>, <code>Entities.All("Enemy")</code>.</li>
 <li><strong>Under an ordinary object</strong> it becomes an entity where it is, and does not follow that object. Folders are fine; something that moves is not.</li>
 <li><strong>What is switched off makes no entity</strong>, nor does what is under it, and it is gone with the others. With the <code>EntityObject</code> itself switched off, the object stays an object.</li>
-<li><strong>A tree with a <code>NetworkObject</code> stays as it is</strong>, with an error: entities are not replicated.</li>
+<li><strong>A tree with a <code>NetworkObject</code> stays as it is</strong>, with an error. For an object that becomes an entity and is sent, put a <a href="#networked"><code>Networked</code></a> into its <code>components</code> instead.</li>
 <li>In the editor&rsquo;s scene view they are objects. In play mode the hierarchy does not have them any more.</li>
 <li><code>Prefab.Instantiate</code> of a prefab with one gives an object that is gone by the next frame. Do not keep it; use <a href="#prefabs"><code>Entities.Spawn</code></a>.</li>
 </ul>
@@ -424,7 +425,36 @@ local many = Entities.SpawnMany("res://enemies/fish.prefab", nil, 500)   -- a li
 <li><strong>A late joiner</strong> knows a component type by its name. One that is missing there, or has other fields, ends the join with an error that names it. None of the entities are taken before all of them were checked.</li>
 <li><strong>What it costs.</strong> A snapshot is saved every tick and one is kept for each tick of the rollback window. For 100,000 entities with a <code>Position</code>, a <code>Velocity</code> and a <code>Lifetime</code> it is 3.5 MB. Saving it took 0.6 ms on the desktop machine this was written on, putting it back 0.5 ms and hashing it 0.3 ms, with eight workers; without any, 1.1, 1.5 and 1.2 ms. For 10,000 entities all three stay under 0.1 ms. A spectator takes a snapshot of at most 16 MiB unless the game allows more (<code>maxSnapshotBytes</code>).</li>
 </ul>
-<p>Entities are not sent in the server and client modes (<a href="netcode.html">replication</a>): each machine has its own there.</p>
+<p>Under a server with clients this section does not apply: there the server sends entities, as the next section says.</p>
+
+<h2 id="networked">With a server and clients: Networked</h2>
+<p>In a session of a <a href="netcode.html#n2server">server</a> and its clients each machine has its own entities. One with a <code>Networked</code> component is the server&rsquo;s, and the server sends it to the clients: it appears there, changes and goes as it does on the server. Nothing is sent without that component.</p>
+<pre class="lang-lua"><code>-- on the server
+Network.SendComponent("Health")            -- one of your own components goes with it too
+Entities.Create({
+    Position = Vector3(4, 0, 9),
+    Look = { mesh = "res://rocks/rock.obj" },
+    Health = { points = 80 },
+    Networked = { radius = 60 },           -- only to clients whose observer is within 60 of it
+})</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>id</code></td><td>0</td><td>the server gives it, when it first sends: the same number on every machine. Name an entity in an <a href="netcode.html#rpc">RPC</a> by it, and find it with <code>Network.FindEntity(id)</code>. A handle means nothing on another machine</td></tr>
+<tr><td><code>radius</code></td><td>0</td><td>0: every client has the entity. Else those whose <a href="netcode.html#interest-management">observer</a> is this near. It leaves a client at a tenth farther than it came</td></tr>
+<tr><td><code>priority</code></td><td>1</td><td>when not everything that changed fits, one with 2 waits half as long as one with 1 (0.001 to 1000)</td></tr>
+<tr><td><code>jump</code></td><td>0</td><td>change it when you put the entity somewhere else: clients then do not show it gliding there</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>What is sent:</strong> <code>Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Parent</code>, <code>Look</code>, <code>Sprite</code> and <code>Tint</code>, and the components named with <code>Network.SendComponent</code>. Everything else the entity has stays on the server. The clients need the same component, with the same fields; without it they warn and leave it out.</li>
+<li><strong><code>Velocity</code> and <code>Lifetime</code> are never sent</strong>, or the clients would move and expire the entity themselves, beside the server. Clients show it between the places the server said, <a href="netcode.html#clock-interp">a moment in the past</a>, as they do objects.</li>
+<li><strong>Your own systems run on the clients too</strong>, if they are in the project. One that changes a component that is sent does it there as well, until the server&rsquo;s next word on it. Give such a system <code>without = { "Networked" }</code> on the clients, or use a component that is not sent.</li>
+<li><strong>What follows it is sent as well:</strong> an entity whose <code>Parent</code> is networked gets a <code>Networked</code>. So a prefab spawned with <code>Entities.Spawn(prefab, { Networked = {} })</code> arrives whole. While only the parent moves, its children cost nothing.</li>
+<li><strong>A client makes none of its own.</strong> Once it has joined, entities with a <code>Networked</code> that it made itself are removed, such as those of the <a href="#objects">objects</a> in its copy of the scene: it gets the server&rsquo;s. Its other entities stay. It may add components to the server&rsquo;s. One that it destroys stays away.</li>
+<li>Objects and entities are separate: a <code>NetworkObject</code> is not needed, and an entity has no owner, no RPCs and no prediction. What a player controls is best an object.</li>
+<li>In <a href="#rollback">lockstep and rollback</a> the component does nothing.</li>
+</ul>
+<p>How it travels, what fits and what it costs: <a href="netcode.html#entities">netcode</a>.</p>
 
 <h2 id="lua-systems">In Lua</h2>
 <p>Each <code>.lua</code> file in the project&rsquo;s <code>assets/entity-systems/</code> folder, or a folder in it, is one system. It returns a table that says what the system needs and does. This is <code>assets/entity-systems/cool.lua</code>:</p>
@@ -601,7 +631,7 @@ plugin.AddSystem("Circle",
 <li>The options are <code>.stage</code> (<code>n2::Stage::Fixed</code> or <code>Frame</code>), <code>.order</code>, <code>.without</code> (names of components) and <code>.serial</code>.</li>
 <li>An exception is the system&rsquo;s failure. It is logged once for each message, the system&rsquo;s commands of that run are dropped, and the other systems go on.</li>
 <li>Members of an entity component are <code>bool</code>, <code>std::int32_t</code>, <code>float</code>, <code>n2::Float2</code>, <code>n2::Float3</code>, <code>n2::Float4</code>, <code>n2::Entity</code> and <code>n2::AssetId</code>. A <code>Float4</code> can be described as <code>N2_FIELD_COLOR</code> or <code>N2_FIELD_QUATERNION</code>. A type of your own of the same layout needs an <code>n2::EntityFieldTraits</code>. Describe every member: one that is not a field starts as zero.</li>
-<li>The engine&rsquo;s types are <code>n2::Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code>, <code>Lifetime</code>, <code>Tint</code>, <code>Parent</code>, <code>Look</code> and <code>Sprite</code>. <code>EntityStore</code> has <code>FindFirst&lt;Player&gt;()</code> and <code>All&lt;Enemy&gt;()</code>, a list of handles. <code>n2::FindAsset("res://rock.obj")</code> gives the <code>n2::AssetId</code> for a <code>Look</code>, in a component&rsquo;s callbacks.</li>
+<li>The engine&rsquo;s types are <code>n2::Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code>, <code>Lifetime</code>, <code>Tint</code>, <code>Parent</code>, <code>Look</code>, <code>Sprite</code> and <code>Networked</code>. <code>EntityStore</code> has <code>FindFirst&lt;Player&gt;()</code> and <code>All&lt;Enemy&gt;()</code>, a list of handles. <code>n2::FindAsset("res://rock.obj")</code> gives the <code>n2::AssetId</code> for a <code>Look</code>, in a component&rsquo;s callbacks.</li>
 <li>A name with a dot is another plugin&rsquo;s type (<code>"other.Heat"</code>). One without is the plugin&rsquo;s own, else the engine&rsquo;s. A system that names a type nobody has when a scene first gets entities is left out there, with an error in the log.</li>
 </ul>
 <p>A plugin&rsquo;s component reaches the entities of its object&rsquo;s scene in its callbacks, at once and on the main thread:</p>
@@ -641,10 +671,10 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <p class="src">Source: <code>engine/src/jobs/WorkerPool.cpp</code>; tests: <code>WorkerPoolTest</code>, <code>WorkerPoolThreadsTest</code>, <code>JobWorkersSettingTest</code></p>
 
 <h2 id="bench">The bench in CI</h2>
-<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's systems, which move them and count their time), <code>attached</code> (half of them follow another one), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>instances</code> is what a <code>Crowd</code> with a mesh does each frame before it draws, and <code>looks</code> what entities with a <code>Look</code> take, in eight looks. <code>sprites</code> gathers those with a <code>Sprite</code> at one depth, <code>sprites_deep</code> at many depths, and <code>sprites_draw</code> makes the batches of the first. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
+<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's systems, which move them and count their time), <code>attached</code> (half of them follow another one), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>instances</code> is what a <code>Crowd</code> with a mesh does each frame before it draws, and <code>looks</code> what entities with a <code>Look</code> take, in eight looks. <code>sprites</code> gathers those with a <code>Sprite</code> at one depth, <code>sprites_deep</code> at many depths, and <code>sprites_draw</code> makes the batches of the first. <code>net_read</code>, <code>net_build</code> and <code>net_show</code> are <a href="netcode.html#entities-cost">entities that a server sends</a>, at most 65,536. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
 
 <h2 id="not-yet">Not there yet</h2>
-<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Next for the entities of a scene: sprites, and replication.</p>
+<p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Next: finding ways, steering and decisions.</p>
 
 <div class="page-footer">
 <span>Describes master through PR #577 and the entity object model (issue #563).</span>
@@ -700,6 +730,7 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <li class="outline-sub"><a href="#rollback">Lockstep and rollback</a></li>
 </ol>
 </li>
+<li><a href="#networked">With a server and clients: Networked</a></li>
 <li><a href="#lua-systems">In Lua</a>
 <ol>
 <li class="outline-sub"><a href="#lua-components">Component types</a></li>

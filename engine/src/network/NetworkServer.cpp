@@ -6,6 +6,7 @@
 
 #include "engine/Logger.hpp"
 #include "engine/GameObjectScene.hpp"
+#include "engine/Positionable.hpp"
 #include "engine/Time.hpp"
 #include "engine/network/LagCompensatedHitbox.hpp"
 #include "engine/network/NetworkObject.hpp"
@@ -54,7 +55,7 @@ namespace N2Engine::Network
     }
 
     NetworkServer::NetworkServer(N2Net::ITransport &transport, NetworkWorld &world, NetworkServerOptions options)
-        : _transport(transport), _world(world), _options(std::move(options)), _replicator(_options.replication),
+        : _transport(transport), _world(world), _options(std::move(options)), _replicator(_options.replication), _entities(_options.entities),
           _lagCompensation(_options.lagCompMaxMicros,256)
     {
         _options.maxClients = std::clamp<std::uint32_t>(_options.maxClients, 1u, kHardMaxClients);
@@ -233,6 +234,7 @@ namespace N2Engine::Network
         NotifyLeft(found->second, "disconnected");
         RetireInput(found->second);
         _replicator.RemoveClient(found->second.id);
+        _entities.RemoveClient(found->second.id);
         _clients.erase(found);
     }
 
@@ -326,7 +328,21 @@ namespace N2Engine::Network
                      &NetworkServerStats::droppedRateLimited);
             return;
         }
-        // The one thing a client sends on the unreliable channel is the acknowledgement of state it applied. It carries
+        if (!message.empty() && message[0] == kEntityAckType)
+        {
+            const std::expected<StateAckMessage, DecodeError> ack = DecodeEntityAck(message);
+            if (!ack)
+            {
+                MarkDrop(client, std::format("it sent a malformed entity acknowledgement ({})", ToString(ack.error())),
+                         &NetworkServerStats::droppedMalformed);
+            }
+            else if (client.state != ClientState::Joined || !_entities.OnAck(client.id, *ack))
+            {
+                MarkDrop(client, "it acknowledged entities the server never sent", &NetworkServerStats::droppedProtocol);
+            }
+            return;
+        }
+        // Beside those, all a client sends on the unreliable channel is the acknowledgement of state it applied. It carries
         // sequence numbers and nothing else: no value of any field.
         if (message.empty() || message[0] != kStateAckType)
         {
@@ -590,6 +606,7 @@ namespace N2Engine::Network
         client.state = ClientState::Joined;
         ++_stats.clientsJoined;
         _replicator.AddClient(client.id);
+        _entities.AddClient(client.id);
         if (!_options.inputLayout.Empty())
         {
             client.input = std::make_unique<ServerInputBuffer>(_options.inputLayout, _options.input, _inputTick);
@@ -643,6 +660,14 @@ namespace N2Engine::Network
                 return;
             }
             ++spawned;
+        }
+
+        for (const std::vector<std::uint8_t> &message : _entities.TypeMessages())
+        {
+            if (!Send(client, message))
+            {
+                return;
+            }
         }
 
         WorldReadyMessage ready;
@@ -1053,6 +1078,11 @@ namespace N2Engine::Network
             return;
         }
         _replicator.BeginTick(_world);
+        _entities.BeginTick(_world.HasScene() ? _world.GetScene()->GetEntities() : nullptr, _inputTick);
+        for (const std::vector<std::uint8_t> &message : _entities.TakeNewTypeMessages())
+        {
+            Broadcast(message);
+        }
         for (auto &entry : _clients)
         {
             Client &client = entry.second;
@@ -1077,6 +1107,22 @@ namespace N2Engine::Network
             for (const std::vector<std::uint8_t> &message : messages)
             {
                 // A message that does not get out is as good as a lost one: the next tick sends what is still needed
+                (void)client.connection->SendUnreliable(message);
+            }
+            std::optional<Math::Vector3> observer;
+            if (const NetworkObject *const object = _world.Find(_replicator.Observer(client.id));
+                object != nullptr && object->GetOwner() == client.id)
+            {
+                if (const Positionable *const positionable = object->GetGameObject().GetPositionable())
+                {
+                    observer = positionable->GetPosition();
+                }
+            }
+            const auto &rtt = client.connection->Rtt();
+            for (const std::vector<std::uint8_t> &message :
+                 _entities.BuildForClient(client.id, _now, client.connection->MaxUnreliableMessageSize(), observer,
+                                          rtt.HasSample() ? rtt.SmoothedMicros() : 0))
+            {
                 (void)client.connection->SendUnreliable(message);
             }
             if (messages.empty())
@@ -1159,6 +1205,7 @@ namespace N2Engine::Network
             NotifyLeft(client, client.dropReason);
             RetireInput(client);
             _replicator.RemoveClient(client.id);
+            _entities.RemoveClient(client.id);
             _transport.Disconnect(client.peer);
             it = _clients.erase(it);
         }

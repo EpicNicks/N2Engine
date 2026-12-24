@@ -1,8 +1,10 @@
 #include "engine/GameObjectScene.hpp"
+#include "engine/network/NetworkClient.hpp"
 #include "engine/network/NetworkObject.hpp"
 #include "engine/network/NetworkServer.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
 #include "engine/scripting/bindings/LuaBindings.hpp"
+#include "../LuaEntityValues.hpp"
 #include <stdexcept>
 
 namespace N2Engine::Scripting::Bindings
@@ -41,6 +43,25 @@ namespace N2Engine::Scripting::Bindings
         network.set_function("ClearObserver", [](Network::ClientId client) {
             auto *server = Network::NetworkServer::PhysicsQueryServer();
             return server && server->SetObserver(client, {});
+        });
+        network.set_function("SendComponent", [](const std::string &component, const sol::optional<float> step) {
+            auto *const server = Network::NetworkServer::PhysicsQueryServer();
+            if (server == nullptr)
+                return false;
+            if (const auto sent = server->Entities().Send(component, step.value_or(0.0f)); !sent)
+                throw std::runtime_error("Network.SendComponent: " + sent.error());
+            return true;
+        });
+        network.set_function("FindEntity", [](const lua_Integer id) -> sol::optional<lua_Integer> {
+            if (id <= 0 || id > Network::kMaxEntityNumber)
+                return sol::nullopt;
+            const auto number = static_cast<std::uint32_t>(id);
+            ECS::Entity entity;
+            if (const auto *const server = Network::NetworkServer::PhysicsQueryServer())
+                entity = server->Entities().Find(number);
+            else if (const auto *const client = Network::NetworkClient::Active())
+                entity = client->Entities().Find(number);
+            return entity ? sol::optional<lua_Integer>(EntityToLua(entity)) : sol::nullopt;
         });
     }
 } // namespace N2Engine::Scripting::Bindings

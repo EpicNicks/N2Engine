@@ -217,7 +217,7 @@ namespace N2Engine::ECS
      * plain structs. Entities with the same set lie together, one array per component, in chunks of kChunkBytes, and
      * systems walk those arrays on the job system's threads.
      *
-     * An entity is not a GameObject: it is not replicated and has no scripts. It can follow another one (Parent). A scene
+     * An entity is not a GameObject: it has no scripts. It can follow another one (Parent), and a server sends it (Networked). A scene
      * file and a prefab have it as an object with an EntityObject, which becomes an entity when the scene runs.
      *
      * One thread at a time uses it, and nothing may change it while a system runs (std::logic_error): a system uses its

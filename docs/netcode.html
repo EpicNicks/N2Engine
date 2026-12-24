@@ -105,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Netcode: the n2net library</h1>
 <!--gen:meta-->
-<p class="page-meta">225 min read</p>
+<p class="page-meta">229 min read</p>
 <!--/gen:meta-->
 <p class="lead">n2net is the netcode's lowest layer: a transport interface, an in-memory network simulator, and a packet layer on top of datagrams (acknowledgements, a reliable-ordered channel, an unreliable-sequenced channel, fragmentation of large reliable messages). This page describes what exists in <code>master</code> now. Its one real network transport is <code>UdpTransport</code> (native UDP sockets, Windows and Linux), and <code>SecureTransport</code> puts a connection handshake, join tokens and authenticated encryption of every packet over it (<a href="#secure">The secure layer</a>), and <code>N2Server</code> runs that stack in a headless process of its own <span class="badge">PR #216</span> (<a href="#n2server">The dedicated server</a>); above them is the network world <span class="badge">PR #224</span> (<a href="#world">The network world</a>): <code>NetworkObject</code>, net ids, prefab spawns and despawns replicated to clients, and the join check of the scene and build. Above that is field replication <span class="badge">PR #226</span> (<a href="#replication">Field replication</a>): the server sends the fields a component marks replicated to every client, as the difference to what that client acknowledged, and <code>NetworkTransform</code> replicates an object's transform. RPCs <span class="badge">PR #241</span> (<a href="#rpc">RPCs</a>) let a component call across the connection with per-client budgets. Prediction of the character controller <span class="badge">B6</span> (<a href="#prediction">Client prediction</a>) is there; the rest of prediction is not (see <a href="#not-yet">What is not there yet</a>).</p>
 
@@ -743,7 +743,7 @@ WantedBy=multi-user.target</code></pre>
 <p class="src">Source: <code>engine/include/engine/network/NetworkFingerprint.hpp</code>, <code>engine/src/network/NetworkFingerprint.cpp</code>; tests: <code>NetworkFingerprintTest.*</code>, <code>PluginComponentTest.ThePluginsVersionAndFieldsAreHashedAndFunctionsAreNot</code>, <code>PluginComponentTest.APeerWithAPluginComponentMoreIsRefusedAndOneWithFunctionsMoreIsNot</code>, <code>NetworkSessionTest.AClientRefusesADifferentScene</code>, <code>NetworkSessionTest.AClientRefusesADifferentPrefabTable</code>, <code>NetworkSessionTest.AClientRefusesADifferentNumberOfSceneObjects</code>, <code>NetworkClientTest.RefusesAServerOfAnotherWireVersionBeforeReadingAnythingElse</code></p>
 
 <h3 id="world-wire">The messages <span class="badge">PR #224</span></h3>
-<p>One message per reliable message of an n2net <code>Connection</code> (the reliable-ordered channel; the state updates of <a href="#replication-wire">field replication</a> use the unreliable one and are decoded apart). Little-endian. A message is a type byte and a body; the type byte also says who may send it. <code>kWireVersion</code> started at 1; any change to a layout, or a new message, bumps it. The current value is 8 (2: state replication, <span class="badge">PR #226</span>; 3: interest management's Visibility message; 4: player input frames and acknowledgements; 5: clock sync, <span class="badge">PR #236</span>; 6: the RPC messages, <span class="badge">PR #241</span>, are new, their layout is <a href="#rpc-wire">below</a>; 7: the input tick in every StateUpdate, B6; 8: the ground a character rides and its offset, <a href="#prediction-riding">B6 riding</a>).</p>
+<p>One message per reliable message of an n2net <code>Connection</code> (the reliable-ordered channel; the state updates of <a href="#replication-wire">field replication</a> use the unreliable one and are decoded apart). Little-endian. A message is a type byte and a body; the type byte also says who may send it. <code>kWireVersion</code> started at 1; any change to a layout, or a new message, bumps it. The current value is 10 (2: state replication, <span class="badge">PR #226</span>; 3: interest management's Visibility message; 4: player input frames and acknowledgements; 5: clock sync, <span class="badge">PR #236</span>; 6: the RPC messages, <span class="badge">PR #241</span>, are new, their layout is <a href="#rpc-wire">below</a>; 7: the input tick in every StateUpdate, B6; 8: the ground a character rides and its offset, <a href="#prediction-riding">B6 riding</a>; 9: the build profile in the fingerprint; 10: <a href="#entities">entities</a>, issue #563).</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th>Type</th><th>Name</th><th>Sent by</th><th>Body</th></tr></thead>
@@ -787,7 +787,7 @@ WantedBy=multi-user.target</code></pre>
 <table>
 <thead><tr><th>A client &hellip;</th><th>Counter</th></tr></thead>
 <tbody>
-<tr><td>sends an undecodable message (including a wire version that is not 9, and a state acknowledgement that is truncated or has a zero sequence)</td><td><code>droppedMalformed</code></td></tr>
+<tr><td>sends an undecodable message (including a wire version that is not 10, and a state acknowledgement that is truncated or has a zero sequence)</td><td><code>droppedMalformed</code></td></tr>
 <tr><td>sends a server message</td><td><code>droppedUnauthorized</code></td></tr>
 <tr><td>sends a second accept; sends on the unreliable channel anything but a state acknowledgement or, <span class="badge">PR #TBD</span>, input frames (a state update included: state only ever travels from the server; <a href="#input-authority">the input offences</a>); acknowledges state before it joined, or a state update the server never sent <span class="badge">PR #226</span></td><td><code>droppedProtocol</code></td></tr>
 <tr><td>sends more than <code>maxClientMessagesPerSecond</code> (32) in a second (reliable messages), or more than <code>maxClientAcksPerSecond</code> (1024) state acknowledgements in a second <span class="badge">PR #226</span>; the check comes before the decode</td><td><code>droppedRateLimited</code></td></tr>
@@ -1559,6 +1559,50 @@ function Gun:OnRpc_Shout(sender, text) ... end        -- runs on the clients
 <p>Lua server scripts use <code>Network.SetInterestPolicy(gameObject, "radius", radius, priority)</code>, <code>Network.SetObserver(clientId, gameObject)</code> and <code>Network.ClearObserver(clientId)</code>. Calls return false without a bound server or a valid server-world object. A bad policy name raises a Lua error.</p>
 <p class="src">Source: <code>InterestManagement.cpp</code>, <code>NetworkReplication.cpp</code>, <code>NetworkServer.cpp</code>, <code>NetworkClient.cpp</code>; tests: <code>NetworkReplicationTests.cpp</code>.</p>
 
+<h2 id="entities">Entities from the server to its clients <span class="badge">issue #563</span></h2>
+<p>An <a href="entities.html">entity</a> with a <code>Networked</code> component is sent to the clients. <a href="entities.html#networked">Its page</a> says how a game uses it. Beside the objects, entities have messages of their own, because there can be thousands: nothing about them is reliable, and there is no message for each that comes or goes.</p>
+<h3 id="entities-wire">The messages</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Type</th><th>Name</th><th>Sent by</th><th>Body</th></tr></thead>
+<tbody>
+<tr><td><code>0x21</code></td><td>EntityType</td><td>server, reliable</td><td>describes a component of the game&rsquo;s that is sent: u8 index (8 to 31), u8 length and the name (1 to 64), f32 step, u32 hash of the field names, u8 field count (1 to 64) and a u8 kind for each. In the join state, before <code>WorldReady</code>, and when a type is new</td></tr>
+<tr><td><code>0x15</code></td><td>EntityUpdate</td><td>server, unreliable</td><td>u32 sequence (not 0), u32 server tick, u16 entry count, then the entries: varint number (<code>Networked.id</code>), varint head, and the values</td></tr>
+<tr><td><code>0x88</code></td><td>EntityAck</td><td>client, unreliable</td><td>as <code>StateAck</code>, for the sequences of EntityUpdate</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>The head</strong> is what the entry says (0 the entity is gone, 1 these components changed, 2 it has these components and no others that are sent), then a bit that a varint of ticks follows, then a bit for each component type: 0 <code>Networked</code> (its <code>jump</code> alone), 1 <code>Position</code>, 2 <code>Rotation</code>, 3 <code>Scale</code>, 4 <code>Parent</code>, 5 <code>Look</code>, 6 <code>Sprite</code>, 7 <code>Tint</code>, then the game&rsquo;s.</li>
+<li><strong>The ticks</strong> say how long ago the entity still rested where the client last knew it. Without them the client would show a move that has just begun as spread over the whole rest.</li>
+<li><strong>Values:</strong> a position in whole steps of 5 mm as varints; a rotation in 4 bytes; a colour in 5, or 17 when a part of it is over 1; an asset in 1 or 17; an entity by its number, 0 for none or one that is not sent; a whole number as a varint; other numbers as 32-bit floats, or as varints of the step given to <code>SendComponent</code>.</li>
+<li>An entity that has a <code>Parent</code> which is sent goes with that, instead of its place in the world.</li>
+</ul>
+<h3 id="entities-loss">What the server remembers, and what happens to a lost message</h3>
+<p>Each send tick (<code>stateSendRateHz</code>) the server reads the components of every networked entity and compares what they are on the wire with the tick before. For each client it keeps, for each entity, which components that client may not have.</p>
+<ul>
+<li>A message is lost when a newer one was acknowledged and it was not. What it said then goes again, <strong>with the values of now</strong>. So does what a message said that is not acknowledged after one and a half round trips and 50 ms, or the last word before everything rests could be missing for long. After <code>recordTimeoutMicros</code> (2 s) a message is forgotten.</li>
+<li>An entity is sent whole until the client has confirmed that. One that follows another is sent only once the client has confirmed that one.</li>
+<li>A client does all of a message or none of it. One that names a component type whose EntityType is still on its way it does not acknowledge.</li>
+<li>An entity field that means an entity which the client does not have is empty there, and is filled in when that one comes.</li>
+</ul>
+<div class="callout guarantee">
+<p class="callout-title">Guarantee: what a client is sent cannot hurt it, and a client can say nothing about an entity</p>
+<p>All of a message is checked before any of it is done: numbers, lengths, kinds, values that are not finite, and bytes left over. A message that is malformed ends the session with an error. A client takes at most 65,536 entities. The one message a client sends holds sequence numbers; one that names a sequence the server never sent drops the client.</p>
+<p class="src">Tests: <code>EntityReplicationTest.NoBytesFromTheServerHurtAClient</code>, <code>EntityReplicationTest.TheClientsEndWithWhatTheServerHasWhateverIsLost</code>, <code>NetworkReplicationTest.AClientThatAcknowledgesEntitiesItWasNotSentIsDropped</code></p>
+</div>
+<h3 id="entities-cost">What fits, and what it costs</h3>
+<ul>
+<li>A client gets at most <code>maxMessagesPerTick</code> (4) of these messages of at most 1,100 bytes in a send tick (<code>NetworkServerOptions::entities</code>), beside those of the objects. That is 132 kB a second at 30 a second. An entity that moves takes about 10 bytes, so about 400 can move in one tick, and 10,000 that all move are each sent about once a second. What waited longest goes first, times <code>priority</code>. Use <code>radius</code> where a client need not have all.</li>
+<li>65,536 entities at most; those over that are not sent, and the log says so. All that is sent of one entity may take 900 bytes, one component 512.</li>
+<li>With 10,000 entities of which a tenth move, a send tick took the server 0.6 ms on the desktop machine this was written on, 0.1 ms more for each client, and an update and the showing took a client 0.2 ms. With 65,536 entities: 5.0, 0.4 and 0.6 ms. This runs on one thread.</li>
+<li><code>NetworkServer::Entities().Stats()</code> counts messages, bytes, entries, what was put off (<code>deferred</code>) and what was lost, and <code>NetworkClient::Entities().Stats()</code> what the client did.</li>
+</ul>
+<h3 id="entities-limits">What is not there</h3>
+<ul>
+<li>No owner, no prediction, no RPC on an entity, no lag-compensated hits.</li>
+<li>A client on the way back from a pause gets values as they are now, not what happened between.</li>
+<li>Not verified: across real networks, and with many clients.</li>
+</ul>
+<p class="src">Source: <code>engine/include/engine/network/EntityReplication.hpp</code>, <code>engine/src/network/ServerEntityReplicator.cpp</code>, <code>ClientEntityReplicator.cpp</code>, <code>EntityWire.cpp</code>, <code>LuaNetworkInterestBindings.cpp</code>; tests: <code>EntityReplicationTest</code>, <code>NetworkReplicationTest</code></p>
+
 <h2 id="websocket">Browser WebSocket transport (B10)</h2>
 <p><code>WebSocketTransport::Connect(url, token, protocolId, error)</code> is the Emscripten client API. It requires wss, except ws on localhost/127.0.0.1 for development. The token goes in the first binary message, never the URL. The native listener authenticates it against the join-token table before emitting PeerConnected. Browser transport security is TLS through the browser, rather than the native UDP secure packet format.</p>
 <p>Start N2Server with <code>--websocket-port 7778 --websocket-origin https://game.example</code>. The TCP listener binds only 127.0.0.1, independently of the UDP bind. A TLS-terminating reverse proxy exposes the public wss endpoint and forwards WebSocket upgrade headers to it. The exact browser Origin must match the configured value; default empty permits only requests with no Origin (tools). The ready line appends <code>websocketPort=&lt;port&gt;</code>. Port zero selects a free port; omitting the flag disables the listener.</p>
@@ -1763,6 +1807,14 @@ function Gun:OnRpc_Shout(sender, text) ... end        -- runs on the clients
 <li><a href="#tests">Tests</a></li>
 <li><a href="#lag-compensation">Historical hit queries (B8)</a></li>
 <li><a href="#interest-management">Relevance, priority and snapshot budgets (B9)</a></li>
+<li><a href="#entities">Entities from the server to its clients</a>
+<ol>
+<li class="outline-sub"><a href="#entities-wire">The messages</a></li>
+<li class="outline-sub"><a href="#entities-loss">What the server remembers, and what happens to a lost message</a></li>
+<li class="outline-sub"><a href="#entities-cost">What fits, and what it costs</a></li>
+<li class="outline-sub"><a href="#entities-limits">What is not there</a></li>
+</ol>
+</li>
 <li><a href="#websocket">Browser WebSocket transport (B10)</a></li>
 <li><a href="#leaving-it-out">Leaving it out of a game</a></li>
 <li><a href="#not-yet">What is not there yet</a></li>
