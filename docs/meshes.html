@@ -107,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Meshes, models &amp; textures</h1>
 <!--gen:meta-->
-<p class="page-meta">101 min read</p>
+<p class="page-meta">103 min read</p>
 <!--/gen:meta-->
 <p class="lead">How the engine imports and draws content made outside it: images, meshes and materials today, and glTF models in the next phases of <a href="https://github.com/EpicNicks/N2Engine/issues/3">issue #3</a>. This page covers the CPU-only <code>assetimport</code> library, the <code>Texture</code> asset and its import settings, the UV convention every textured thing follows, the <code>GpuCache</code> that shares GPU resources between components, texture sampling on the software renderer, the <code>Mesh</code> and <code>Material</code> assets <span class="badge">PR #65</span>, the <code>MeshRenderer</code> component and the built-in shapes <span class="badge">PR #65</span>, and glTF models: the importer, the <code>Model</code> asset, its sub-assets, instantiation and exporting from Blender <span class="badge">PR #68</span>. Textures reach the screen through a <code>Material</code> or the UI <a href="ui.html#image-sprite"><code>Image</code> sprite</a> <span class="badge">PR #64</span>.</p>
 
@@ -1023,6 +1023,7 @@ copy:SetMaterial(1, "res://models/robot.glb#material/Red")
 </li>
 <li><a href="#ufbx">FBX and OBJ import (optional)</a></li>
 <li><a href="#model-asset">The Model asset</a></li>
+<li><a href="#skins-animations">Skins and animations</a></li>
 <li><a href="#sub-assets">Sub-assets and their keys</a></li>
 <li><a href="#model-settings">Model import settings</a></li>
 <li><a href="#instantiate">Instantiating a model</a></li>
