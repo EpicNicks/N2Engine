@@ -280,16 +280,20 @@ export function runtimeFilesFor(files, physicsGpu) {
 }
 
 /**
- * Refuses a plugin library whose name another file of the package has (compared without case, as Windows and macOS do).
- * plugins: [{name, file}]; taken: the other files' names
+ * Refuses a plugin library, or a file a plugin needs beside it, whose name another file of the package has (compared
+ * without case, as Windows and macOS do). plugins: [{name, file, runtime: [{file}]}]; taken: the other files' names
  */
 export function checkPluginFileNames(plugins, taken) {
   const names = new Set(taken.map((file) => file.toLowerCase()));
-  for (const plugin of plugins) {
-    if (names.has(plugin.file.toLowerCase())) {
-      throw new BuildError(`The plugin '${plugin.name}' would be packaged as ${plugin.file}, which is the name of another file of the package: rename the plugin`);
-    }
-    names.add(plugin.file.toLowerCase());
+  const take = (file, message) => {
+    if (names.has(file.toLowerCase())) throw new BuildError(message);
+    names.add(file.toLowerCase());
+  };
+  for (const { name, file } of plugins) {
+    take(file, `The plugin '${name}' would be packaged as ${file}, which is the name of another file of the package: rename the plugin`);
+  }
+  for (const { name, runtime = [] } of plugins) {
+    for (const { file } of runtime) take(file, `The plugin '${name}' needs the file ${file} beside its library, which is the name of another file of the package`);
   }
 }
 
@@ -300,9 +304,10 @@ export function playerListName(descriptor) {
 
 /**
  * A desktop package: the player (renamed after the game) and the files players/desktop lists beside it, the libraries of
- * the project's native plugins (plugins: [{name, file, source}], lib/plugins.mjs) beside it too, and the game folder. A
+ * the project's native plugins and the files they need (plugins: [{name, file, source, runtime: [{file, source}]}],
+ * lib/plugins.mjs) beside it too, and the game folder. A
  * package with plugins also gets the list of its player files, under the list's own name: the executable, the runtime
- * files shipped and the plugins' libraries. Returns the executable's file name.
+ * files shipped and the plugins' libraries and files. Returns the executable's file name.
  */
 export function packageDesktop({ treeDir, binDir: playerDir, descriptor, projectDir, packageDir, gameName, platform = process.platform, pack = null, physicsGpu, onLeftOut, plugins = [] }) {
   // The player's folder: the build tree's, or a player cache entry's (lib/player-cache.mjs), which holds the same list
@@ -327,8 +332,9 @@ export function packageDesktop({ treeDir, binDir: playerDir, descriptor, project
   if (left.length && onLeftOut) onLeftOut(left);
   // The plugins' libraries, beside the executable: the only place a packaged player loads them from
   if (plugins.length) {
-    for (const plugin of plugins) fs.copyFileSync(plugin.source, path.join(packageDir, plugin.file));
-    fs.writeFileSync(path.join(packageDir, listName), `${[executable, ...ship, ...plugins.map((plugin) => plugin.file)].join('\n')}\n`);
+    const added = plugins.flatMap(({ file, source, runtime = [] }) => [{ file, source }, ...runtime]);
+    for (const { file, source } of added) fs.copyFileSync(source, path.join(packageDir, file));
+    fs.writeFileSync(path.join(packageDir, listName), `${[executable, ...ship, ...added.map(({ file }) => file)].join('\n')}\n`);
   }
   // The game: one pack beside the player (it mounts game.n2pack where the game folder would be), or the folder as it is
   if (pack && pack.format !== 'folder') {

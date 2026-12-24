@@ -19,7 +19,8 @@ ctest --test-dir build --build-config Debug --output-on-failure
 - ctest hides a passing test's output; run the executable to read what it prints.
 - A pull request that changes only `docs/`, root `*.md` or `orchestrator/*.md` skips the build jobs.
 - A pull request with merge conflicts runs no checks at all.
-- Web size limits are in `web/budgets.json`. Raising one needs the owner's approval.
+- Web size limits are in `web/budgets.json`. CI warns when one is exceeded; that does not block a merge, but report it.
+  Raising one needs the owner's approval.
 
 ## Docs
 

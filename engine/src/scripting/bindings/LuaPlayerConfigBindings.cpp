@@ -1,6 +1,7 @@
 #include "engine/scripting/bindings/LuaBindings.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
 #include "engine/Application.hpp"
+#include "engine/FramePacer.hpp"
 #include "engine/Logger.hpp"
 #include "engine/Window.hpp"
 #include "engine/config/PlayerConfig.hpp"
@@ -96,7 +97,7 @@ namespace N2Engine::Scripting::Bindings
 
         // ===== PlayerConfig (global): this player's start-up settings (player.json) =====
         lua["PlayerConfig"] = lua.create_table_with(
-            // The saved settings: { renderer =, windowMode =, vsync = }, each absent when the file does not say
+            // The saved settings: { renderer =, windowMode =, vsync =, maxFrameRate = }, each absent when the file does not say
             "Get", [](sol::this_state state) -> sol::table
             {
                 const PlayerConfig config = Current();
@@ -112,6 +113,10 @@ namespace N2Engine::Scripting::Bindings
                 if (config.vsync)
                 {
                     out["vsync"] = *config.vsync;
+                }
+                if (config.maxFrameRate)
+                {
+                    out["maxFrameRate"] = *config.maxFrameRate;
                 }
                 return out;
             },
@@ -160,6 +165,23 @@ namespace N2Engine::Scripting::Bindings
                 return Update([&](PlayerConfig &config)
                 {
                     config.vsync = enabled ? std::optional<bool>(*enabled) : std::nullopt;
+                });
+            },
+            // Saves the maximum frame rate (0: none) and, when a value is given, applies it now
+            "SetMaxFrameRate", [](const sol::optional<int> rate) -> Result
+            {
+                if (rate && (*rate < 0 || !PlayerConfig::IsMaxFrameRate(static_cast<std::uint64_t>(*rate))))
+                {
+                    return {false, std::format("{} is not a maximum frame rate: 0 (none), or {} to {}", *rate,
+                                               FramePacer::kLowestRate, FramePacer::kHighestRate)};
+                }
+                if (rate)
+                {
+                    Application::GetInstance().SetMaxFrameRate(*rate);
+                }
+                return Update([&](PlayerConfig &config)
+                {
+                    config.maxFrameRate = rate ? std::optional<int>(*rate) : std::nullopt;
                 });
             },
             // The names SetRenderer takes in this build

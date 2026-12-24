@@ -5,9 +5,30 @@
 #include "engine/io/LatePacks.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/Vfs.hpp"
+#include "engine/network/ReplicationCodec.hpp"
+#include "engine/platform/PlatformHost.hpp"
+
+#include <cstddef>
+#include <format>
+#include <optional>
+#include <string>
+#include <tuple>
 
 namespace N2Engine::Scripting::Bindings
 {
+    namespace
+    {
+        constexpr std::size_t kMostClipboardBytes = 1024 * 1024;
+        constexpr const char *kNoFocus = "the game does not have the focus";
+
+        /// Null without the focus: a clipboard can hold a password, and a game in the background has no reason to look
+        Platform::IPlatformHost *ClipboardHost()
+        {
+            Platform::IPlatformHost *const host = Application::GetInstance().GetWindow().GetPlatformHost();
+            return host != nullptr && host->IsFocused() ? host : nullptr;
+        }
+    }
+
     void BindApplication(LuaRuntime& runtime)
     {
         auto& lua = runtime.GetState();
@@ -60,7 +81,58 @@ namespace N2Engine::Scripting::Bindings
             
             "GetCamera", []() -> Camera* {
                 return Application::GetInstance().GetMainCamera();
-            }
+            },
+
+            // Whether the player's input goes to the game; OnApplicationFocus(focused) says when it changes
+            "IsFocused", []() -> bool { return Application::GetInstance().IsFocused(); },
+
+            // Frames a second at most, for this run; 0 or nil: no maximum. PlayerConfig.SetMaxFrameRate also saves it.
+            "SetMaxFrameRate", [](const sol::optional<int> rate) { Application::GetInstance().SetMaxFrameRate(rate.value_or(0)); },
+            "GetMaxFrameRate", []() -> int { return Application::GetInstance().GetMaxFrameRate(); }
         );
+
+        // ===== Clipboard Global: text only, and only while the game has the focus (docs/scripting-lua.html#clipboard) =====
+        lua["Clipboard"] = lua.create_table_with(
+            // The text, or nil and why there is none
+            "GetText", []() -> std::tuple<sol::optional<std::string>, sol::optional<std::string>>
+            {
+                const Platform::IPlatformHost *const host = ClipboardHost();
+                if (host == nullptr)
+                {
+                    return {sol::nullopt, std::string(kNoFocus)};
+                }
+                std::optional<std::string> text = host->ClipboardText();
+                if (!text)
+                {
+                    return {sol::nullopt, std::string("the clipboard holds no text, or this platform has none")};
+                }
+                if (text->size() > kMostClipboardBytes)
+                {
+                    return {sol::nullopt, std::format("the text is longer than {} bytes", kMostClipboardBytes)};
+                }
+                return {std::move(*text), sol::nullopt};
+            },
+            // Whether it was set, or false and why not
+            "SetText", [](const std::string &text) -> std::tuple<bool, sol::optional<std::string>>
+            {
+                if (text.size() > kMostClipboardBytes)
+                {
+                    return {false, std::format("the text is longer than {} bytes", kMostClipboardBytes)};
+                }
+                if (text.find('\0') != std::string::npos || !Network::IsValidUtf8(text))
+                {
+                    return {false, std::string("the text is not UTF-8, or has a zero byte")};
+                }
+                Platform::IPlatformHost *const host = ClipboardHost();
+                if (host == nullptr)
+                {
+                    return {false, std::string(kNoFocus)};
+                }
+                if (!host->SetClipboardText(text))
+                {
+                    return {false, std::string("this platform has no clipboard, or it refused")};
+                }
+                return {true, sol::nullopt};
+            });
     }
 }

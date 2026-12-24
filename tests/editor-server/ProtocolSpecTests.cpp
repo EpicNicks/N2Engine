@@ -70,6 +70,8 @@ namespace
             {"BakeNavMesh", CommandType::BakeNavMesh},
             {"GetNavMesh", CommandType::GetNavMesh},
             {"GetDecisions", CommandType::GetDecisions},
+            {"GetAnimations", CommandType::GetAnimations},
+            {"PreviewAnimation", CommandType::PreviewAnimation},
             {"GetEntityBounds", CommandType::GetEntityBounds},
             {"CreateScene", CommandType::CreateScene},
             {"LoadScene", CommandType::LoadScene},
@@ -215,6 +217,7 @@ namespace
             {"StoreEntities", ResponseType::StoreEntities},
             {"NavMesh", ResponseType::NavMesh},
             {"Decisions", ResponseType::Decisions},
+            {"Animations", ResponseType::Animations},
             {"Bounds", ResponseType::Bounds},
             {"PlaySnapshot", ResponseType::PlaySnapshot},
             {"PlayState", ResponseType::PlayState},
@@ -264,6 +267,8 @@ namespace
             {"BakeNavMesh", [](BufferReader &r) { (void)BakeNavMeshCmd::Deserialize(r); }},
             {"GetNavMesh", [](BufferReader &r) { (void)GetNavMeshCmd::Deserialize(r); }},
             {"GetDecisions", [](BufferReader &r) { (void)GetDecisionsCmd::Deserialize(r); }},
+            {"GetAnimations", [](BufferReader &r) { (void)GetAnimationsCmd::Deserialize(r); }},
+            {"PreviewAnimation", [](BufferReader &r) { (void)PreviewAnimationCmd::Deserialize(r); }},
             {"GetEntityBounds", [](BufferReader &r) { (void)GetEntityBoundsCmd::Deserialize(r); }},
             {"ListAssets", [](BufferReader &r) { (void)ListAssetsCmd::Deserialize(r); }},
             {"GetAssetInfo", [](BufferReader &r) { (void)GetAssetInfoCmd::Deserialize(r); }},
@@ -713,6 +718,17 @@ TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_50_0AndHasGetDecisions)
     EXPECT_EQ(command.at("request"), LoadSpec().at("commands").at("GetLuaFields").at("request"));
 }
 
+TEST(ProtocolSpecTest, TheProtocolIsAtLeast1_51_0AndHasTheAnimationCommands)
+{
+    const auto version = ParseProtocolVersion(ProtocolVersion);
+    ASSERT_TRUE(version.has_value());
+    EXPECT_TRUE(version->majorVersion > 1 || (version->majorVersion == 1 && version->minorVersion >= 51)) << ProtocolVersion;
+
+    const spec_json commands = LoadSpec().at("commands");
+    EXPECT_EQ(commands.at("GetAnimations").at("id").get<std::string>(), "0x6D");
+    EXPECT_EQ(commands.at("PreviewAnimation").at("id").get<std::string>(), "0x6E");
+}
+
 TEST(ProtocolSpecTest, EveryFieldTypeIsDocumentedInTheSpec)
 {
     const spec_json spec = LoadSpec();
@@ -1023,6 +1039,8 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         {"BakeNavMesh", true}, {"GetNavMesh", false},
         // 1.50.0: what a running script decides with, a read
         {"GetDecisions", false},
+        // 1.51.0: a picture of the editor view, which a play host refuses in the handler, as SetEditorViewOptions
+        {"GetAnimations", false}, {"PreviewAnimation", false},
         // 1.32.0: one shader's header and cook state, a read
         {"GetShaderInfo", false},
         // 1.37.0: what the host did about the project's native plugins, a read that both kinds of host answer

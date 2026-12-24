@@ -13,6 +13,7 @@
 #   "particles": true | false                         N2ENGINE_USE_PARTICLES
 #   "softbodies": true | false                        N2ENGINE_USE_SOFTBODIES
 #   "navigation": true | false                        N2ENGINE_USE_NAVIGATION
+#   "animation": true | false                         N2ENGINE_USE_ANIMATION
 #   "audio": true | false                             N2ENGINE_USE_AUDIO
 #   "ui": true | false                                N2ENGINE_USE_UI
 #   "scripting": true | false                         N2ENGINE_USE_SCRIPTING
@@ -168,6 +169,7 @@ if(N2ENGINE_PROJECT)
         foreach(_n2_pair IN ITEMS "physics2d:N2ENGINE_USE_BOX2D" "particles:N2ENGINE_USE_PARTICLES"
                                   "softbodies:N2ENGINE_USE_SOFTBODIES" "audio:N2ENGINE_USE_AUDIO" "ui:N2ENGINE_USE_UI"
                                   "scripting:N2ENGINE_USE_SCRIPTING" "navigation:N2ENGINE_USE_NAVIGATION"
+                                  "animation:N2ENGINE_USE_ANIMATION"
                                   "network:N2ENGINE_USE_NETWORK")
             string(REPLACE ":" ";" _n2_pair "${_n2_pair}")
             list(GET _n2_pair 0 _n2_module)

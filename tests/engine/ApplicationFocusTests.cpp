@@ -1,0 +1,135 @@
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <string>
+#include <vector>
+
+#include "engine/Application.hpp"
+#include "engine/GameObjectScene.hpp"
+#include "engine/Window.hpp"
+#include "engine/config/ApplicationOptions.hpp"
+#include "engine/platform/PlatformHost.hpp"
+#include "engine/sceneManagement/Scene.hpp"
+#include "engine/sceneManagement/SceneManager.hpp"
+
+// Application::IsFocused and Component::OnApplicationFocus (issue #609; docs/platform.html#focus), on the headless backend,
+// which reports the focus it is told
+using namespace N2Engine;
+
+namespace
+{
+    std::vector<std::string> g_calls;
+
+    class FocusProbe final : public Component
+    {
+    public:
+        explicit FocusProbe(GameObject &gameObject) : Component(gameObject) {}
+        [[nodiscard]] std::string GetTypeName() const override { return "ApplicationFocusTest_Probe"; }
+        void OnUpdate() override { g_calls.emplace_back("update"); }
+        void OnApplicationFocus(const bool focused) override { g_calls.emplace_back(focused ? "gained" : "lost"); }
+    };
+
+    class ApplicationFocusTest : public ::testing::Test
+    {
+    protected:
+        void SetUp() override
+        {
+            Config::ApplicationOptions options;
+            options.renderBackend = Config::ApplicationOptions::RenderBackend::SOFTWARE;
+            options.isHeadless = true;
+            Window &window = Application::GetInstance().GetWindow();
+            ASSERT_TRUE(window.InitWindow(options)) << window.GetInitError();
+            Application::GetInstance().Set3DPhysicsBackend(nullptr);
+            SceneManager::AddScene(Scene::Create("ApplicationFocusTest_" + std::to_string(++sceneCounter)), true);
+            SceneManager::ProcessAnyPendingSceneChange();
+            object = GameObject::Create("Probe");
+            SceneManager::GetCurSceneRef().AddRootGameObject(object);
+            object->AddComponent<FocusProbe>();
+            Tick();
+            g_calls.clear();
+        }
+
+        void TearDown() override
+        {
+            Report(true);
+            Tick();
+            object.reset();
+            SceneManager::AddScene(Scene::Create("ApplicationFocusTest_Empty_" + std::to_string(++sceneCounter)), true);
+            SceneManager::ProcessAnyPendingSceneChange();
+            Application::GetInstance().GetWindow().Shutdown();
+        }
+
+        static void Report(const bool focused)
+        {
+            EXPECT_TRUE(Platform::SetReportedFocus(*Application::GetInstance().GetWindow().GetPlatformHost(), focused));
+        }
+
+        static void Tick(const bool pollEvents = true)
+        {
+            TickOptions options;
+            options.pollEvents = pollEvents;
+            options.render = false;
+            options.deltaSeconds = 0.0; // the engine's clock stands still for the other tests of this program
+            Application::GetInstance().Tick(options);
+        }
+
+        GameObject::Ptr object;
+        static inline int sceneCounter = 0;
+    };
+}
+
+TEST_F(ApplicationFocusTest, AChangeIsSentOnceBeforeTheUpdate)
+{
+    EXPECT_TRUE(Application::GetInstance().IsFocused());
+    Report(false);
+    Tick();
+    EXPECT_FALSE(Application::GetInstance().IsFocused());
+    Tick();
+    Report(true);
+    Tick();
+    EXPECT_TRUE(Application::GetInstance().IsFocused());
+    EXPECT_EQ(g_calls, (std::vector<std::string>{"lost", "update", "update", "gained", "update"}));
+}
+
+TEST_F(ApplicationFocusTest, AFrameWithoutTheWindowsEventsDoesNotAsk)
+{
+    Report(false);
+    Tick(false);
+    EXPECT_TRUE(Application::GetInstance().IsFocused());
+    EXPECT_EQ(g_calls, std::vector<std::string>{"update"});
+}
+
+TEST_F(ApplicationFocusTest, APausedAppHearsOfItWithoutAFrame)
+{
+    Platform::IPlatformHost &host = *Application::GetInstance().GetWindow().GetPlatformHost();
+    Report(false);
+    EXPECT_TRUE(Platform::PostLifecycleEvent(host, Platform::LifecycleEvent::Paused));
+    EXPECT_FALSE(Application::GetInstance().IsFocused());
+    Report(true);
+    EXPECT_TRUE(Platform::PostLifecycleEvent(host, Platform::LifecycleEvent::Resumed));
+    EXPECT_EQ(g_calls, (std::vector<std::string>{"lost", "gained"}));
+}
+
+TEST_F(ApplicationFocusTest, AnInactiveObjectIsNotTold)
+{
+    object->SetActive(false);
+    Report(false);
+    Tick();
+    EXPECT_TRUE(g_calls.empty());
+    EXPECT_FALSE(Application::GetInstance().IsFocused()) << "it can ask when it is active again";
+}
+
+TEST_F(ApplicationFocusTest, AMaximumFrameRateNeverWaitsWithoutAWindow)
+{
+    Application &application = Application::GetInstance();
+    Window &window = application.GetWindow();
+    ASSERT_TRUE(window.IsWindowless());
+    application.SetMaxFrameRate(5);
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 20; ++i)
+    {
+        application.WaitForFrame();
+    }
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1)) << "20 frames at 5 a second would be 4 s";
+    application.SetMaxFrameRate(0);
+}

@@ -242,6 +242,14 @@ void Positionable::SetLocalTransform(const Transform &transform)
     }
 }
 
+void Positionable::SetLocalExactly(const Math::Vector3 &position, const Math::Quaternion &rotation, const Math::Vector3 &scale)
+{
+    if (_localTransform.SetExactly(position, rotation, scale))
+    {
+        MarkGlobalTransformDirty();
+    }
+}
+
 const Transform &Positionable::GetLocalTransform() const
 {
     return _localTransform;

@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.50.0";
+        public const string ProtocolVersion = "1.51.0";
     }
 
     public enum CommandType : byte
@@ -74,6 +74,8 @@ namespace N2Engine.Editor.Protocol
         BakeNavMesh = 0x6A,
         GetNavMesh = 0x6B,
         GetDecisions = 0x6C,
+        GetAnimations = 0x6D,
+        PreviewAnimation = 0x6E,
         GetLuaFields = 0x65,
         GetProjectInfo = 0x70,
         SetProjectSettings = 0x71,
@@ -200,6 +202,7 @@ namespace N2Engine.Editor.Protocol
         StoreEntities = 0x32,
         NavMesh = 0x33,
         Decisions = 0x34,
+        Animations = 0x35,
     }
 
     public struct Vec3
@@ -760,6 +763,24 @@ namespace N2Engine.Editor.Protocol
         public double Parent { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("status")]
         public string Status { get; set; }
+    }
+
+    public class AnimationClipInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("duration")]
+        public double Duration { get; set; }
+    }
+
+    public class AnimationsInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("clips")]
+        public AnimationClipInfo[] Clips { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("clip")]
+        public string Clip { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("time")]
+        public double Time { get; set; }
     }
 
     public class StoreEntityListInfo
@@ -1881,6 +1902,20 @@ namespace N2Engine.Editor.Protocol
         public string ComponentId;
     }
 
+    public struct GetAnimationsRequest
+    {
+        public string EntityId;
+        public string ComponentId;
+    }
+
+    public struct PreviewAnimationRequest
+    {
+        public string EntityId;
+        public string ComponentId;
+        public string Clip;
+        public float Time;
+    }
+
     public struct GetLuaFieldsRequest
     {
         public string EntityId;
@@ -2351,6 +2386,12 @@ namespace N2Engine.Editor.Protocol
     {
         /// <summary>JSON text: DecisionInfo[]</summary>
         public string Decisions;
+    }
+
+    public struct AnimationsResponse
+    {
+        /// <summary>JSON text: AnimationsInfo</summary>
+        public string Info;
     }
 
     public struct LuaFieldsResponse

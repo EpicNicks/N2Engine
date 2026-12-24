@@ -431,6 +431,13 @@ namespace
                 state.host->OnLifecycle(Platform::LifecycleEvent::Paused);
             }
             break;
+        case APP_CMD_GAINED_FOCUS:
+        case APP_CMD_LOST_FOCUS:
+            if (state.host != nullptr)
+            {
+                state.host->OnWindowFocus(command == APP_CMD_GAINED_FOCUS);
+            }
+            break;
         case APP_CMD_LOW_MEMORY:
             if (state.host != nullptr)
             {
@@ -583,6 +590,10 @@ namespace N2Engine::Android
         while (!app->destroyRequested)
         {
             const bool running = state.engineStarted && state.resumed && state.hasWindow && !state.ended;
+            if (running)
+            {
+                application.WaitForFrame(); // before the input is read, so that the frame has the newest
+            }
             // Block in the background (nothing to draw); poll and go on in the foreground
             int events = 0;
             android_poll_source *source = nullptr;

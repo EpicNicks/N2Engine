@@ -43,7 +43,9 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -107,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Build targets</h1>
 <!--gen:meta-->
-<p class="page-meta">25 min read</p>
+<p class="page-meta">26 min read</p>
 <!--/gen:meta-->
 <p class="lead"><code>n2build</code> builds a game for a target (Windows, Linux or the web so far) and packages it, from a project folder, with one command. The final game is always built from source: the target's player is compiled with the project's module list, then packaged with the game's data. A desktop player is kept in the <a href="#player-cache">player cache</a>, so a later build of any project whose player would compile the same is packaged with no compile. The editor will call the same tool. This is stage 1 of the build targets plan <span class="badge">PR #328</span>.</p>
 
@@ -117,7 +119,7 @@
 node tools/n2build/n2build.mjs doctor --target web                    # what the target needs, and what is missing
 node tools/n2build/n2build.mjs build  --target windows --project path/to/game --archive zip
 node tools/n2build/n2build.mjs run    --target web --project path/to/game   # build, then serve on http://127.0.0.1:8080/</code></pre>
-<p>Three more commands: <code>plugins</code> builds a project's native plugins into its <code>plugins</code> folder (<a href="scripting-lua.html#native-plugins-into-project">Native plugins</a>), <code>cook</code> makes the game's pack alone (<a href="packs.html#cook">The cook step</a>), and <code>apple-workflow</code> writes the GitHub Actions workflow that builds iOS and macOS off a Mac (<a href="apple.html#remote">Building in GitHub Actions</a>).</p>
+<p>Three more commands: <code>plugins</code> builds a project's native plugins into its <code>plugins</code> folder (<a href="scripting-lua.html#native-plugins-into-project">Native plugins</a>), and <code>plugins add</code>, <code>remove</code> and <code>list</code> manage the ones that come <a href="scripting-lua.html#native-plugins-add">from a git repository</a>, <code>cook</code> makes the game's pack alone (<a href="packs.html#cook">The cook step</a>), and <code>apple-workflow</code> writes the GitHub Actions workflow that builds iOS and macOS off a Mac (<a href="apple.html#remote">Building in GitHub Actions</a>).</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th>Option</th><th>Commands</th><th>Meaning</th></tr></thead>
@@ -152,7 +154,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <li><strong>Compile</strong> the target's CMake target. Ninja rebuilds only what changed. A desktop player is then stored in the player cache.</li>
 <li><strong>Package</strong> into the package folder, then write the archive when asked.</li>
 </ol>
-<p class="src">Source: <code>tools/n2build/n2build.mjs</code>, <code>tools/n2build/lib/</code>; tests: <code>tools/n2build/n2build.test.mjs</code>, <code>tools/n2build/player-cache.test.mjs</code></p>
+<p class="src">Source: <code>tools/n2build/n2build.mjs</code>, <code>tools/n2build/lib/</code>; tests: <code>tools/n2build/n2build.test.mjs</code>, <code>tools/n2build/plugin-store.test.mjs</code>, <code>tools/n2build/player-cache.test.mjs</code></p>
 
 <div class="callout note" id="design-full-build"><p class="callout-title">Design decision: the final game is always built from source</p><p>Decided by the user on 2026-11-10 (D3 of <code>orchestrator/proposals/build-targets-design.md</code>), amended on 2026-12-10 (<code>orchestrator/proposals/player-cache.md</code>). While a game is being made it runs in the editor's play mode, on the machine running the editor. A shipped build compiles the player with the game's module list, so a stripped engine is the normal case, not a special one. Since the amendment, a desktop player compiled on this machine is reused for any later build whose player would compile the same (<a href="#player-cache">The player cache</a>), instead of being compiled again. Prebuilt players downloaded per engine version may still come later as a fast option for test builds, never as a replacement. The cost is that a target's compiler must be on the machine that first builds each player, which <code>doctor</code> checks.</p></div>
 
@@ -228,7 +230,8 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <pre class="lang-json"><code>{
   "renderer": "vulkan",
   "windowMode": "borderless",
-  "vsync": true
+  "vsync": true,
+  "maxFrameRate": 120
 }</code></pre>
 <div class="table-wrap">
 <table>
@@ -237,6 +240,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <tr><td><code>renderer</code></td><td><code>auto</code> (OpenGL), <code>opengl</code>, <code>vulkan</code> or <code>software</code>. Read at start-up only</td></tr>
 <tr><td><code>windowMode</code></td><td><code>windowed</code>, <code>fullscreen</code> or <code>borderless</code>, applied after the window opens</td></tr>
 <tr><td><code>vsync</code></td><td><code>true</code> or <code>false</code>. Absent: the renderer's own default (Vulkan waits for the display; OpenGL and software leave the driver's setting)</td></tr>
+<tr><td><code>maxFrameRate</code> <span class="badge">issue #610</span></td><td>Frames a second at most, 5 to 1000 (<a href="application.html#max-frame-rate">how it is kept</a>); <code>0</code> or absent: no maximum</td></tr>
 </tbody>
 </table>
 </div>
@@ -248,7 +252,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <li>The software renderer.</li>
 </ol>
 <p>A renderer from the file or the project falls back when it does not start, with a warning: Vulkan to OpenGL, then software; OpenGL (and <code>auto</code>) to software. A name a desktop player cannot run (<code>webgpu</code>, or <code>vulkan</code> in a build without it) is a warning and <code>auto</code>. A file that is not a JSON object is ignored with a warning (unless <code>--config</code> named it), and a known key with a bad value is ignored on its own. The file is at most 64 KiB; a game's writes keep keys the engine does not know.</p>
-<p><strong>From the game:</strong> the Lua <code>PlayerConfig</code> table reads and writes the same file, the one <code>--config</code> named when given. <code>SetRenderer</code> takes effect at the next start (<code>IsRestartRequired</code> says whether a restart would change anything); <code>SetWindowMode</code> and <code>SetVSync</code> also apply at once. <code>GetActiveRenderer</code>, <code>GetRendererSource</code> and <code>DidRendererFallBack</code> describe this run. In the editor's play mode the host's <code>--renderer</code> decides, the source reads <code>host</code>, and writes go to <code>user://player.json</code>.</p>
+<p><strong>From the game:</strong> the Lua <code>PlayerConfig</code> table reads and writes the same file, the one <code>--config</code> named when given. <code>SetRenderer</code> takes effect at the next start (<code>IsRestartRequired</code> says whether a restart would change anything); <code>SetWindowMode</code>, <code>SetVSync</code> and <code>SetMaxFrameRate</code> also apply at once. Only the desktop player reads the file at its start: on the web, Android and iOS a game calls <code>Application.SetMaxFrameRate</code> itself. <code>GetActiveRenderer</code>, <code>GetRendererSource</code> and <code>DidRendererFallBack</code> describe this run. In the editor's play mode the host's <code>--renderer</code> decides, the source reads <code>host</code>, and writes go to <code>user://player.json</code>.</p>
 <div class="callout note" id="design-player-config"><p class="callout-title">Design decision: a saved renderer falls back, a typed one does not</p><p>A setting a player picked in a menu must never leave the game unable to open the menu again, so a renderer from the file or the project tries the others. <code>--renderer</code> is a developer asking for one backend, often to test it, so silently running another would hide the failure. A project with no renderer setting keeps the software renderer it had before.</p></div>
 <p class="src">Source: <code>engine/src/config/PlayerConfig.cpp</code>, <code>engine/src/Window.cpp</code> &mdash; <code>Window::InitWindow</code>, <code>engine/src/scripting/bindings/LuaPlayerConfigBindings.cpp</code>; tests: <code>PlayerConfigTest.*</code>, <code>RendererChoiceTest.*</code>, <code>LuaPlayerConfigTest.*</code>, <code>WindowlessWindowTest.AFallbackRendererStartsWhenTheFirstDoesNot</code></p>
 

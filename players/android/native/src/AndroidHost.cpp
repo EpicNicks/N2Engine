@@ -352,6 +352,10 @@ namespace N2Engine::Android
         {
             _closeRequested = true;
         }
+        else if (event == Platform::LifecycleEvent::Paused || event == Platform::LifecycleEvent::Resumed)
+        {
+            _active = event == Platform::LifecycleEvent::Resumed;
+        }
         if (_lifecycle)
         {
             _lifecycle(event);

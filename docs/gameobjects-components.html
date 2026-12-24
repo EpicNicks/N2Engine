@@ -43,7 +43,9 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -119,7 +121,7 @@
 <li>The pointer dispatcher: <code>OnMouse*</code> callbacks on the object under the cursor. See <a href="input.html#picking">Picking</a> <span class="badge">PR #48</span>.</li>
 <li><code>Scene::Update</code>: <code>OnUpdate</code>.</li>
 <li><code>Scene::AdvanceCoroutines</code>: see <a href="coroutines.html">Coroutines</a>.</li>
-<li><code>Scene::LateUpdate</code>: <code>OnLateUpdate</code>.</li>
+<li><code>Scene::LateUpdate</code>: every <a href="animation.html#when"><code>Animator</code></a> moves its objects <span class="badge">PR #596</span>, then <code>OnAnimationEvent</code> for the events they passed <span class="badge">PR #600</span>, then <code>OnLateUpdate</code>.</li>
 <li>Audio update, then render.</li>
 <li><code>Scene::ProcessDestroyed</code>: <code>OnDisable</code>/<code>OnDestroy</code> for objects destroyed this frame, then they are released.</li>
 <li><code>SceneManager::ProcessAnyPendingSceneChange</code>: a scene switch tears the old scene down (see <a href="scenes.html">Scenes</a>).</li>
@@ -186,6 +188,7 @@ scene.AddRootGameObject(player);                    // queues the components on 
 <tr><td><code>OnLateUpdate()</code></td><td><code>Scene::LateUpdate</code></td><td>Same</td></tr>
 <tr><td><code>OnDisable()</code></td><td>Immediately on deactivation; or first step of teardown</td><td>Effective state went active to inactive with own flag enabled; or see <a href="#teardown">teardown</a></td></tr>
 <tr><td><code>OnDestroy()</code></td><td>Teardown</td><td>Once per component, see <a href="#teardown">teardown</a>. Can run without a prior <code>OnAttach</code>.</td></tr>
+<tr><td><code>OnApplicationFocus(bool focused)</code> <span class="badge">issue #609</span></td><td>When <a href="platform.html#focus">the focus</a> changed: at the start of the frame, or at once where the frames stop</td><td>Active components of the loaded scene only</td></tr>
 <tr><td><code>OnApplicationQuit()</code></td><td>After the run loop ends</td><td>Active components of the loaded scene only</td></tr>
 <tr><td><code>OnCollisionEnter/Stay/Exit(const Physics::Collision&amp;)</code></td><td>After a fixed step's simulation</td><td>Only while the object is active in the hierarchy <span class="badge">PR #37</span> (a disabled component still gets them, as in Unity); see <a href="physics.html#dispatch">Physics</a></td></tr>
 <tr><td><code>OnTriggerEnter/Stay/Exit(Physics::Trigger)</code></td><td>After a fixed step's simulation</td><td>Same as collisions; see <a href="physics.html#dispatch">Physics</a></td></tr>

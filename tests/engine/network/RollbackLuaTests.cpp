@@ -13,6 +13,7 @@
 
 #include "NetworkTestSupport.hpp"
 #include "engine/GameObjectScene.hpp"
+#include "engine/animation/Animator.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/ResourcePath.hpp"
 #include "engine/io/ResourceUUID.hpp"
@@ -23,6 +24,7 @@
 #include "engine/network/RollbackWorld.hpp"
 #include "engine/scripting/LuaComponent.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
+#include "engine/scripting/bindings/LuaBindings.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/serialization/FieldInfo.hpp"
 
@@ -140,6 +142,15 @@ namespace
                 end
 
                 return Clean
+            )";
+            std::ofstream(path.parent_path() / "Hit.lua") << R"(
+                local Hit = {}
+                Hit.__index = Hit
+                function Hit:OnAnimationEvent(name)
+                    self.combo = (self.combo or 0) + 1
+                    if probe then probe(name) end
+                end
+                return Hit
             )";
             IO::ResourceUUID::Initialize(Math::UUID::Random());
             IO::ResourceLoader::Instance().Initialize(s_projectRoot);
@@ -335,4 +346,31 @@ TEST_F(RollbackLuaTest, TheSessionLintFollowsHelpersAndNamesGlobalsAndModuleTabl
     EXPECT_NE(loose->find("without a NetworkObject"), std::string::npos) << *loose;
     EXPECT_NE(loose->find("OnFixedUpdate writes self.pos"), std::string::npos) << *loose;
     EXPECT_EQ(loose->find("self.cache"), std::string::npos) << "set at attach, not in a tick: " << *loose;
+}
+
+TEST_F(RollbackLuaTest, AnEventOfASimulatedAnimatorIsATickCallback)
+{
+    const std::unique_ptr<Scene> eventScene = Scene::Create("RbEvents");
+    const GameObject::Ptr hitter = GameObject::Create("Hitter");
+    hitter->SetUUID(TestUuid(20));
+    hitter->AddComponent<NetworkObject>();
+    auto *const animator = hitter->AddComponent<Animation::Animator>();
+    auto *const listener = hitter->AddComponent<LuaComponent>();
+    listener->SetScript(IO::ResourcePath("res://rb/Hit.lua"));
+    eventScene->AddRootGameObject(hitter);
+    eventScene->ProcessAttachQueue();
+    std::vector<bool> inTick;
+    LuaRuntime::Instance().GetState()["probe"] = [&](const std::string &)
+    { inTick.push_back(Bindings::SimCallbackScope::Active()); }; // what makes Time the tick clock
+
+    listener->OnAnimationEvent("hit");
+    EXPECT_TRUE(RollbackRuntime::LuaStateWarnings(*eventScene).empty()) << "it plays for the eyes: no tick runs the event";
+    animator->SetSimulated(true);
+    listener->OnAnimationEvent("hit");
+    const std::vector<std::string> warnings = RollbackRuntime::LuaStateWarnings(*eventScene);
+    LuaRuntime::Instance().GetState()["probe"] = sol::lua_nil;
+
+    EXPECT_EQ(inTick, (std::vector<bool>{false, true}));
+    ASSERT_EQ(warnings.size(), 1u) << Joined(warnings);
+    EXPECT_NE(warnings[0].find("OnAnimationEvent writes self.combo"), std::string::npos) << warnings[0];
 }

@@ -26,6 +26,11 @@ namespace N2Engine
         class CoroutineScheduler;
     }
 
+    namespace Tweening
+    {
+        class Tweens;
+    }
+
     namespace Physics2D
     {
         class Physics2DWorld;
@@ -87,6 +92,8 @@ namespace N2Engine
         std::vector<Rendering::Light*> _sceneLights;
 
         std::unique_ptr<Scheduling::CoroutineScheduler> _coroutineScheduler;
+
+        std::unique_ptr<Tweening::Tweens> _tweens;
 
         // Created by the first 2D component that attaches, so a scene without any has none. Components hold weak references:
         // an object can outlive its scene's world.
@@ -268,17 +275,26 @@ namespace N2Engine
          * hides the instance it shows the prefab in place of): render only, nothing about the objects changes.
          */
         void Render(Renderer::Common::IRenderer *renderer, const Camera &camera, const GameObject *hidden = nullptr);
+        /// Bends the skinned meshes to where their bones are now, as Render does first. For who moves bones after it and then asks
+        /// where the meshes are (the editor's preview).
+        void PoseSkinnedMeshes() const;
         [[nodiscard]] Scheduling::CoroutineScheduler* GetCoroutineScheduler() const;
+        /// This scene's tweens (docs/tweens.html)
+        [[nodiscard]] Tweening::Tweens &GetTweens() const { return *_tweens; }
         /// Expires when this scene is freed (for references that must not dangle, e.g. from Lua)
         [[nodiscard]] std::weak_ptr<const bool> GetLifetimeToken() const { return _lifetime.Get(); }
 
         void ProcessAttachQueue();
+        /// Moves the scene's tweens on by the frame's scaled time. Application calls it first in a frame, so a tween's time
+        /// counts from the frame after the one it was started in.
+        void AdvanceTweens() const;
         void Update() const;
         void FixedUpdate() const;
         void LateUpdate() const;
         void AdvanceCoroutines() const;
         void ProcessDestroyed();
         void OnApplicationQuit() const;
+        void OnApplicationFocus(bool focused) const;
         void Clear();
 
         [[nodiscard]] nlohmann::json Serialize() const override;
@@ -306,7 +322,8 @@ namespace N2Engine
         void DetachComponent(Component *component);
 
         /// Calls `method` on every active component that has one of `callbacks`, in attach order
-        void OnAllActiveComponents(FrameCallbacks callbacks, void (Component::*method)()) const;
+        template <typename... Arguments>
+        void OnAllActiveComponents(FrameCallbacks callbacks, void (Component::*method)(Arguments...), Arguments... arguments) const;
         /// Whether the component attached to this scene (got OnAttach here) and is still registered
         [[nodiscard]] bool IsAttachedHere(const Component *component) const;
         /// Closes the gaps DetachComponent left in _components. Does nothing while a pass over them runs.

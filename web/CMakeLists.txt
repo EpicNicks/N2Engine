@@ -185,7 +185,8 @@ endif()
 target_link_options(N2WebPlayer PRIVATE
     -sMODULARIZE=1
     -sEXPORT_NAME=createN2Player
-    -sEXPORTED_RUNTIME_METHODS=callMain,ENV${N2_WEB_LATE_RUNTIME}
+    # A second one of these would replace this list, so what a plugin needs is added here (cmake/N2EnginePlugins.cmake)
+    "-sEXPORTED_RUNTIME_METHODS=callMain,ENV${N2_WEB_LATE_RUNTIME}$<TARGET_PROPERTY:N2WebPlayer,N2_WEB_RUNTIME_METHODS>"
     -lidbfs.js
     "SHELL:--pre-js \"${CMAKE_CURRENT_SOURCE_DIR}/n2-saves.js\""
     "SHELL:--shell-file \"${N2_WEB_SHELL}\""

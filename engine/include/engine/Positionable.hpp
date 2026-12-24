@@ -81,6 +81,9 @@ namespace N2Engine
         void SetLocalPositionAndRotation(const Math::Vector3 &position, const Math::Quaternion &rotation);
         void SetPositionAndRotation(const Math::Vector3 &position, const Math::Quaternion &rotation);
         void SetLocalTransform(const Transform &transform);
+        /// The other setters leave a value that is nearly the same as it is. This one takes over every bit, for what must not depend
+        /// on where the object was before: a simulated Animator, and putting an object back.
+        void SetLocalExactly(const Math::Vector3 &position, const Math::Quaternion &rotation, const Math::Vector3 &scale);
 
         // Transform matrix access
         const Transform &GetLocalTransform() const;

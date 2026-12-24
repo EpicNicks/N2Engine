@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tweens &amp; sprite animation · N2Engine docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+<aside class="sidebar">
+<a class="brand" href="index.html">N2Engine</a>
+<p class="brand-sub">Behaviour reference</p>
+<nav aria-label="Documentation">
+<details class="nav-section">
+<summary><h2>Start</h2></summary>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="design-decisions.html">Design decisions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Core</h2></summary>
+<ul>
+<li><a href="application.html">Application &amp; frame loop</a></li>
+<li><a href="gameobjects-components.html">GameObjects &amp; components</a></li>
+<li><a href="transforms.html">Transforms</a></li>
+<li><a href="scenes.html">Scenes &amp; SceneManager</a></li>
+<li><a href="coroutines.html">Coroutines</a></li>
+<li><a href="entities.html">Entities &amp; jobs</a></li>
+</ul>
+</details>
+<details class="nav-section" open>
+<summary><h2>Systems</h2></summary>
+<ul>
+<li><a href="physics.html">Physics</a></li>
+<li><a href="physics2d.html">2D physics</a></li>
+<li><a href="navigation.html">Navigation</a></li>
+<li><a href="decisions.html">State machines and trees</a></li>
+<li><a href="input.html">Input</a></li>
+<li><a href="audio.html">Audio</a></li>
+<li><a href="text.html">Text &amp; fonts</a></li>
+<li><a href="ui.html">UI</a></li>
+<li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
+<li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html" aria-current="page">Tweens &amp; sprite animation</a></li>
+<li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
+<li><a href="user-shaders.html">User shaders</a></li>
+<li><a href="particles.html">Particles</a></li>
+<li><a href="soft-bodies.html">Soft bodies</a></li>
+<li><a href="resources.html">Resources &amp; paths</a></li>
+<li><a href="serialization.html">Serialization</a></li>
+<li><a href="math.html">Math &amp; SIMD</a></li>
+<li><a href="netcode.html">Netcode (n2net)</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Scripting</h2></summary>
+<ul>
+<li><a href="scripting-lua.html">Lua scripting</a></li>
+<li><a href="editor-extensions.html">Lua editor extensions</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Editor</h2></summary>
+<ul>
+<li><a href="editor/manual.html">Editor manual</a></li>
+<li><a href="editor/get-started.html">Get started</a></li>
+<li><a href="editor/window.html">The editor window</a></li>
+<li><a href="editor/projects-scenes.html">Projects and scenes</a></li>
+<li><a href="editor/inspector.html">Inspector and components</a></li>
+<li><a href="editor/scripting.html">Scripting in the editor</a></li>
+<li><a href="editor/play-debug.html">Play mode and debugging</a></li>
+<li><a href="editor/remote-hosts.html">Remote hosts</a></li>
+<li><a href="editor/building.html">Building and packaging</a></li>
+<li><a href="editor/remote-builds.html">Remote builds</a></li>
+<li><a href="editor/agents-mcp.html">AI agents and the MCP tools</a></li>
+<li><a href="editor/settings-shortcuts.html">Settings and shortcuts</a></li>
+<li><a href="editor/troubleshooting.html">Troubleshooting</a></li>
+<li><a href="editor/glossary.html">Glossary</a></li>
+</ul>
+</details>
+<details class="nav-section">
+<summary><h2>Tooling</h2></summary>
+<ul>
+<li><a href="logging-and-editor.html">Logging, health &amp; editor</a></li>
+<li><a href="editor.html">Editor projects</a></li>
+<li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
+<li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="web-build.html">Web build</a></li>
+<li><a href="project-modules.html">Project modules</a></li>
+<li><a href="build-targets.html">Build targets</a></li>
+<li><a href="platform.html">The platform layer</a></li>
+<li><a href="packs.html">Packs &amp; the virtual filesystem</a></li>
+<li><a href="android.html">Android</a></li>
+<li><a href="apple.html">iOS &amp; macOS</a></li>
+<li><a href="private-targets.html">Private targets</a></li>
+</ul>
+</details>
+</nav>
+</aside>
+<main id="main">
+<div class="content">
+
+<!--gen:trail-->
+<nav class="trail" aria-label="Breadcrumb"><ol><li><a href="index.html">Docs</a></li><li>Systems</li><li aria-current="page">Tweens &amp; sprite animation</li></ol></nav>
+<!--/gen:trail-->
+<h1>Tweens &amp; sprite animation</h1>
+<!--gen:meta-->
+<p class="page-meta">8 min read</p>
+<!--/gen:meta-->
+<p class="lead">A tween changes a value over time: it moves, turns, scales or fades something, or calls your function with a number that goes from here to there. <code>SpriteAnimation</code> plays the frames of a sprite sheet. Both are for what the player sees, and both work from Lua.</p>
+
+<h2 id="tweens">Tweens <span class="badge">PR #599</span></h2>
+<pre class="lang-lua"><code>-- Slide a panel in, and shrink it to nothing when it is closed
+Tween.Position(panel, Vector3(0, 0, 0), 0.4, { ease = "OutBack" })
+Tween.LocalScale(panel, Vector3(0, 0, 0), 0.2, { ease = "InQuad", onComplete = function() panel:Destroy() end })
+
+-- Fade a sprite in; blink one until told to stop
+Tween.Alpha(sprite, 1, 0.5, { from = 0 })
+self.blink = Tween.Alpha(warning, 0.2, 0.3, { loops = -1, yoyo = true })
+self.blink:Stop()
+
+-- Anything else: a function that takes the value
+Tween.Value(self.gameObject, 0, score, 1, function(v) label:SetText(string.format("%d", v)) end)</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Function</th><th>What it changes</th></tr></thead>
+<tbody>
+<tr><td><code>Tween.Position(gameObject, to, duration, options)</code>, <code>LocalPosition</code></td><td>the position in the world, or relative to the parent: a <code>Vector3</code></td></tr>
+<tr><td><code>Tween.Rotation(&hellip;)</code>, <code>LocalRotation</code></td><td>the rotation: a <code>Quaternion</code>. It goes the shorter way round</td></tr>
+<tr><td><code>Tween.Scale(&hellip;)</code>, <code>LocalScale</code></td><td>the scale: a <code>Vector3</code></td></tr>
+<tr><td><code>Tween.Color(component, to, duration, options)</code></td><td>the colour of a <code>Sprite2D</code>, <code>Image</code>, <code>UIText</code>, <code>TextRenderer</code>, <code>MeshRenderer2D</code>, <code>CubeRenderer</code>, <code>SphereRenderer</code> or <code>QuadRenderer</code></td></tr>
+<tr><td><code>Tween.Alpha(component, to, duration, options)</code></td><td>the alpha of the same components. The rest of the colour is left alone</td></tr>
+<tr><td><code>Tween.Value(gameObject, from, to, duration, setter, options)</code></td><td>whatever <code>setter(value)</code> does with it. <code>from</code> and <code>to</code> are both numbers, or both a <code>Vector2</code>, <code>Vector3</code>, <code>Color</code> or <code>Quaternion</code></td></tr>
+<tr><td><code>Tween.StopAll(gameObject)</code></td><td>stops every tween of the object, also those of its components. Its children keep theirs</td></tr>
+<tr><td><code>Tween.Ease(name, t)</code></td><td>nothing: it gives the <a href="#easing">curve</a> at <code>t</code>, for a value you change yourself</td></tr>
+</tbody></table></div>
+<p>The first six return the tween. <code>tween:Stop()</code> ends it where it is. <code>tween:IsRunning()</code> is true until it has completed, failed or been stopped. You need not keep it.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Option</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>ease</code></td><td><code>"Linear"</code></td><td>the <a href="#easing">curve</a></td></tr>
+<tr><td><code>delay</code></td><td>0</td><td>seconds before it starts to move</td></tr>
+<tr><td><code>from</code></td><td>where the object is</td><td>where it begins. The object is put there at once, also when there is a delay. Without it, the beginning is read when the delay is over. Not for <code>Tween.Value</code>, which has it as an argument</td></tr>
+<tr><td><code>loops</code></td><td>1</td><td>how many times it plays; -1 plays until it is stopped</td></tr>
+<tr><td><code>yoyo</code></td><td><code>false</code></td><td>every second play goes backwards, so <code>loops = 2</code> is there and back</td></tr>
+<tr><td><code>onComplete</code></td><td></td><td>a function called once, when it has reached its end. Not when it is stopped or its object goes</td></tr>
+</tbody></table></div>
+<p>A wrong argument is an error that names the function: an option that does not exist, a curve that does not exist, a time that is negative or not finite, a value that is not finite.</p>
+
+<h3 id="wait">Waiting for one</h3>
+<p>In a <a href="coroutines.html#lua">coroutine</a>, <code>coroutine.yield(tween)</code> waits until the tween is over, whatever ended it:</p>
+<pre class="lang-lua"><code>self.component:StartCoroutine(function()
+    coroutine.yield(Tween.Position(door, open, 1, { ease = "InOutSine" }))
+    coroutine.yield(2)
+    coroutine.yield(Tween.Position(door, closed, 1, { ease = "InOutSine" }))
+end)</code></pre>
+
+<h3 id="easing">Curves</h3>
+<p><code>Linear</code>, and ten kinds that each come as <code>In</code> (starts slowly), <code>Out</code> (ends slowly) and <code>InOut</code> (both), such as <code>OutQuad</code>:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Kind</th><th>What it is like</th></tr></thead>
+<tbody>
+<tr><td><code>Sine</code>, <code>Quad</code>, <code>Cubic</code>, <code>Quart</code>, <code>Quint</code>, <code>Expo</code></td><td>from gentle to abrupt</td></tr>
+<tr><td><code>Circ</code></td><td>a quarter of a circle</td></tr>
+<tr><td><code>Back</code></td><td>goes about a tenth too far and comes back</td></tr>
+<tr><td><code>Elastic</code></td><td>swings like a spring</td></tr>
+<tr><td><code>Bounce</code></td><td>bounces like a ball</td></tr>
+</tbody></table></div>
+<p>Every curve begins at 0 and ends at exactly 1, so the last value is the one you asked for. <code>Back</code> and <code>Elastic</code> leave that range on the way: an alpha or a scale can go below 0 or above its end.</p>
+
+<h3 id="when">When it runs and when it ends</h3>
+<ul>
+<li><strong>Once a frame, before everything else of the scene.</strong> <code>OnUpdate</code>, coroutines and the fixed ticks of the frame see the new value. The time counts from the frame after the one the tween was started in. So the first step of a tween never holds the time that it took to load what it moves.</li>
+<li><strong>Scaled time.</strong> <code>Time.timeScale</code> slows it down, and 0 holds it.</li>
+<li><strong>A long frame</strong> takes it further, at most to its end. The end is set once and <code>onComplete</code> is called once, whatever was skipped. A duration of 0 is at its end in the next frame.</li>
+<li><strong>An inactive object</strong> holds its tweens. They go on when it is active again.</li>
+<li><strong>A destroyed object</strong> ends its tweens without an error, and so does one that is taken out of the scene, or a component that is removed. A tween never outlives the scene.</li>
+<li><strong>Your functions belong to the script that gave them.</strong> When that script&rsquo;s component is destroyed or its script is replaced, they are not called any more: a <code>Tween.Value</code> ends, and a move of another object goes on without its <code>onComplete</code>.</li>
+<li><strong>An error in your function</strong> is logged like one in any <a href="scripting-lua.html">callback</a>, once. It ends that tween, without <code>onComplete</code>, and no other.</li>
+<li><strong>Your functions may start and stop tweens</strong>, also the one that called them. One that is started there begins in the next frame.</li>
+<li><strong>Two tweens of the same value</strong> both run, and the one that was started later wins. Stop the first one if you do not want it back.</li>
+</ul>
+<div class="callout note">
+<p class="callout-title">Not for the simulation</p>
+<p>Tweens follow the frame time. They are not in a <a href="netcode.html#rollback">rollback</a> snapshot and are not replicated. Under rollback a tick can run again, so a tween started in <code>OnFixedUpdate</code> would be started again: start it in <code>OnUpdate</code>, or from a <a href="netcode.html#rollback-events">rollback-aware event</a>. Do not move with a tween what must be the same on every machine, such as a <code>Rigidbody</code>.</p>
+</div>
+<p class="src">Source: <code>engine/src/tween/Tweens.cpp</code>, <code>engine/src/tween/Easing.cpp</code>, <code>engine/src/scripting/bindings/LuaTweenBindings.cpp</code>, <code>engine/src/Application.cpp</code> &mdash; <code>Application::Tick</code>; tests: <code>EasingTest</code>, <code>TweensTest</code>, <code>TweenFrameTest</code>, <code>LuaTweenTest</code>, <code>LuaTweenScriptTest</code></p>
+
+<h3 id="cpp">From C++</h3>
+<p>Each scene has a <code>Tweening::Tweens</code>. <code>Start</code> takes the object, the settings, a function that gets the eased progress (0 is the beginning, 1 the end) and one for the end. The first returns false to end the tween. <code>Start</code> says what is wrong with the settings instead of throwing.</p>
+<pre class="lang-cpp"><code>#include "engine/tween/Tweens.hpp"
+
+Tweening::TweenSettings settings;
+settings.duration = 0.5f;
+settings.ease = Tweening::Ease::OutQuad;
+auto tween = scene.GetTweens().Start(object, settings, [from, to](GameObject &amp;moved, float progress)
+{
+    moved.GetPositionable()-&gt;SetPosition(Tweening::Interpolate(from, to, progress));
+    return true;
+});
+// In a C++ coroutine:
+co_yield Tweening::WaitForTween{*tween};</code></pre>
+<p>What a function throws is logged and ends its tween only.</p>
+
+<h2 id="sprites">Sprite animation <span class="badge">PR #599</span></h2>
+<p>Put a <code>SpriteAnimation</code> beside a <a href="sprite2d.html"><code>Sprite2D</code></a> or a UI <a href="ui.html#image-region"><code>Image</code></a> whose texture is a sheet of frames of the same size. Say how many columns and rows the sheet has, and it plays when the game starts. It sets only the part of the texture that is shown; texture, size, colour and flip stay the sprite&rsquo;s.</p>
+<p><strong>Frames are numbered from 0, from left to right and then from top to bottom.</strong></p>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>columns</code>, <code>rows</code></td><td>1, 1</td><td>how many frames stand side by side, and how many rows there are; 1 to 1024</td></tr>
+<tr><td><code>firstFrame</code></td><td>0</td><td>the first frame to play</td></tr>
+<tr><td><code>frameCount</code></td><td>0</td><td>how many to play; 0 is all to the end of the sheet</td></tr>
+<tr><td><code>framesPerSecond</code></td><td>12</td><td>0 stands still</td></tr>
+<tr><td><code>loop</code></td><td><code>true</code></td><td>off: it stops at the last frame</td></tr>
+<tr><td><code>playOnStart</code></td><td><code>true</code></td><td>off: a script calls <code>Play</code></td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>More frames than the sheet has</strong> are cut to those it has. Other numbers that make no sense are cut in the same way, not refused.</li>
+<li><strong>It moves on in <code>OnLateUpdate</code></strong>, by scaled time. What a script plays in <code>OnUpdate</code> is seen in the same frame, and that first frame has its full time. A long frame skips frames and keeps the speed.</li>
+<li><strong>The editor shows the sprite&rsquo;s own <code>regionOffset</code> and <code>regionSize</code></strong> until the game plays. Set them to one cell to see one.</li>
+<li>Which frame it is at is not saved, not replicated and not in a rollback snapshot.</li>
+</ul>
+
+<h3 id="sprites-lua">From Lua: clips</h3>
+<p>One sheet often holds several movements. Give each a name, and play it by that:</p>
+<pre class="lang-lua"><code>function Hero:OnAttach()
+    self.animation = self.gameObject:GetComponent("SpriteAnimation")
+    self.animation:SetSheet(8, 4)
+    self.animation:AddClip("idle", 0, 4, 6)
+    self.animation:AddClip("run", 8, 8, 14)
+    self.animation:AddClip("jump", 16, 5, 12, false) -- does not loop
+    self.animation:Play("idle")
+end
+
+function Hero:OnUpdate(dt)
+    self.animation:Play(self.moving and "run" or "idle") -- goes on when it plays already
+end</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Function</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>Play(name)</code></td><td>plays a clip from its first frame. Without a name, it plays the component&rsquo;s own frames. What plays already just goes on; call <code>Stop</code> first to begin anew. A name that does not exist is an error</td></tr>
+<tr><td><code>Stop()</code></td><td>stays at the frame it is at</td></tr>
+<tr><td><code>IsPlaying()</code></td><td>false once a clip that does not loop has shown its last frame for its time</td></tr>
+<tr><td><code>GetFrame()</code>, <code>SetFrame(frame)</code></td><td>the frame, counted in the whole sheet. <code>SetFrame</code> stays inside what is played</td></tr>
+<tr><td><code>GetClip()</code></td><td>the name, or <code>nil</code> for the component&rsquo;s own frames</td></tr>
+<tr><td><code>AddClip(name, firstFrame, frameCount, framesPerSecond, loop)</code></td><td>adds or replaces a clip. The last two are the component&rsquo;s unless you give them. Clips are not saved with the scene: add them in <code>OnAttach</code></td></tr>
+<tr><td><code>SetSheet(columns, rows)</code>, <code>SetFrames(first, count)</code>, <code>SetFramesPerSecond</code>, <code>SetLoop</code>, <code>SetPlayOnStart</code></td><td>the fields, each with a <code>Get</code></td></tr>
+</tbody></table></div>
+<p>In a coroutine, wait for a clip to end with <code>while animation:IsPlaying() do coroutine.yield() end</code>.</p>
+<p>A script&rsquo;s <code>Play</code> or <code>Stop</code> counts more than <code>playOnStart</code>, also when it comes first.</p>
+<p class="src">Source: <code>engine/src/rendering/SpriteAnimation.cpp</code>, <code>engine/src/scripting/bindings/LuaTweenBindings.cpp</code>; tests: <code>SpriteSheetTest</code>, <code>SpriteAnimationTest</code>, <code>LuaTweenTest.SpriteAnimationFromAScript</code></p>
+
+<div class="page-footer">
+<span>Describes tweens and sprite animation as of PR #599.</span>
+<a href="index.html">Back to overview</a>
+</div>
+
+<!--gen:footer-->
+<nav class="pager" aria-label="Previous and next page">
+<a class="pager-prev" rel="prev" href="sprite2d.html"><span>Previous</span>Sprites &amp; 2D shapes</a>
+<a class="pager-next" rel="next" href="post-processing.html"><span>Next</span>Post-processing &amp; render textures</a>
+</nav>
+<p class="feedback"><a href="https://github.com/EpicNicks/N2Engine/issues/new?title=Docs%3A%20Tweens%20%26%20sprite%20animation&amp;body=Page%3A%20tweens.html%0A%0A">Report a problem with this page</a> <span aria-hidden="true">·</span> <a href="#main">Back to top</a></p>
+<!--/gen:footer-->
+</div>
+</main>
+<!--gen:outline-->
+<aside class="outline" aria-label="On this page">
+<details class="outline-details" open>
+<summary class="outline-title">On this page</summary>
+<ol>
+<li><a href="#tweens">Tweens</a>
+<ol>
+<li class="outline-sub"><a href="#wait">Waiting for one</a></li>
+<li class="outline-sub"><a href="#easing">Curves</a></li>
+<li class="outline-sub"><a href="#when">When it runs and when it ends</a></li>
+<li class="outline-sub"><a href="#cpp">From C++</a></li>
+</ol>
+</li>
+<li><a href="#sprites">Sprite animation</a>
+<ol>
+<li class="outline-sub"><a href="#sprites-lua">From Lua: clips</a></li>
+</ol>
+</li>
+</ol>
+</details>
+</aside>
+<!--/gen:outline-->
+</div>
+<script src="assets/highlight.js" defer></script>
+<script src="assets/search.js" defer></script>
+</body>
+</html>
