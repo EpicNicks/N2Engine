@@ -316,11 +316,16 @@ namespace N2Engine::AI
         return geometry;
     }
 
+    std::expected<std::shared_ptr<NavMesh>, std::string> NavMeshSurface::BakeMesh() const
+    {
+        const NavMeshGeometry geometry = CollectGeometry();
+        return NavMesh::Bake(geometry.vertices, geometry.indices, GetSettings(), Jobs::WorkerPool::Shared());
+    }
+
     std::expected<void, std::string> NavMeshSurface::Bake()
     {
         _tried = true;
-        const NavMeshGeometry geometry = CollectGeometry();
-        auto mesh = NavMesh::Bake(geometry.vertices, geometry.indices, GetSettings(), Jobs::WorkerPool::Shared());
+        auto mesh = BakeMesh();
         if (!mesh)
         {
             return std::unexpected(std::move(mesh.error()));

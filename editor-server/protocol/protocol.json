@@ -1,5 +1,5 @@
 {
-  "version": "1.48.0",
+  "version": "1.49.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -746,6 +746,39 @@
         "type": "StoreEntities",
         "fields": {
           "entities": "json:StoreEntityInfo[]"
+        }
+      }
+    },
+    "BakeNavMesh": {
+      "id": "0x6A",
+      "description": "Since 1.49.0 (a client checks Hello's version, as for GetNavMesh). Write command (a viewer is refused with forbidden, a --read-only host with readOnly; a play host refuses it, as it refuses every command that writes a project file). Works out where agents can walk in the open scene for one NavMeshSurface component, with the settings it has now, writes that to a .navmesh asset and sets the component's navMesh field to it. path is a res:// path inside the project's assets folder that ends in .navmesh, resolved as for CreatePrefab; empty takes the file the component already has, or a new one, res://navigation/<scene name>.navmesh with a number when that is taken. An existing file other than the component's own is an Error unless overwrite is true. The folders above it that are missing are created, the file is written atomically, and an assetsChanged event lists it. Setting the field is one undo step (nothing is recorded when it named the file already); the file is no undo step. A large scene takes seconds, in which the host answers nothing else. Answers AssetCreated. Error without a project or a scene, for a component that is no NavMeshSurface, on a host built without the navigation module, and when there is no ground to walk on or a setting is not valid (the message says which); nothing is written then.",
+      "request": {
+        "entityId": "string",
+        "componentId": "string",
+        "path": "string",
+        "overwrite": "bool"
+      },
+      "response": {
+        "type": "AssetCreated",
+        "fields": {
+          "path": "string",
+          "uuid": "string"
+        }
+      }
+    },
+    "GetNavMesh": {
+      "id": "0x6B",
+      "description": "Since 1.49.0. The ground of one NavMeshSurface component, to draw it: triangles is nine float32 for each triangle (x, y, z of its three corners in the world), at most maxTriangles of them and never more than 200000. info says how many tiles, polygons and triangles the whole mesh has, and path is its file, empty when it has none. In a scene that is edited this is the baked file, and all numbers are 0 before the first BakeNavMesh; on a play host it is the mesh the game uses, which it may have baked itself. Error for a component that is no NavMeshSurface.",
+      "request": {
+        "entityId": "string",
+        "componentId": "string",
+        "maxTriangles": "uint32"
+      },
+      "response": {
+        "type": "NavMesh",
+        "fields": {
+          "info": "json:NavMeshInfo",
+          "triangles": "bytes"
         }
       }
     },
@@ -1783,6 +1816,12 @@
       "name": "string",
       "stage": "string"
     },
+    "NavMeshInfo": {
+      "path": "string",
+      "tiles": "number",
+      "polygons": "number",
+      "triangles": "number"
+    },
     "StoreEntityListInfo": {
       "total": "number",
       "matching": "number",
@@ -2249,7 +2288,8 @@
     "PickResults": "0x2F",
     "EntityComponentTypes": "0x30",
     "StoreEntityList": "0x31",
-    "StoreEntities": "0x32"
+    "StoreEntities": "0x32",
+    "NavMesh": "0x33"
   },
   "extraResponses": {
     "ErrorCoded": {

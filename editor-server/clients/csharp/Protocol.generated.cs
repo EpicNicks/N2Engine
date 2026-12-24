@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.48.0";
+        public const string ProtocolVersion = "1.49.0";
     }
 
     public enum CommandType : byte
@@ -71,6 +71,8 @@ namespace N2Engine.Editor.Protocol
         ListStoreEntities = 0x67,
         GetStoreEntities = 0x68,
         SetStoreEntityComponent = 0x69,
+        BakeNavMesh = 0x6A,
+        GetNavMesh = 0x6B,
         GetLuaFields = 0x65,
         GetProjectInfo = 0x70,
         SetProjectSettings = 0x71,
@@ -195,6 +197,7 @@ namespace N2Engine.Editor.Protocol
         EntityComponentTypes = 0x30,
         StoreEntityList = 0x31,
         StoreEntities = 0x32,
+        NavMesh = 0x33,
     }
 
     public struct Vec3
@@ -701,6 +704,18 @@ namespace N2Engine.Editor.Protocol
         public string Name { get; set; }
         [System.Text.Json.Serialization.JsonPropertyName("stage")]
         public string Stage { get; set; }
+    }
+
+    public class NavMeshInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("path")]
+        public string Path { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("tiles")]
+        public double Tiles { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("polygons")]
+        public double Polygons { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("triangles")]
+        public double Triangles { get; set; }
     }
 
     public class StoreEntityListInfo
@@ -1801,6 +1816,21 @@ namespace N2Engine.Editor.Protocol
         public string Value;
     }
 
+    public struct BakeNavMeshRequest
+    {
+        public string EntityId;
+        public string ComponentId;
+        public string Path;
+        public bool Overwrite;
+    }
+
+    public struct GetNavMeshRequest
+    {
+        public string EntityId;
+        public string ComponentId;
+        public uint MaxTriangles;
+    }
+
     public struct GetLuaFieldsRequest
     {
         public string EntityId;
@@ -2258,6 +2288,13 @@ namespace N2Engine.Editor.Protocol
     {
         /// <summary>JSON text: StoreEntityInfo[]</summary>
         public string Entities;
+    }
+
+    public struct NavMeshResponse
+    {
+        /// <summary>JSON text: NavMeshInfo</summary>
+        public string Info;
+        public byte[] Triangles;
     }
 
     public struct LuaFieldsResponse

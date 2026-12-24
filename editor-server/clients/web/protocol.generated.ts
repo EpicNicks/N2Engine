@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.48.0";
+export const PROTOCOL_VERSION = "1.49.0";
 
 // ==================== Types ====================
 
@@ -301,6 +301,13 @@ export interface StoreEntitySet {
 export interface StoreEntitySystem {
   name: string;
   stage: string;
+}
+
+export interface NavMeshInfo {
+  path: string;
+  tiles: number;
+  polygons: number;
+  triangles: number;
 }
 
 export interface StoreEntityListInfo {
@@ -819,6 +826,8 @@ export const CommandType = {
   ListStoreEntities: 0x67,
   GetStoreEntities: 0x68,
   SetStoreEntityComponent: 0x69,
+  BakeNavMesh: 0x6A,
+  GetNavMesh: 0x6B,
   GetLuaFields: 0x65,
   GetProjectInfo: 0x70,
   SetProjectSettings: 0x71,
@@ -944,6 +953,7 @@ export const ResponseType = {
   EntityComponentTypes: 0x30,
   StoreEntityList: 0x31,
   StoreEntities: 0x32,
+  NavMesh: 0x33,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -1007,6 +1017,8 @@ export const CommandResponse = {
   ListStoreEntities: "StoreEntityList",
   GetStoreEntities: "StoreEntities",
   SetStoreEntityComponent: "StoreEntities",
+  BakeNavMesh: "AssetCreated",
+  GetNavMesh: "NavMesh",
   GetLuaFields: "LuaFields",
   GetProjectInfo: "ProjectInfo",
   SetProjectSettings: "ProjectInfo",
@@ -1299,6 +1311,19 @@ export interface SetStoreEntityComponentRequest {
   entity: string;
   component: string;
   value: unknown;
+}
+
+export interface BakeNavMeshRequest {
+  entityId: string;
+  componentId: string;
+  path: string;
+  overwrite: boolean;
+}
+
+export interface GetNavMeshRequest {
+  entityId: string;
+  componentId: string;
+  maxTriangles: number;
 }
 
 export interface GetLuaFieldsRequest {
@@ -1664,6 +1689,11 @@ export interface StoreEntityListResponse {
 
 export interface StoreEntitiesResponse {
   entities: StoreEntityInfo[];
+}
+
+export interface NavMeshResponse {
+  info: NavMeshInfo;
+  triangles: Uint8Array;
 }
 
 export interface LuaFieldsResponse {
@@ -2794,6 +2824,44 @@ export function decodeSetStoreEntityComponentRequest(payload: Uint8Array): SetSt
   const component = reader.string();
   const value = reader.json() as unknown;
   return { entity, component, value };
+}
+
+/** BakeNavMesh's request payload (without the frame header) */
+export function encodeBakeNavMeshRequest(value: BakeNavMeshRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.entityId);
+  writer.string(value.componentId);
+  writer.string(value.path);
+  writer.bool(value.overwrite);
+  return writer.finish();
+}
+
+/** Reads BakeNavMesh's request payload; bytes after the last field are ignored */
+export function decodeBakeNavMeshRequest(payload: Uint8Array): BakeNavMeshRequest {
+  const reader = new ProtocolReader(payload);
+  const entityId = reader.string();
+  const componentId = reader.string();
+  const path = reader.string();
+  const overwrite = reader.bool();
+  return { entityId, componentId, path, overwrite };
+}
+
+/** GetNavMesh's request payload (without the frame header) */
+export function encodeGetNavMeshRequest(value: GetNavMeshRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.entityId);
+  writer.string(value.componentId);
+  writer.u32(value.maxTriangles);
+  return writer.finish();
+}
+
+/** Reads GetNavMesh's request payload; bytes after the last field are ignored */
+export function decodeGetNavMeshRequest(payload: Uint8Array): GetNavMeshRequest {
+  const reader = new ProtocolReader(payload);
+  const entityId = reader.string();
+  const componentId = reader.string();
+  const maxTriangles = reader.u32();
+  return { entityId, componentId, maxTriangles };
 }
 
 /** GetLuaFields's request payload (without the frame header) */
@@ -3945,6 +4013,22 @@ export function decodeStoreEntitiesResponse(payload: Uint8Array): StoreEntitiesR
   return { entities };
 }
 
+/** NavMesh's payload (without the frame header) */
+export function encodeNavMeshResponse(value: NavMeshResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  writer.bytes(value.triangles);
+  return writer.finish();
+}
+
+/** Reads NavMesh's payload; bytes after the last field are ignored */
+export function decodeNavMeshResponse(payload: Uint8Array): NavMeshResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as NavMeshInfo;
+  const triangles = reader.rest();
+  return { info, triangles };
+}
+
 /** LuaFields's payload (without the frame header) */
 export function encodeLuaFieldsResponse(value: LuaFieldsResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4391,6 +4475,8 @@ export const RequestCodecs = {
   ListStoreEntities: { encode: encodeListStoreEntitiesRequest, decode: decodeListStoreEntitiesRequest },
   GetStoreEntities: { encode: encodeGetStoreEntitiesRequest, decode: decodeGetStoreEntitiesRequest },
   SetStoreEntityComponent: { encode: encodeSetStoreEntityComponentRequest, decode: decodeSetStoreEntityComponentRequest },
+  BakeNavMesh: { encode: encodeBakeNavMeshRequest, decode: decodeBakeNavMeshRequest },
+  GetNavMesh: { encode: encodeGetNavMeshRequest, decode: decodeGetNavMeshRequest },
   GetLuaFields: { encode: encodeGetLuaFieldsRequest, decode: decodeGetLuaFieldsRequest },
   SetProjectSettings: { encode: encodeSetProjectSettingsRequest, decode: decodeSetProjectSettingsRequest },
   SetStartupScene: { encode: encodeSetStartupSceneRequest, decode: decodeSetStartupSceneRequest },
@@ -4466,6 +4552,7 @@ export const ResponseCodecs = {
   EntityComponentTypes: { encode: encodeEntityComponentTypesResponse, decode: decodeEntityComponentTypesResponse },
   StoreEntityList: { encode: encodeStoreEntityListResponse, decode: decodeStoreEntityListResponse },
   StoreEntities: { encode: encodeStoreEntitiesResponse, decode: decodeStoreEntitiesResponse },
+  NavMesh: { encode: encodeNavMeshResponse, decode: decodeNavMeshResponse },
   LuaFields: { encode: encodeLuaFieldsResponse, decode: decodeLuaFieldsResponse },
   ProjectInfo: { encode: encodeProjectInfoResponse, decode: decodeProjectInfoResponse },
   EditorExtensions: { encode: encodeEditorExtensionsResponse, decode: decodeEditorExtensionsResponse },

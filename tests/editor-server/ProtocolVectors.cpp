@@ -162,6 +162,16 @@ namespace ProtocolVectors
                 const auto cmd = SetStoreEntityComponentCmd::Deserialize(r);
                 return json{{"entity", cmd.entity}, {"component", cmd.component}, {"value", cmd.value}};
             }},
+            {"BakeNavMesh", [](BufferReader &r)
+            {
+                const auto cmd = BakeNavMeshCmd::Deserialize(r);
+                return json{{"entityId", cmd.entityId}, {"componentId", cmd.componentId}, {"path", cmd.path}, {"overwrite", cmd.overwrite}};
+            }},
+            {"GetNavMesh", [](BufferReader &r)
+            {
+                const auto cmd = GetNavMeshCmd::Deserialize(r);
+                return json{{"entityId", cmd.entityId}, {"componentId", cmd.componentId}, {"maxTriangles", cmd.maxTriangles}};
+            }},
             {"GetEntityBounds", [](BufferReader &r) { return json{{"entityIds", GetEntityBoundsCmd::Deserialize(r).entityIds}}; }},
             {"WritePlaySnapshot", [](BufferReader &r) { return json{{"scenePath", WritePlaySnapshotCmd::Deserialize(r).scenePath}}; }},
             {"SetPaused", [](BufferReader &r) { return json{{"paused", SetPausedCmd::Deserialize(r).paused}}; }},
@@ -451,6 +461,11 @@ namespace ProtocolVectors
             {"EntityComponentTypes", [](BufferWriter &w, const json &f) { WriteEntityComponentTypes(w, f.at("info")); }},
             {"StoreEntityList", [](BufferWriter &w, const json &f) { WriteStoreEntityList(w, f.at("list")); }},
             {"StoreEntities", [](BufferWriter &w, const json &f) { WriteStoreEntities(w, f.at("entities")); }},
+            {"NavMesh", [](BufferWriter &w, const json &f)
+            {
+                const auto triangles = FromHex(StringField(f, "triangles"));
+                WriteNavMesh(w, f.at("info"), triangles);
+            }},
             {"PlaySnapshot", [](BufferWriter &w, const json &f) { WritePlaySnapshot(w, StringField(f, "file")); }},
             {"PlayState", [](BufferWriter &w, const json &f)
             {
