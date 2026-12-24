@@ -592,7 +592,8 @@ TEST_F(AnimatorTest, ASimulatedOnePlacesItsObjectsToTheBitWhereverTheyWereBefore
 TEST_F(AnimatorTest, NoSettingMakesAStateThatCannotBeLoaded)
 {
     animator->SetSimulated(true);
-    animator->SetClips({Slide("Walk", 1, 0.0f, 10.0f)});
+    const auto walk = Slide("Walk", 1, 0.0f, 10.0f);
+    animator->SetClips({walk});
     const auto loads = [&]
     {
         std::vector<std::byte> state;
@@ -611,6 +612,7 @@ TEST_F(AnimatorTest, NoSettingMakesAStateThatCannotBeLoaded)
     nlohmann::json file = animator->Serialize();
     file["_speed"] = -1.0f;
     animator->Deserialize(file, nullptr);
+    animator->SetClips({walk}); // no asset of a project, so reading its reference did not find it again
     EXPECT_TRUE(loads()) << "a speed that a file has wrong";
 }
 
