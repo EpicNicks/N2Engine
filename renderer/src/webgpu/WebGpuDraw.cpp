@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -399,9 +401,14 @@ namespace Renderer::WebGpu
         State& state = *_state;
         // The size of a new chunk, a multiple of the alignment; dynamic offsets are 32-bit, so a chunk stays under 4 GiB. Never
         // smaller than the lighting block: group 0's binding 1 is bound at offset 0 by a draw that does not read it
-        const std::uint64_t size =
+        std::uint64_t size =
             AlignUp64(std::max({state.ringChunkBytes, minimumSize, static_cast<std::uint64_t>(kLightingBlockSize)}),
                       state.uniformAlignment);
+        if (minimumSize > state.ringChunkBytes)
+        {
+            // An instanced draw: with room to grow, so that a crowd that gains one a frame does not take a new chunk each time
+            size = std::max(size, std::min(std::bit_ceil(size), state.maxBufferSize / state.uniformAlignment * state.uniformAlignment));
+        }
         if (size > state.maxBufferSize || size > std::numeric_limits<std::uint32_t>::max())
         {
             LogOnce("the uniform ring cannot grow: a chunk of " + std::to_string(size) +
@@ -410,7 +417,7 @@ namespace Renderer::WebGpu
         }
         WGPUBufferDescriptor descriptor = WGPU_BUFFER_DESCRIPTOR_INIT;
         descriptor.label = ToView("N2Engine uniform ring");
-        descriptor.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+        descriptor.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst; // vertex: instances
         descriptor.size = size;
         RingChunk chunk;
         chunk.buffer.Reset(wgpuDeviceCreateBuffer(state.device.Get(), &descriptor));
@@ -458,7 +465,8 @@ namespace Renderer::WebGpu
     // Pipelines
     // -----------------------------------------------------------------------------------------------------------------
 
-    WGPURenderPipeline WebGpuRenderer::GetPipelineLocked(const WebGpuShader* shader, const RenderState& renderState)
+    WGPURenderPipeline WebGpuRenderer::GetPipelineLocked(const WebGpuShader* shader, const RenderState& renderState,
+                                                         const bool instanced)
     {
         State& state = *_state;
         if (shader == nullptr || !shader->IsValid() || !state.pipelineLayout)
@@ -498,6 +506,7 @@ namespace Renderer::WebGpu
         key.blend = renderState.blend;
         key.additive = renderState.blend && renderState.additive; // additive without blend is an opaque draw, as in GL
         key.variant = (renderState.blend && !renderState.additive) ? static_cast<std::uint8_t>(renderState.variant) : 0;
+        key.instanced = instanced;
         const std::uint32_t packed = key.Pack();
         if (const auto it = state.pipelines.find(packed); it != state.pipelines.end())
         {
@@ -542,11 +551,26 @@ namespace Renderer::WebGpu
             description.shaderLocation = attribute.location;
             attributes[attributeCount++] = description;
         }
-        WGPUVertexBufferLayout vertexLayout = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
-        vertexLayout.stepMode = WGPUVertexStepMode_Vertex;
-        vertexLayout.arrayStride = sizeof(Common::Vertex);
-        vertexLayout.attributeCount = attributeCount;
-        vertexLayout.attributes = attributes.data();
+        std::array<WGPUVertexBufferLayout, 2> vertexLayouts;
+        vertexLayouts[0] = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+        vertexLayouts[0].stepMode = WGPUVertexStepMode_Vertex;
+        vertexLayouts[0].arrayStride = sizeof(Common::Vertex);
+        vertexLayouts[0].attributeCount = attributeCount;
+        vertexLayouts[0].attributes = attributes.data();
+        // An instanced draw: a second one of Common::MeshInstance
+        std::array<WGPUVertexAttribute, ShaderInterface::kInstanceAttributes.size()> instanceAttributes;
+        for (std::size_t i = 0; i < instanceAttributes.size(); ++i)
+        {
+            instanceAttributes[i] = WGPU_VERTEX_ATTRIBUTE_INIT;
+            instanceAttributes[i].format = AttributeFormat(ShaderInterface::kInstanceAttributes[i].components);
+            instanceAttributes[i].offset = ShaderInterface::kInstanceAttributes[i].offset;
+            instanceAttributes[i].shaderLocation = ShaderInterface::kInstanceAttributes[i].location;
+        }
+        vertexLayouts[1] = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+        vertexLayouts[1].stepMode = WGPUVertexStepMode_Instance;
+        vertexLayouts[1].arrayStride = sizeof(Common::MeshInstance);
+        vertexLayouts[1].attributeCount = instanceAttributes.size();
+        vertexLayouts[1].attributes = instanceAttributes.data();
 
         // GL: depth function LESS; the test off is ALWAYS
         WGPUDepthStencilState depthStencil = WGPU_DEPTH_STENCIL_STATE_INIT;
@@ -599,9 +623,9 @@ namespace Renderer::WebGpu
         // A user shader's custom vertex stage (stage 9d) is its own module with the entry point main; otherwise the shared one (vs_main)
         const bool ownVertex = user && shader->vertexModule;
         descriptor.vertex.module = ownVertex ? shader->vertexModule.Get() : (user ? state.userVertexModule.Get() : shader->module.Get());
-        descriptor.vertex.entryPoint = ToView(ownVertex ? "main" : "vs_main");
-        descriptor.vertex.bufferCount = 1;
-        descriptor.vertex.buffers = &vertexLayout;
+        descriptor.vertex.entryPoint = ToView(ownVertex ? "main" : instanced ? "vs_instanced" : "vs_main");
+        descriptor.vertex.bufferCount = instanced ? 2 : 1;
+        descriptor.vertex.buffers = vertexLayouts.data();
         descriptor.primitive.topology = WGPUPrimitiveTopology_TriangleList;
         // GL's front faces are counter-clockwise as seen on the screen, which is WebGPU's CCW too
         descriptor.primitive.frontFace = WGPUFrontFace_CCW;
@@ -990,6 +1014,35 @@ namespace Renderer::WebGpu
         DrawLocked(mesh, modelMatrix, material, state, range.first, range.count, false);
     }
 
+    void WebGpuRenderer::DrawMeshInstanced(Common::IMesh* mesh, const std::span<const Common::MeshInstance> instances,
+                                           Common::IMaterial* material, const Common::RenderState& state,
+                                           const Common::IndexRange& range)
+    {
+        if (instances.empty())
+        {
+            return;
+        }
+        bool oneByOne = false;
+        {
+            std::lock_guard lock(_mutex);
+            const auto found = _state->materials.find(material);
+            if (found == _state->materials.end())
+            {
+                return;
+            }
+            oneByOne = found->second->IsUserShader() || !ShaderInterface::HasInstances(found->second->kind);
+            if (!oneByOne)
+            {
+                static constexpr float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+                DrawLocked(mesh, identity, material, state, range.first, range.count, false, instances);
+            }
+        }
+        if (oneByOne)
+        {
+            DrawOneByOne(mesh, instances, material, state, range); // locks for each
+        }
+    }
+
     void WebGpuRenderer::DrawObjects(const std::vector<Common::RenderObject>& objects)
     {
         std::lock_guard lock(_mutex);
@@ -1001,7 +1054,7 @@ namespace Renderer::WebGpu
 
     void WebGpuRenderer::DrawLocked(Common::IMesh* mesh, const float* modelMatrix, Common::IMaterial* material,
                                     const Common::RenderState& renderState, std::uint32_t first, std::uint32_t count,
-                                    const bool wholeMesh)
+                                    const bool wholeMesh, const std::span<const Common::MeshInstance> instances)
     {
         State& state = *_state;
         if (!_initialized || state.lost.load() || !_frameOpen || !state.pass || mesh == nullptr || modelMatrix == nullptr ||
@@ -1054,7 +1107,7 @@ namespace Renderer::WebGpu
         {
             return;
         }
-        const WGPURenderPipeline pipeline = GetPipelineLocked(drawShader, renderState);
+        const WGPURenderPipeline pipeline = GetPipelineLocked(drawShader, renderState, !instances.empty());
         if (pipeline == nullptr)
         {
             return; // the pipeline could not be made (logged)
@@ -1103,13 +1156,14 @@ namespace Renderer::WebGpu
         }
 
         // This draw's room in the ring: the per-draw block, then the material block, each at an aligned offset; and, for a lit
-        // draw whose chunk does not hold the current lighting yet, the lighting block after them
+        // draw whose chunk does not hold the current lighting yet, the lighting block after them; the instances come last
         // A user shader reads the lighting when its manifest says so ("uses": ["lighting"]); the built-in lit shader always does
         const bool lit = drawShader->IsUserShader() ? drawShader->usesLighting : blockMaterial.kind == BuiltInShader::Lit;
         const std::uint64_t perDrawBytes = AlignUp64(kPerDrawBindingSize, state.uniformAlignment);
         // The material block's range: 128 for a built-in shader, the layout's (up to 256) for a user shader
         const std::uint64_t materialBytes = AlignUp64(snapshot.blockBytes, state.uniformAlignment);
         const std::uint64_t lightingBytes = AlignUp64(kLightingBlockSize, state.uniformAlignment);
+        const std::uint64_t instanceBytes = AlignUp64(instances.size_bytes(), state.uniformAlignment);
         std::size_t chunkIndex = 0;
         std::uint64_t offset = 0;
         bool copyLighting = false;
@@ -1117,9 +1171,10 @@ namespace Renderer::WebGpu
         {
             // Ask for the lighting too when the chunk the draw would start in does not hold this version of it. If that chunk
             // is full the allocation moves to the next, which holds none: then ask again with the lighting included
-            copyLighting = lit &&
-                !(state.activeChunk < state.chunks.size() && state.chunks[state.activeChunk].lightingVersion == state.lightingVersion);
-            if (!AllocateRing(perDrawBytes + materialBytes + (copyLighting ? lightingBytes : 0), chunkIndex, offset))
+            // (an instanced draw always brings it: its room is too big to ask for twice)
+            copyLighting = lit && (!instances.empty() ||
+                !(state.activeChunk < state.chunks.size() && state.chunks[state.activeChunk].lightingVersion == state.lightingVersion));
+            if (!AllocateRing(perDrawBytes + materialBytes + (copyLighting ? lightingBytes : 0) + instanceBytes, chunkIndex, offset))
             {
                 return;
             }
@@ -1146,6 +1201,11 @@ namespace Renderer::WebGpu
             chunk.lightingOffset = offset + perDrawBytes + materialBytes;
             chunk.lightingVersion = state.lightingVersion;
             std::memcpy(chunk.staging.data() + chunk.lightingOffset, state.lighting.data(), state.lighting.size());
+        }
+        const std::uint64_t instanceOffset = offset + perDrawBytes + materialBytes + (copyLighting ? lightingBytes : 0);
+        if (!instances.empty())
+        {
+            std::memcpy(chunk.staging.data() + instanceOffset, instances.data(), instances.size_bytes());
         }
 
         // Group 0: this chunk's per-draw range and lighting range, each at a dynamic offset; made once per chunk
@@ -1231,8 +1291,13 @@ namespace Renderer::WebGpu
         wgpuRenderPassEncoderSetBindGroup(pass, 1, materialGroup, 1, &materialOffset);
         wgpuRenderPassEncoderSetVertexBuffer(pass, 0, webMesh.vertexBuffer.Get(), 0, WGPU_WHOLE_SIZE);
         wgpuRenderPassEncoderSetIndexBuffer(pass, webMesh.indexBuffer.Get(), WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
-        wgpuRenderPassEncoderDrawIndexed(pass, count, 1, first, 0, 0);
-        NoteDraw(count, webMesh.vertexCount);
+        const auto instanceCount = instances.empty() ? 1u : static_cast<std::uint32_t>(instances.size());
+        if (!instances.empty())
+        {
+            wgpuRenderPassEncoderSetVertexBuffer(pass, 1, chunk.buffer.Get(), instanceOffset, instances.size_bytes());
+        }
+        wgpuRenderPassEncoderDrawIndexed(pass, count, instanceCount, first, 0, 0);
+        NoteDraw(count, webMesh.vertexCount, instanceCount);
         // The in-frame UpdateMesh rule: this mesh's buffers are now referenced by the frame being recorded
         webMesh.lastDrawFrame = state.frameSerial;
     }

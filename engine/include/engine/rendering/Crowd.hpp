@@ -22,6 +22,9 @@
 #include "engine/common/Color.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/rendering/GpuCache.hpp"
+#include "engine/rendering/Material.hpp"
+#include "engine/rendering/Mesh.hpp"
+#include "engine/rendering/MeshDrawing.hpp"
 #include "engine/rendering/RenderCamera.hpp"
 #include "engine/rendering/Texture.hpp"
 #include "engine/serialization/FieldInfo.hpp" // N2_SERIALIZE_ENUM
@@ -55,7 +58,8 @@ namespace N2Engine::Rendering
 
     /**
      * Many simple things made and drawn by one component (issue #563, docs/entities.html#crowd): Spawn makes entities in the
-     * scene's store (ECS::Entities) from this component's settings, and each is drawn as a sprite.
+     * scene's store (ECS::Entities) from this component's settings, and each is drawn as a sprite, or as a copy of `mesh`
+     * when it has one.
      *
      * Its entities are a group of their own (ECS::EntityGroup): they are counted, cleared and drawn without looking at any
      * other, and they end with the component. They have a Position and a Velocity, a Lifetime when `lifetime` is over 0, and
@@ -102,17 +106,22 @@ namespace N2Engine::Rendering
 
         // IRenderable
         [[nodiscard]] RenderQueueKey GetRenderQueue() const override;
+        [[nodiscard]] bool DrawsInQueue(RenderQueue queue) const override;
         void Render(Renderer::Common::IRenderer *renderer) override;
         void RenderInQueue(Renderer::Common::IRenderer *renderer, const Renderer::Common::RenderState &state,
                            RenderQueue queue) override;
         void InitializeRenderResources(Renderer::Common::IRenderer *renderer) override;
         void CleanupRenderResources(Renderer::Common::IRenderer *renderer) override;
-        /// Around the sprites as they were last drawn
+        /// Around the sprites or meshes as they were last drawn
         [[nodiscard]] std::optional<BoundingBox> GetWorldBounds() const override { return _bounds; }
 
         /// One quad an entity (4 vertices, 6 indices, in the store's order) facing `camera` as `facing` says, on the shared
         /// worker pool. In world space.
         void BuildQuads(Renderer::Common::MeshData &mesh, const CameraBasis &camera);
+
+        /// One instance an entity, for its mesh, on the shared worker pool: where its Position, Rotation and Scale put it, in
+        /// its Tint. The ones whose scale mirrors come last; returns how many come before them.
+        std::size_t BuildInstances(std::vector<Renderer::Common::MeshInstance> &instances);
 
         /// How many are made when the component attaches
         void SetStartCount(int count) { _startCount = count; }
@@ -133,6 +142,17 @@ namespace N2Engine::Rendering
         [[nodiscard]] const std::string &GetComponents() const { return _components; }
         void SetSeed(int seed) { _seed = seed; }
         [[nodiscard]] int GetSeed() const { return _seed; }
+
+        /// What each is drawn as instead of a sprite; null for sprites. The settings of the sprite's picture (texture, size,
+        /// facing, blendMode) then do nothing: the mesh has materials.
+        void SetMesh(std::shared_ptr<Mesh> mesh) { _mesh = std::move(mesh); }
+        [[nodiscard]] const std::shared_ptr<Mesh> &GetMesh() const { return _mesh; }
+        /// The material of submesh `index`; null for lit white
+        void SetMaterial(std::size_t index, std::shared_ptr<Material> material);
+        [[nodiscard]] std::shared_ptr<Material> GetMaterial(std::size_t index) const;
+        /// With a mesh: an entity without a Rotation is turned about the up axis so that the mesh's +Z goes along its Velocity
+        void SetFaceVelocity(bool face) { _faceVelocity = face; }
+        [[nodiscard]] bool GetFaceVelocity() const { return _faceVelocity; }
 
         void SetTexture(std::shared_ptr<Texture> texture) { _texture = std::move(texture); }
         [[nodiscard]] const std::shared_ptr<Texture> &GetTexture() const { return _texture; }
@@ -160,6 +180,9 @@ namespace N2Engine::Rendering
         float _lifetime = 0.0f;
         std::string _components;
         int _seed = 1;
+        std::shared_ptr<Mesh> _mesh;
+        std::vector<std::shared_ptr<Material>> _materials;
+        bool _faceVelocity = false;
         std::shared_ptr<Texture> _texture;
         Common::Color _color = Common::Color::White;
         Math::Vector2 _size{1.0f, 1.0f};
@@ -172,17 +195,20 @@ namespace N2Engine::Rendering
         std::uint64_t _made = 0;                                    // since the start, for the random numbers
         std::string _warnedComponents; // the `components` whose unknown names were logged
 
+        MeshDrawing::DrawResources _meshResources;
+        std::vector<Renderer::Common::MeshInstance> _instances;
         Renderer::Common::MeshData _meshData;
         std::optional<BoundingBox> _bounds;
         Renderer::Common::IRenderer *_renderer = nullptr;
         std::weak_ptr<const void> _rendererLifetime;
-        Renderer::Common::IMesh *_mesh = nullptr;
+        Renderer::Common::IMesh *_quads = nullptr;
         Renderer::Common::IMaterial *_material = nullptr;
         GpuCache::Handle _textureHandle;
         bool _started = false;
         bool _warnedDraw = false;
 
         [[nodiscard]] ECS::EntityTemplate MakeTemplate();
+        void DrawMeshes(Renderer::Common::IRenderer *renderer, const Renderer::Common::RenderState &state, RenderQueue queue);
         void BindRenderer(Renderer::Common::IRenderer *renderer);
         void ReleaseRenderResources(bool callRenderer);
         void WarnDraw(std::string_view why);

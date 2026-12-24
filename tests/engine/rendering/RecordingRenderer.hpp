@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <utility>
+#include <span>
 #include <vector>
 
 #include <math/Vector3.hpp>
@@ -37,6 +38,8 @@ namespace RenderTests
         RenderState state;
         std::size_t vertexCount = 0;
         std::vector<Renderer::Common::Vertex> vertices; // the mesh's contents when it was drawn
+        std::vector<Renderer::Common::MeshInstance> instances; // of a DrawMeshInstanced, which leaves `model` zeros
+        Renderer::Common::IndexRange range;                    // of a DrawMeshInstanced
     };
 
     class RecordingRenderer final : public Renderer::Common::IRenderer
@@ -120,6 +123,19 @@ namespace RenderTests
                 draw.vertexCount = sw->vertices.size();
                 draw.vertices = sw->vertices;
             }
+            draws.push_back(std::move(draw));
+        }
+
+        void DrawMeshInstanced(IMesh *mesh, const std::span<const Renderer::Common::MeshInstance> instances,
+                               IMaterial *material, const RenderState &state,
+                               const Renderer::Common::IndexRange &range) override
+        {
+            RecordedDraw draw;
+            draw.mesh = mesh;
+            draw.material = material;
+            draw.state = state;
+            draw.instances.assign(instances.begin(), instances.end());
+            draw.range = range;
             draws.push_back(std::move(draw));
         }
 

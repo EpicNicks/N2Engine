@@ -203,15 +203,22 @@ file(WRITE "${OUTPUT}" "#pragma once\n#include <cstdint>\nconst uint32_t ${SYMBO
         endif()
 
         set(N2_SPIRV_HEADERS "")
-        foreach(_shader unlit.vert unlit.frag lit.vert lit.frag text.vert text.frag post.vert post.frag)
-            string(REPLACE "." "_" _id "${_shader}")
+        # A name with :instanced is that stage compiled with N2_INSTANCED (IRenderer::DrawMeshInstanced), as <name>_instanced
+        foreach(_shader unlit.vert unlit.frag lit.vert lit.frag text.vert text.frag post.vert post.frag
+                unlit.vert:instanced lit.vert:instanced)
+            set(_define_args "")
+            string(REGEX REPLACE "[.:]" "_" _id "${_shader}")
+            if(_shader MATCHES "^(.*):instanced$")
+                set(_shader "${CMAKE_MATCH_1}")
+                set(_define_args -DN2_INSTANCED)
+            endif()
             set(_source "${N2_SHADER_SOURCE_DIR}/${_shader}")
             set(_header "${N2_SHADER_OUTPUT_DIR}/${_id}_spirv.h")
             if(N2_SPIRV_COMPILER_KIND STREQUAL "glslangValidator")
                 add_custom_command(
                     OUTPUT "${_header}"
                     COMMAND "${CMAKE_COMMAND}" -E make_directory "${N2_SHADER_OUTPUT_DIR}"
-                    COMMAND "${N2_SPIRV_COMPILER}" -V --target-env vulkan1.1 --vn "kSpirv_${_id}" -o "${_header}" "${_source}"
+                    COMMAND "${N2_SPIRV_COMPILER}" -V --target-env vulkan1.1 ${_define_args} --vn "kSpirv_${_id}" -o "${_header}" "${_source}"
                     DEPENDS "${_source}"
                     COMMENT "Compiling ${_shader} to SPIR-V (glslangValidator)"
                     VERBATIM)
@@ -219,7 +226,7 @@ file(WRITE "${OUTPUT}" "#pragma once\n#include <cstdint>\nconst uint32_t ${SYMBO
                 add_custom_command(
                     OUTPUT "${_header}"
                     COMMAND "${CMAKE_COMMAND}" -E make_directory "${N2_SHADER_OUTPUT_DIR}"
-                    COMMAND "${N2_SPIRV_COMPILER}" --target-env=vulkan1.1 -mfmt=c -o "${_header}.words" "${_source}"
+                    COMMAND "${N2_SPIRV_COMPILER}" --target-env=vulkan1.1 -mfmt=c ${_define_args} -o "${_header}.words" "${_source}"
                     COMMAND "${CMAKE_COMMAND}" "-DINPUT=${_header}.words" "-DOUTPUT=${_header}" "-DSYMBOL=kSpirv_${_id}"
                             -P "${N2_SPIRV_WRAP_SCRIPT}"
                     DEPENDS "${_source}"

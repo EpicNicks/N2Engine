@@ -19,6 +19,8 @@
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/rendering/Crowd.hpp"
+#include "engine/rendering/Material.hpp"
+#include "engine/rendering/Mesh.hpp"
 #include "engine/rendering/RenderCamera.hpp"
 
 #include "RecordingRenderer.hpp"
@@ -279,4 +281,151 @@ TEST(CrowdTest, MakesTheMeshAgainWhereTheRendererCannotUpdateIt)
     s.crowd->Render(&renderer);
     EXPECT_EQ(renderer.draws.size(), 2u);
     s.crowd->CleanupRenderResources(&renderer);
+}
+
+namespace
+{
+    std::shared_ptr<Rendering::Material> Unlit(const Rendering::AlphaMode alpha = Rendering::AlphaMode::Opaque)
+    {
+        const auto material = Rendering::Material::Create(Rendering::ShadingModel::Unlit);
+        material->SetAlphaMode(alpha);
+        return material;
+    }
+
+    /// Where an instance puts a point of its mesh
+    Math::Vector3 Placed(const Renderer::Common::MeshInstance &instance, const Math::Vector3 &p)
+    {
+        const float *m = instance.model;
+        return {m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3], m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7],
+                m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]};
+    }
+
+    void ExpectAt(const Math::Vector3 &p, const float x, const float y, const float z)
+    {
+        EXPECT_NEAR(p.x, x, 1e-5f);
+        EXPECT_NEAR(p.y, y, 1e-5f);
+        EXPECT_NEAR(p.z, z, 1e-5f);
+    }
+}
+
+TEST(CrowdTest, AMeshIsPlacedByPositionRotationScaleAndTint)
+{
+    InScene s;
+    s.crowd->SetArea({0.0f, 0.0f, 0.0f});
+    s.crowd->SetMesh(Rendering::Mesh::GetBuiltin(Rendering::BuiltinMesh::Cube)); // from -0.5 to 0.5
+    s.crowd->SetComponent(ECS::IdOf<ECS::Scale>(), Bytes(ECS::Scale{2.0f, 4.0f, 6.0f}));
+    s.crowd->SetComponent(ECS::IdOf<ECS::Tint>(), Bytes(ECS::Tint{0.5f, 0.25f, 1.0f, 1.0f}));
+    // A quarter turn about +Y (+Z goes to +X), of a length that is not 1, as systems let it become
+    const ECS::Rotation quarter{0.0f, 1.0f, 0.0f, 1.0f};
+    s.crowd->SetComponent(ECS::IdOf<ECS::Rotation>(), Bytes(quarter));
+    s.Start();
+    s.crowd->Spawn(1, Math::Vector3(10.0f, 0.0f, 0.0f));
+
+    std::vector<Renderer::Common::MeshInstance> instances;
+    EXPECT_EQ(s.crowd->BuildInstances(instances), 1u);
+    ASSERT_EQ(instances.size(), 1u);
+    ExpectAt(Placed(instances[0], {0.0f, 0.0f, 0.5f}), 13.0f, 0.0f, 0.0f);
+    ExpectAt(Placed(instances[0], {0.0f, 0.5f, 0.0f}), 10.0f, 2.0f, 0.0f);
+    ExpectAt(Placed(instances[0], {0.5f, 0.0f, 0.0f}), 10.0f, 0.0f, -1.0f);
+    EXPECT_EQ(instances[0].color[0], 0.5f);
+    EXPECT_EQ(instances[0].color[1], 0.25f);
+    const auto bounds = s.crowd->GetWorldBounds();
+    ASSERT_TRUE(bounds.has_value());
+    ExpectAt(bounds->min, 7.0f, -2.0f, -1.0f);
+    ExpectAt(bounds->max, 13.0f, 2.0f, 1.0f);
+}
+
+TEST(CrowdTest, AMeshCanFaceTheWayItMoves)
+{
+    struct Case
+    {
+        Math::Vector3 velocity, front;
+    };
+    for (const auto &[velocity, front] : {Case{{0, 0, 2}, {0, 0, 1}}, Case{{3, 0, 0}, {1, 0, 0}}, Case{{-3, 5, 0}, {-1, 0, 0}},
+                                          Case{{0, 0, -1}, {0, 0, -1}}, Case{{-1, 0, -1}, {-0.70710678f, 0, -0.70710678f}},
+                                          Case{{0, 4, 0}, {0, 0, 1}}})
+    {
+        InScene s;
+        s.crowd->SetArea({0.0f, 0.0f, 0.0f});
+        s.crowd->SetVelocity(velocity);
+        s.crowd->SetMesh(Rendering::Mesh::GetBuiltin(Rendering::BuiltinMesh::Cube));
+        s.Start();
+        s.crowd->Spawn(1);
+        std::vector<Renderer::Common::MeshInstance> instances;
+        s.crowd->BuildInstances(instances);
+        ASSERT_EQ(instances.size(), 1u);
+        ExpectAt(Placed(instances[0], {0.0f, 0.0f, 1.0f}), 0.0f, 0.0f, 1.0f);
+        s.crowd->SetFaceVelocity(true);
+        s.crowd->BuildInstances(instances);
+        ExpectAt(Placed(instances[0], {0.0f, 0.0f, 1.0f}), front.x, front.y, front.z);
+        ExpectAt(Placed(instances[0], {0.0f, 1.0f, 0.0f}), 0.0f, 1.0f, 0.0f);
+    }
+}
+
+TEST(CrowdTest, AMeshIsOneInstancedDrawAndTheMirroredOnesAnother)
+{
+    RecordingRenderer renderer;
+    InScene s(300);
+    s.crowd->SetMesh(Rendering::Mesh::GetBuiltin(Rendering::BuiltinMesh::Cube));
+    s.crowd->SetMaterial(0, Unlit());
+    s.crowd->SetComponent(ECS::IdOf<ECS::Scale>(), Bytes(ECS::Scale{}));
+    s.Start();
+    EXPECT_EQ(s.crowd->GetRenderQueue().queue, RenderQueue::Opaque);
+    s.crowd->Render(&renderer);
+    ASSERT_EQ(renderer.draws.size(), 1u);
+    EXPECT_EQ(renderer.draws[0].instances.size(), 300u);
+    EXPECT_EQ(renderer.draws[0].range.first, 0u);
+    EXPECT_EQ(renderer.draws[0].range.count, 36u);
+
+    // Two that mirror, and one that is nowhere: neither spoils the others
+    std::vector<ECS::Entity> made;
+    s.crowd->Spawn(3, std::nullopt, &made);
+    s.Store().Get<ECS::Scale>(made[0])->x = -1.0f;
+    s.Store().Get<ECS::Scale>(made[1])->z = -1.0f;
+    s.Store().Get<ECS::Position>(made[2])->x = std::numeric_limits<float>::quiet_NaN();
+    s.crowd->Render(&renderer);
+    ASSERT_EQ(renderer.draws.size(), 3u);
+    EXPECT_EQ(renderer.draws[1].instances.size(), 301u);
+    EXPECT_EQ(renderer.draws[2].instances.size(), 2u);
+    EXPECT_NE(renderer.draws[1].state.cull, renderer.draws[2].state.cull);
+    for (const auto &draw : renderer.draws)
+    {
+        for (const auto &instance : draw.instances)
+        {
+            EXPECT_TRUE(std::isfinite(instance.model[3]));
+        }
+    }
+    EXPECT_TRUE(std::isfinite(s.crowd->GetWorldBounds()->min.x));
+    EXPECT_EQ(renderer.createMeshCalls, 1);
+    EXPECT_EQ(renderer.createMaterialCalls, 1);
+
+    s.crowd->CleanupRenderResources(&renderer);
+    EXPECT_TRUE(renderer.meshes.empty());
+    EXPECT_TRUE(renderer.materials.empty());
+}
+
+TEST(CrowdTest, AMeshDrawsInTheQueueOfItsMaterial)
+{
+    RecordingRenderer renderer;
+    InScene s(3);
+    s.crowd->SetMesh(Rendering::Mesh::GetBuiltin(Rendering::BuiltinMesh::Cube));
+    s.crowd->SetMaterial(0, Unlit(Rendering::AlphaMode::Blend));
+    s.crowd->SetSortingOrder(4);
+    s.Start();
+    EXPECT_EQ(s.crowd->GetRenderQueue().queue, RenderQueue::Transparent);
+    EXPECT_EQ(s.crowd->GetRenderQueue().sortKey, 4);
+    EXPECT_FALSE(s.crowd->DrawsInQueue(RenderQueue::Opaque));
+    s.crowd->Render(&renderer);
+    ASSERT_EQ(renderer.draws.size(), 1u);
+    EXPECT_TRUE(renderer.draws[0].state.blend);
+
+    // Back to sprites
+    s.crowd->SetMesh(nullptr);
+    EXPECT_TRUE(s.crowd->DrawsInQueue(RenderQueue::Opaque));
+    s.crowd->Render(&renderer);
+    ASSERT_EQ(renderer.draws.size(), 2u);
+    EXPECT_TRUE(renderer.draws[1].instances.empty());
+    EXPECT_EQ(renderer.draws[1].vertexCount, 12u);
+    s.crowd->CleanupRenderResources(&renderer);
+    EXPECT_TRUE(renderer.meshes.empty());
 }

@@ -915,11 +915,26 @@ TEST(WebGpuShaderParityTest, EveryVertexShaderRemapsClipSpaceZFromGlToWebGpuAndM
         EXPECT_TRUE(Contains(module.text, "clip.z = (clip.z + clip.w) * 0.5;")) << file.label << ": the z remap";
         EXPECT_TRUE(Contains(module.text, "output.position = clip;")) << file.label;
     }
-    EXPECT_TRUE(Contains(ParseWgsl("shaders/webgpu/unlit.wgsl").text, "perDraw.uProjection * perDraw.uView * perDraw.uModel * vec4<f32>(input.aPos, 1.0)"));
+    EXPECT_TRUE(Contains(ParseWgsl("shaders/webgpu/unlit.wgsl").text, "perDraw.uProjection * perDraw.uView * model * vec4<f32>(input.aPos, 1.0)"));
     EXPECT_TRUE(Contains(ParseWgsl("shaders/webgpu/text.wgsl").text, "perDraw.uProjection * perDraw.uView * perDraw.uModel * vec4<f32>(input.aPos, 1.0)"));
     const Module lit = ParseWgsl("shaders/webgpu/lit.wgsl");
-    EXPECT_TRUE(Contains(lit.text, "let worldPos = perDraw.uModel * vec4<f32>(input.aPos, 1.0);"));
+    EXPECT_TRUE(Contains(lit.text, "let worldPos = model * vec4<f32>(input.aPos, 1.0);"));
     EXPECT_TRUE(Contains(lit.text, "perDraw.uProjection * perDraw.uView * worldPos"));
+    // The model matrix is the per-draw block's, or an instance's three rows (Common::MeshInstance)
+    for (const char* path : {"shaders/webgpu/unlit.wgsl", "shaders/webgpu/lit.wgsl"})
+    {
+        const std::string wgsl = ParseWgsl(path).text;
+        EXPECT_TRUE(Contains(wgsl, "return vertexOutput(input, perDraw.uModel, vec4<f32>(1.0));")) << path;
+        EXPECT_TRUE(Contains(wgsl, "let model = transpose(mat4x4<f32>(instance.iRow0, instance.iRow1, instance.iRow2, "
+                                   "vec4<f32>(0.0, 0.0, 0.0, 1.0)));")) << path;
+        EXPECT_TRUE(Contains(wgsl, "return vertexOutput(input, model, instance.iColor);")) << path;
+        for (const Gpu::Attribute& attribute : Gpu::kInstanceAttributes)
+        {
+            const std::string declaration = "@location(" + std::to_string(attribute.location) + ") " +
+                std::string(attribute.name) + ": vec" + std::to_string(attribute.components) + "<f32>";
+            EXPECT_TRUE(Contains(wgsl, declaration)) << path << ": " << declaration;
+        }
+    }
     // No y flip: WebGPU's clip space is y up with row 0 on top, which is what Vulkan's flipped viewport gives
     for (const ShaderFile& file : AllShaders)
     {
@@ -968,7 +983,7 @@ TEST(WebGpuShaderParityTest, TheLitShaderKeepsThePbrConstantsTheEnvironmentBrdfF
                              "let row2 = cross(m[0], m[1]);", "let determinantOfM = dot(m[0], row0);",
                              "return transpose(mat3x3<f32>(row0, row1, row2)) * (1.0 / determinantOfM);",
                              "let normalMatrix = transpose(inverse3(model3));",
-                             "let model3 = mat3x3<f32>(perDraw.uModel[0].xyz, perDraw.uModel[1].xyz, perDraw.uModel[2].xyz);",
+                             "let model3 = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);",
                              "select(1.0, -1.0, determinant(model3) < 0.0)"})
     {
         EXPECT_TRUE(Contains(lit.text, line)) << line;

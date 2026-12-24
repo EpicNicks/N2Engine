@@ -247,6 +247,7 @@ void OpenGLShader::CacheCommonUniforms()
     _commonUniforms.projectionLoc = glGetUniformLocation(_programId, "uProjection");
     _commonUniforms.textureLoc = glGetUniformLocation(_programId, "uTexture");
     _commonUniforms.colorLoc = glGetUniformLocation(_programId, "uColor");
+    _commonUniforms.instancedLoc = glGetUniformLocation(_programId, "uInstanced");
     _commonUniforms.stageDimLoc = glGetUniformLocation(_programId, "uStageDim");
     _commonUniforms.tintSaturationLoc = glGetUniformLocation(_programId, "uTintSaturation");
     _commonUniforms.tintInsideLoc = glGetUniformLocation(_programId, "uTintInside");

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <vector>
 #include <memory>
 
@@ -146,6 +147,10 @@ namespace Renderer::Software
         /// triangle, are skipped.
         void DrawMesh(Common::IMesh *mesh, const float *modelMatrix, Common::IMaterial *material,
                       const Common::RenderState &state, const Common::IndexRange &range) override;
+        /// One draw an instance, its colour in the draw's copy of the material
+        void DrawMeshInstanced(Common::IMesh *mesh, std::span<const Common::MeshInstance> instances,
+                               Common::IMaterial *material, const Common::RenderState &state,
+                               const Common::IndexRange &range) override;
         void DrawObjects(const std::vector<Common::RenderObject> &objects) override;
         void OnResize(int width, int height) override;
 
@@ -282,6 +287,8 @@ namespace Renderer::Software
                            const Common::SceneLightingData& lighting, const N2Engine::Math::Vector3& cameraPos);
         /// Records a draw of `indexCount` indices from `firstIndex` (both DrawMesh overloads)
         void RecordDraw(Common::IMesh *mesh, const float *modelMatrix, Common::IMaterial *material,
+                        const Common::RenderState &state, uint32_t firstIndex, uint32_t indexCount);
+        void RecordDraw(SWMesh *mesh, const float *modelMatrix, const SWMaterialSnapshot &material,
                         const Common::RenderState &state, uint32_t firstIndex, uint32_t indexCount);
 
 

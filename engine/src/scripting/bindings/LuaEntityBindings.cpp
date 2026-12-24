@@ -17,6 +17,7 @@
 #include <math/Vector3.hpp>
 
 #include "../LuaEntityValues.hpp"
+#include "LuaComponentBindingsInternal.hpp"
 #include "LuaEnumNames.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/common/Color.hpp"
@@ -218,6 +219,25 @@ namespace N2Engine::Scripting::Bindings
             "SetSeed", Forward<CrowdRef, &Crowd::SetSeed>(),
             "GetSeed", Forward<CrowdRef, &Crowd::GetSeed>(),
 
+            // What each is drawn as: as MeshRenderer:SetMesh takes it; nil for sprites
+            "SetMesh", [](const CrowdRef &c, const sol::object &mesh)
+            { c.Pin()->SetMesh(MeshArgumentOrThrow(mesh, "Crowd:SetMesh")); },
+            "GetMesh", [](const CrowdRef &c) -> sol::optional<std::string>
+            {
+                const auto crowd = c.Pin();
+                return crowd->GetMesh() ? sol::optional<std::string>(MeshNameForLua(*crowd->GetMesh())) : sol::nullopt;
+            },
+            // Slot i (1-based), one a submesh: a .mat file's path; nil empties the slot (drawn lit white)
+            "SetMaterial", [](const CrowdRef &c, const std::int64_t index, const sol::optional<std::string> path)
+            {
+                const std::size_t slot = MaterialSlot(index, "Crowd:SetMaterial");
+                const auto crowd = c.Pin();
+                crowd->SetMaterial(slot, path ? LoadMaterialOrThrow(*path, "Crowd:SetMaterial") : nullptr);
+            },
+            "GetMaterial", [](const CrowdRef &c, const std::int64_t index)
+            { return MaterialPathOrNil(c.Pin()->GetMaterial(MaterialSlot(index, "Crowd:GetMaterial"))); },
+            "SetFaceVelocity", Forward<CrowdRef, &Crowd::SetFaceVelocity>(),
+            "GetFaceVelocity", Forward<CrowdRef, &Crowd::GetFaceVelocity>(),
             // An image file; nil for the colour alone. One that doesn't load is an error
             "SetTexture", [](const CrowdRef &c, const sol::optional<std::string> path)
             { c.Pin()->SetTexture(path ? LoadTextureOrThrow(*path, "Crowd:SetTexture") : nullptr); },

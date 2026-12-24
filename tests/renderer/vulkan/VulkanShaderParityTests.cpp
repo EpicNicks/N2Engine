@@ -845,10 +845,25 @@ TEST(VulkanShaderParityTest, TheVertexAttributesAreWhereTheTableAndCommonVertexP
     {
         const Glsl vertex = ParseGlsl(files.vertex);
         const std::span<const Vk::Attribute> attributes = Vk::Attributes(files.shader);
+        // What the instanced stage reads as well (#ifdef N2_INSTANCED) is Common::MeshInstance, after the vertex's locations
+        const std::span<const Vk::Attribute> instance =
+            Vk::HasInstances(files.shader) ? std::span<const Vk::Attribute>(Vk::kInstanceAttributes) : std::span<const Vk::Attribute>();
         std::size_t inputs = 0;
+        std::size_t instanceInputs = 0;
         for (const StageVariable& variable : vertex.variables)
         {
-            inputs += variable.direction == "in" ? 1 : 0;
+            const bool ofInstance = variable.location >= Vk::kInstanceAttributes[0].location;
+            inputs += variable.direction == "in" && !ofInstance ? 1 : 0;
+            instanceInputs += variable.direction == "in" && ofInstance ? 1 : 0;
+        }
+        EXPECT_EQ(instanceInputs, instance.size()) << files.label;
+        EXPECT_EQ(Contains(vertex.text, "#ifdef N2_INSTANCED"), !instance.empty()) << files.label;
+        for (const Vk::Attribute& attribute : instance)
+        {
+            const StageVariable* variable = vertex.Variable("in", attribute.location);
+            ASSERT_NE(variable, nullptr) << files.label << ": location " << attribute.location;
+            EXPECT_EQ(variable->name, std::string(attribute.name)) << files.label;
+            EXPECT_EQ(ComponentsOf(variable->type), attribute.components) << files.label << ": " << attribute.name;
         }
         EXPECT_EQ(inputs, attributes.size()) << files.label << ": the shader reads exactly the attributes the pipeline gives";
         for (const Vk::Attribute& attribute : attributes)
@@ -869,6 +884,15 @@ TEST(VulkanShaderParityTest, TheVertexAttributesAreWhereTheTableAndCommonVertexP
         const std::string declaration = "layout (location = " + std::to_string(attribute.location) + ") in vec" +
             std::to_string(attribute.components) + " " + std::string(attribute.name) + ";";
         EXPECT_TRUE(Contains(litVert, declaration)) << declaration;
+    }
+    for (const std::string& vertex : {litVert, GlShaderSource(renderer, "unlitVert")})
+    {
+        for (const Vk::Attribute& attribute : Vk::kInstanceAttributes)
+        {
+            const std::string declaration = "layout (location = " + std::to_string(attribute.location) + ") in vec" +
+                std::to_string(attribute.components) + " " + std::string(attribute.name) + ";";
+            EXPECT_TRUE(Contains(vertex, declaration)) << declaration;
+        }
     }
 }
 

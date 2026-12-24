@@ -5,6 +5,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <span>
 #include <vector>
 
 // Renderer.hpp first: it includes glad, which must come before GLFW's header (that one pulls in GL itself otherwise)
@@ -205,6 +206,11 @@ namespace Renderer
             /// a range that is not inside the mesh's indices (the software renderer clips such a range to the mesh instead)
             void DrawMesh(Common::IMesh* mesh, const float* modelMatrix, Common::IMaterial* material,
                           const Common::RenderState& state, const Common::IndexRange& range) override;
+            /// One drawIndexed for the unlit and lit shaders, the instances in the frame's ring buffer; one an instance for
+            /// text and user shaders
+            void DrawMeshInstanced(Common::IMesh* mesh, std::span<const Common::MeshInstance> instances,
+                                   Common::IMaterial* material, const Common::RenderState& state,
+                                   const Common::IndexRange& range) override;
             /// DrawMesh of each object's mesh, transform.model, material and state, in order
             void DrawObjects(const std::vector<Common::RenderObject>& objects) override;
             /// Like Resize, from a window's framebuffer-size callback
@@ -389,13 +395,15 @@ namespace Renderer
             void BeginDrawFrame();
             void EndDrawFrame();
             Common::IShader* GetStandardShader(ShaderInterface::BuiltInShader kind) const;
-            WGPURenderPipeline GetPipelineLocked(const WebGpuShader* shader, const Common::RenderState& state);
+            WGPURenderPipeline GetPipelineLocked(const WebGpuShader* shader, const Common::RenderState& state,
+                                                 bool instanced = false);
             /// The live user shader `shader` names (never dereferenced before it is found), or null
             WebGpuShader* FindUserShaderLocked(const Common::IShader* shader) const;
             bool AddRingChunk(uint64_t minimumSize);
             bool AllocateRing(uint64_t bytes, std::size_t& chunkIndex, uint64_t& offset);
             void DrawLocked(Common::IMesh* mesh, const float* modelMatrix, Common::IMaterial* material,
-                            const Common::RenderState& state, uint32_t first, uint32_t count, bool wholeMesh);
+                            const Common::RenderState& state, uint32_t first, uint32_t count, bool wholeMesh,
+                            std::span<const Common::MeshInstance> instances = {});
             /// Makes the device deliver the errors it holds (events, then a wait for the queue), then returns
             void FlushLocked() const;
             /// Copies mip level `mipLevel` of `texture` (all of it, one aspect; width and height are the level's) into a

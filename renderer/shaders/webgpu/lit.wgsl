@@ -124,6 +124,14 @@ struct VertexInput {
     @location(4) aTangent: vec4<f32>,
 }
 
+// Common::MeshInstance, one an instance (vs_instanced): the model matrix's first three rows and a colour
+struct InstanceInput {
+    @location(5) iRow0: vec4<f32>,
+    @location(6) iRow1: vec4<f32>,
+    @location(7) iRow2: vec4<f32>,
+    @location(8) iColor: vec4<f32>,
+}
+
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) fragNormal: vec3<f32>,
@@ -152,13 +160,12 @@ fn inverse3(m: mat3x3<f32>) -> mat3x3<f32> {
     return transpose(mat3x3<f32>(row0, row1, row2)) * (1.0 / determinantOfM);
 }
 
-@vertex
-fn vs_main(input: VertexInput) -> VertexOutput {
+fn vertexOutput(input: VertexInput, model: mat4x4<f32>, tint: vec4<f32>) -> VertexOutput {
     var output: VertexOutput;
-    let worldPos = perDraw.uModel * vec4<f32>(input.aPos, 1.0);
+    let worldPos = model * vec4<f32>(input.aPos, 1.0);
     output.fragWorldPos = worldPos.xyz;
 
-    let model3 = mat3x3<f32>(perDraw.uModel[0].xyz, perDraw.uModel[1].xyz, perDraw.uModel[2].xyz);
+    let model3 = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
 
     // Transform normal to world space (proper method)
     let normalMatrix = transpose(inverse3(model3));
@@ -173,12 +180,24 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     output.fragTangent = vec4<f32>(worldTangent, input.aTangent.w * select(1.0, -1.0, determinant(model3) < 0.0));
 
     output.fragTexCoord = input.aTexCoord;
-    output.fragColor = input.aColor;
+    output.fragColor = input.aColor * tint;
     var clip = perDraw.uProjection * perDraw.uView * worldPos;
     // OpenGL clip space has z from -w to w, WebGPU's from 0 to w
     clip.z = (clip.z + clip.w) * 0.5;
     output.position = clip;
     return output;
+}
+
+@vertex
+fn vs_main(input: VertexInput) -> VertexOutput {
+    return vertexOutput(input, perDraw.uModel, vec4<f32>(1.0));
+}
+
+// The same for an instanced draw, whose matrices come from the instances
+@vertex
+fn vs_instanced(input: VertexInput, instance: InstanceInput) -> VertexOutput {
+    let model = transpose(mat4x4<f32>(instance.iRow0, instance.iRow1, instance.iRow2, vec4<f32>(0.0, 0.0, 0.0, 1.0)));
+    return vertexOutput(input, model, instance.iColor);
 }
 
 // ---- PBR (the software renderer's LightingMath.hpp, line for line) ----

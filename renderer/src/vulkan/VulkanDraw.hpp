@@ -76,6 +76,7 @@ namespace Renderer::Vulkan
         VkShaderModule vertexModule = VK_NULL_HANDLE;   // a user shader's is the shared user vertex variant for its varyingMask (not owned) or its own
         VkShaderModule ownVertexModule = VK_NULL_HANDLE; // a user shader with a custom vertex stage (stage 9d): the module it made, destroyed with it
         VkShaderModule fragmentModule = VK_NULL_HANDLE;
+        VkShaderModule instancedVertexModule = VK_NULL_HANDLE; // the unlit and lit shaders' (ShaderInterface::HasInstances)
     };
 
     /// A piece of the per-draw uniform ring: a host-visible, persistently mapped uniform buffer. The draws of a frame
@@ -124,12 +125,14 @@ namespace Renderer::Vulkan
         bool additive = false;
         bool wireframe = false;
         std::uint8_t variant = 0; // Common::BlendVariant (0 with additive, which wins)
+        bool instanced = false;   // the vertex stage that reads Common::MeshInstance (built-in shaders only)
 
         [[nodiscard]] std::uint32_t Pack() const
         {
             return static_cast<std::uint32_t>(shader) | (depthTest ? 1u << 16 : 0u) | (depthWrite ? 1u << 17 : 0u) |
                 (static_cast<std::uint32_t>(cull) << 18) | (blend ? 1u << 20 : 0u) | (additive ? 1u << 21 : 0u) |
-                (wireframe ? 1u << 22 : 0u) | (static_cast<std::uint32_t>(variant) << 23);
+                (wireframe ? 1u << 22 : 0u) | (static_cast<std::uint32_t>(variant) << 23) |
+                (instanced ? 1u << 25 : 0u);
         }
         /// The shader id a packed key holds
         [[nodiscard]] static std::uint16_t ShaderOf(const std::uint32_t packed)

@@ -1539,12 +1539,38 @@ void SoftwareRenderer::RecordDraw(IMesh* mesh, const float* modelMatrix, IMateri
     auto* swMesh = dynamic_cast<SWMesh*>(mesh);
     auto* swMat  = dynamic_cast<SWMaterial*>(material);
     if (!swMesh || !swMat) return;
-
-    DrawCommand cmd;
-    cmd.mesh = swMesh;
     // Copied now, on the main thread: a change to the material after this call affects later draws only,
     // as OpenGL applies uniforms when the draw is submitted
-    cmd.material = SnapshotMaterial(*swMat);
+    RecordDraw(swMesh, modelMatrix, SnapshotMaterial(*swMat), state, firstIndex, indexCount);
+}
+
+void SoftwareRenderer::DrawMeshInstanced(IMesh* mesh, const std::span<const MeshInstance> instances, IMaterial* material,
+                                         const RenderState& state, const IndexRange& range)
+{
+    auto* swMesh = dynamic_cast<SWMesh*>(mesh);
+    auto* swMat  = dynamic_cast<SWMaterial*>(material);
+    if (!swMesh || !swMat || range.count == 0) return;
+
+    const SWMaterialSnapshot shared = SnapshotMaterial(*swMat);
+    for (const MeshInstance& instance : instances)
+    {
+        float model[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+        std::copy_n(instance.model, 12, model);
+        SWMaterialSnapshot own = shared;
+        if (own.shader != SWShaderType::Text)
+        {
+            for (size_t i = 0; i < 4; ++i) own.albedo[i] *= instance.color[i];
+        }
+        RecordDraw(swMesh, model, own, state, range.first, range.count);
+    }
+}
+
+void SoftwareRenderer::RecordDraw(SWMesh* swMesh, const float* modelMatrix, const SWMaterialSnapshot& material,
+                                  const RenderState& state, const uint32_t firstIndex, const uint32_t indexCount)
+{
+    DrawCommand cmd;
+    cmd.mesh = swMesh;
+    cmd.material = material;
     // With the frame's stage dim (SetStageDim) and screen tint (SetScreenTint) as they are now: the draw keeps them however
     // the queue is reordered
     cmd.state = WithFrameModifiers(state);
