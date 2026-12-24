@@ -1694,7 +1694,8 @@ function TextRenderer:GetBounds() end
 ---Runs a behaviour script: a file returning a table whose __index is itself, with optional
 ---OnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, collision methods and
 ---the pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and
----OnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only), and the
+---OnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only),
+---OnAnimationEvent(name) when a clip of an Animator on the object passes an event (Animator:AddEvent), and the
 ---UI selection methods OnSelect, OnDeselect, OnSubmit and OnCancel (sent to the selected object; see UI.SetSelected).
 ---Inside those methods, self.gameObject and self.component are set.
 ---The table may declare InstructionBudget = n (instructions): each call into the component, and each resume of a
@@ -5773,26 +5774,69 @@ function Network.ClearObserver(clientId) end
 ---when the model has animations. Objects are moved after Update and before LateUpdate.
 ---@class Animator : Component
 Animator = {}
+---@class AnimatorPlayOptions
+---@field fade number|nil seconds to go over from what it plays now (default 0)
+---@field loop boolean|nil default GetLoop()
+---@field layer integer|nil 0 to 7 (default 0): a higher layer covers those below it
+---@field fadeOut number|nil for a clip that doesn't loop: it fades out over its last so many seconds, and leaves its layer
+
 ---Plays the clip with this name from its beginning. The one that is playing plays on, so it may be called every frame; one that
 ---has ended starts again.
 ---@param clip string
----@param options {fade: number|nil, loop: boolean|nil}|nil fade: seconds to go over from what it plays now (default 0); loop: default GetLoop()
+---@param options AnimatorPlayOptions|nil
 ---@return boolean found false, with a warning, when it has no such clip
 function Animator:Play(clip, options) end
----Stops, and puts the objects back where they were before the first Play
+---Plays several clips as one, mixed by the number that SetBlend sets: { { "Idle", 0 }, { "Walk", 2 }, { "Run", 6 } }. At a clip's
+---number it shows alone, between two they mix, in step with each other. The numbers must rise.
+---@param clips table[] { clip name, number } each
+---@param options AnimatorPlayOptions|nil
+---@return boolean found false, with a warning, when a clip is not there or the numbers don't rise
+function Animator:PlayBlend(clips, options) end
+---@param value number
+---@param layer integer|nil default 0, also below
+function Animator:SetBlend(value, layer) end
+---@param layer integer|nil
+---@return number
+function Animator:GetBlend(layer) end
+---Stops every layer, and puts the objects back where they were before the first Play
 function Animator:Stop() end
+---Stops one layer: those below it show again
+---@param layer integer
+---@param fade number|nil seconds (default 0)
+function Animator:StopLayer(layer, fade) end
+---@param layer integer|nil
 ---@return boolean false after the end of a clip that does not loop
-function Animator:IsPlaying() end
----@return string|nil name what was played last, also after its end; nil after Stop
-function Animator:GetClip() end
+function Animator:IsPlaying(layer) end
+---@param layer integer|nil
+---@return string|nil name what was played last, also after its end; nil after Stop. Of a blend, the clip that shows most.
+function Animator:GetClip(layer) end
 ---@return string[]
 function Animator:GetClipNames() end
+---@param layer integer|nil
 ---@return number seconds the length of what was played last; 0 without one
-function Animator:GetDuration() end
+function Animator:GetDuration(layer) end
 ---@param seconds number past the end a loop goes round, and another stands at its end
-function Animator:SetTime(seconds) end
+---@param layer integer|nil
+function Animator:SetTime(seconds, layer) end
+---@param layer integer|nil
 ---@return number seconds
-function Animator:GetTime() end
+function Animator:GetTime(layer) end
+---The layer moves only the objects with these names and everything under them
+---@param layer integer
+---@param names string[]|nil none: every object
+function Animator:SetLayerMask(layer, names) end
+---@param layer integer
+---@param weight number 0 to 1 (default 1): how much it covers the layers below
+function Animator:SetLayerWeight(layer, weight) end
+---@param layer integer
+---@return number
+function Animator:GetLayerWeight(layer) end
+---Each time the clip passes this moment, the scripts on the object get OnAnimationEvent(name)
+---@param clip string
+---@param seconds number
+---@param name string
+function Animator:AddEvent(clip, seconds, name) end
+function Animator:ClearEvents() end
 ---@param value number 0 to 100 (default 1); 0 holds the clips. A fade takes as long as before.
 function Animator:SetSpeed(value) end
 ---@return number

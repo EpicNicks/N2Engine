@@ -109,6 +109,38 @@ TEST_F(LuaAnimatorTest, AScriptPlaysAndFades)
     EXPECT_FLOAT_EQ(hand->GetPositionable()->GetLocalPosition().x, 0.0f);
 }
 
+TEST_F(LuaAnimatorTest, AScriptBlendsAndUsesLayers)
+{
+    if (!Animation::Animator::IsInBuild())
+    {
+        GTEST_SKIP() << "no animation module in this build";
+    }
+    ASSERT_EQ(ErrorOf(R"(
+        local animator = root:GetComponent('Animator')
+        assert(animator:PlayBlend({ { 'Walk', 1 }, { 'Run', 3 } }))
+        animator:SetBlend(2)
+        assert(animator:GetBlend() == 2 and animator:GetDuration() == 2)
+        animator:SetTime(1)
+        assert(animator:Play('Walk', { layer = 1, loop = false, fadeOut = 0.5 }))
+        assert(animator:GetClip(1) == 'Walk' and animator:IsPlaying(1) and animator:GetTime(1) == 0)
+        animator:SetLayerMask(1, { 'Hand' })
+        animator:SetLayerWeight(1, 0)
+        assert(animator:GetLayerWeight(1) == 0)
+        animator:AddEvent('Walk', 0.25, 'step')
+    )"), "");
+    ASSERT_EQ(animator->GetEvents().size(), 1u);
+    animator->Step(0.0f);
+    EXPECT_FLOAT_EQ(hand->GetPositionable()->GetLocalPosition().x, 3.0f) << "half way to between 4 and 8";
+    EXPECT_EQ(ErrorOf(R"(
+        local animator = root:GetComponent('Animator')
+        animator:StopLayer(1, 0.1)
+        assert(not animator:IsPlaying(1) and animator:IsPlaying())
+        animator:SetLayerMask(1)
+        animator:ClearEvents()
+    )"), "");
+    EXPECT_TRUE(animator->GetEvents().empty());
+}
+
 TEST_F(LuaAnimatorTest, WrongArgumentsAreErrors)
 {
     const auto fails = [](const std::string &call, const std::string &says)
@@ -121,5 +153,12 @@ TEST_F(LuaAnimatorTest, WrongArgumentsAreErrors)
     fails("Play('Walk', { fade = 0/0 })", "'fade' must be");
     fails("Play('Walk', { loop = 1 })", "'loop' must be");
     fails("SetTime(1/0)", "finite");
+    fails("Play('Walk', { layer = 8 })", "whole number from 0 to 7");
+    fails("Play('Walk', { layer = 'top' })", "whole number from 0 to 7");
+    fails("GetClip(0.5)", "whole number from 0 to 7");
+    fails("PlayBlend({ 'Walk', 'Run' })", "its name and a number");
+    fails("SetLayerMask(1, { 3 })", "list of strings");
+    fails("SetLayerWeight(1, 2)", "between 0 and 1");
+    fails("AddEvent('Walk', -1, 'x')", "0 or more");
     fails("SetSpeed(-1)", "between 0 and 100");
 }

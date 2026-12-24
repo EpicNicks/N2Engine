@@ -302,6 +302,188 @@ TEST_F(AnimatorTest, ManyFadesAtOnceStayWithinTheirLimit)
     EXPECT_FLOAT_EQ(HandX(), 49.0f);
 }
 
+TEST_F(AnimatorTest, AHigherLayerCoversOnlyWhatItMovesAndGivesItBack)
+{
+    animator->Play(Slide("Walk", 0, 1.0f, 1.0f));
+    animator->Play(Slide("Wave", 1, 3.0f, 3.0f), {.fade = 0.4f, .layer = 1});
+    animator->Step(0.1f);
+    EXPECT_FLOAT_EQ(ArmX(), 1.0f);
+    EXPECT_FLOAT_EQ(HandX(), 7.0f) << "a layer fades in over the one below, here the hand's own place";
+    animator->Step(0.1f);
+    EXPECT_NEAR(HandX(), 6.0f, 1e-4f);
+    animator->Step(0.3f);
+    EXPECT_FLOAT_EQ(HandX(), 3.0f);
+    EXPECT_TRUE(animator->IsPlaying(1));
+    animator->StopLayer(1, 0.4f);
+    EXPECT_FALSE(animator->IsPlaying(1));
+    EXPECT_EQ(animator->GetClip(1), nullptr);
+    animator->Step(0.1f);
+    animator->Step(0.2f);
+    EXPECT_NEAR(HandX(), 5.0f, 1e-4f);
+    animator->Step(0.2f);
+    EXPECT_FLOAT_EQ(HandX(), 7.0f);
+    EXPECT_TRUE(animator->IsPlaying()) << "the layer below plays on";
+    animator->StopLayer(0);
+    EXPECT_FLOAT_EQ(ArmX(), 100.0f) << "the last layer puts everything back";
+}
+
+TEST_F(AnimatorTest, ALayersMaskAndWeightSayWhatItCovers)
+{
+    const auto both = [](const char *const name, const float x)
+    {
+        return std::make_shared<AnimationClip>(name, 1.0f, std::vector{MoveX(0, {0.0f}, {x}), MoveX(1, {0.0f}, {x})}, ArmNodes());
+    };
+    animator->Play(both("Base", 1.0f));
+    animator->Play(both("Top", 3.0f), {.layer = 2});
+    animator->SetLayerMask(2, {"Hand"});
+    animator->Step(0.0f);
+    EXPECT_FLOAT_EQ(ArmX(), 1.0f);
+    EXPECT_FLOAT_EQ(HandX(), 3.0f);
+    animator->SetLayerMask(2, {"Arm"});
+    animator->SetLayerWeight(2, 0.5f);
+    animator->Step(0.0f);
+    EXPECT_FLOAT_EQ(ArmX(), 2.0f);
+    EXPECT_FLOAT_EQ(HandX(), 2.0f) << "what is under a name counts too";
+    animator->SetLayerMask(2, {"Tail"});
+    animator->Step(0.0f);
+    EXPECT_FLOAT_EQ(HandX(), 1.0f);
+    animator->SetLayerMask(2, {});
+    animator->SetLayerWeight(2, 7.0f);
+    animator->Step(0.0f);
+    EXPECT_FLOAT_EQ(ArmX(), 3.0f);
+    // A layer that doesn't exist
+    animator->SetLayerMask(99, {"Hand"});
+    animator->SetLayerWeight(-1, 0.0f);
+    animator->StopLayer(8);
+    EXPECT_FALSE(animator->Play(both("Top", 3.0f), {.layer = 8}));
+    EXPECT_FALSE(animator->IsPlaying(-1));
+}
+
+TEST_F(AnimatorTest, AClipWithAFadeOutLeavesItsLayerAtItsEnd)
+{
+    animator->Play(Slide("Walk", 1, 1.0f, 1.0f));
+    animator->Play(Slide("Hit", 1, 5.0f, 5.0f), {.loop = false, .layer = 1, .fadeOut = 0.2f});
+    animator->Step(0.0f);
+    animator->Step(0.7f);
+    EXPECT_FLOAT_EQ(HandX(), 5.0f);
+    EXPECT_TRUE(animator->IsPlaying(1));
+    animator->Step(0.1f); // at 0.8 of 1
+    animator->Step(0.0f);
+    animator->Step(0.1f);
+    EXPECT_NEAR(HandX(), 3.0f, 1e-3f);
+    EXPECT_FALSE(animator->IsPlaying(1));
+    animator->Step(0.11f);
+    EXPECT_FLOAT_EQ(HandX(), 1.0f);
+}
+
+TEST_F(AnimatorTest, ABlendMixesTheTwoClipsAroundItsNumberInStep)
+{
+    animator->SetClips({Slide("Idle", 1, 0.0f, 0.0f, 1.0f), Slide("Walk", 1, 0.0f, 10.0f, 2.0f), Slide("Run", 1, 0.0f, 40.0f, 1.0f)});
+    ASSERT_TRUE(animator->PlayBlend({"Idle", "Walk", "Run"}, {0.0f, 2.0f, 6.0f}));
+    animator->SetBlend(2.0f);
+    animator->Step(0.0f);
+    animator->Step(1.0f);
+    EXPECT_FLOAT_EQ(HandX(), 5.0f) << "Walk alone, half way";
+    EXPECT_FLOAT_EQ(animator->GetDuration(), 2.0f);
+    animator->SetBlend(4.0f); // half Walk, half Run
+    EXPECT_FLOAT_EQ(animator->GetDuration(), 1.5f);
+    EXPECT_FLOAT_EQ(animator->GetTime(), 0.75f) << "still half way through";
+    animator->Step(0.0f);
+    EXPECT_NEAR(HandX(), 12.5f, 1e-3f);
+    animator->SetBlend(100.0f);
+    EXPECT_EQ(animator->GetClip()->GetName(), "Run");
+    animator->Step(0.0f);
+    EXPECT_NEAR(HandX(), 20.0f, 1e-3f);
+    ASSERT_TRUE(animator->PlayBlend({"Idle", "Walk", "Run"}, {0.0f, 2.0f, 6.0f}));
+    EXPECT_FLOAT_EQ(animator->GetBlend(), 100.0f) << "the same blend plays on";
+
+    const WarningCapture capture;
+    EXPECT_FALSE(animator->PlayBlend({"Idle", "Walk"}, {2.0f, 2.0f}));
+    EXPECT_FALSE(animator->PlayBlend({"Idle", "Walk"}, {0.0f}));
+    EXPECT_FALSE(animator->PlayBlend({}, {}));
+    EXPECT_FALSE(animator->PlayBlend({"Idle", "Fly"}, {0.0f, 1.0f}));
+    EXPECT_FALSE(animator->PlayBlend({"Idle"}, {std::numeric_limits<float>::quiet_NaN()}));
+    EXPECT_EQ(capture.messages.size(), 5u);
+}
+
+TEST_F(AnimatorTest, EventsComeOnceEachTimeTheirMomentIsPassed)
+{
+    using Names = std::vector<std::string>;
+    animator->SetClips({Slide("Walk", 1, 0.0f, 1.0f), Slide("Run", 1, 0.0f, 1.0f)});
+    ASSERT_TRUE(animator->AddEvent("Walk", 0.6f, "right"));
+    ASSERT_TRUE(animator->AddEvent("Walk", 0.0f, "begin"));
+    ASSERT_TRUE(animator->AddEvent("Walk", 0.1f, "left"));
+    ASSERT_TRUE(animator->AddEvent("Walk", 5.0f, "never"));
+    ASSERT_TRUE(animator->AddEvent("Run", 0.1f, "run"));
+    animator->Play("Walk");
+    EXPECT_EQ(animator->Step(0.3f), Names{"begin"}) << "the first step is the beginning";
+    EXPECT_EQ(animator->Step(0.5f), Names{"left"});
+    EXPECT_EQ(animator->Step(0.0f), Names{});
+    EXPECT_EQ(animator->Step(0.75f), (Names{"right", "begin", "left"})) << "in the order they are passed, over the loop's end";
+    EXPECT_EQ(animator->Step(30.0f).size(), 3u) << "once in a step, however long";
+    animator->SetTime(0.5f);
+    EXPECT_EQ(animator->Step(0.3f), Names{}) << "a jump passes nothing";
+    EXPECT_EQ(animator->Step(0.2f), Names{"right"});
+    // While it fades out, a clip is silent
+    animator->Play("Run", {.fade = 10.0f});
+    animator->Step(0.0f);
+    EXPECT_EQ(animator->Step(0.9f), Names{"run"});
+
+    animator->Stop();
+    animator->Play("Walk", {.loop = false});
+    animator->Step(0.0f);
+    EXPECT_EQ(animator->Step(9.0f), (Names{"left", "right"}));
+    EXPECT_EQ(animator->Step(9.0f), Names{}) << "it stands at its end";
+    EXPECT_FALSE(animator->AddEvent("Walk", -1.0f, "x"));
+    EXPECT_FALSE(animator->AddEvent("Walk", std::numeric_limits<float>::infinity(), "x"));
+}
+
+TEST_F(AnimatorTest, EventsAreSavedAndWrongOnesInAFileAreLeftOut)
+{
+    EXPECT_FALSE(animator->Serialize().contains("_events")) << "a file without events doesn't mention them";
+    animator->AddEvent("Walk", 0.5f, "step");
+    nlohmann::json saved = animator->Serialize();
+    saved["_events"].push_back({{"clip", "Walk"}, {"time", -1.0f}, {"name", "early"}});
+    saved["_events"].push_back({{"clip", 3}, {"time", 1.0f}, {"name", "wrong"}});
+    saved["_events"].push_back("nonsense");
+    const auto other = GameObject::Create("Other");
+    auto *const loaded = other->AddComponent<Animator>();
+    loaded->Deserialize(saved, nullptr);
+    ASSERT_EQ(loaded->GetEvents().size(), 1u);
+    EXPECT_EQ(loaded->GetEvents()[0].name, "step");
+    EXPECT_FLOAT_EQ(loaded->GetEvents()[0].time, 0.5f);
+}
+
+TEST_F(AnimatorTest, AnEventReachesTheObjectsComponentsWhichMayDestroyIt)
+{
+    class Listener final : public SerializableComponent
+    {
+    public:
+        explicit Listener(GameObject &gameObject) : SerializableComponent(gameObject) {}
+        [[nodiscard]] std::string GetTypeName() const override { return "Listener"; }
+        void OnAnimationEvent(const std::string &event) override
+        {
+            heard.push_back(event);
+            if (event == "end")
+            {
+                GetGameObject().Destroy();
+            }
+        }
+        std::vector<std::string> heard;
+    };
+    const auto scene = Scene::Create("Events");
+    auto *const listener = root->AddComponent<Listener>();
+    scene->AddRootGameObject(root);
+    scene->ProcessAttachQueue();
+    animator->SetClips({Slide("Walk", 1, 0.0f, 1.0f)});
+    animator->AddEvent("Walk", 0.0f, "begin");
+    animator->AddEvent("Walk", 0.0f, "end");
+    animator->Play("Walk");
+    Animator::UpdateAll(*scene, 0.1f);
+    EXPECT_EQ(listener->heard, (std::vector<std::string>{"begin", "end"}));
+    scene->Clear();
+}
+
 TEST_F(AnimatorTest, WhatTheNewClipDoesNotMoveGoesBackToWhereItWas)
 {
     animator->Play(Slide("Arm", 0, 0.0f, 0.0f));

@@ -108,7 +108,7 @@
 <!--/gen:trail-->
 <h1>Animation</h1>
 <!--gen:meta-->
-<p class="page-meta">7 min read</p>
+<p class="page-meta">10 min read</p>
 <!--/gen:meta-->
 <p class="lead">An <code>Animator</code> plays the animations of a model file on the objects the model was made into. A <code>SkinnedMesh</code> bends a character's mesh to the objects that are its bones. This page covers which objects a clip moves and when, fades between clips, skinning and what it costs, and what scripts can call.</p>
 
@@ -134,13 +134,55 @@ animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
 <ul>
 <li><strong>Play</strong> starts a clip at its beginning. The clip that is playing already plays on, so a script may call it every frame. A clip that has ended starts again.</li>
 <li><strong>Loop.</strong> A clip that loops goes round at its end. Another one stands at its end: <code>IsPlaying</code> is false and the pose stays.</li>
-<li><strong>Fade.</strong> With <code>fade</code>, the objects go from the pose they have now to the new clip over that many seconds, while both clips play on. A fade may be interrupted by another without a jump. At most 8 clips fade at once; one more drops the oldest.</li>
-<li><strong>What a clip does not move</strong> goes back to where it was before the first clip, over the same fade.</li>
+<li><strong>Fade.</strong> With <code>fade</code>, the objects go from the pose they have now to the new clip over that many seconds, while both clips play on. A fade may be interrupted by another without a jump. At most 8 clips fade at once on a layer; one more drops the oldest. The first clip fades in from where the objects are.</li>
+<li><strong>What a clip does not move</strong> goes back to where it was before the first clip, over the same fade. On a <a href="#layers">higher layer</a> it shows the layers below instead.</li>
+<li><strong>Fade out.</strong> With <code>fadeOut</code>, a clip that does not loop fades away over its last so many seconds and leaves its layer, for example a hit or a wave over a walk.</li>
 <li><strong>Stop</strong> puts every object back where it was before the first <code>Play</code>.</li>
 <li><strong>Speed</strong> (0 to 100) is how fast the clips' time passes; 0 holds them. A fade takes as long at any speed.</li>
 </ul>
 <p>The inspector's fields are the clips, <code>playOnStart</code> (plays the first clip when the object enters a scene), <code>loop</code> and <code>speed</code>. An object has at most one <code>Animator</code>.</p>
 <p class="src">Source: <code>Animator::Play</code>, <code>Step</code>, <code>Stop</code>; tests: <code>AnimatorTest.*</code></p>
+
+<h2 id="blend">Blending by a number <span class="badge">PR #MMM</span></h2>
+<p><code>PlayBlend</code> plays several clips as one, and <code>SetBlend</code> says how they mix. Each clip has the number at which it shows alone. Between two numbers it is a mix of those two clips, and past the first or last number it is that clip.</p>
+<pre class="lang-lua"><code>animator:PlayBlend({ { "Idle", 0 }, { "Walk", 2 }, { "Run", 6 } })
+
+function Player:OnUpdate()
+    animator:SetBlend(speed)
+end</code></pre>
+<ul>
+<li>The clips keep in step: each is as far through itself as the others, so make them begin on the same foot. The length is the two clips' lengths mixed the same way, and a change of the number keeps the place.</li>
+<li>A blend is what is played on its layer, like a clip: it fades, loops and stops the same way. Playing the same one again lets it play on.</li>
+<li>The numbers must rise. Otherwise, or with a name that is not there, <code>PlayBlend</code> returns <code>false</code> with a warning.</li>
+</ul>
+
+<h2 id="layers">Layers: a part of the body <span class="badge">PR #MMM</span></h2>
+<p>There are 8 layers, 0 to 7, and each plays a clip or a blend of its own. Without a <code>layer</code>, <code>Play</code> uses layer 0. A higher layer covers those below it, for the objects that its clip moves.</p>
+<pre class="lang-lua"><code>animator:SetLayerMask(1, { "Spine" })   -- the upper body
+animator:Play("Walk")
+animator:Play("Wave", { layer = 1, fade = 0.2, loop = false, fadeOut = 0.2 })</code></pre>
+<ul>
+<li><strong><code>SetLayerMask</code></strong> limits a layer to the objects with these names and everything under them. A name that is not there covers nothing.</li>
+<li><strong><code>SetLayerWeight</code></strong> (0 to 1) is how much the layer covers those below.</li>
+<li><strong><code>StopLayer</code></strong> stops one layer, over a fade if it is given one, and the layers below show again.</li>
+<li>Masks and weights belong to the layer and stay when another clip is played. They are not saved with the scene.</li>
+</ul>
+
+<h2 id="events">Events <span class="badge">PR #MMM</span></h2>
+<p>An event is a name at a moment of a clip, for a footstep or the moment a sword hits:</p>
+<pre class="lang-lua"><code>animator:AddEvent("Walk", 0.12, "step")
+
+function Player:OnAnimationEvent(name)
+    if name == "step" then footsteps:Play() end
+end</code></pre>
+<ul>
+<li>Every component on the Animator's object gets <code>OnAnimationEvent</code>, in C++ too, but not plugin components. A component that is off gets none.</li>
+<li>It comes after the objects of all Animators have moved and before <code>LateUpdate</code>, in the order in which the clip passed the events.</li>
+<li>An event comes once each time the clip passes it, and at most once a frame, however long the frame was. One at 0 comes when the clip begins and each time it goes round.</li>
+<li>Only what was played last on a layer sends events, not a clip that fades out. In a blend it is the clip that shows most. <code>SetTime</code> passes nothing.</li>
+<li>Events are saved with the component, up to 1,024 of them. The inspector does not show them yet.</li>
+</ul>
+<p class="src">Source: <code>Animator::Collect</code>, <code>Advance</code>, <code>Sample</code>, <code>Mask</code>; tests: <code>AnimatorTest.ABlendMixesTheTwoClipsAroundItsNumberInStep</code>, <code>AHigherLayerCoversOnlyWhatItMovesAndGivesItBack</code>, <code>EventsComeOnceEachTimeTheirMomentIsPassed</code></p>
 
 <h2 id="when">When the objects move</h2>
 <p>At the start of <code>Scene::LateUpdate</code>: after every <code>Update</code> and coroutine, and before any <code>LateUpdate</code>, by the frame's scaled delta time. So:</p>
@@ -176,11 +218,14 @@ animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
 <table>
 <thead><tr><th>Call</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>Play(clip [, {fade, loop}])</code></td><td>Plays the clip with that name. <code>false</code>, with a warning, when there is none. A negative fade, or an option of the wrong type, is an error.</td></tr>
-<tr><td><code>Stop()</code></td><td>Stops and puts the objects back.</td></tr>
-<tr><td><code>IsPlaying()</code>, <code>GetClip()</code>, <code>GetDuration()</code></td><td>Whether a clip plays that has not ended; the name of the last one, or <code>nil</code>; its length in seconds.</td></tr>
-<tr><td><code>GetClipNames()</code></td><td>The names that <code>Play</code> takes.</td></tr>
+<tr><td><code>Play(clip [, {fade, loop, layer, fadeOut}])</code></td><td>Plays the clip with that name. <code>false</code>, with a warning, when there is none. A negative fade, or an option of the wrong type, is an error.</td></tr>
+<tr><td><code>PlayBlend({{clip, number}, ...} [, options])</code>, <code>SetBlend(value [, layer])</code>, <code>GetBlend([layer])</code></td><td><a href="#blend">Blending</a>, with the options of <code>Play</code>.</td></tr>
+<tr><td><code>Stop()</code>, <code>StopLayer(layer [, fade])</code></td><td>Stops everything and puts the objects back; or stops one layer.</td></tr>
+<tr><td><code>SetLayerMask(layer [, names])</code>, <code>SetLayerWeight(layer, weight)</code>, <code>GetLayerWeight(layer)</code></td><td><a href="#layers">Layers</a>. Without names the layer moves everything.</td></tr>
+<tr><td><code>AddEvent(clip, seconds, name)</code>, <code>ClearEvents()</code></td><td><a href="#events">Events</a>.</td></tr>
+<tr><td><code>IsPlaying()</code>, <code>GetClip()</code>, <code>GetDuration()</code></td><td>Whether a clip plays that has not ended; the name of the last one, or <code>nil</code>; its length in seconds. These and the next two take a layer as the last argument.</td></tr>
 <tr><td><code>SetTime(seconds)</code>, <code>GetTime()</code></td><td>Where the clip is.</td></tr>
+<tr><td><code>GetClipNames()</code></td><td>The names that <code>Play</code> takes.</td></tr>
 <tr><td><code>SetSpeed</code>, <code>SetLoop</code>, <code>SetPlayOnStart</code>, and their getters</td><td>The fields. <code>SetLoop</code> is for the clips played from then on.</td></tr>
 </tbody>
 </table>
@@ -194,7 +239,7 @@ animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
 
 <h2 id="not-yet">Not there yet</h2>
 <ul>
-<li>Blending several clips by weights, clips for a part of the body, and events at a moment of a clip.</li>
+<li>Blending by two numbers at once, and clips that add to a pose instead of replacing it.</li>
 <li>A preview in the editor.</li>
 <li>Morph targets, inverse kinematics and ragdolls.</li>
 </ul>
@@ -221,6 +266,9 @@ animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
 <li><a href="#start">In short</a></li>
 <li><a href="#clips">Clips and the objects they move</a></li>
 <li><a href="#play">Playing, looping and fading</a></li>
+<li><a href="#blend">Blending by a number</a></li>
+<li><a href="#layers">Layers: a part of the body</a></li>
+<li><a href="#events">Events</a></li>
 <li><a href="#when">When the objects move</a></li>
 <li><a href="#skinning">Skinned meshes</a>
 <ol>

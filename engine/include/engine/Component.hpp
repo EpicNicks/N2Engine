@@ -279,6 +279,10 @@ namespace N2Engine
         /// component of the object, before the joint component disables itself (docs/physics2d.html#joints)
         virtual void OnJointBreak2D(Physics2D::Joint2D &joint) {}
 
+        /// A clip that an Animator on this object plays passed one of its events (Animator::AddEvent): sent after the Animators of
+        /// the scene have moved their objects and before LateUpdate (docs/animation.html#events)
+        virtual void OnAnimationEvent(const std::string &event) {}
+
         // Pointer events (Unity's OnMouse* messages), sent by Input::PointerDispatcher before Update to every
         // component of the object under the pointer (left button only); see docs/input.html#picking
         /// The pointer moved onto this object

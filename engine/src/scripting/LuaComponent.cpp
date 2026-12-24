@@ -1271,6 +1271,7 @@ namespace N2Engine::Scripting
             _hasOnTriggerStay2D = false;
             _hasOnTriggerExit2D = false;
             _hasOnJointBreak2D = false;
+            _hasOnAnimationEvent = false;
             _hasOnApplicationQuit = false;
             _hasOnMouseEnter = false;
             _hasOnMouseOver = false;
@@ -1303,6 +1304,7 @@ namespace N2Engine::Scripting
         _hasOnTriggerStay2D = HasMethod("OnTriggerStay2D");
         _hasOnTriggerExit2D = HasMethod("OnTriggerExit2D");
         _hasOnJointBreak2D = HasMethod("OnJointBreak2D");
+        _hasOnAnimationEvent = HasMethod("OnAnimationEvent");
         _hasOnApplicationQuit = HasMethod("OnApplicationQuit");
         _hasOnMouseEnter = HasMethod("OnMouseEnter");
         _hasOnMouseOver = HasMethod("OnMouseOver");
@@ -1536,6 +1538,14 @@ namespace N2Engine::Scripting
         {
             // The joint component as its checked handle
             CallLuaMethodWithArgument("OnJointBreak2D", [&] { return Bindings::ComponentToLua(joint, _scriptInstance.lua_state()); });
+        }
+    }
+
+    void LuaComponent::OnAnimationEvent(const std::string &event)
+    {
+        if (_hasOnAnimationEvent && !_hasMissingScript)
+        {
+            CallLuaMethod("OnAnimationEvent", event);
         }
     }
 
