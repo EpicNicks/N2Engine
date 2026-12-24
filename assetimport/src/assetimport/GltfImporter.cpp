@@ -869,8 +869,79 @@ namespace N2Engine::AssetImport
             const cgltf_accessor *texCoords = nullptr;
             const cgltf_accessor *colors = nullptr;
             const cgltf_accessor *tangents = nullptr;
+            const cgltf_accessor *joints = nullptr;
+            const cgltf_accessor *weights = nullptr;
             std::size_t base = 0;
         };
+
+        /// JOINTS_0 and WEIGHTS_0 as one ImportedSkinWeights per vertex: four joints, weights that add up to 1
+        std::optional<std::string> ReadSkinWeights(const cgltf_accessor &joints, const cgltf_accessor &weights,
+                                                   const std::size_t vertexCount, Warnings &warnings,
+                                                   std::vector<ImportedSkinWeights> &out)
+        {
+            if (joints.count != vertexCount || weights.count != vertexCount)
+            {
+                return std::string("JOINTS_0 or WEIGHTS_0 has a different element count from POSITION");
+            }
+            if (joints.type != cgltf_type_vec4 || (joints.component_type != cgltf_component_type_r_8u &&
+                                                   joints.component_type != cgltf_component_type_r_16u))
+            {
+                return std::string("JOINTS_0 must be VEC4 of unsigned 8 or 16-bit integers");
+            }
+            std::vector<float> weightData;
+            bool nonFinite = false;
+            if (auto error = ReadFloats(weights, 4, "WEIGHTS_0", weightData, nonFinite))
+            {
+                return error;
+            }
+            out.assign(vertexCount, ImportedSkinWeights{});
+            const std::size_t size = cgltf_component_size(joints.component_type);
+            const cgltf_component_type type = joints.component_type;
+            if (auto error = VisitAccessor(joints, size * 4, "JOINTS_0",
+                                           [&](const std::size_t i, const std::uint8_t *element)
+                                           {
+                                               for (std::size_t c = 0; c < 4; ++c)
+                                               {
+                                                   out[i].joints[c] = element ? static_cast<std::uint16_t>(ReadIndexComponent(
+                                                                                    element + c * size, type))
+                                                                              : std::uint16_t{0};
+                                               }
+                                           }))
+            {
+                return error;
+            }
+            bool unweighted = false;
+            for (std::size_t v = 0; v < vertexCount; ++v)
+            {
+                ImportedSkinWeights &vertex = out[v];
+                float sum = 0.0f;
+                for (std::size_t c = 0; c < 4; ++c)
+                {
+                    vertex.weights[c] = std::max(weightData[v * 4 + c], 0.0f);
+                    sum += vertex.weights[c];
+                }
+                if (!(sum > 0.0f) || !std::isfinite(sum))
+                {
+                    vertex = ImportedSkinWeights{};
+                    unweighted = true;
+                    continue;
+                }
+                for (std::size_t c = 0; c < 4; ++c)
+                {
+                    vertex.weights[c] /= sum;
+                    if (!(vertex.weights[c] > 0.0f))
+                    {
+                        // An unused slot may name any joint: exporters leave what they like there
+                        vertex.joints[c] = 0;
+                    }
+                }
+            }
+            if (unweighted)
+            {
+                warnings.Add("some vertices of a skinned mesh have no joint weights and follow the skin's first joint");
+            }
+            return std::nullopt;
+        }
 
         std::optional<ModelImportError> ImportPrimitive(const MeshContext &context, std::vector<SharedVertices> &shared,
                                                         const cgltf_primitive &primitive,
@@ -899,6 +970,8 @@ namespace N2Engine::AssetImport
             const cgltf_accessor *texCoords = nullptr;
             const cgltf_accessor *colors = nullptr;
             const cgltf_accessor *tangents = nullptr;
+            const cgltf_accessor *joints = nullptr;
+            const cgltf_accessor *weights = nullptr;
             for (cgltf_size i = 0; i < primitive.attributes_count; ++i)
             {
                 const cgltf_attribute &attribute = primitive.attributes[i];
@@ -926,8 +999,13 @@ namespace N2Engine::AssetImport
                         context.warnings.Add("COLOR_1 and later vertex colour sets are ignored");
                     break;
                 case cgltf_attribute_type_joints:
+                    if (attribute.index == 0)
+                        joints = attribute.data;
+                    else
+                        context.warnings.Add("JOINTS_1 and later joint sets are ignored (a vertex follows at most 4 joints)");
+                    break;
                 case cgltf_attribute_type_weights:
-                    context.warnings.Add("skins are ignored (the model is imported in its bind pose)");
+                    if (attribute.index == 0) weights = attribute.data;
                     break;
                 default:
                     break; // custom attributes
@@ -1002,6 +1080,18 @@ namespace N2Engine::AssetImport
             {
                 if (auto error = ReadFloats(*tangents, 4, "TANGENT", tangentData, nonFinite, &badTangents))
                     return invalid(*error);
+            }
+            std::vector<ImportedSkinWeights> skinData;
+            if (joints && weights)
+            {
+                if (auto error = ReadSkinWeights(*joints, *weights, vertexCount, context.warnings, skinData))
+                    return invalid(*error);
+            }
+            else if (joints || weights)
+            {
+                context.warnings.Add(std::format("{} has only one of JOINTS_0 and WEIGHTS_0; it is ignored", where));
+                joints = nullptr;
+                weights = nullptr;
             }
             if (nonFinite)
             {
@@ -1085,6 +1175,10 @@ namespace N2Engine::AssetImport
 
             const std::size_t base = mesh.vertices.size();
             const std::size_t firstIndex = mesh.indices.size();
+            if (!skinData.empty())
+            {
+                mesh.skinWeights.resize(base); // the primitives before this one, when they had none
+            }
             if (generate)
             {
                 // Flat normals: every triangle gets its own three vertices
@@ -1109,6 +1203,8 @@ namespace N2Engine::AssetImport
                         vertex.normal[2] = n[2];
                         mesh.indices.push_back(static_cast<std::uint32_t>(mesh.vertices.size()));
                         mesh.vertices.push_back(vertex);
+                        if (!skinData.empty())
+                            mesh.skinWeights.push_back(skinData[triangles[t + k]]);
                     }
                 }
                 mesh.generatedNormals = true;
@@ -1127,7 +1223,8 @@ namespace N2Engine::AssetImport
                 const auto same = std::ranges::find_if(shared, [&](const SharedVertices &run)
                 {
                     return run.positions == positions && run.normals == usedNormals && run.texCoords == texCoords &&
-                           run.colors == colors && run.tangents == usedTangents;
+                           run.colors == colors && run.tangents == usedTangents && run.joints == joints &&
+                           run.weights == weights;
                 });
                 if (same != shared.end())
                 {
@@ -1136,12 +1233,18 @@ namespace N2Engine::AssetImport
                 else
                 {
                     mesh.vertices.insert(mesh.vertices.end(), vertices.begin(), vertices.end());
-                    shared.push_back(SharedVertices{positions, usedNormals, texCoords, colors, usedTangents, base});
+                    mesh.skinWeights.insert(mesh.skinWeights.end(), skinData.begin(), skinData.end());
+                    shared.push_back(SharedVertices{positions, usedNormals, texCoords, colors, usedTangents, joints, weights, base});
                 }
                 for (const std::uint32_t index : triangles)
                 {
                     mesh.indices.push_back(static_cast<std::uint32_t>(start + index));
                 }
+            }
+
+            if (!mesh.skinWeights.empty())
+            {
+                mesh.skinWeights.resize(mesh.vertices.size()); // a primitive without any in a mesh that has some
             }
 
             ImportedSubmesh submesh;
@@ -1202,6 +1305,7 @@ namespace N2Engine::AssetImport
                 context.warnings.Add(std::format("mesh '{}': tangents could not be generated (it keeps what it had)", meshName));
                 return std::nullopt;
             }
+            CopySkinWeights(mesh, result);
             if (!context.budget.AddVertices(result.verticesAdded))
             {
                 return OverBudget("vertices");
@@ -1634,9 +1738,225 @@ namespace N2Engine::AssetImport
             return std::nullopt;
         }
 
+        std::optional<ModelImportError> BuildSkins(const cgltf_data &data, const float scale, ImportedScene &scene,
+                                                   Warnings &warnings)
+        {
+            const auto tooMany = []
+            {
+                return ModelImportError{ModelImportErrorCode::TooLarge,
+                                        std::format("the model's skins have too many joints (over {} in one or {} in all)",
+                                                    kMaxSkinJoints, kMaxSceneSkinJoints)};
+            };
+            std::size_t total = 0;
+            scene.skins.resize(data.skins_count);
+            for (cgltf_size s = 0; s < data.skins_count; ++s)
+            {
+                const cgltf_skin &source = data.skins[s];
+                ImportedSkin &skin = scene.skins[s];
+                skin.name = source.name ? source.name : "";
+                const std::string label = NameOr(source.name, "skin", s);
+                const cgltf_accessor *matrices = source.inverse_bind_matrices;
+                // Charged before anything is read: an accessor without a buffer view costs the file nothing
+                const std::size_t wanted = std::max(source.joints_count, matrices ? matrices->count : cgltf_size{0});
+                if (wanted > kMaxSkinJoints || wanted > kMaxSceneSkinJoints - total)
+                {
+                    return tooMany();
+                }
+                total += wanted;
+
+                std::vector<float> matrixData;
+                std::vector<std::uint8_t> bad;
+                if (matrices)
+                {
+                    if (matrices->type != cgltf_type_mat4 || matrices->component_type != cgltf_component_type_r_32f ||
+                        matrices->count < source.joints_count)
+                    {
+                        return ModelImportError{ModelImportErrorCode::InvalidData,
+                                                std::format("{}: the inverse bind matrices must be one float MAT4 per joint", label)};
+                    }
+                    bool nonFinite = false;
+                    if (auto error = ReadFloats(*matrices, 16, "the inverse bind matrices", matrixData, nonFinite, &bad))
+                    {
+                        return ModelImportError{ModelImportErrorCode::InvalidData, std::format("{}: {}", label, *error)};
+                    }
+                    if (nonFinite)
+                    {
+                        warnings.Add("some inverse bind matrices were not finite numbers and were reset");
+                    }
+                }
+                skin.joints.reserve(source.joints_count);
+                skin.inverseBindMatrices.reserve(source.joints_count);
+                for (cgltf_size j = 0; j < source.joints_count; ++j)
+                {
+                    skin.joints.push_back(static_cast<std::uint32_t>(source.joints[j] - data.nodes));
+                    // glTF's default when the file gives none: the identity
+                    std::array<float, 16> matrix = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+                    if (matrices && !bad[j])
+                    {
+                        std::copy_n(matrixData.begin() + static_cast<std::ptrdiff_t>(j * 16), 16, matrix.begin());
+                        for (std::size_t c = 12; c < 15; ++c)
+                        {
+                            matrix[c] *= scale; // positions and node translations are scaled, so the offset is too
+                        }
+                    }
+                    skin.inverseBindMatrices.push_back(matrix);
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// One channel's keys: false (with a warning) when none is usable
+        std::expected<bool, ModelImportError> ReadChannel(const cgltf_animation_sampler &sampler, const float scale,
+                                                          const std::string &label, ImportedAnimationChannel &channel,
+                                                          Warnings &warnings)
+        {
+            const auto invalid = [&label](const std::string &message)
+            {
+                return std::unexpected(
+                    ModelImportError{ModelImportErrorCode::InvalidData, std::format("{}: {}", label, message)});
+            };
+            const bool rotation = channel.path == ImportedAnimationPath::Rotation;
+            const std::size_t components = rotation ? 4 : 3;
+            const std::size_t groups = channel.interpolation == ImportedInterpolation::CubicSpline ? 3 : 1;
+            const std::size_t keyNumbers = components * groups;
+
+            std::vector<float> times;
+            std::vector<float> values;
+            std::vector<std::uint8_t> badTimes;
+            std::vector<std::uint8_t> badValues;
+            bool nonFinite = false;
+            if (auto error = ReadFloats(*sampler.input, 1, "the key times", times, nonFinite, &badTimes))
+                return invalid(*error);
+            if (auto error = ReadFloats(*sampler.output, components, "the key values", values, nonFinite, &badValues))
+                return invalid(*error);
+            if (badValues.size() != times.size() * groups)
+                return invalid("the key times and values don't match in number");
+
+            bool dropped = false;
+            for (std::size_t k = 0; k < times.size(); ++k)
+            {
+                bool usable = !badTimes[k] && times[k] >= 0.0f && (channel.times.empty() || times[k] > channel.times.back());
+                for (std::size_t g = 0; g < groups; ++g)
+                {
+                    usable = usable && !badValues[k * groups + g];
+                }
+                float *key = values.data() + k * keyNumbers;
+                float *value = key + (groups == 3 ? components : 0);
+                if (usable && rotation)
+                {
+                    const float norm = std::sqrt(value[0] * value[0] + value[1] * value[1] + value[2] * value[2] +
+                                                 value[3] * value[3]);
+                    usable = norm > 0.0f && std::isfinite(norm);
+                    if (usable)
+                    {
+                        for (std::size_t c = 0; c < 4; ++c)
+                            value[c] /= norm;
+                    }
+                }
+                if (!usable)
+                {
+                    dropped = true;
+                    continue;
+                }
+                if (channel.path == ImportedAnimationPath::Translation)
+                {
+                    for (std::size_t c = 0; c < keyNumbers; ++c)
+                        key[c] *= scale;
+                }
+                channel.times.push_back(times[k]);
+                channel.values.insert(channel.values.end(), key, key + keyNumbers);
+            }
+            if (dropped)
+            {
+                warnings.Add(std::format("{}: keys that are out of order, negative or not valid numbers were left out", label));
+            }
+            return !channel.times.empty();
+        }
+
+        std::optional<ModelImportError> BuildAnimations(const cgltf_data &data, const float scale, ImportedScene &scene,
+                                                        Warnings &warnings)
+        {
+            std::size_t numbers = 0;
+            for (cgltf_size a = 0; a < data.animations_count; ++a)
+            {
+                const cgltf_animation &source = data.animations[a];
+                const std::string label = std::format("animation '{}'", NameOr(source.name, "animation", a));
+                ImportedAnimation animation;
+                animation.name = source.name ? source.name : "";
+                std::set<std::pair<std::uint32_t, ImportedAnimationPath>> taken;
+                for (cgltf_size c = 0; c < source.channels_count; ++c)
+                {
+                    const cgltf_animation_channel &from = source.channels[c];
+                    ImportedAnimationChannel channel;
+                    switch (from.target_path)
+                    {
+                    case cgltf_animation_path_type_translation: channel.path = ImportedAnimationPath::Translation; break;
+                    case cgltf_animation_path_type_rotation: channel.path = ImportedAnimationPath::Rotation; break;
+                    case cgltf_animation_path_type_scale: channel.path = ImportedAnimationPath::Scale; break;
+                    case cgltf_animation_path_type_weights: warnings.Add("morph targets are ignored"); continue;
+                    default: continue; // an extension's
+                    }
+                    if (!from.target_node || !from.sampler || !from.sampler->input || !from.sampler->output)
+                    {
+                        continue;
+                    }
+                    channel.node = static_cast<std::uint32_t>(from.target_node - data.nodes);
+                    if (!taken.emplace(channel.node, channel.path).second)
+                    {
+                        warnings.Add(std::format("{} animates the same part of a node twice; only the first is kept", label));
+                        continue;
+                    }
+                    switch (from.sampler->interpolation)
+                    {
+                    case cgltf_interpolation_type_step: channel.interpolation = ImportedInterpolation::Step; break;
+                    case cgltf_interpolation_type_cubic_spline: channel.interpolation = ImportedInterpolation::CubicSpline; break;
+                    default: channel.interpolation = ImportedInterpolation::Linear; break;
+                    }
+                    // Charged before anything is read. The counts are at most kMaxAccessorElements, so this can't wrap.
+                    const std::size_t wanted = from.sampler->input->count + from.sampler->output->count * 4;
+                    if (wanted > kMaxSceneKeyNumbers - numbers)
+                    {
+                        return ModelImportError{ModelImportErrorCode::TooLarge,
+                                                std::format("the model's animations have over {} key times and values",
+                                                            kMaxSceneKeyNumbers)};
+                    }
+                    numbers += wanted;
+                    const auto read = ReadChannel(*from.sampler, scale, label, channel, warnings);
+                    if (!read)
+                    {
+                        return read.error();
+                    }
+                    if (*read)
+                    {
+                        animation.duration = std::max(animation.duration, channel.times.back());
+                        animation.channels.push_back(std::move(channel));
+                    }
+                }
+                if (animation.channels.empty())
+                {
+                    warnings.Add(std::format("{} moves no node and is skipped", label));
+                    continue;
+                }
+                scene.animations.push_back(std::move(animation));
+            }
+            return std::nullopt;
+        }
+
         std::optional<ModelImportError> BuildNodes(const cgltf_data &data, const float scale, ImportedScene &scene,
                                                    Warnings &warnings)
         {
+            // How many joints each mesh needs its skin to have; 0 for a mesh without weights
+            std::vector<std::size_t> jointsUsed(scene.meshes.size(), 0);
+            for (std::size_t m = 0; m < scene.meshes.size(); ++m)
+            {
+                for (const ImportedSkinWeights &vertex : scene.meshes[m].skinWeights)
+                {
+                    for (const std::uint16_t joint : vertex.joints)
+                    {
+                        jointsUsed[m] = std::max(jointsUsed[m], std::size_t{joint} + 1);
+                    }
+                }
+            }
             scene.nodes.resize(data.nodes_count);
             for (cgltf_size i = 0; i < data.nodes_count; ++i)
             {
@@ -1677,8 +1997,21 @@ namespace N2Engine::AssetImport
                     warnings.Add("cameras are ignored");
                 if (source.light)
                     warnings.Add("lights are ignored");
-                if (source.skin)
-                    warnings.Add("skins are ignored (the model is imported in its bind pose)");
+                if (source.skin && source.mesh)
+                {
+                    const auto skin = static_cast<std::size_t>(source.skin - data.skins);
+                    const std::size_t joints = skin < scene.skins.size() ? scene.skins[skin].joints.size() : 0;
+                    if (joints > 0 && jointsUsed[static_cast<std::size_t>(node.meshIndex)] > 0 &&
+                        jointsUsed[static_cast<std::size_t>(node.meshIndex)] <= joints)
+                    {
+                        node.skinIndex = static_cast<std::int32_t>(skin);
+                    }
+                    else
+                    {
+                        warnings.Add(std::format("node '{}' has a skin that doesn't fit its mesh's joints; the mesh is not skinned",
+                                                 NameOr(source.name, "node", i)));
+                    }
+                }
                 if (source.weights_count > 0)
                     warnings.Add("morph targets are ignored");
                 if (source.has_mesh_gpu_instancing)
@@ -1825,10 +2158,6 @@ namespace N2Engine::AssetImport
                 warnings.Add("cameras are ignored");
             if (data->lights_count > 0)
                 warnings.Add("lights are ignored");
-            if (data->skins_count > 0)
-                warnings.Add("skins are ignored (the model is imported in its bind pose)");
-            if (data->animations_count > 0)
-                warnings.Add("animations are ignored");
 
             const float scale = std::isfinite(settings.scale) && settings.scale > 0.0f ? settings.scale : 1.0f;
 
@@ -1875,7 +2204,15 @@ namespace N2Engine::AssetImport
                 }
             }
 
+            if (auto error = BuildSkins(*data, scale, scene, warnings))
+            {
+                return std::unexpected(std::move(*error));
+            }
             if (auto error = BuildNodes(*data, scale, scene, warnings))
+            {
+                return std::unexpected(std::move(*error));
+            }
+            if (auto error = BuildAnimations(*data, scale, scene, warnings))
             {
                 return std::unexpected(std::move(*error));
             }

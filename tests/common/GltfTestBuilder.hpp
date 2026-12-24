@@ -255,6 +255,40 @@ namespace GltfTest
             return Push("nodes", std::move(node));
         }
 
+        /// Matrices (16 floats each, column-major) as a MAT4 accessor
+        int AddMatrices(const std::vector<float> &values)
+        {
+            return AddAccessor(AddView(values), kFloat, values.size() / 16, "MAT4");
+        }
+
+        /// A skin over `joints` (node indices), with inverse bind matrices when >= 0
+        int AddSkin(const std::string &name, const std::vector<int> &joints, const int inverseBindMatrices = -1)
+        {
+            nlohmann::json skin = {{"joints", joints}};
+            if (!name.empty())
+                skin["name"] = name;
+            if (inverseBindMatrices >= 0)
+                skin["inverseBindMatrices"] = inverseBindMatrices;
+            return Push("skins", std::move(skin));
+        }
+
+        int AddAnimation(const std::string &name)
+        {
+            nlohmann::json animation = {{"samplers", nlohmann::json::array()}, {"channels", nlohmann::json::array()}};
+            if (!name.empty())
+                animation["name"] = name;
+            return Push("animations", std::move(animation));
+        }
+
+        /// A channel of `animation` moving `path` ("translation", "rotation", ...) of `node`
+        void AddChannel(const int animation, const int node, const std::string &path, const int times, const int values,
+                        const std::string &interpolation = "LINEAR")
+        {
+            nlohmann::json &target = doc["animations"][static_cast<std::size_t>(animation)];
+            target["samplers"].push_back({{"input", times}, {"output", values}, {"interpolation", interpolation}});
+            target["channels"].push_back({{"sampler", target["samplers"].size() - 1}, {"target", {{"node", node}, {"path", path}}}});
+        }
+
         /// An image held in a buffer view
         int AddImage(const std::string &name, const std::vector<std::uint8_t> &encoded, const std::string &mimeType)
         {
@@ -358,6 +392,35 @@ namespace GltfTest
     inline std::vector<float> QuadPositions(const float left = -0.5f, const float right = 0.5f)
     {
         return {left, -0.5f, 0.0f, right, -0.5f, 0.0f, right, 0.5f, 0.0f, left, 0.5f, 0.0f};
+    }
+
+    /// A unit quad bound to two joints: its bottom two vertices to "Hip" (at y = -0.5), its top two half and half to "Hip"
+    /// and "Knee" (at y = 0, Hip's child). Nodes "Body" (mesh and skin "Rig"), "Hip" and "Knee"; animation "Bend" turns
+    /// Knee a quarter around z in one second and moves Hip one unit up.
+    inline Builder SkinnedQuad()
+    {
+        Builder b;
+        const int position = b.AddFloats(QuadPositions(), 3);
+        const int normal = b.AddFloats({0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1}, 3);
+        const int joints = b.AddAccessor(b.AddView(std::vector<std::uint8_t>{0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0}),
+                                         kUnsignedByte, 4, "VEC4");
+        const int weights = b.AddFloats({1, 0, 0, 0, 1, 0, 0, 0, 0.5f, 0.5f, 0, 0, 0.5f, 0.5f, 0, 0}, 4);
+        nlohmann::json primitive = Builder::Primitive(position, b.AddIndicesU16({0, 1, 2, 0, 2, 3}), -1, normal);
+        primitive["attributes"]["JOINTS_0"] = joints;
+        primitive["attributes"]["WEIGHTS_0"] = weights;
+        const int mesh = b.AddMesh("Quad", {primitive});
+        const int matrices = b.AddMatrices({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.5f, 0, 1,  // Hip: down half a unit
+                                            1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
+        const int body = b.AddNode("Body", {{"mesh", mesh}, {"skin", 0}});
+        const int hip = b.AddNode("Hip", {{"translation", {0.0f, -0.5f, 0.0f}}, {"children", {2}}});
+        const int knee = b.AddNode("Knee", {{"translation", {0.0f, 0.5f, 0.0f}}});
+        b.AddSkin("Rig", {hip, knee}, matrices);
+        const int bend = b.AddAnimation("Bend");
+        const int times = b.AddFloats({0.0f, 1.0f}, 1);
+        b.AddChannel(bend, knee, "rotation", times, b.AddFloats({0, 0, 0, 1, 0, 0, 0.70710678f, 0.70710678f}, 4));
+        b.AddChannel(bend, hip, "translation", times, b.AddFloats({0, -0.5f, 0, 0, 0.5f, 0}, 3));
+        b.SetScene({body, hip});
+        return b;
     }
 
     /// A unit quad split down the middle into two primitives with two materials (left half material 0, right half

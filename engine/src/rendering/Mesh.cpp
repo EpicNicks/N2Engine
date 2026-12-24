@@ -335,8 +335,21 @@ namespace N2Engine::Rendering
         }
         _data = std::move(data);
         _submeshes = std::move(submeshes);
+        _skinWeights.clear();
         _bounds = ComputeBounds(_data.vertices);
         ++_version;
+        return true;
+    }
+
+    bool Mesh::SetSkinWeights(std::vector<SkinWeights> weights)
+    {
+        if (_builtin || (!weights.empty() && weights.size() != _data.vertices.size()))
+        {
+            Logger::Error(std::format("Mesh {}: {} skin weights don't fit its {} vertices", GetDebugName(), weights.size(),
+                                      _data.vertices.size()));
+            return false;
+        }
+        _skinWeights = std::move(weights);
         return true;
     }
 

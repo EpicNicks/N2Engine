@@ -39,6 +39,13 @@ namespace N2Engine::AssetImport
     inline constexpr std::size_t kMaxSceneVertices = std::size_t{1} << 23;
     /// The most indices one model may read and make in all (as read, and as triangle lists): 32 M
     inline constexpr std::size_t kMaxSceneIndices = std::size_t{1} << 25;
+    /// The most joints one skin may have: what a 16-bit joint index can name
+    inline constexpr std::size_t kMaxSkinJoints = std::size_t{1} << 16;
+    /// The most joints (and inverse bind matrices read for them) all the skins of one model may have: 1 M
+    inline constexpr std::size_t kMaxSceneSkinJoints = std::size_t{1} << 20;
+    /// The most numbers (key times and values) all the animations of one model may have, counted per channel (a channel
+    /// reusing another's data counts again): 32 M
+    inline constexpr std::size_t kMaxSceneKeyNumbers = std::size_t{1} << 25;
     /// The most memory cgltf may allocate while parsing the JSON (its tokens and object arrays): 256 MiB. A small
     /// JSON can declare millions of empty objects, each of which cgltf allocates in full.
     inline constexpr std::size_t kMaxParseMemoryBytes = std::size_t{256} * 1024 * 1024;

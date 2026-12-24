@@ -158,6 +158,64 @@ TEST_F(ModelAssetTest, LoadingGivesSubAssetsDeterministicUuidsAndWritesTheIndex)
     EXPECT_TRUE(Loader().GetMetadata(kRobot)->customData.contains("subAssets"));
 }
 
+TEST_F(ModelAssetTest, ASkinnedModelHasItsSkinAndAnimationsAsSubAssets)
+{
+    WriteFile("models/bend.glb", GltfTest::SkinnedQuad().ToGlb());
+    Loader().Initialize(s_root);
+    const IO::ResourcePath path("res://models/bend.glb");
+    const auto model = Loader().Load<Model>(path);
+    ASSERT_NE(model, nullptr);
+    EXPECT_TRUE(model->GetImportWarnings().empty());
+
+    const auto skin = std::dynamic_pointer_cast<Animation::Skin>(model->FindSubAsset("skin/Rig"));
+    ASSERT_NE(skin, nullptr);
+    ASSERT_EQ(skin->GetJoints().size(), 2u);
+    EXPECT_EQ(model->GetNodes()[skin->GetJoints()[0].node].name, "Hip");
+    EXPECT_EQ(model->GetNodes()[skin->GetJoints()[1].node].name, "Knee");
+    // The file's matrices are column-major: a translation ends up in the last column
+    EXPECT_FLOAT_EQ(skin->GetJoints()[0].inverseBindMatrix(1, 3), 0.5f);
+    EXPECT_FLOAT_EQ(skin->GetJoints()[0].inverseBindMatrix(3, 1), 0.0f);
+
+    ASSERT_EQ(model->GetNodes()[0].meshIndex, 0);
+    EXPECT_EQ(model->GetNodes()[0].skinIndex, 0);
+    EXPECT_EQ(model->GetNodes()[1].skinIndex, -1);
+    const auto &weights = model->GetMeshes()[0]->GetSkinWeights();
+    ASSERT_EQ(weights.size(), model->GetMeshes()[0]->GetVertices().size());
+    EXPECT_EQ(weights[2].joints[1], 1);
+    EXPECT_FLOAT_EQ(weights[2].weights[1], 0.5f);
+
+    auto clip = std::dynamic_pointer_cast<Animation::AnimationClip>(model->FindSubAsset("animation/Bend"));
+    ASSERT_NE(clip, nullptr);
+    EXPECT_EQ(clip->GetName(), "Bend");
+    EXPECT_FLOAT_EQ(clip->GetDuration(), 1.0f);
+    ASSERT_EQ(clip->GetChannels().size(), 2u);
+    EXPECT_EQ(clip->GetChannels()[0].path, Animation::ChannelPath::Rotation);
+    EXPECT_EQ(clip->GetChannels()[0].node, 2u);
+    EXPECT_EQ(clip->GetChannels()[0].values.size(), 8u);
+
+    const json index = ReadMetaCustomData("models/bend.glb").at("subAssets");
+    EXPECT_EQ(index.at("skin/Rig").at("type"), "Skin");
+    EXPECT_EQ(index.at("animation/Bend").at("type"), "AnimationClip");
+    EXPECT_EQ(clip->GetUUID(), IO::ResourceUUID::FromSubAsset(path, "animation/Bend"));
+    EXPECT_EQ(Loader().LoadByUUID<Animation::AnimationClip>(clip->GetUUID()), clip);
+
+    // It draws in its bind pose: Instantiate makes the bones as plain objects
+    EXPECT_NE(model->Instantiate(), nullptr);
+}
+
+TEST_F(ModelAssetTest, AHeldAnimationKeepsItsModel)
+{
+    WriteFile("models/bend.glb", GltfTest::SkinnedQuad().ToGlb());
+    Loader().Initialize(s_root);
+    const IO::ResourcePath path("res://models/bend.glb");
+    std::shared_ptr<Animation::AnimationClip> clip = Loader().Load<Model>(path)->GetAnimations().at(0);
+    Loader().RemoveUnused();
+    EXPECT_NE(Loader().GetCached<Model>(path), nullptr);
+    clip.reset();
+    Loader().RemoveUnused();
+    EXPECT_EQ(Loader().GetCached<Model>(path), nullptr);
+}
+
 TEST_F(ModelAssetTest, SubAssetUuidsAreStableAcrossRescansAndRestarts)
 {
     const Math::UUID arm = IO::ResourceUUID::FromSubAsset(kRobot, "mesh/Arm");
