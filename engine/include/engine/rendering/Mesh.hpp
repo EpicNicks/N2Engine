@@ -30,6 +30,16 @@ namespace N2Engine::Rendering
         BoundingBox bounds;
     };
 
+    /**
+     * How a vertex of a skinned mesh follows its skin's joints: up to four, by their place in Animation::Skin::GetJoints,
+     * with weights that are at least 0 and add up to 1. Kept beside the vertices, not in them: only skinned meshes have it.
+     */
+    struct SkinWeights
+    {
+        std::uint16_t joints[4] = {0, 0, 0, 0};
+        float weights[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    };
+
     /// The meshes every renderer has without any file: the shapes CubeRenderer, SphereRenderer and QuadRenderer draw
     enum class BuiltinMesh : std::uint8_t
     {
@@ -100,6 +110,12 @@ namespace N2Engine::Rendering
          */
         bool SetData(Renderer::Common::MeshData data, std::vector<Submesh> submeshes = {});
 
+        /// One per vertex, or empty for a mesh that isn't skinned. SetData clears them: they belong to the old vertices.
+        [[nodiscard]] const std::vector<SkinWeights> &GetSkinWeights() const { return _skinWeights; }
+        /// False, changing nothing, unless there is one per vertex (or none) or for a built-in mesh. The geometry stays as
+        /// it is, so the version doesn't go up.
+        bool SetSkinWeights(std::vector<SkinWeights> weights);
+
         /// What GetResourceType() returns, for code that needs it without an instance (asset metadata, a field's asset type)
         static constexpr std::string_view ResourceTypeName = "Mesh";
         [[nodiscard]] std::string GetResourceType() const override { return std::string(ResourceTypeName); }
@@ -151,6 +167,7 @@ namespace N2Engine::Rendering
 
         Renderer::Common::MeshData _data;
         std::vector<Submesh> _submeshes;
+        std::vector<SkinWeights> _skinWeights;
         BoundingBox _bounds;
         std::uint64_t _version = 0;
         mutable std::shared_ptr<const void> _cpuCache;

@@ -189,7 +189,68 @@ namespace N2Engine::Rendering
                 submesh.indexCount = from.indexCount;
                 submeshes.push_back(submesh);
             }
-            return Mesh::Create(std::move(data), std::move(submeshes));
+            auto mesh = Mesh::Create(std::move(data), std::move(submeshes));
+            if (mesh && !imported.skinWeights.empty())
+            {
+                std::vector<SkinWeights> weights(imported.skinWeights.size());
+                for (std::size_t i = 0; i < weights.size(); ++i)
+                {
+                    std::ranges::copy(imported.skinWeights[i].joints, weights[i].joints);
+                    std::ranges::copy(imported.skinWeights[i].weights, weights[i].weights);
+                }
+                mesh->SetSkinWeights(std::move(weights));
+            }
+            return mesh;
+        }
+
+        std::shared_ptr<Animation::Skin> MakeSkin(const AssetImport::ImportedSkin &imported)
+        {
+            if (imported.joints.empty())
+            {
+                return nullptr;
+            }
+            std::vector<Animation::Skin::Joint> joints(imported.joints.size());
+            for (std::size_t i = 0; i < joints.size(); ++i)
+            {
+                joints[i].node = imported.joints[i];
+                for (std::size_t row = 0; row < 4; ++row)
+                {
+                    for (std::size_t column = 0; column < 4; ++column)
+                    {
+                        joints[i].inverseBindMatrix(row, column) = imported.inverseBindMatrices[i][column * 4 + row];
+                    }
+                }
+            }
+            return std::make_shared<Animation::Skin>(std::move(joints));
+        }
+
+        std::shared_ptr<Animation::AnimationClip> MakeClip(AssetImport::ImportedAnimation &imported)
+        {
+            std::vector<Animation::AnimationChannel> channels;
+            channels.reserve(imported.channels.size());
+            for (AssetImport::ImportedAnimationChannel &from : imported.channels)
+            {
+                Animation::AnimationChannel channel;
+                channel.node = from.node;
+                switch (from.path)
+                {
+                case AssetImport::ImportedAnimationPath::Translation: channel.path = Animation::ChannelPath::Translation; break;
+                case AssetImport::ImportedAnimationPath::Rotation: channel.path = Animation::ChannelPath::Rotation; break;
+                case AssetImport::ImportedAnimationPath::Scale: channel.path = Animation::ChannelPath::Scale; break;
+                }
+                switch (from.interpolation)
+                {
+                case AssetImport::ImportedInterpolation::Step: channel.interpolation = Animation::Interpolation::Step; break;
+                case AssetImport::ImportedInterpolation::Linear: channel.interpolation = Animation::Interpolation::Linear; break;
+                case AssetImport::ImportedInterpolation::CubicSpline:
+                    channel.interpolation = Animation::Interpolation::CubicSpline;
+                    break;
+                }
+                channel.times = std::move(from.times);
+                channel.values = std::move(from.values);
+                channels.push_back(std::move(channel));
+            }
+            return std::make_shared<Animation::AnimationClip>(imported.name, imported.duration, std::move(channels));
         }
     }
 
@@ -477,6 +538,26 @@ namespace N2Engine::Rendering
             _meshes[i] = MakeMesh(scene.meshes[i]);
         }
 
+        // Skins and animations
+        std::vector<std::string> skinNames;
+        skinNames.reserve(scene.skins.size());
+        _skins.clear();
+        for (const AssetImport::ImportedSkin &skin : scene.skins)
+        {
+            skinNames.push_back(skin.name);
+            _skins.push_back(MakeSkin(skin));
+        }
+        _skinKeys = MakeSubAssetKeys("skin", skinNames);
+        std::vector<std::string> animationNames;
+        animationNames.reserve(scene.animations.size());
+        _animations.clear();
+        for (AssetImport::ImportedAnimation &animation : scene.animations)
+        {
+            animationNames.push_back(animation.name);
+            _animations.push_back(MakeClip(animation));
+        }
+        _animationKeys = MakeSubAssetKeys("animation", animationNames);
+
         // Nodes
         _nodes.clear();
         _nodes.reserve(scene.nodes.size());
@@ -490,6 +571,7 @@ namespace N2Engine::Rendering
             node.scale = Math::Vector3(from.scale[0], from.scale[1], from.scale[2]);
             const bool hasMesh = from.meshIndex >= 0 && static_cast<std::size_t>(from.meshIndex) < _meshes.size();
             node.meshIndex = hasMesh ? from.meshIndex : -1;
+            node.skinIndex = hasMesh ? from.skinIndex : -1;
             node.children.assign(from.children.begin(), from.children.end());
             _nodes.push_back(std::move(node));
         }
@@ -518,6 +600,15 @@ namespace N2Engine::Rendering
             if (_textures[i])
                 subAssets.push_back(Base::SubAssetRef{_textureKeys[i], _textures[i]});
         }
+        for (std::size_t i = 0; i < _skins.size(); ++i)
+        {
+            if (_skins[i])
+                subAssets.push_back(Base::SubAssetRef{_skinKeys[i], _skins[i]});
+        }
+        for (std::size_t i = 0; i < _animations.size(); ++i)
+        {
+            subAssets.push_back(Base::SubAssetRef{_animationKeys[i], _animations[i]});
+        }
         return subAssets;
     }
 
@@ -537,6 +628,16 @@ namespace N2Engine::Rendering
         {
             if (_textureKeys[i] == key)
                 return _textures[i];
+        }
+        for (std::size_t i = 0; i < _skinKeys.size() && i < _skins.size(); ++i)
+        {
+            if (_skinKeys[i] == key)
+                return _skins[i];
+        }
+        for (std::size_t i = 0; i < _animationKeys.size() && i < _animations.size(); ++i)
+        {
+            if (_animationKeys[i] == key)
+                return _animations[i];
         }
         return nullptr;
     }
@@ -574,7 +675,8 @@ namespace N2Engine::Rendering
             if (texture.use_count() > internal)
                 return true;
         }
-        return false;
+        const auto held = [](const auto &asset) { return asset && asset.use_count() > 1; };
+        return std::ranges::any_of(_skins, held) || std::ranges::any_of(_animations, held);
     }
 
     // ===== Instantiation =====
