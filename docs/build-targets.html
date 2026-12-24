@@ -107,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Build targets</h1>
 <!--gen:meta-->
-<p class="page-meta">25 min read</p>
+<p class="page-meta">26 min read</p>
 <!--/gen:meta-->
 <p class="lead"><code>n2build</code> builds a game for a target (Windows, Linux or the web so far) and packages it, from a project folder, with one command. The final game is always built from source: the target's player is compiled with the project's module list, then packaged with the game's data. A desktop player is kept in the <a href="#player-cache">player cache</a>, so a later build of any project whose player would compile the same is packaged with no compile. The editor will call the same tool. This is stage 1 of the build targets plan <span class="badge">PR #328</span>.</p>
 
@@ -228,7 +228,8 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <pre class="lang-json"><code>{
   "renderer": "vulkan",
   "windowMode": "borderless",
-  "vsync": true
+  "vsync": true,
+  "maxFrameRate": 120
 }</code></pre>
 <div class="table-wrap">
 <table>
@@ -237,6 +238,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <tr><td><code>renderer</code></td><td><code>auto</code> (OpenGL), <code>opengl</code>, <code>vulkan</code> or <code>software</code>. Read at start-up only</td></tr>
 <tr><td><code>windowMode</code></td><td><code>windowed</code>, <code>fullscreen</code> or <code>borderless</code>, applied after the window opens</td></tr>
 <tr><td><code>vsync</code></td><td><code>true</code> or <code>false</code>. Absent: the renderer's own default (Vulkan waits for the display; OpenGL and software leave the driver's setting)</td></tr>
+<tr><td><code>maxFrameRate</code> <span class="badge">issue #610</span></td><td>Frames a second at most, 5 to 1000 (<a href="application.html#max-frame-rate">how it is kept</a>); <code>0</code> or absent: no maximum</td></tr>
 </tbody>
 </table>
 </div>
@@ -248,7 +250,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <li>The software renderer.</li>
 </ol>
 <p>A renderer from the file or the project falls back when it does not start, with a warning: Vulkan to OpenGL, then software; OpenGL (and <code>auto</code>) to software. A name a desktop player cannot run (<code>webgpu</code>, or <code>vulkan</code> in a build without it) is a warning and <code>auto</code>. A file that is not a JSON object is ignored with a warning (unless <code>--config</code> named it), and a known key with a bad value is ignored on its own. The file is at most 64 KiB; a game's writes keep keys the engine does not know.</p>
-<p><strong>From the game:</strong> the Lua <code>PlayerConfig</code> table reads and writes the same file, the one <code>--config</code> named when given. <code>SetRenderer</code> takes effect at the next start (<code>IsRestartRequired</code> says whether a restart would change anything); <code>SetWindowMode</code> and <code>SetVSync</code> also apply at once. <code>GetActiveRenderer</code>, <code>GetRendererSource</code> and <code>DidRendererFallBack</code> describe this run. In the editor's play mode the host's <code>--renderer</code> decides, the source reads <code>host</code>, and writes go to <code>user://player.json</code>.</p>
+<p><strong>From the game:</strong> the Lua <code>PlayerConfig</code> table reads and writes the same file, the one <code>--config</code> named when given. <code>SetRenderer</code> takes effect at the next start (<code>IsRestartRequired</code> says whether a restart would change anything); <code>SetWindowMode</code>, <code>SetVSync</code> and <code>SetMaxFrameRate</code> also apply at once. Only the desktop player reads the file at its start: on the web, Android and iOS a game calls <code>Application.SetMaxFrameRate</code> itself. <code>GetActiveRenderer</code>, <code>GetRendererSource</code> and <code>DidRendererFallBack</code> describe this run. In the editor's play mode the host's <code>--renderer</code> decides, the source reads <code>host</code>, and writes go to <code>user://player.json</code>.</p>
 <div class="callout note" id="design-player-config"><p class="callout-title">Design decision: a saved renderer falls back, a typed one does not</p><p>A setting a player picked in a menu must never leave the game unable to open the menu again, so a renderer from the file or the project tries the others. <code>--renderer</code> is a developer asking for one backend, often to test it, so silently running another would hide the failure. A project with no renderer setting keeps the software renderer it had before.</p></div>
 <p class="src">Source: <code>engine/src/config/PlayerConfig.cpp</code>, <code>engine/src/Window.cpp</code> &mdash; <code>Window::InitWindow</code>, <code>engine/src/scripting/bindings/LuaPlayerConfigBindings.cpp</code>; tests: <code>PlayerConfigTest.*</code>, <code>RendererChoiceTest.*</code>, <code>LuaPlayerConfigTest.*</code>, <code>WindowlessWindowTest.AFallbackRendererStartsWhenTheFirstDoesNot</code></p>
 

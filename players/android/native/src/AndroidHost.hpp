@@ -83,6 +83,7 @@ namespace N2Engine::Android
         void SetTextInputActive(bool active) override;
         void SetKeepScreenOn(bool on) override;
         void PollEvents() override {}
+        bool IsFocused() const override { return _active && _windowFocused; }
         bool ShouldClose() const override { return _closeRequested; }
         void SetLifecycleHandler(std::function<void(Platform::LifecycleEvent)> handler) override { _lifecycle = std::move(handler); }
         bool OwnsLoop() const override { return true; }
@@ -93,6 +94,8 @@ namespace N2Engine::Android
         /// The window came (APP_CMD_INIT_WINDOW) or went (APP_CMD_TERM_WINDOW); the size may have changed
         void OnWindowChanged();
         void OnLifecycle(Platform::LifecycleEvent event);
+        /// The window gained or lost the focus (a dialog, another app beside this one); the frames go on
+        void OnWindowFocus(const bool focused) { _windowFocused = focused; }
         void RequestClose() { _closeRequested = true; }
         AndroidInputDevice &InputDevice() { return _input; }
         [[nodiscard]] bool HasWindow() const;
@@ -108,6 +111,8 @@ namespace N2Engine::Android
         std::function<void(Platform::LifecycleEvent)> _lifecycle;
         std::string _error;
         bool _closeRequested = false;
+        bool _active = true; // between Resumed and Paused
+        bool _windowFocused = true;
         int _lastWidth = 0;
         int _lastHeight = 0;
         mutable std::mutex _windowMutex;

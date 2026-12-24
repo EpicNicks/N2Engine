@@ -279,6 +279,7 @@ namespace N2Engine
         void AdvanceCoroutines() const;
         void ProcessDestroyed();
         void OnApplicationQuit() const;
+        void OnApplicationFocus(bool focused) const;
         void Clear();
 
         [[nodiscard]] nlohmann::json Serialize() const override;
@@ -306,7 +307,8 @@ namespace N2Engine
         void DetachComponent(Component *component);
 
         /// Calls `method` on every active component that has one of `callbacks`, in attach order
-        void OnAllActiveComponents(FrameCallbacks callbacks, void (Component::*method)()) const;
+        template <typename... Arguments>
+        void OnAllActiveComponents(FrameCallbacks callbacks, void (Component::*method)(Arguments...), Arguments... arguments) const;
         /// Whether the component attached to this scene (got OnAttach here) and is still registered
         [[nodiscard]] bool IsAttachedHere(const Component *component) const;
         /// Closes the gaps DetachComponent left in _components. Does nothing while a pass over them runs.

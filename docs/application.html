@@ -107,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Application &amp; frame loop</h1>
 <!--gen:meta-->
-<p class="page-meta">153 min read</p>
+<p class="page-meta">154 min read</p>
 <!--/gen:meta-->
 <p class="lead"><code>Application</code> is the engine singleton. It starts the subsystems and reports which ones came up, runs the frame loop, turns a quit request into an orderly exit, and shuts the subsystems down in a fixed order. This page also covers <code>Time</code>, which the loop drives.</p>
 
@@ -288,6 +288,30 @@ app.Run(); // returns after OnApplicationQuit and Shutdown
 <p class="callout-title">Note</p>
 <p>Steps 4–9 and 12 are skipped entirely while <code>SceneManager::GetCurSceneIndex()</code> is -1. Input, time, audio and rendering (of an empty frame) still run.</p>
 </div>
+
+<h2 id="max-frame-rate">The maximum frame rate <span class="badge">issue #610</span></h2>
+<p><code>Application::SetMaxFrameRate(framesPerSecond)</code> (<code>Application.SetMaxFrameRate</code> in Lua) keeps a game from drawing more frames than that, to save power and heat; 0, the default, is no maximum, and others are clamped to 5 to 1000. The player's own choice is <code>maxFrameRate</code> in <a href="build-targets.html#player-config">player.json</a>, which <code>PlayerConfig.SetMaxFrameRate</code> saves and applies.</p>
+<ul>
+<li><strong>With V-sync</strong> the lower of the two holds. A maximum just under the screen's rate gives an uneven picture: use V-sync for the screen's rate, and the maximum for less.</li>
+<li><strong>Where it waits:</strong> <code>Run</code> sleeps before a frame begins (<code>WaitForFrame</code>), before the input is read, so a frame has the newest input. It is a real sleep, on Windows by a high-resolution timer, not a busy loop.</li>
+<li><strong>The rate is kept over time:</strong> each frame is due one interval after the last was due, so a wait that ends late does not add up; after a frame longer than an interval the count starts anew, without hurrying.</li>
+<li><strong>The web and iOS</strong> call the engine once per screen refresh: frames that are not due are left out (<code>IsFrameDue</code>). A maximum that does not divide the screen's rate gives frames of unequal length, on average at the maximum. Android waits as the desktop does.</li>
+<li><strong>The game's speed is unchanged:</strong> the fixed steps, the time scale and the sound follow the clock, not the frames.</li>
+<li><strong>Not everywhere:</strong> a run without a window (tests, <code>n2server</code>, <code>--headless</code>), <code>--frames</code> and the editor's play mode never wait.</li>
+</ul>
+<p>Measured on Windows 10 with the engine's wait alone, three seconds each:</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Maximum</th><th>Reached</th><th>99% of frames within</th><th>Reached with a plain sleep</th></tr></thead>
+<tbody>
+<tr><td>30</td><td>30.0</td><td>34.3 ms (33.3 wanted)</td><td>30.0</td></tr>
+<tr><td>60</td><td>60.0</td><td>17.6 ms (16.7)</td><td>59.8, some frames 31.6 ms</td></tr>
+<tr><td>144</td><td>144.0</td><td>7.8 ms (6.9)</td><td>64.4</td></tr>
+<tr><td>240</td><td>239.9</td><td>5.1 ms (4.2)</td><td>64.4</td></tr>
+</tbody>
+</table>
+</div>
+<p class="src">Source: <code>engine/include/engine/FramePacer.hpp</code>, <code>engine/src/FramePacer.cpp</code>, <code>engine/src/Application.cpp</code> &mdash; <code>WaitForFrame</code>, <code>IsFrameDue</code>; tests: <code>FramePacerTest.*</code></p>
 
 <h2 id="render">Rendering the scene <span class="badge">PR #46</span></h2>
 <p><code>Application::Render</code> calls <code>BeginFrame</code>, sets the main camera's view and projection and the scene lighting on the renderer, then calls <code>Scene::Render(renderer, camera)</code>, then the <a href="ui.html#pass">UI pass</a> <span class="badge">PR #50</span> (<code>UI::UISystem::Render</code>: canvases over the scene with their own orthographic projection, no depth test, culling off), then <code>EndFrame</code> and <code>Present</code>. <code>Scene::Render</code> is public, so a host or a test can render a scene into any <code>IRenderer</code> with any camera.</p>
@@ -733,12 +757,12 @@ app.Run(); // returns after OnApplicationQuit and Shutdown
 </div>
 
 <h2 id="tick">Tick: one frame <span class="badge">PR #102</span></h2>
-<p>The thirteen steps above are <code>Application::Tick(const TickOptions &amp;options = {})</code>; <code>Run()</code> does <code>while (!window.ShouldClose() &amp;&amp; !quitRequested) Tick();</code> after zeroing the fixed-step accumulator (which is now a member, so it carries over between calls). A host with a loop of its own, such as the editor's play child (<a href="editor.html#play">Play mode</a>), calls <code>Tick</code> itself between serving its client. Everything in the list happens in the same order, the same way.</p>
+<p>The thirteen steps above are <code>Application::Tick(const TickOptions &amp;options = {})</code>; <code>Run()</code> does <code>while (!window.ShouldClose() &amp;&amp; !quitRequested) Tick();</code>, waiting before each when there is a <a href="#max-frame-rate">maximum frame rate</a>, after zeroing the fixed-step accumulator (which is now a member, so it carries over between calls). A host with a loop of its own, such as the editor's play child (<a href="editor.html#play">Play mode</a>), calls <code>Tick</code> itself between serving its client. Everything in the list happens in the same order, the same way.</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th><code>TickOptions</code></th><th>Default</th><th>Effect</th></tr></thead>
 <tbody>
-<tr><td><code>pollEvents</code></td><td><code>true</code></td><td>Step 1 (<code>Window::PollEvents</code>) runs. Off: the window's events and the input system's <code>Update</code> are skipped.</td></tr>
+<tr><td><code>pollEvents</code></td><td><code>true</code></td><td>Step 1 (<code>Window::PollEvents</code>) runs. Off: the window's events, the input system's <code>Update</code> and the question who has <a href="platform.html#focus">the focus</a> are skipped.</td></tr>
 <tr><td><code>render</code></td><td><code>true</code></td><td>Step 11 (<code>Render()</code>) runs. Off: nothing is drawn; <code>RenderGameFrame()</code> draws later.</td></tr>
 <tr><td><code>deltaSeconds</code></td><td>none</td><td>Step 2 advances time by exactly this many seconds (<code>Time::Advance</code>) instead of reading the clock. The play host's <code>Step</code> passes the fixed timestep.</td></tr>
 </tbody>
@@ -857,6 +881,7 @@ static void TearDownTestSuite()
 </ol>
 </li>
 <li><a href="#frame">The frame loop</a></li>
+<li><a href="#max-frame-rate">The maximum frame rate</a></li>
 <li><a href="#render">Rendering the scene</a>
 <ol>
 <li class="outline-sub"><a href="#text-resources">Texture options, mesh updates and the text shader</a></li>

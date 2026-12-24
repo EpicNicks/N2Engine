@@ -9,6 +9,7 @@
 
 #include "engine/config/ApplicationOptions.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
+#include "engine/FramePacer.hpp"
 #include "engine/Window.hpp"
 #include "engine/Camera.hpp"
 #include "engine/Health.hpp"
@@ -86,6 +87,8 @@ namespace N2Engine
         // run on the renderer's GPU compute (IsGpuSimulationAllowed)
         bool _gpuSimulationAllowed = false;
         bool _quitRequested = false;
+        bool _focused = true;
+        FramePacer _framePacer;
         static inline bool _scriptQuitAllowed = true;
         static inline bool _scriptQuitWarned = false;
         bool _initialized = false; // from Init until Shutdown
@@ -155,6 +158,27 @@ namespace N2Engine
         [[nodiscard]] bool BeginRun();
         [[nodiscard]] bool RunFrame();
         void EndRun();
+
+        /**
+         * A maximum frame rate, in frames a second (docs/application.html#max-frame-rate); 0, the default: none. Clamped to
+         * FramePacer's lowest and highest. With V-sync on, the lower of the two holds. It doesn't change the fixed step, the time
+         * scale or the audio: a frame that comes later simply has a longer delta. Shutdown clears it. Lua:
+         * Application.SetMaxFrameRate.
+         */
+        void SetMaxFrameRate(const int framesPerSecond) { _framePacer.SetMaxRate(framesPerSecond); }
+        [[nodiscard]] int GetMaxFrameRate() const { return _framePacer.GetMaxRate(); }
+        /// Sleeps until the maximum frame rate allows the next frame: called by a loop of its own before each RunFrame (Run, the
+        /// Android player). Returns at once without a maximum, or without a window: a headless run is as fast as it can be.
+        void WaitForFrame();
+        /// For a loop that the system drives (the web, iOS): false when this frame is to be left out, all of it, input included.
+        /// True counts as the beginning of the frame.
+        [[nodiscard]] bool IsFrameDue();
+
+        /// Whether the player's input goes to the game (docs/platform.html#focus), as of the last frame or lifecycle event
+        [[nodiscard]] bool IsFocused() const { return _focused; }
+        /// Asks the platform, and tells the scene's components when it changed (Component::OnApplicationFocus). Tick does it after
+        /// the window's events; a player whose frames stop as the focus goes calls it when it hears of that.
+        void UpdateFocus();
 
         /**
          * One frame of the game, exactly the body of Run()'s loop (which calls it until the window closes or Quit): window

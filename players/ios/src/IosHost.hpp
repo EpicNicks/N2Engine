@@ -105,6 +105,7 @@ namespace N2Engine::Ios
             if (_view.keepScreenOn) _view.keepScreenOn(on);
         }
         void PollEvents() override {}
+        bool IsFocused() const override { return _active; }
         bool ShouldClose() const override { return false; } // iOS apps do not quit themselves
         void SetLifecycleHandler(std::function<void(Platform::LifecycleEvent)> handler) override { _lifecycle = std::move(handler); }
         bool OwnsLoop() const override { return true; }
@@ -115,6 +116,10 @@ namespace N2Engine::Ios
         IosInputDevice &InputDevice() { return _input; }
         void OnLifecycle(Platform::LifecycleEvent event)
         {
+            if (event == Platform::LifecycleEvent::Paused || event == Platform::LifecycleEvent::Resumed)
+            {
+                _active = event == Platform::LifecycleEvent::Resumed;
+            }
             if (_lifecycle) _lifecycle(event);
         }
         /// The view's size changed (a rotation): the engine hears the new size in pixels
@@ -135,6 +140,7 @@ namespace N2Engine::Ios
         IosInputDevice _input;
         std::function<void(int, int)> _resize;
         std::function<void(Platform::LifecycleEvent)> _lifecycle;
+        bool _active = true; // between Resumed and Paused
         int _lastWidth = 0;
         int _lastHeight = 0;
     };

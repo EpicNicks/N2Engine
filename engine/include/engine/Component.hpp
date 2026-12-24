@@ -47,7 +47,7 @@ namespace N2Engine
     inline constexpr FrameCallbacks kUpdateCallback = 1;
     inline constexpr FrameCallbacks kFixedUpdateCallback = 2;
     inline constexpr FrameCallbacks kLateUpdateCallback = 4;
-    /// OnApplicationQuit: never left out, so every attached component has at least one bit
+    /// OnApplicationQuit and OnApplicationFocus: never left out, so every attached component has at least one bit
     inline constexpr FrameCallbacks kQuitCallback = 8;
     inline constexpr FrameCallbacks kAllFrameCallbacks =
         kUpdateCallback | kFixedUpdateCallback | kLateUpdateCallback | kQuitCallback;
@@ -248,6 +248,10 @@ namespace N2Engine
         virtual void OnDisable() {}
 
         virtual void OnApplicationQuit() {}
+
+        /// The player's input went elsewhere (another window, a phone's home screen) or came back; Application::IsFocused says
+        /// which it is at any time. Before the frame's OnUpdate, or at once when the platform stops the frames.
+        virtual void OnApplicationFocus(bool focused) { (void)focused; }
 
         // physics collision events
         virtual void OnCollisionEnter(const Physics::Collision &collision) {}

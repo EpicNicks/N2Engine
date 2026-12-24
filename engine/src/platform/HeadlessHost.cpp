@@ -62,7 +62,15 @@ namespace N2Engine::Platform
             bool OwnsLoop() const override { return false; }
             Input::InputDevice *Input() override { return nullptr; }
             HostPaths Paths() const override { return _paths; }
+            bool IsFocused() const override { return _focused; }
+            std::optional<std::string> ClipboardText() const override
+            {
+                return _clipboard.read ? _clipboard.read() : std::nullopt;
+            }
+            bool SetClipboardText(const std::string &text) override { return _clipboard.write && _clipboard.write(text); }
 
+            void SetFocused(const bool focused) { _focused = focused; }
+            void SetClipboard(ClipboardFunctions clipboard) { _clipboard = std::move(clipboard); }
             void SetScreenDpi(const float dpi) { _screenDpi = std::isfinite(dpi) && dpi > 0.0f ? dpi : 0.0f; }
 
             void Post(const LifecycleEvent event) const
@@ -78,6 +86,8 @@ namespace N2Engine::Platform
             int _width = 0;
             int _height = 0;
             float _screenDpi = 0.0f;
+            bool _focused = true;
+            ClipboardFunctions _clipboard;
             std::function<void(int, int)> _resize;
             std::function<void(LifecycleEvent)> _lifecycle;
         };
@@ -112,6 +122,28 @@ namespace N2Engine::Platform
             return false;
         }
         headless->SetScreenDpi(dpi);
+        return true;
+    }
+
+    bool SetReportedFocus(IPlatformHost &host, const bool focused)
+    {
+        auto *headless = dynamic_cast<HeadlessHost *>(&host);
+        if (headless == nullptr)
+        {
+            return false;
+        }
+        headless->SetFocused(focused);
+        return true;
+    }
+
+    bool SetHeadlessClipboard(IPlatformHost &host, ClipboardFunctions clipboard)
+    {
+        auto *headless = dynamic_cast<HeadlessHost *>(&host);
+        if (headless == nullptr)
+        {
+            return false;
+        }
+        headless->SetClipboard(std::move(clipboard));
         return true;
     }
 

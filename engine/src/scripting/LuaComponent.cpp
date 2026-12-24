@@ -1272,6 +1272,7 @@ namespace N2Engine::Scripting
             _hasOnTriggerExit2D = false;
             _hasOnJointBreak2D = false;
             _hasOnApplicationQuit = false;
+            _hasOnApplicationFocus = false;
             _hasOnMouseEnter = false;
             _hasOnMouseOver = false;
             _hasOnMouseExit = false;
@@ -1304,6 +1305,7 @@ namespace N2Engine::Scripting
         _hasOnTriggerExit2D = HasMethod("OnTriggerExit2D");
         _hasOnJointBreak2D = HasMethod("OnJointBreak2D");
         _hasOnApplicationQuit = HasMethod("OnApplicationQuit");
+        _hasOnApplicationFocus = HasMethod("OnApplicationFocus");
         _hasOnMouseEnter = HasMethod("OnMouseEnter");
         _hasOnMouseOver = HasMethod("OnMouseOver");
         _hasOnMouseExit = HasMethod("OnMouseExit");
@@ -1430,6 +1432,14 @@ namespace N2Engine::Scripting
         if (_hasOnApplicationQuit && !_hasMissingScript)
         {
             CallLuaMethod("OnApplicationQuit");
+        }
+    }
+
+    void LuaComponent::OnApplicationFocus(const bool focused)
+    {
+        if (_hasOnApplicationFocus && !_hasMissingScript)
+        {
+            CallLuaMethod("OnApplicationFocus", focused);
         }
     }
 

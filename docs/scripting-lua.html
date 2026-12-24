@@ -107,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Lua scripting</h1>
 <!--gen:meta-->
-<p class="page-meta">186 min read</p>
+<p class="page-meta">188 min read</p>
 <!--/gen:meta-->
 <p class="lead">N2Engine embeds Lua 5.4 through sol2. One process-wide <code>LuaRuntime</code> owns a single Lua state with the engine bindings; <code>LuaComponent</code> runs a behaviour script on a GameObject. This page covers the runtime, the script shape and lifecycle, serializable fields, the checked handles scripts receive instead of raw engine pointers, subscriptions, and the <code>engine-api.lua</code> annotation file.</p>
 
@@ -1108,6 +1108,7 @@ end
 <tr><td><code>OnLateUpdate</code></td><td></td><td>Once per frame, after <code>OnUpdate</code> and coroutines</td></tr>
 <tr><td><code>OnEnable</code> / <code>OnDisable</code></td><td></td><td>When the GameObject's effective active state changes (<code>GameObject:SetActive</code> on it or an ancestor), only for components whose own enable flag is on</td></tr>
 <tr><td><code>OnDestroy</code></td><td></td><td>For an object in a scene: once, during teardown (destroy, <code>RemoveComponent</code>, scene switch), preceded by <code>OnDisable</code> if the component was enabled in an active hierarchy. Objects outside a scene get neither. An instance replaced by <code>SetScript</code> or a reload gets the same pair once the component is attached (see <a href="#replacing">Replacing a script instance</a>).</td></tr>
+<tr><td><code>OnApplicationFocus</code> <span class="badge">issue #609</span></td><td><code>focused</code> (boolean)</td><td>When the game lost or got back the player's input (<a href="platform.html#focus">the focus</a>), on active components of the loaded scene: before <code>OnFixedUpdate</code> and <code>OnUpdate</code> of that frame, or at once where the frames stop</td></tr>
 <tr><td><code>OnApplicationQuit</code></td><td></td><td>When the run ends, on active components of the loaded scene (<code>Scene::OnApplicationQuit</code>), before teardown <span class="badge">PR #37</span></td></tr>
 </tbody>
 </table>
@@ -1692,7 +1693,8 @@ self.gameObject:SetLayer(Layers.NameToLayer("Player"))
 <tr><td><code>Event</code>, <code>WindowResizeEvent</code>, <code>GameObjectEvent</code></td><td>raw</td><td><code>Subscribe</code>/<code>Unsubscribe</code> (no global "Events" table)</td><td><code>LuaEventsBindings.cpp</code></td></tr>
 <tr><td><code>WaitForSecondsRealtime</code> <span class="badge">issue #445</span></td><td>value type</td><td><code>WaitForSecondsRealtime(seconds)</code>, read-only <code>seconds</code>: yielded from a <code>StartCoroutine</code> function, waits in unscaled time (<a href="coroutines.html#lua">Coroutines: Lua</a>)</td><td><code>LuaScriptComponentBindings.cpp</code></td></tr>
 <tr><td><code>Time</code></td><td>object with properties</td><td><code>deltaTime</code>, <code>time</code>, <code>fixedDeltaTime</code>, unscaled variants; read-only float <code>unixTime</code>: the wall clock, UTC seconds since 1970 with sub-second precision, for offline progress and timestamps (not frame-aligned, differs between machines so never for simulation code of a network session, and moves if the user changes the system clock) <span class="badge">issue #445</span>; read-only integer <code>tick</code> (the fixed ticks begun; 0 before the first, N inside tick N's <code>OnFixedUpdate</code>) <span class="badge">PR #186</span>; writable <code>timeScale</code></td><td><code>LuaTimeBindings.cpp</code></td></tr>
-<tr><td><code>Application</code></td><td>table</td><td><code>Quit</code> (a request honoured at end of frame), <code>GetPlatform</code> (<code>Windows</code>, <code>Android</code>, <code>iOS</code>, <code>macOS</code>, <code>Linux</code>, or <code>Unknown</code> on the web), <code>GetCamera</code></td><td><code>LuaApplicationBindings.cpp</code></td></tr>
+<tr><td><code>Application</code></td><td>table</td><td><code>Quit</code> (a request honoured at end of frame), <code>GetPlatform</code> (<code>Windows</code>, <code>Android</code>, <code>iOS</code>, <code>macOS</code>, <code>Linux</code>, or <code>Unknown</code> on the web), <code>GetCamera</code>, <code>IsFocused</code> (<a href="platform.html#focus">the focus</a>) <span class="badge">issue #609</span>, <code>SetMaxFrameRate</code> and <code>GetMaxFrameRate</code> (<a href="application.html#max-frame-rate">the maximum frame rate</a>) <span class="badge">issue #610</span></td><td><code>LuaApplicationBindings.cpp</code></td></tr>
+<tr><td><code>Clipboard</code> <span class="badge">issue #612</span></td><td>table</td><td><code>GetText</code>, <code>SetText</code>: <a href="#clipboard">the system's clipboard</a></td><td><code>LuaApplicationBindings.cpp</code></td></tr>
 <tr><td><code>Window</code>, <code>WindowMode</code></td><td>table / enum</td><td><code>Get</code>, <code>GetWidth/Height</code>, <code>SetTitle</code>, <code>SetMode</code>, <code>SetClearColor</code></td><td><code>LuaWindowBindings.cpp</code></td></tr>
 <tr><td><code>Graphics</code> (effects stage E1)</td><td>table</td><td><code>CanBlend()</code>: false on the software renderer, which cannot blend (see <a href="#graphics">below</a>)</td><td><code>LuaScreenBindings.cpp</code></td></tr>
 <tr><td><code>Screen</code> (effects stage E2)</td><td>table</td><td><code>SetTint</code>, <code>ClearTint</code>, <code>GetTint</code>: the <a href="#screen">screen tint</a></td><td><code>LuaScreenBindings.cpp</code></td></tr>
@@ -1735,6 +1737,32 @@ return TimeStop
 <pre class="lang-lua"><code>if Graphics.CanBlend() then
     glow:SetActive(true)
 end</code></pre>
+
+<h3 id="clipboard">The system's clipboard: <code>Clipboard</code> <span class="badge">issue #612</span></h3>
+<pre class="lang-lua"><code>-- Copy an invite code, and paste one
+Clipboard.SetText(code)
+
+local text, why = Clipboard.GetText()
+if text and text:match("^%w+$") and #text == 8 then
+    self:Join(text)
+end</code></pre>
+<ul>
+<li><code>GetText()</code> returns the text, or <code>nil</code> and the reason. <code>SetText(text)</code> returns <code>true</code>, or <code>false</code> and the reason. Neither raises an error.</li>
+<li>Text only, UTF-8, at most 1 MiB either way; <code>SetText</code> refuses a zero byte.</li>
+<li>Both work only while the game has <a href="platform.html#focus">the focus</a>: a clipboard can hold a password. What it holds comes from anywhere, so check it before use, and never run it.</li>
+<li>It is another one on every machine: keep it out of the simulation of a network game.</li>
+</ul>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Platform</th><th><code>SetText</code></th><th><code>GetText</code></th></tr></thead>
+<tbody>
+<tr><td>Windows, Linux, macOS</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Web</td><td>Shortly after a click or a key press, on a page served over HTTPS (or from localhost). The browser answers later: a refusal is a warning on its console, though <code>SetText</code> returned <code>true</code></td><td>What the player last pasted into the page (Ctrl+V), which needs no permission</td></tr>
+<tr><td>Android, iOS, no window</td><td>No</td><td>No</td></tr>
+</tbody>
+</table>
+</div>
+<p class="src">Tests: <code>tests/engine/scripting/LuaApplicationFocusTests.cpp</code></p>
 
 <h3 id="engine-api-gaps">Where the file and the bindings differ</h3>
 <ul>
@@ -2017,6 +2045,7 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <li class="outline-sub"><a href="#engine-api-globals">Globals it documents</a></li>
 <li class="outline-sub"><a href="#screen">The screen tint: Screen (effects stage E2)</a></li>
 <li class="outline-sub"><a href="#graphics">What the renderer can do: Graphics (effects stage E1)</a></li>
+<li class="outline-sub"><a href="#clipboard">The system's clipboard: Clipboard</a></li>
 <li class="outline-sub"><a href="#engine-api-gaps">Where the file and the bindings differ</a></li>
 </ol>
 </li>

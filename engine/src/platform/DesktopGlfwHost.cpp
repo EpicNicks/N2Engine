@@ -1,12 +1,14 @@
 // The desktop-glfw platform backend (build targets stage 6; docs/platform.html): Windows, Linux and macOS through GLFW.
 // The only engine code besides the GLFW input device (input/GlfwInputDevice.cpp) that calls GLFW. Moved from Window.cpp
-// as it was: the window's size, hints, window modes and monitors behave exactly as before.
+// as it was: the window's size, hints, window modes and monitors behave exactly as before, but the window stays hidden until Show.
 #include "platform/DesktopGlfwHost.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -80,7 +82,9 @@ namespace N2Engine::Platform
                     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
 #endif
                 }
-                if (!options.visible)
+                _showPending = options.visible && options.showLater;
+                _shown = options.visible && !options.showLater;
+                if (!_shown)
                 {
                     glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
                 }
@@ -130,6 +134,9 @@ namespace N2Engine::Platform
                 glfwTerminate(); // does nothing when GLFW isn't initialised
                 g_glfwInitialized = false;
                 _mode = WindowMode::Windowed;
+                _shown = false;
+                _showPending = false;
+                _fullscreenOnShow = false;
             }
 
             NativeSurface Surface() const override
@@ -269,6 +276,13 @@ namespace N2Engine::Platform
                 {
                     return;
                 }
+                if (_showPending && mode == WindowMode::Fullscreen)
+                {
+                    // Taking a monitor shows the window: Show does it, once there is a picture
+                    _fullscreenOnShow = true;
+                    return;
+                }
+                _fullscreenOnShow = false;
                 if (_mode == WindowMode::Windowed)
                 {
                     glfwGetWindowPos(_window, &_windowed.posX, &_windowed.posY);
@@ -308,7 +322,60 @@ namespace N2Engine::Platform
                 _mode = mode;
             }
 
-            WindowMode GetWindowMode() const override { return _mode; }
+            WindowMode GetWindowMode() const override { return _fullscreenOnShow ? WindowMode::Fullscreen : _mode; }
+
+            void Show(const std::function<void()> &paint) override
+            {
+                if (!_window || !_showPending)
+                {
+                    return;
+                }
+                paint();
+                _showPending = false;
+                _shown = true;
+                _shownAt = glfwGetTime();
+                if (std::exchange(_fullscreenOnShow, false))
+                {
+                    SetWindowMode(WindowMode::Fullscreen);
+                    glfwFocusWindow(_window); // the change of monitor shows the window without it
+                }
+                else
+                {
+                    glfwShowWindow(_window); // and focuses it
+                }
+                paint();
+            }
+
+            /// A window that is not on screen (a test's, or before Show) has nothing to lose the focus to. X11 and Wayland give
+            /// it to a new window a moment after Show: until then the game doesn't hear that it is without.
+            bool IsFocused() const override
+            {
+                constexpr double kFocusDelay = 0.5; // seconds
+                if (!_window || !_shown || glfwGetTime() < _shownAt + kFocusDelay)
+                {
+                    return true;
+                }
+                // Windows can leave a minimised window the active one
+                return glfwGetWindowAttrib(_window, GLFW_FOCUSED) == GLFW_TRUE &&
+                       glfwGetWindowAttrib(_window, GLFW_ICONIFIED) == GLFW_FALSE;
+            }
+
+            std::optional<std::string> ClipboardText() const override
+            {
+                const char *const text = _window ? glfwGetClipboardString(_window) : nullptr;
+                return text ? std::optional<std::string>(text) : std::nullopt;
+            }
+
+            bool SetClipboardText(const std::string &text) override
+            {
+                if (!_window)
+                {
+                    return false;
+                }
+                glfwGetError(nullptr); // forgets an earlier one
+                glfwSetClipboardString(_window, text.c_str());
+                return glfwGetError(nullptr) == GLFW_NO_ERROR; // another program can hold the clipboard open
+            }
 
             void PollEvents() override
             {
@@ -441,6 +508,10 @@ namespace N2Engine::Platform
             std::function<void(int, int)> _resize;
             std::function<void(LifecycleEvent)> _lifecycle;
             WindowMode _mode = WindowMode::Windowed;
+            bool _shown = false;            // on screen, as far as the engine decides
+            double _shownAt = 0.0;          // glfwGetTime at Show
+            bool _showPending = false;      // SurfaceOptions::showLater, until Show
+            bool _fullscreenOnShow = false; // SetWindowMode before Show
             Windowed _windowed;
             std::string _error;
             // ScreenDpi's cache: measured on the main thread when asked, after a callback marked it stale

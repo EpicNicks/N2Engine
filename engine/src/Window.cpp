@@ -72,6 +72,11 @@ void Window::ConnectLifecycle()
         {
             _lifecycleHandler(event);
         }
+        if (event == Platform::LifecycleEvent::Paused || event == Platform::LifecycleEvent::Resumed)
+        {
+            // Now rather than in the next frame: a paused phone runs none
+            Application::GetInstance().UpdateFocus();
+        }
     });
 }
 
@@ -209,6 +214,7 @@ bool Window::InitBackend(const Config::ApplicationOptions &options)
     surface.openGlContext = options.renderBackend != Config::ApplicationOptions::RenderBackend::VULKAN;
     surface.srgb = options.renderBackend == Config::ApplicationOptions::RenderBackend::OPENGL;
     surface.visible = !options.isHeadless;
+    surface.showLater = true;
     if (!_host->CreateSurface(surface))
     {
         return FailInit(_host->LastError());
@@ -404,6 +410,20 @@ void Window::AdoptRenderer(std::unique_ptr<Renderer::Common::IRenderer> renderer
 Vector2i Window::GetRenderDimensions() const
 {
     return _renderSize ? *_renderSize : GetWindowDimensions();
+}
+
+void Window::Show()
+{
+    if (!_windowed || !_host || !_renderer)
+    {
+        return;
+    }
+    _host->Show([this] {
+        Clear();
+        _renderer->BeginFrame();
+        _renderer->EndFrame();
+        _renderer->Present();
+    });
 }
 
 void Window::SetWindowMode(WindowMode windowMode)

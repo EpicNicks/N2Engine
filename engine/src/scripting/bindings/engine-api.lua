@@ -1692,7 +1692,8 @@ function TextRenderer:SetFont(path) end
 function TextRenderer:GetBounds() end
 
 ---Runs a behaviour script: a file returning a table whose __index is itself, with optional
----OnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, collision methods and
+---OnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, OnApplicationQuit,
+---OnApplicationFocus(focused) (see Application.IsFocused), collision methods and
 ---the pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and
 ---OnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only), and the
 ---UI selection methods OnSelect, OnDeselect, OnSubmit and OnCancel (sent to the selected object; see UI.SetSelected).
@@ -4776,6 +4777,7 @@ PlayerConfig = {}
 ---@field renderer "auto"|"opengl"|"vulkan"|"software"|nil
 ---@field windowMode "windowed"|"fullscreen"|"borderless"|nil
 ---@field vsync boolean|nil
+---@field maxFrameRate integer|nil 0: none
 
 ---The saved settings; a key the file does not set is nil
 ---@return PlayerSettings
@@ -4798,6 +4800,12 @@ function PlayerConfig.SetWindowMode(name) end
 ---@return boolean ok
 ---@return string|nil message
 function PlayerConfig.SetVSync(enabled) end
+
+---Save the maximum frame rate (0: none; else 5 to 1000), and apply it now when a value is given
+---@param framesPerSecond integer|nil
+---@return boolean ok
+---@return string|nil message
+function PlayerConfig.SetMaxFrameRate(framesPerSecond) end
 
 ---The names SetRenderer takes in this build
 ---@return string[]
@@ -5350,6 +5358,40 @@ function Application.Quit() end
 ---Get the platform name: "Windows", "Android", "iOS", "macOS", "Linux" or "Unknown" (the web)
 ---@return string
 function Application.GetPlatform() end
+
+---Whether the player's input goes to the game. False while another window has it, a browser's page is left or a phone shows
+---another app; always true without a window. A script's OnApplicationFocus(focused) is called when it changes.
+---@return boolean
+function Application.IsFocused() end
+
+---Draw at most this many frames a second, for this run (5 to 1000, others are clamped; 0 or nil: no maximum). With V-sync on,
+---the lower of the two holds. The simulation doesn't change. PlayerConfig.SetMaxFrameRate also saves it for the next start.
+---@param framesPerSecond integer|nil
+function Application.SetMaxFrameRate(framesPerSecond) end
+
+---0: no maximum
+---@return integer
+function Application.GetMaxFrameRate() end
+
+-- ===== CLIPBOARD =====
+
+---The system's clipboard, text only. It works only while the game has the focus (Application.IsFocused). Not for the simulation
+---of a network game: every peer has another one.
+---@class Clipboard
+Clipboard = {}
+
+---The clipboard's text, or nil and why there is none. It can be anything: check it like a file from a stranger. At most 1 MiB.
+---In a browser it is what the player last pasted into the page (Ctrl+V); Android and iOS have none yet.
+---@return string|nil text
+---@return string|nil message
+function Clipboard.GetText() end
+
+---Puts text on the clipboard: UTF-8, at most 1 MiB, without zero bytes. A browser allows it only shortly after a click or a key.
+---Android and iOS have none yet.
+---@param text string
+---@return boolean ok
+---@return string|nil message
+function Clipboard.SetText(text) end
 
 ---Get the main camera
 ---@return Camera
