@@ -11,12 +11,13 @@ namespace N2Engine::Input
      * Where rumble goes: one gamepad's two motors. The platform's output is used unless another is installed (tests,
      * a host that forwards rumble elsewhere).
      *
-     *  - Windows: XInput (xinput1_4.dll, else xinput9_1_0.dll, loaded when first needed, so nothing extra is linked).
+     *  - The desktop: SDL, to the gamepad the slot is read from (SdlGamepads.hpp).
+     *  - Windows built without SDL: XInput (xinput1_4.dll, else xinput9_1_0.dll, loaded when first needed, so nothing extra is linked).
      *    A slot whose gamepad isn't an XInput controller has none (Set returns false), and never shakes another one
      *    (XInputSlots).
      *  - Web: the Gamepad API's vibrationActuator ("dual-rumble") on navigator.getGamepads()[i], where the browser
      *    has it.
-     *  - Elsewhere: none (Set returns false). GLFW has no rumble.
+     *  - Elsewhere: none (Set returns false). Android, iOS, and Linux and macOS without SDL.
      */
     class RumbleOutput
     {

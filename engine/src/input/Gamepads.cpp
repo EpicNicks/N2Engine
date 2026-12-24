@@ -131,6 +131,10 @@ namespace N2Engine::Input
 
     GamepadType GamepadTypeOf(const GamepadIdentity &identity, const std::string_view name)
     {
+        if (identity.type != GamepadType::Unknown)
+        {
+            return identity.type;
+        }
         if (identity.xinput || identity.vendor == Microsoft)
         {
             return GamepadType::Xbox;

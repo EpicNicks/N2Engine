@@ -154,6 +154,10 @@ if (N2ENGINE_PLATFORM_WEB OR N2ENGINE_PLATFORM_ANDROID OR N2ENGINE_PLATFORM_IOS)
     list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/src/input/GlfwInputDevice\.cpp$")
 endif ()
 
+if (N2ENGINE_NO_GLFW OR NOT N2ENGINE_SDL_GAMEPADS)
+    list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/src/input/SdlGamepads\.cpp$")
+endif ()
+
 # The C++ twin of the shader cook (UserShaderCompiler: user shaders, stage 7) is for desktop builds: the web ships cooked WGSL (and its
 # size budget is tight), Shader::MakeRuntimeBlob says so there
 if (N2ENGINE_PLATFORM_WEB)
@@ -330,6 +334,13 @@ target_link_libraries(engine PRIVATE ${CMAKE_DL_LIBS})
 # whose system loads none (docs/private-targets.html#plugins). Plugins then come only from the player's linked list.
 if (N2ENGINE_NO_PLUGIN_LIBRARIES)
     target_compile_definitions(engine PRIVATE N2ENGINE_NO_PLUGIN_LIBRARIES=1)
+endif ()
+
+# Gamepads through SDL (cmake/SdlGamepads.cmake): only where the GLFW input device is, whose gamepad half it answers
+if (N2ENGINE_SDL_GAMEPADS AND NOT N2ENGINE_NO_GLFW)
+    include(${CMAKE_SOURCE_DIR}/cmake/SdlGamepads.cmake)
+    target_link_libraries(engine PRIVATE SDL3::SDL3-static)
+    target_compile_definitions(engine PRIVATE N2ENGINE_SDL_GAMEPADS=1)
 endif ()
 
 # The runtime shader compiler: glslang, linked only into a build that asks for it (cmake/Glslang.cmake)

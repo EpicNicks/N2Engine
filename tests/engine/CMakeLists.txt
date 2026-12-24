@@ -254,6 +254,11 @@ endif()
 
 # tests/common has the glTF file builder the model tests share with tests/assetimport
 target_include_directories(engine_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests/common)
+# The SDL gamepad tests plug in SDL's own virtual gamepads
+if (TARGET SDL3::SDL3-static)
+    target_link_libraries(engine_tests PRIVATE SDL3::SDL3-static)
+    target_compile_definitions(engine_tests PRIVATE N2ENGINE_SDL_GAMEPADS=1)
+endif ()
 # engine/src: tests of the engine's private headers (input/GlfwInputMapping.hpp: the GLFW device's tables)
 target_include_directories(engine_tests PRIVATE ${CMAKE_SOURCE_DIR}/engine/src)
 

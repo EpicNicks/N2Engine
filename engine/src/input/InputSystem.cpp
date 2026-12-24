@@ -174,6 +174,10 @@ void InputSystem::Update()
     Touchscreen::Get().Update();
     Rumble::Update();
     // Before the maps: a binding to any gamepad reads the one pressed this frame
+    if (InputDevice *device = _window.GetInputDevice(); device != nullptr && GamepadSource::Get() == nullptr)
+    {
+        device->UpdateGamepads();
+    }
     Gamepads::Update(_window.GetInputDevice());
 
     UpdatingScope scope{*this};

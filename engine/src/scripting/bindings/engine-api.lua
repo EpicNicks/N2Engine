@@ -5103,8 +5103,8 @@ function Input.GetTouchCount() end
 function Input.GetTouch(index) end
 
 ---Gamepad rumble (Gamepad.SetMotorSpeeds): low- and high-frequency motors 0..1, for `seconds` of real time (nil or 0:
----until StopGamepadRumble), on `gamepad` (a slot, default 0, or "any": the one used last). False when there is no rumble there
----(Linux, macOS, no pad, on Windows a controller that isn't XInput)
+---until StopGamepadRumble), on `gamepad` (a slot, default 0, or "any": the one used last). False when there is no gamepad there
+---or it can't rumble
 ---@param low number
 ---@param high number
 ---@param seconds? number
