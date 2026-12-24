@@ -10,7 +10,7 @@ The owner's standing instruction for this issue (2026-12-22): build all of the p
 
 - **Taken: snapshot format 6 (#576), network world wire version 10 (#585), protocol 1.48.0 (#582), 1.49.0 (#587) and 1.50.0 (#590). Next free on `master`: 7, 11 and 1.51.0, but the animation branch (`animation-simulated`) already uses 1.51.0.**
 - **How it was tested:** the stack's top ran locally (Windows Release, all 16 test programs) and was merged on that, by the owner's rule; the other platforms by CI (the progress log's last entry has the details).
-- **Web size limits** (`web/budgets.json`): the dev limits are at the most the owner allowed (590 MB raw, 114 MB gzip), which leaves 3 to 4 %. More is a question for the owner. The size and speed limits are the measured sizes plus about 5 %; CI only warns about them, and only a push to `master` builds the speed profile.
+- **Web size limits** (`web/budgets.json`): the dev limits are at the most the owner allowed (590 MB raw, 114 MB gzip), which left 3 to 4 % before the animation pull requests. More is a question for the owner. The size and speed limits are the measured sizes plus about 5 %; CI only warns about them, and only a push to `master` builds the speed profile.
 
 **For the owner:**
 
