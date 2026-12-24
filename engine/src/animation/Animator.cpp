@@ -137,8 +137,18 @@ namespace N2Engine::Animation
 
     void Animator::SetClips(std::vector<std::shared_ptr<AnimationClip>> clips)
     {
+        const bool others = clips != _clips;
+        if (_simulated && others)
+        {
+            Stop();
+        }
         _clips = std::move(clips);
         _captured = false;
+        if (others && !_attached.empty())
+        {
+            _attached.clear();
+            SaveSimulationState(_attached);
+        }
     }
 
     void Animator::SetSimulated(const bool simulated)
@@ -199,9 +209,12 @@ namespace N2Engine::Animation
         }
     }
 
+    float Animator::Speed() const { return std::isfinite(_speed) ? std::clamp(_speed, 0.0f, 100.0f) : 1.0f; }
+
     void Animator::SetSpeed(const float speed)
     {
-        _speed = std::isfinite(speed) ? std::clamp(speed, 0.0f, 100.0f) : 1.0f;
+        _speed = speed;
+        _speed = Speed();
     }
 
     bool Animator::Play(const std::string_view clipName, const PlayOptions &options)
@@ -366,6 +379,11 @@ namespace N2Engine::Animation
         /// Two weights that should add up to 1 may miss it by a rounding
         constexpr float kWhole = 1.0f - 1.0e-6f;
 
+        std::optional<float> FadeOutOf(const PlayOptions &options)
+        {
+            return options.fadeOut && std::isfinite(*options.fadeOut) ? std::optional(std::max(*options.fadeOut, 0.0f)) : std::nullopt;
+        }
+
         template <typename Pose>
         void MoveTowards(Pose &pose, const Pose &to, const float weight)
         {
@@ -417,7 +435,7 @@ namespace N2Engine::Animation
     {
         track.loop = options.loop.value_or(_loop);
         track.fade = std::isfinite(options.fade) ? std::max(options.fade, 0.0f) : 0.0f;
-        track.fadeOut = options.fadeOut;
+        track.fadeOut = FadeOutOf(options);
         Measure(track);
         std::vector<Track> &tracks = _layers[static_cast<std::size_t>(options.layer)].tracks;
         if (tracks.size() == kMostFades)
@@ -446,7 +464,7 @@ namespace N2Engine::Animation
             top && IsPlaying(options.layer) && top->parts.size() == 1 && top->parts.front().clip == clip)
         {
             top->loop = options.loop.value_or(_loop);
-            top->fadeOut = options.fadeOut;
+            top->fadeOut = FadeOutOf(options);
             return true;
         }
         Track track;
@@ -490,7 +508,7 @@ namespace N2Engine::Animation
             if (same)
             {
                 top->loop = options.loop.value_or(_loop);
-                top->fadeOut = options.fadeOut;
+                top->fadeOut = FadeOutOf(options);
                 return true;
             }
         }
@@ -549,12 +567,9 @@ namespace N2Engine::Animation
     {
         for (const Bone &bone : _bones)
         {
-            if (const std::shared_ptr<GameObject> object = bone.object.lock(); object && object->GetPositionable())
-            {
-                object->GetPositionable()->SetLocalPositionAndRotation(bone.rest.position, bone.rest.rotation);
-                object->GetPositionable()->SetLocalScale(bone.rest.scale);
-            }
+            Place(bone, bone.rest);
         }
+        _shown.clear();
         if (_simulated)
         {
             return; // it goes back to the same place each time
@@ -564,6 +579,21 @@ namespace N2Engine::Animation
         for (Layer &layer : _layers)
         {
             layer.masked.clear();
+        }
+    }
+
+    void Animator::Place(const Bone &bone, const Pose &pose) const
+    {
+        const std::shared_ptr<GameObject> object = bone.object.lock();
+        Positionable *const place = object ? object->GetPositionable() : nullptr;
+        if (place && _simulated)
+        {
+            place->SetLocalExactly(pose.position, pose.rotation, pose.scale);
+        }
+        else if (place)
+        {
+            place->SetLocalPositionAndRotation(pose.position, pose.rotation);
+            place->SetLocalScale(pose.scale);
         }
     }
 
@@ -614,14 +644,23 @@ namespace N2Engine::Animation
         return bones;
     }
 
-    void Animator::Collect(const Track &track, const float from, const float passed, std::vector<std::string> &events) const
+    void Animator::Collect(const Track &track, const float passed, std::vector<std::string> &events) const
     {
+        const float next = track.time + passed;
+        if (!track.isNew && !track.loop && track.time >= track.length)
+        {
+            return; // it stands at its end
+        }
         const Mix mix = MixOf(track);
         const AnimationClip &clip = *track.parts[mix.weight < 0.5f ? mix.first : mix.second].clip;
         // Times of the clip, which in a blend goes faster or slower than itself
         const float scale = track.length > 0.0f ? clip.GetDuration() / track.length : 0.0f;
-        const float begin = from * scale;
-        const float end = begin + passed * scale;
+        const float begin = track.time * scale;
+        const bool over = !track.isNew && next >= track.length; // past the clip's end, or at it
+        const bool wraps = over && track.loop && track.length > 0.0f;
+        const bool wholeRound = wraps && passed >= track.length;
+        // Worked out as the next step works out its beginning, so that an event is in one of the two, whatever is rounded
+        const float end = (wraps ? std::fmod(next, track.length) : next) * scale;
         std::vector<std::pair<float, const std::string *>> found;
         for (const Event &event : _events)
         {
@@ -629,19 +668,15 @@ namespace N2Engine::Animation
             {
                 continue;
             }
-            float at = event.time;
-            if (track.loop && clip.GetDuration() > 0.0f && !track.isNew)
-            {
-                // The next time it comes by. Once in a step at most, however long that was.
-                while (at <= begin)
-                {
-                    at += clip.GetDuration();
-                }
-            }
-            // The first step is the beginning alone
-            if (track.isNew ? at == begin : at > begin && at <= end)
+            // Once in a step at most, however long that was
+            const float at = event.time;
+            if (track.isNew ? at == begin : at > begin && (over || at <= end)) // the first step is the beginning alone
             {
                 found.emplace_back(at, &event.name);
+            }
+            else if (wraps && (at <= end || wholeRound))
+            {
+                found.emplace_back(at + clip.GetDuration(), &event.name);
             }
         }
         std::ranges::stable_sort(found, {}, &std::pair<float, const std::string *>::first);
@@ -662,14 +697,14 @@ namespace N2Engine::Animation
             const bool last = i + 1 == tracks.size();
             if (!track.parts.empty() && !track.held)
             {
-                const float moved = track.isNew ? 0.0f : passed * _speed;
+                const float moved = track.isNew ? 0.0f : passed * Speed();
                 if (last && !_events.empty())
                 {
-                    Collect(track, track.time, moved, events);
+                    Collect(track, moved, events);
                 }
                 MoveTo(track, track.time + moved);
             }
-            if (last && track.fadeOut && !track.loop && track.length - track.time <= *track.fadeOut * _speed)
+            if (last && track.fadeOut && !track.loop && track.length - track.time <= *track.fadeOut * Speed())
             {
                 leaves = track.fadeOut;
             }
@@ -777,6 +812,11 @@ namespace N2Engine::Animation
         if (HasTracks())
         {
             MoveObjects();
+            if (_simulated)
+            {
+                _shown.clear();
+                SaveLayers(_shown);
+            }
         }
         else
         {
@@ -824,13 +864,7 @@ namespace N2Engine::Animation
         }
         for (std::size_t b = 0; b < _bones.size(); ++b)
         {
-            const std::shared_ptr<GameObject> object = _bones[b].object.lock();
-            Positionable *const place = object ? object->GetPositionable() : nullptr;
-            if (place)
-            {
-                place->SetLocalPositionAndRotation(_pose[b].position, _pose[b].rotation);
-                place->SetLocalScale(_pose[b].scale);
-            }
+            Place(_bones[b], _pose[b]);
         }
     }
 
@@ -898,12 +932,37 @@ namespace N2Engine::Animation
         constexpr std::uint32_t kStateNew = 2;
         constexpr std::uint32_t kStateHeld = 4;
         constexpr std::uint32_t kStateFadeOut = 8;
+
+        // What the objects show: what the layers say, the layers that follow, or nothing yet
+        constexpr std::uint32_t kShowsLayers = 0;
+        constexpr std::uint32_t kShowsOthers = 1;
+        constexpr std::uint32_t kShowsRest = 2;
     }
 
     void Animator::SaveSimulationState(std::vector<std::byte> &out) const
     {
-        PutF32(out, _speed);
+        PutF32(out, Speed());
         PutU32(out, _loop ? 1 : 0);
+        const std::size_t layers = out.size();
+        SaveLayers(out);
+        const std::span<const std::byte> now = std::span(out).subspan(layers);
+        if (_shown.empty())
+        {
+            PutU32(out, HasTracks() ? kShowsRest : kShowsLayers);
+        }
+        else if (std::ranges::equal(now, _shown))
+        {
+            PutU32(out, kShowsLayers);
+        }
+        else
+        {
+            PutU32(out, kShowsOthers);
+            out.insert(out.end(), _shown.begin(), _shown.end());
+        }
+    }
+
+    void Animator::SaveLayers(std::vector<std::byte> &out) const
+    {
         for (const Layer &layer : _layers)
         {
             PutF32(out, layer.weight);
@@ -944,50 +1003,61 @@ namespace N2Engine::Animation
         StateReader reader(bytes);
         const float speed = reader.F32();
         const bool loop = reader.U32() != 0;
-        std::array<Layer, kLayers> layers;
-        for (Layer &layer : layers)
+        const auto readLayers = [&](std::array<Layer, kLayers> &layers)
         {
-            layer.weight = reader.F32();
-            const std::size_t names = reader.Count(4);
-            for (std::size_t i = 0; i < names; ++i)
+            for (Layer &layer : layers)
             {
-                layer.mask.push_back(reader.Text());
-            }
-            const std::size_t tracks = reader.Count(32);
-            if (!reader.Ok() || tracks > kMostFades || layer.weight > 1.0f)
-            {
-                return wrong();
-            }
-            for (std::size_t i = 0; i < tracks; ++i)
-            {
-                Track track;
-                const std::uint32_t flags = reader.U32();
-                track.loop = (flags & kStateLoop) != 0;
-                track.isNew = (flags & kStateNew) != 0;
-                track.held = (flags & kStateHeld) != 0;
-                track.blend = reader.F32(true);
-                track.length = reader.F32();
-                track.time = reader.F32();
-                track.fade = reader.F32();
-                track.faded = reader.F32();
-                const float fadeOut = reader.F32(true);
-                if ((flags & kStateFadeOut) != 0)
+                layer.weight = reader.F32();
+                const std::size_t names = reader.Count(4);
+                for (std::size_t i = 0; i < names; ++i)
                 {
-                    track.fadeOut = fadeOut;
+                    layer.mask.push_back(reader.Text());
                 }
-                const std::size_t parts = reader.Count(8);
-                for (std::size_t p = 0; p < parts; ++p)
+                const std::size_t tracks = reader.Count(32);
+                if (!reader.Ok() || tracks > kMostFades || layer.weight > 1.0f)
                 {
-                    const std::size_t clip = reader.U32();
-                    const float at = reader.F32(true);
-                    if (!reader.Ok() || clip >= _clips.size() || !_clips[clip] || (p > 0 && !(at > track.parts.back().at)))
+                    return false;
+                }
+                for (std::size_t i = 0; i < tracks; ++i)
+                {
+                    Track track;
+                    const std::uint32_t flags = reader.U32();
+                    track.loop = (flags & kStateLoop) != 0;
+                    track.isNew = (flags & kStateNew) != 0;
+                    track.held = (flags & kStateHeld) != 0;
+                    track.blend = reader.F32(true);
+                    track.length = reader.F32();
+                    track.time = reader.F32();
+                    track.fade = reader.F32();
+                    track.faded = reader.F32();
+                    const float fadeOut = reader.F32(true);
+                    if ((flags & kStateFadeOut) != 0)
                     {
-                        return wrong();
+                        track.fadeOut = fadeOut;
                     }
-                    track.parts.push_back(MakePart(_clips[clip], at));
+                    const std::size_t parts = reader.Count(8);
+                    for (std::size_t p = 0; p < parts; ++p)
+                    {
+                        const std::size_t clip = reader.U32();
+                        const float at = reader.F32(true);
+                        if (!reader.Ok() || clip >= _clips.size() || !_clips[clip] || (p > 0 && !(at > track.parts.back().at)))
+                        {
+                            return false;
+                        }
+                        track.parts.push_back(MakePart(_clips[clip], at));
+                    }
+                    layer.tracks.push_back(std::move(track));
                 }
-                layer.tracks.push_back(std::move(track));
             }
+            return reader.Ok();
+        };
+        std::array<Layer, kLayers> layers;
+        std::array<Layer, kLayers> shown;
+        const bool read = readLayers(layers);
+        const std::uint32_t shows = reader.U32();
+        if (!read || shows > kShowsRest || (shows == kShowsOthers && !readLayers(shown)))
+        {
+            return wrong();
         }
         if (!reader.Ok() || reader.Left() != 0)
         {
@@ -995,14 +1065,21 @@ namespace N2Engine::Animation
         }
         _speed = speed;
         _loop = loop;
-        _layers = std::move(layers);
-        if (HasTracks())
+        // The objects first: they may show the layers of the last step, before a Play that came after it
+        _layers = shows == kShowsOthers ? std::move(shown) : std::move(layers);
+        if (shows != kShowsRest && HasTracks())
         {
             MoveObjects();
+            _shown.clear();
+            SaveLayers(_shown);
         }
         else
         {
             PutBack();
+        }
+        if (shows == kShowsOthers)
+        {
+            _layers = std::move(layers);
         }
         return {};
     }
@@ -1033,6 +1110,8 @@ namespace N2Engine::Animation
     std::vector<std::string> Animator::Step(float) { return {}; }
 
     void Animator::Capture() {}
+
+    void Animator::SaveLayers(std::vector<std::byte> &) const {}
 
     void Animator::SaveSimulationState(std::vector<std::byte> &) const {}
 

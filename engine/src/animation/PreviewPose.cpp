@@ -49,8 +49,7 @@ namespace N2Engine::Animation
         {
             if (Positionable *const target = place.object->GetPositionable())
             {
-                target->SetLocalPositionAndRotation(place.position, place.rotation);
-                target->SetLocalScale(place.scale);
+                target->SetLocalExactly(place.position, place.rotation, place.scale);
             }
         }
     }

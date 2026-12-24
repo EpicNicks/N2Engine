@@ -72,8 +72,10 @@ namespace
 
         Animator &Of(const std::uint32_t id) { return *world.Find(NetworkId{id})->GetGameObject().GetComponent<Animator>(); }
 
+        /// As a tick goes: the Animators step, and then OnFixedUpdate plays what shows from the next one on
         void Step(const std::uint32_t tick)
         {
+            Animator::UpdateAll(*scene, kTick, true);
             for (std::uint32_t id = 1; id <= 2; ++id)
             {
                 Animator &animator = Of(id);
@@ -89,7 +91,6 @@ namespace
                 default: break;
                 }
             }
-            Animator::UpdateAll(*scene, kTick, true);
         }
 
         /// Where the hands are, to the bit
@@ -133,6 +134,7 @@ namespace
 TEST_F(RollbackAnimationTest, ARunTakenBackAtAnyTickRepeatsToTheBit)
 {
     Game game;
+    const std::vector<float> atRest = game.Hands();
     std::vector<std::vector<float>> hands;
     std::vector<std::uint64_t> roots;
     std::vector<WorldSnapshot> snapshots(80);
@@ -147,6 +149,7 @@ TEST_F(RollbackAnimationTest, ARunTakenBackAtAnyTickRepeatsToTheBit)
     {
         const auto restored = game.rollback.Restore(snapshots[from]);
         ASSERT_TRUE(restored.has_value()) << restored.error();
+        ASSERT_EQ(game.Hands(), from == 0 ? atRest : hands[from - 1]) << "right after the restore of " << from;
         for (std::uint32_t tick = from; tick < std::min(from + 12, 80u); ++tick)
         {
             game.Step(tick);

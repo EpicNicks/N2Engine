@@ -275,6 +275,9 @@ namespace N2Engine
          * hides the instance it shows the prefab in place of): render only, nothing about the objects changes.
          */
         void Render(Renderer::Common::IRenderer *renderer, const Camera &camera, const GameObject *hidden = nullptr);
+        /// Bends the skinned meshes to where their bones are now, as Render does first. For who moves bones after it and then asks
+        /// where the meshes are (the editor's preview).
+        void PoseSkinnedMeshes() const;
         [[nodiscard]] Scheduling::CoroutineScheduler* GetCoroutineScheduler() const;
         /// This scene's tweens (docs/tweens.html)
         [[nodiscard]] Tweening::Tweens &GetTweens() const { return *_tweens; }

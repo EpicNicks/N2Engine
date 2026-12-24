@@ -117,6 +117,16 @@ std::unique_ptr<Scene> Scene::Create(const std::string &name)
     return std::unique_ptr<Scene>(new Scene{name});
 }
 
+void Scene::PoseSkinnedMeshes() const
+{
+    std::vector<IRenderable *> renderables;
+    for (const auto &rootObject : _rootGameObjects)
+    {
+        CollectRenderablesRecursive(rootObject, renderables);
+    }
+    Animation::SkinnedMesh::Pose(renderables);
+}
+
 void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, const GameObject *hidden)
 {
     if (!renderer)

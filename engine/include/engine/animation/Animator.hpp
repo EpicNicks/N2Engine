@@ -122,6 +122,8 @@ namespace N2Engine::Animation
         [[nodiscard]] const std::vector<Event> &GetEvents() const { return _events; }
 
         [[nodiscard]] const std::vector<std::shared_ptr<AnimationClip>> &GetClips() const { return _clips; }
+        /// Of a simulated one, other clips than before stop what it plays. Not during a rollback session: snapshots name a clip by
+        /// its place in the list.
         void SetClips(std::vector<std::shared_ptr<AnimationClip>> clips);
         /// How fast time passes for the clips; 0 holds them. It doesn't change how long a fade takes.
         [[nodiscard]] float GetSpeed() const { return _speed; }
@@ -146,7 +148,8 @@ namespace N2Engine::Animation
         [[nodiscard]] bool HasSimulationState() const { return _simulated && IsInBuild(); }
         /// Whether an attached Animator has one
         [[nodiscard]] static bool AnySimulationState();
-        /// Appends what it plays, its layers' masks and weights, its speed and its loop. Not the clips, nor the events.
+        /// Appends what it plays, its layers' masks and weights, its speed and its loop, and what the objects show when that is not
+        /// yet the same (a Play since the last step). Not the clips, nor the events.
         void SaveSimulationState(std::vector<std::byte> &out) const;
         /// Takes back what SaveSimulationState wrote, and moves the objects there. Changes nothing when it can't.
         [[nodiscard]] std::expected<void, std::string> LoadSimulationState(std::span<const std::byte> bytes);
@@ -231,7 +234,12 @@ namespace N2Engine::Animation
         [[nodiscard]] Part MakePart(std::shared_ptr<AnimationClip> clip, float at);
         bool Begin(Track track, const PlayOptions &options);
         void Advance(Layer &layer, float passed, std::vector<std::string> &events);
-        void Collect(const Track &track, float from, float passed, std::vector<std::string> &events) const;
+        void Collect(const Track &track, float passed, std::vector<std::string> &events) const;
+        /// _speed, which a file can set to anything, within its range
+        [[nodiscard]] float Speed() const;
+        void SaveLayers(std::vector<std::byte> &out) const;
+        /// Moves an object: of a simulated one to the bit, whatever stood there before
+        void Place(const Bone &bone, const Pose &pose) const;
         void Sample(Track &track);
         void Mask(Layer &layer) const;
         void PutBack();
@@ -252,6 +260,7 @@ namespace N2Engine::Animation
         bool _simulated = false;
         bool _captured = false;
         std::vector<std::byte> _attached; // the simulation state right after OnAttach
+        std::vector<std::byte> _shown;    // simulated: the layers that the objects show; empty while they are at rest
         // Scratch of Step
         std::vector<Pose> _pose;
         Shape _layerShape;

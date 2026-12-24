@@ -27,6 +27,8 @@ namespace N2Engine
         void SetRotation(Math::Quaternion rotation);
         void SetScale(Math::Vector3 scale);
         void SetPositionAndRotation(Math::Vector3 position, Math::Quaternion rotation);
+        /// Also what differs by less than the comparison's tolerance. False when all of it is the same to the bit.
+        bool SetExactly(const Math::Vector3 &position, const Math::Quaternion &rotation, const Math::Vector3 &scale);
 
     public:
         Math::Vector3 GetPosition() const;

@@ -20,6 +20,8 @@
 #include <engine/Window.hpp>
 #include <engine/animation/AnimationClip.hpp>
 #include <engine/animation/Animator.hpp>
+#include <engine/animation/Skin.hpp>
+#include <engine/animation/SkinnedMesh.hpp>
 #include <engine/common/Color.hpp>
 #include <engine/config/ApplicationOptions.hpp>
 #include <engine/io/ProjectFile.hpp>
@@ -810,6 +812,50 @@ TEST_F(EditorViewportTest, APreviewedClipIsInThePictureAndNowhereElse)
 
     ASSERT_EQ(Execute(server, CommandType::PreviewAnimation, PreviewOf({}, "", 0.0f)).type, OkType);
     EXPECT_EQ(Frame0().pixels, still.pixels);
+}
+
+TEST_F(EditorViewportTest, AfterAPreviewedFrameASkinnedMeshStandsWhereItsBonesAre)
+{
+    if (!Animation::Animator::IsInBuild())
+    {
+        GTEST_SKIP() << "this build has no animation module";
+    }
+    const std::string root = Create("Empty");
+    const std::string bone = Create("Cube");
+    ASSERT_FALSE(root.empty() || bone.empty());
+    const AnimatedCube animated = MakeAnimatedCube(root, bone);
+
+    // A quad that follows the cube, as a character's mesh follows a bone
+    const auto body = GameObject::Create("Body");
+    body->CreatePositionable();
+    const auto mesh = Rendering::Mesh::Create(Rendering::Mesh::MakeQuad());
+    Rendering::SkinWeights whole;
+    whole.weights[0] = 1.0f;
+    mesh->SetSkinWeights(std::vector(mesh->GetVertices().size(), whole));
+    auto *const renderer = body->AddComponent<Rendering::MeshRenderer>();
+    renderer->SetMesh(mesh);
+    Animation::NodeTree nodes;
+    nodes.nodes = {{animated.cube->GetName(), {}}};
+    nodes.roots = {0};
+    Animation::Skin::Joint joint;
+    joint.node = 0;
+    for (std::size_t row = 0; row < 4; ++row)
+    {
+        for (std::size_t column = 0; column < 4; ++column)
+        {
+            joint.inverseBindMatrix(row, column) = row == column ? 1.0f : 0.0f;
+        }
+    }
+    body->AddComponent<Animation::SkinnedMesh>()->SetSkin(
+        std::make_shared<Animation::Skin>(std::vector{joint}, std::make_shared<const Animation::NodeTree>(nodes)));
+    animated.cube->GetParent()->AddChild(body, false);
+    SceneManager::GetCurScene()->ProcessAttachQueue();
+
+    ASSERT_EQ(Execute(server, CommandType::PreviewAnimation, PreviewOf(animated, "Away", 2.0f)).type, OkType);
+    (void)Frame0();
+    ASSERT_NE(renderer->GetDrawnMesh(), mesh) << "it was bent for the picture";
+    EXPECT_NEAR(renderer->GetDrawnMesh()->GetBounds().max.x, mesh->GetBounds().max.x, 1e-4f)
+        << "picking and the selection's bounds read this";
 }
 
 TEST_F(EditorViewportTest, APreviewEndsWithItsAnimatorOrItsScene)

@@ -8,6 +8,8 @@
 #include "engine/scripting/LuaTickStateLint.hpp"
 #include "engine/scripting/ScriptCallback.hpp"
 #include "engine/scripting/DeclarationEvaluator.hpp"
+#include "engine/GameObjectScene.hpp"
+#include "engine/animation/Animator.hpp"
 #include "engine/scripting/ScriptDeclarationCache.hpp"
 #include "engine/scripting/bindings/LuaBindings.hpp"
 #include "engine/io/ResourceLoader.hpp"
@@ -1545,6 +1547,13 @@ namespace N2Engine::Scripting
     {
         if (_hasOnAnimationEvent && !_hasMissingScript)
         {
+            // One of a simulated Animator comes in the fixed step: Time is the tick clock in a network mode
+            const auto *const animator = GetGameObject().GetComponent<Animation::Animator>();
+            std::optional<Bindings::SimCallbackScope> simScope;
+            if (animator != nullptr && animator->IsSimulated())
+            {
+                simScope.emplace();
+            }
             CallLuaMethod("OnAnimationEvent", event);
         }
     }
@@ -2315,7 +2324,8 @@ namespace N2Engine::Scripting
         // The instance's metatable is the class the script returned (CreateScriptInstance); a raw read, no metamethod
         if (lua_getmetatable(state, -1) != 0 && lua_type(state, -1) == LUA_TTABLE)
         {
-            findings = LintTickState(state, -1, replicated);
+            const auto *const animator = GetGameObject().GetComponent<Animation::Animator>();
+            findings = LintTickState(state, -1, replicated, animator != nullptr && animator->IsSimulated());
         }
         lua_settop(state, base);
         return findings;

@@ -5664,6 +5664,7 @@ namespace N2Engine::Editor
         renderer->SetWireframe(_editorWireframe);
         // The clip that is previewed, for this picture alone: the objects are back before anything else looks at them
         std::optional<Animation::PreviewPose> pose;
+        const Scene *posed = nullptr;
         if (_animationPreview)
         {
             const auto target = FindComponentTarget(_animationPreview->entityId, _animationPreview->componentId);
@@ -5672,6 +5673,7 @@ namespace N2Engine::Editor
             if (clip != nullptr)
             {
                 pose.emplace(*target->entity, *clip, _animationPreview->time);
+                posed = target->entity->GetScene();
             }
         }
         // The screen-space canvases, in the world, laid out for the size the client named, else the viewport's
@@ -5698,6 +5700,15 @@ namespace N2Engine::Editor
             app.RenderEditorFrame(camera, overlayInWorld);
         }
         ReadFrame(*renderer, _viewportWidth, _viewportHeight, _frameBuffer);
+        if (pose)
+        {
+            // The drawn skinned meshes go back as well: picking and the selection's bounds read them
+            pose.reset();
+            if (posed != nullptr)
+            {
+                posed->PoseSkinnedMeshes();
+            }
+        }
 
         _frames.MarkRendered();
         ++_editorFramesRendered;

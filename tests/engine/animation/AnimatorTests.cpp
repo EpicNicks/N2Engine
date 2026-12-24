@@ -1,8 +1,10 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <span>
@@ -511,9 +513,10 @@ TEST_F(AnimatorTest, ASimulatedOneStepsInTheFixedStepAndPlaysOnlyItsOwnClips)
     {
         EXPECT_FALSE(animator->LoadSimulationState(std::span(state).first(size)).has_value()) << size;
     }
-    animator->SetClips({});
-    EXPECT_FALSE(animator->LoadSimulationState(state).has_value());
     EXPECT_FLOAT_EQ(animator->GetTime(), 0.5f);
+    animator->SetClips({});
+    EXPECT_FALSE(animator->IsPlaying()) << "a state can't name a clip that is not in the list";
+    EXPECT_FALSE(animator->LoadSimulationState(state).has_value());
     animator->SetClips({Slide("Walk", 1, 0.0f, 10.0f)});
     ASSERT_TRUE(animator->LoadSimulationState(state).has_value());
     EXPECT_FLOAT_EQ(HandX(), 5.0f);
@@ -529,6 +532,123 @@ TEST_F(AnimatorTest, ASimulatedOneStepsInTheFixedStepAndPlaysOnlyItsOwnClips)
     animator->Stop();
     EXPECT_FLOAT_EQ(HandX(), 7.0f);
     scene->Clear();
+}
+
+TEST_F(AnimatorTest, AStateHasWhatTheObjectsShowBesideWhatWasPlayedSince)
+{
+    animator->SetSimulated(true);
+    animator->SetClips({Slide("Walk", 1, 0.0f, 10.0f), Slide("Run", 1, 100.0f, 200.0f)});
+    animator->OnAttach();
+    const auto save = [&]
+    {
+        std::vector<std::byte> state;
+        animator->SaveSimulationState(state);
+        return state;
+    };
+    animator->Play("Walk");
+    const std::vector<std::byte> notStepped = save();
+    animator->Step(0.0f);
+    animator->Step(0.5f);
+    ASSERT_EQ(HandX(), 5.0f);
+    animator->Play("Run"); // as OnFixedUpdate does, after this tick's step
+    const std::vector<std::byte> played = save();
+    animator->Step(0.0f);
+    ASSERT_EQ(HandX(), 100.0f);
+    animator->StopLayer(0);
+    animator->Step(0.0f);
+    ASSERT_EQ(HandX(), 7.0f);
+
+    ASSERT_TRUE(animator->LoadSimulationState(played).has_value());
+    EXPECT_EQ(HandX(), 5.0f) << "Run shows from the next step on";
+    EXPECT_EQ(animator->GetClip()->GetName(), "Run");
+    EXPECT_EQ(save(), played);
+    animator->Step(0.0f);
+    EXPECT_EQ(HandX(), 100.0f);
+
+    ASSERT_TRUE(animator->LoadSimulationState(notStepped).has_value());
+    EXPECT_EQ(HandX(), 7.0f);
+    EXPECT_EQ(save(), notStepped);
+}
+
+TEST_F(AnimatorTest, ASimulatedOnePlacesItsObjectsToTheBitWhereverTheyWereBefore)
+{
+    // It moves by less in a step than the setters of Positionable take for a change
+    animator->SetSimulated(true);
+    animator->SetClips({Slide("Breathe", 1, 0.0f, 1.0e-4f)});
+    animator->Play("Breathe");
+    animator->Step(0.0f);
+    for (int i = 0; i < 20; ++i)
+    {
+        animator->Step(1.0f / 60.0f);
+    }
+    const float there = HandX();
+    std::vector<std::byte> state;
+    animator->SaveSimulationState(state);
+    animator->Stop();
+    ASSERT_TRUE(animator->LoadSimulationState(state).has_value());
+    EXPECT_EQ(HandX(), there);
+}
+
+TEST_F(AnimatorTest, NoSettingMakesAStateThatCannotBeLoaded)
+{
+    animator->SetSimulated(true);
+    animator->SetClips({Slide("Walk", 1, 0.0f, 10.0f)});
+    const auto loads = [&]
+    {
+        std::vector<std::byte> state;
+        animator->SaveSimulationState(state);
+        return animator->LoadSimulationState(state).has_value();
+    };
+    for (const float fadeOut : {std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN(), -1.0f})
+    {
+        animator->Stop();
+        animator->Play("Walk", {.loop = false, .fadeOut = fadeOut});
+        animator->Step(0.0f);
+        EXPECT_TRUE(loads()) << fadeOut;
+        animator->Play("Walk", {.loop = false, .fadeOut = fadeOut}); // plays on
+        EXPECT_TRUE(loads()) << fadeOut;
+    }
+    nlohmann::json file = animator->Serialize();
+    file["_speed"] = -1.0f;
+    animator->Deserialize(file, nullptr);
+    EXPECT_TRUE(loads()) << "a speed that a file has wrong";
+}
+
+TEST_F(AnimatorTest, EventsOfABlendComeOnceWhateverItsLengthRoundsTo)
+{
+    using Names = std::vector<std::string>;
+    animator->SetClips({Slide("Walk", 1, 0.0f, 1.0f), Slide("Run", 1, 0.0f, 1.0f, 0.7f)});
+    animator->AddEvent("Walk", 1.0f, "end");
+    animator->AddEvent("Walk", 0.6f, "step");
+    for (int percent = 0; percent < 50; ++percent)
+    {
+        animator->Stop();
+        animator->PlayBlend({"Walk", "Run"}, {0.0f, 1.0f}, {.loop = false});
+        animator->SetBlend(static_cast<float>(percent) / 100.0f);
+        animator->Step(0.0f);
+        Names sent;
+        for (int i = 0; i < 100; ++i)
+        {
+            std::ranges::copy(animator->Step(1.0f / 60.0f), std::back_inserter(sent));
+        }
+        EXPECT_EQ(sent, (Names{"step", "end"})) << percent;
+
+        // Round and round, both once in each
+        animator->Stop();
+        animator->PlayBlend({"Walk", "Run"}, {0.0f, 1.0f});
+        animator->SetBlend(static_cast<float>(percent) / 100.0f);
+        animator->Step(0.0f);
+        sent.clear();
+        for (int i = 0; i < 1000; ++i)
+        {
+            std::ranges::copy(animator->Step(1.0f / 60.0f), std::back_inserter(sent));
+        }
+        ASSERT_GE(sent.size(), 32u);
+        for (std::size_t i = 0; i < sent.size(); ++i)
+        {
+            ASSERT_EQ(sent[i], i % 2 == 0 ? "step" : "end") << percent << ", " << i;
+        }
+    }
 }
 
 TEST_F(AnimatorTest, WhatTheNewClipDoesNotMoveGoesBackToWhereItWas)
