@@ -416,6 +416,11 @@ if(N2ENGINE_USE_NAVIGATION)
     add_subdirectory(cmake/recast)
 endif()
 
+# == Gamepads through SDL (issue #606) ==
+# ON (desktop only): gamepads are read and rumbled through a pinned SDL built for that alone (cmake/SdlGamepads.cmake), which knows
+# PlayStation, Switch and Xbox controllers' own protocols; about 1.8 MB per binary [M]. OFF: GLFW reads them, only XInput rumbles.
+option(N2ENGINE_SDL_GAMEPADS "Read and rumble gamepads through SDL (desktop; fetched, pinned)" ON)
+
 # == Runtime shader compiler (user shaders, stage 7) ==
 # ON links a pinned glslang (cmake/Glslang.cmake) into the engine, so a .n2shader with no usable cooked payload can be compiled for Vulkan
 # on this machine (UserShaderCompiler; RenderSettings::SetRuntimeShaderCompile, the project setting rendering.runtimeShaderCompile).

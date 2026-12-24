@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Input</h1>
 <!--gen:meta-->
-<p class="page-meta">49 min read</p>
+<p class="page-meta">51 min read</p>
 <!--/gen:meta-->
 <p class="lead">The input system polls GLFW once per frame and turns keyboard, mouse and gamepad state into named <em>actions</em> grouped in <em>action maps</em>. This page covers who owns it, how bindings combine into a value, the action phase machine and its callbacks, what is safe to change from inside a callback, mouse picking and the <code>OnMouse*</code> callbacks, the JSON format and the Lua surface.</p>
 
@@ -389,12 +389,13 @@ end
 </code></pre>
 <p class="src">Source: <code>engine/src/input/Touchscreen.cpp</code>; <code>engine/src/input/InputSystem.cpp</code> &mdash; <code>InputSystem::Update</code>; <code>engine/src/scripting/bindings/LuaInputBindings.cpp</code>; <code>web/player/WebPlayer.cpp</code> &mdash; <code>OnTouch</code>; tests: <code>TouchscreenTest.*</code>, <code>TouchscreenLuaTest.TouchesFromLua</code> (<code>tests/engine/input/TouchscreenTests.cpp</code>)</p>
 <h2 id="rumble">Gamepad rumble: <code>Rumble</code> <span class="badge">PR #333</span></h2>
-<p>Unity&rsquo;s <code>Gamepad.SetMotorSpeeds</code>: two motors per gamepad, the low-frequency (left, heavy) one and the high-frequency (right, light) one, each 0 to 1. GLFW has no rumble, so <code>Input::Rumble</code> (<code>engine/include/engine/input/Rumble.hpp</code>) writes to the platform directly:</p>
+<p>Unity&rsquo;s <code>Gamepad.SetMotorSpeeds</code>: two motors per gamepad, the low-frequency (left, heavy) one and the high-frequency (right, light) one, each 0 to 1. GLFW has no rumble, so <code>Input::Rumble</code> (<code>engine/include/engine/input/Rumble.hpp</code>) writes to the platform:</p>
 <table>
 <tr><th>Platform</th><th>Output</th></tr>
-<tr><td>Windows</td><td>XInput: <code>xinput1_4.dll</code>, else <code>xinput9_1_0.dll</code>, loaded on first use (nothing is linked). Only for slots that hold an XInput controller; any other slot returns <code>false</code> and never shakes a different controller <span class="badge">issue #606</span>. XInput numbers its users itself and GLFW doesn&rsquo;t say which one a slot stands for, so <code>XInputSlots</code> works it out each time a gamepad comes or goes: a slot keeps its user while both are there, and new slots take the free users in order.</td></tr>
+<tr><td>Windows, Linux, macOS <span class="badge">issue #606</span></td><td><a href="#sdl-gamepads">SDL</a>, to the same gamepad the slot is read from: Xbox, PlayStation and Switch controllers, and others SDL can rumble. <code>false</code> when that one can&rsquo;t.</td></tr>
+<tr><td>Windows, built without SDL (<code>N2ENGINE_SDL_GAMEPADS=OFF</code>)</td><td>XInput: <code>xinput1_4.dll</code>, else <code>xinput9_1_0.dll</code>, loaded on first use (nothing is linked). Only for slots that hold an XInput controller; any other slot returns <code>false</code> and never shakes a different controller <span class="badge">issue #606</span>. XInput numbers its users itself and GLFW doesn&rsquo;t say which one a slot stands for, so <code>XInputSlots</code> works it out each time a gamepad comes or goes: a slot keeps its user while both are there, and new slots take the free users in order.</td></tr>
 <tr><td>Web</td><td>The Gamepad API&rsquo;s <code>vibrationActuator</code> (<code>"dual-rumble"</code>) on <code>navigator.getGamepads()[i]</code>, where the browser has it: the same index the web player reads gamepad <em>i</em>&rsquo;s input from.</td></tr>
-<tr><td>Linux, macOS</td><td>None: <code>Start</code> returns <code>false</code>.</td></tr>
+<tr><td>Linux and macOS without SDL, Android, iOS</td><td>None: <code>Start</code> returns <code>false</code>.</td></tr>
 </table>
 <ul>
 <li><code>Rumble::Start(gamepad, low, high, seconds)</code> sets the motors and returns whether the output took it (false: no rumble on this platform, the gamepad is not there, or the index is outside 0..15). <code>AnyGamepad</code> is the <a href="#any-gamepad">gamepad used last</a> <span class="badge">issue #606</span>. With <code>seconds &gt; 0</code> it stops by itself that much <em>real</em> time later, checked in <code>InputSystem::Update</code> (pause and time scale do not stretch it, as Unity&rsquo;s <code>WaitForSecondsRealtime</code>); with 0 it lasts until <code>Stop</code>. A new <code>Start</code> on the same gamepad replaces the rumble and its timer.</li>
@@ -723,6 +724,16 @@ end)
 <p class="src">Source: <code>engine/src/scripting/bindings/LuaInputBindings.cpp</code> — <code>BindInput</code>, <code>FindAction</code>; <code>engine/include/engine/scripting/LuaHandles.hpp</code> — <code>LifetimeRef</code>; <code>engine/src/scripting/LuaJson.cpp</code> — <code>ActionMapJsonFromLua</code>; <code>lua_project/assets/scene.lua</code>, <code>lua_project/assets/scripts/QuitHandler.lua</code>; tests: <code>LuaInputHandleTest.LiveHandlesKeepWorking</code>, <code>LuaInputHandleTest.HandlesToTheSameObjectAreEqual</code>, <code>LuaInputHandleTest.HandlesErrorAfterTheMapIsReplaced</code>, <code>LuaInputHandleTest.ActionHandlesErrorAfterRemoveOrReplace</code>, <code>LuaInputHandleTest.ReplacedFromItsOwnCallbackErrorsOnceTheUpdateEnds</code>, <code>LuaInputHandleTest.OnStateChangedIsTheActionItself</code>, <code>LuaInputHandleTest.SubscriptionIsReleasedWithItsAction</code></p>
 
 <h2 id="gamepads">Connected gamepads</h2>
+<h3 id="sdl-gamepads">Read through SDL on the desktop <span class="badge">issue #606</span></h3>
+<p>On Windows, Linux and macOS the window&rsquo;s device reads gamepads through SDL (<code>SdlGamepads</code>, private to the engine), not GLFW, which stays the window, keyboard and mouse. GLFW reads a controller as the system describes it. For a Switch Pro Controller on USB that description is wrong: left alone on a desk, it read as buttons going down and up at random and sticks held half way. SDL speaks to PlayStation, Switch and Xbox controllers in their own protocols, and rumbles them.</p>
+<ul>
+<li>SDL is started for gamepads alone, at the first input update, or when gamepads are first asked for: no window, no signal handlers. A headless program never starts it. That takes as long as the controllers do to answer: 0.8 to 1.2 s with a Switch Pro Controller on USB.</li>
+<li>Slots, positional button names and axis ranges are the same as with GLFW. A gamepad takes the first free slot and keeps it until it is unplugged. Names are SDL&rsquo;s and can differ from GLFW&rsquo;s.</li>
+<li>It is a pinned source archive built as a static library (<code>cmake/SdlGamepads.cmake</code>), about 1.8 MB in a Windows player. <code>-DN2ENGINE_SDL_GAMEPADS=OFF</code> builds without it: GLFW reads gamepads, and only XInput controllers rumble. The rest of this section says &ldquo;GLFW&rdquo; for that build.</li>
+<li>On Linux, SDL uses libudev when its headers were there at build time, and reads controllers it may open (udev rules decide).</li>
+</ul>
+<p class="src">Source: <code>engine/src/input/SdlGamepads.cpp</code>, <code>engine/src/input/GlfwInputDevice.cpp</code>, <code>cmake/SdlGamepads.cmake</code>; tests: <code>SdlGamepadsTest.*</code> (<code>tests/engine/input/SdlGamepadsTests.cpp</code>), with SDL&rsquo;s virtual gamepads. A Switch Pro Controller on USB was read at rest for 5 s with no button or stick out of place; no controller&rsquo;s rumble has been felt yet.</p>
+<h3 id="gamepad-list">The list</h3>
 <p><code>InputSystem::GetConnectedGamepads()</code> (static) scans GLFW joystick slots 1–16 and returns <code>{name, gamepadId, mapped, type, deviceName}</code> for each present device. Devices with a gamepad mapping report the mapping name ("Nameless Gamepad" if none); joysticks without a mapping are listed with an "Unrecognized Gamepad Mapping" prefix. Gamepad bindings only read devices with a mapping, because they use <code>glfwGetGamepadState</code>. The <code>gamepadId</code> in bindings is the GLFW joystick id (0 is the first slot). With a <a href="#gamepad-source"><code>GamepadSource</code></a> installed (the web player), the slots and names are the source&rsquo;s.</p>
 <p>Lua <span class="badge">issue #606</span>: <code>Input.GetConnectedGamepads()</code> returns a list of <code>{ id, name, mapped, type }</code>. <code>id</code> is what a binding&rsquo;s <code>gamepadId</code> takes, <code>name</code> is the device&rsquo;s own name without the prefix, and <code>mapped</code> is false for a joystick that bindings can&rsquo;t read. There is no event for a gamepad plugged in or out: ask again now and then, once a second is plenty.</p>
 <h3 id="gamepad-type">Whose button labels it wears <span class="badge">issue #606</span></h3>
@@ -821,6 +832,8 @@ end
 <li><a href="#lua">Lua API</a></li>
 <li><a href="#gamepads">Connected gamepads</a>
 <ol>
+<li class="outline-sub"><a href="#sdl-gamepads">Read through SDL on the desktop</a></li>
+<li class="outline-sub"><a href="#gamepad-list">The list</a></li>
 <li class="outline-sub"><a href="#gamepad-type">Whose button labels it wears</a></li>
 <li class="outline-sub"><a href="#any-gamepad">The gamepad used last</a></li>
 </ol>

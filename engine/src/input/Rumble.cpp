@@ -8,7 +8,9 @@
 #include "engine/input/GamepadSource.hpp"
 #include "engine/input/Gamepads.hpp"
 
-#if defined(_WIN32)
+#if defined(N2ENGINE_SDL_GAMEPADS)
+#include "SdlGamepads.hpp"
+#elif defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -20,7 +22,19 @@ namespace N2Engine::Input
 {
     namespace
     {
-#if defined(_WIN32)
+#if defined(N2ENGINE_SDL_GAMEPADS)
+        /// The desktop with SDL: the same gamepads the input device reads, by the same slots
+        class SdlOutput final : public RumbleOutput
+        {
+        public:
+            bool Set(const int gamepad, const float low, const float high) override
+            {
+                const SdlGamepads *gamepads = SdlGamepads::Current();
+                return gamepads != nullptr && gamepads->Rumble(gamepad, low, high);
+            }
+        };
+        using PlatformOutput = SdlOutput;
+#elif defined(_WIN32)
         // XInput's types, declared here so no XInput header or library is needed at build time
         struct XInputVibration
         {

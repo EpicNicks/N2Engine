@@ -9,15 +9,6 @@
 
 namespace N2Engine::Input
 {
-    /// Whose button labels a gamepad wears: A B X Y, cross circle square triangle, or B A Y X
-    enum class GamepadType
-    {
-        Unknown,
-        Xbox,
-        PlayStation,
-        Switch
-    };
-
     /// "xbox", "playstation", "switch" or "unknown" (the names Lua sees)
     [[nodiscard]] std::string_view GamepadTypeName(GamepadType type);
 

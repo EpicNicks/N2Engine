@@ -33,6 +33,15 @@ namespace N2Engine::Input
     /// In place of a slot: the gamepad used last (Gamepads.hpp). "any" in an action map's JSON.
     inline constexpr int AnyGamepad = -1;
 
+    /// Whose button labels a gamepad wears: A B X Y, cross circle square triangle, or B A Y X
+    enum class GamepadType
+    {
+        Unknown,
+        Xbox,
+        PlayStation,
+        Switch
+    };
+
     /// What a gamepad says it is: its USB vendor and product (0 when it doesn't tell), or that it is one of Windows' XInput
     /// controllers, which hide theirs
     struct GamepadIdentity
@@ -40,6 +49,8 @@ namespace N2Engine::Input
         std::uint16_t vendor = 0;
         std::uint16_t product = 0;
         bool xinput = false;
+        /// Where the device knows it for sure (SDL); otherwise GamepadTypeOf goes by the rest
+        GamepadType type = GamepadType::Unknown;
 
         bool operator==(const GamepadIdentity &) const = default;
     };
@@ -69,6 +80,8 @@ namespace N2Engine::Input
         /// The cursor in window coordinates (top-left origin, y down), or nullopt when the device can't tell
         [[nodiscard]] virtual std::optional<Math::Vector2> CursorPosition() const = 0;
 
+        /// Reads the gamepads anew, for a device that has to be told when (once a frame, before the action maps)
+        virtual void UpdateGamepads() {}
         /// Whether a gamepad is connected at slot id, and if so its state
         [[nodiscard]] virtual bool GetGamepadState(int id, GamepadState &state) const = 0;
         /// A joystick at slot id (a gamepad or not), and whether it has a gamepad mapping

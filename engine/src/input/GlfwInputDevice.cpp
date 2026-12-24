@@ -5,6 +5,9 @@
 
 #include "GlfwInputMapping.hpp"
 #include "engine/input/Gamepads.hpp"
+#ifdef N2ENGINE_SDL_GAMEPADS
+#include "SdlGamepads.hpp"
+#endif
 
 namespace N2Engine::Input
 {
@@ -65,6 +68,19 @@ namespace N2Engine::Input
                 return Math::Vector2(static_cast<float>(x), static_cast<float>(y));
             }
 
+#ifdef N2ENGINE_SDL_GAMEPADS
+            // Gamepads are SDL's: GLFW misreads some and can't rumble (SdlGamepads.hpp). Without SDL in the build they are GLFW's
+            void UpdateGamepads() override { _gamepads.Update(); }
+            bool GetGamepadState(const int id, GamepadState &state) const override { return _gamepads.GetState(id, state); }
+            bool IsJoystickPresent(const int id) const override
+            {
+                _gamepads.Start(); // a game may list its gamepads before the first frame
+                return _gamepads.IsPresent(id);
+            }
+            bool IsGamepad(const int id) const override { return _gamepads.IsGamepad(id); }
+            std::string GamepadName(const int id) const override { return _gamepads.Name(id); }
+            GamepadIdentity GetGamepadIdentity(const int id) const override { return _gamepads.Identity(id); }
+#else
             bool GetGamepadState(const int id, GamepadState &state) const override
             {
                 GLFWgamepadstate raw;
@@ -108,6 +124,7 @@ namespace N2Engine::Input
                 const char *guid = IsJoystickPresent(id) ? glfwGetJoystickGUID(id) : nullptr;
                 return guid != nullptr ? GamepadIdentityFromGuid(guid) : GamepadIdentity{};
             }
+#endif
 
             void SetStickyInput(const bool sticky) override
             {
@@ -188,6 +205,9 @@ namespace N2Engine::Input
             GLFWwindow *_window;
             std::function<void(Math::Vector2)> _scroll;
             std::function<void(unsigned int)> _text;
+#ifdef N2ENGINE_SDL_GAMEPADS
+            mutable SdlGamepads _gamepads;
+#endif
         };
     }
 
