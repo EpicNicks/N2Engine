@@ -108,7 +108,7 @@
 <!--/gen:trail-->
 <h1>Design decisions</h1>
 <!--gen:meta-->
-<p class="page-meta">115 min read</p>
+<p class="page-meta">116 min read</p>
 <!--/gen:meta-->
 <p class="lead">Why the engine is built the way it is: the product and architecture choices, and the low-level mechanisms and trade-offs, each with the reasoning the repository records and the alternatives it rejected.</p>
 <p><a href="index.html">&larr; Back to the documentation</a></p>
@@ -190,9 +190,15 @@
 <h3 id="csharp-native-plugins">C# is compiled into native plugins, not hosted by the engine <span class="badge" title="Rationale partly stated, partly inferred (inference marked)">mixed</span></h3>
 <p><strong>Decision.</strong> C# components are a <a href="#native-plugins-c-abi">native plugin</a> made by .NET&rsquo;s NativeAOT. The engine contains nothing of .NET, and the plugin interface did not change for it. Lua stays the default, and a project may use both (owner decision, 2026-12-23).</p>
 <p><strong>Context.</strong> The web player must run it too, where nothing is loaded or compiled at run time.</p>
-<p><strong>Why.</strong> Stated: for the web NativeAOT-LLVM is the default and Mono a later project setting (owner decision; both ran in a trial). Inference: one route serves the desktop and the web, and the packaging, the host&rsquo;s gate, the inspector, saving and replication already exist for plugins. Hosting .NET in the engine would allow reloading code, but would ship a runtime beside every desktop game and still need another way for the web.</p>
-<p><strong>Consequences and trade-offs.</strong> A code change needs a build and a restart. C# has no instruction budget or memory limit, so it is for trusted projects, behind the host&rsquo;s <code>--allow-plugins</code>. The web compiler is experimental and unsupported.</p>
+<p><strong>Why.</strong> Stated: for the web NativeAOT-LLVM is the default, and a project can take Mono instead, as a fallback or by preference (owner decision). Inference: one route serves the desktop and the web, and the packaging, the host&rsquo;s gate, the inspector, saving and replication already exist for plugins. Hosting .NET in the engine would allow reloading code, but would ship a runtime beside every desktop game and still need another way for the web.</p>
+<p><strong>Consequences and trade-offs.</strong> A code change needs a build and a restart. C# has no instruction budget or memory limit, so it is for trusted projects, behind the host&rsquo;s <code>--allow-plugins</code>. The web&rsquo;s default compiler is experimental and unsupported.</p>
 <p class="src">Where to look: <a href="scripting-lua.html#native-csharp"><code>scripting-lua.html#native-csharp</code></a>; <a href="web-build.html#plugins-csharp"><code>web-build.html#plugins-csharp</code></a></p>
+<h3 id="csharp-mono-aot">Mono on the web is compiled ahead of time, with its interpreter as the fallback <span class="badge" title="Rationale stated in the repository">stated</span></h3>
+<p><strong>Decision.</strong> The web backend <code>mono</code> compiles the plugin and .NET&rsquo;s trimmed library, and links the interpreter for what is left.</p>
+<p><strong>Context.</strong> .NET offers it interpreted, compiled or mixed. Its browser apps start Mono from a page of .NET&rsquo;s own; here the player has to start it.</p>
+<p><strong>Why.</strong> Stated: interpreted, a benchmark plugin was half the size (0.70 MB against 1.25 MB with Brotli), but its loops ran 13 to 30 times as long and its component callbacks 1.5 to 5 times. Compiling only the plugin does not link: compiled code calls functions that only the compiled library has.</p>
+<p><strong>Consequences and trade-offs.</strong> It is about five times the download of NativeAOT-LLVM, and slower. The build repeats steps of .NET&rsquo;s WebAssembly SDK with its tasks and an underscore property of the trimmer, which a new .NET version may change, so the version is pinned.</p>
+<p class="src">Where to look: <code>plugins/csharp/N2CSharpMono.targets</code>; <a href="web-build.html#plugins-csharp-backends"><code>web-build.html#plugins-csharp-backends</code></a></p>
 <h3 id="render-queues">Two render queues, with state carried per draw <span class="badge" title="Rationale stated in the repository">stated</span></h3>
 <p><strong>Decision.</strong> Opaque renderables draw in hierarchy order, then Transparent ones by sort key, back to front, without writing depth. Depth, cull and blend state travel with each draw.</p>
 <p><strong>Context.</strong> There are four renderers and one of them (software) reorders draws.</p>
@@ -1214,6 +1220,7 @@
 <li class="outline-sub"><a href="#native-plugins-host-gate">The editor host loads plugins only when its command line says so stated</a></li>
 <li class="outline-sub"><a href="#plugin-components">The engine keeps a plugin component&rsquo;s values, behind one proxy class stated</a></li>
 <li class="outline-sub"><a href="#csharp-native-plugins">C# is compiled into native plugins, not hosted by the engine mixed</a></li>
+<li class="outline-sub"><a href="#csharp-mono-aot">Mono on the web is compiled ahead of time, with its interpreter as the fallback stated</a></li>
 <li class="outline-sub"><a href="#render-queues">Two render queues, with state carried per draw stated</a></li>
 <li class="outline-sub"><a href="#lua-handles">Scripts get checked handles, never raw pointers stated</a></li>
 <li class="outline-sub"><a href="#coroutine-order">Coroutines run in start order, never in pointer-hash order stated</a></li>

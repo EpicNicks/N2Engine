@@ -2002,6 +2002,14 @@ test('linked plugins need their sources, and entry functions of their own', () =
     'plugins/ready/bin/linux-x86_64/libready.so': 'ready' });
   const check = (names) => checkLinkedPlugins({ projectDir, descriptor: targets.get('web'), names });
   check(['a-b', 'c']);
+  // How the web runs a plugin written in C#: a wrong name is an error here, and nothing to any other target
+  const csharp = (value, target = 'web') => checkLinkedPlugins({ projectDir, descriptor: targets.get(target), names: ['c'], project: { build: { web: { csharp: value } } } });
+  csharp(undefined);
+  csharp('nativeaot');
+  csharp('mono');
+  assert.throws(() => csharp('Mono'), /build\.web\.csharp: "Mono" is no backend.*"nativeaot" or "mono"/);
+  assert.throws(() => csharp(1), /build\.web\.csharp: 1 is no backend/);
+  csharp('Mono', 'ios');
   assert.throws(() => check(['gone']), /no plugins\/gone folder/);
   assert.throws(() => check(['c', 'ready']), /'ready' can't be built for the web target.*CMakeLists\.txt/);
   assert.throws(() => check(['a-b', 'a_b']), /'a-b' and 'a_b' would both have the entry function n2_plugin_init_a_b/);

@@ -146,7 +146,8 @@ shipped with a binary that links it is glslang's `LICENSE.txt` of the pinned rel
 
 A native plugin written in C# (`docs/scripting-lua.html#native-csharp`) contains .NET's runtime and the parts of its class library
 that it uses, taken from NuGet when the plugin is built: `Microsoft.DotNet.ILCompiler` and the NativeAOT runtime 10.0.16 on the
-desktop, `Microsoft.DotNet.ILCompiler.LLVM` 10.0.0-rc.1.26357.1 on the web. .NET is MIT, Copyright (c) .NET Foundation and
+desktop, and on the web `Microsoft.DotNet.ILCompiler.LLVM` 10.0.0-rc.1.26357.1 or, with `"csharp": "mono"`,
+`Microsoft.NETCore.App.Runtime.Mono.browser-wasm` 10.0.16, which has zlib in it. .NET is MIT, Copyright (c) .NET Foundation and
 Contributors; the packages carry a `THIRD-PARTY-NOTICES.TXT` for what .NET itself takes from others. Nothing of it is in this
 repository or in a game without such a plugin, so its notices are the game's to ship.
 

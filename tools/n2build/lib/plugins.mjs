@@ -20,6 +20,8 @@ import { needsConfigure, recordConfigure, runProcess } from './build.mjs';
 import { BuildError } from './report.mjs';
 
 export const MAX_PROJECT_PLUGINS = 64;
+// build.web.csharp; the first is the default (cmake/N2CSharpPlugin.cmake)
+const CSHARP_WEB_BACKENDS = ['nativeaot', 'mono'];
 const PLUGIN_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
 // Names no plugin may have, compared without case: no file can be called by a Windows device name, and a library called
@@ -149,7 +151,13 @@ function pluginFolder(projectDir, name) {
  * The plugins of a target that links them into its player: each needs its sources, and no two the same entry function
  * (n2_plugin_init_<name>, where a '-' in the name is '_'). The player's CMake build compiles them
  */
-export function checkLinkedPlugins({ projectDir, descriptor, names }) {
+export function checkLinkedPlugins({ projectDir, descriptor, names, project = {} }) {
+  // cmake/N2CSharpPlugin.cmake says the same, but only once the whole player is configured
+  const backend = descriptor.name === 'web' ? project?.build?.web?.csharp : undefined;
+  if ((backend ?? '') !== '' && !CSHARP_WEB_BACKENDS.includes(backend)) {
+    throw new BuildError(`build.web.csharp: ${JSON.stringify(backend)} is no backend for C# plugins on the web `
+      + `(${CSHARP_WEB_BACKENDS.map((name) => `"${name}"`).join(' or ')})`);
+  }
   const symbols = new Map();
   for (const name of names) {
     if (!fs.existsSync(path.join(pluginFolder(projectDir, name), 'CMakeLists.txt'))) {

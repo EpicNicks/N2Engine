@@ -243,7 +243,7 @@ async function build(descriptor, options, ctx, reporter) {
   // here, before it builds anything, here or in GitHub Actions. Android's are checked with its ABIs (planAndroid)
   const pluginNames = pluginList(project);
   const plugging = pluginNames.length ? pluginMode(descriptor) : null;
-  if (plugging === 'linked') checkLinkedPlugins({ projectDir, descriptor, names: pluginNames });
+  if (plugging === 'linked') checkLinkedPlugins({ projectDir, descriptor, names: pluginNames, project: project.project });
   else if (pluginNames.length && plugging !== 'android') requirePluginPlatform(descriptor, pluginNames);
   requirePluginConsent(pluginNames, options);
   const physicsProblem = checkPhysics(project.modules, descriptor);

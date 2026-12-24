@@ -2686,6 +2686,27 @@ jobs:
             echo "    $line" >> "$GITHUB_STEP_SUMMARY"
           done
 
+      # The same with the other backend, "build": {"web": {"csharp": "mono"}}. Its packages come from nuget.org
+      - name: Build and run the project with its C# plugin on Mono
+        if: matrix.profile == 'size'
+        run: |
+          set -e -o pipefail
+          . "$HOME/emsdk/emsdk_env.sh"
+          emcmake cmake -S tests/csharp-plugin -B build-web-csharp-mono-test -G Ninja -DCMAKE_BUILD_TYPE=Release -DN2_CSHARP_WEB_BACKEND=mono
+          cmake --build build-web-csharp-mono-test
+          ctest --test-dir build-web-csharp-mono-test --output-on-failure
+          sed -i 's/"csharp": "nativeaot"/"csharp": "mono"/' build-web-csharp-project/project.n2proj
+          grep -q '"csharp": "mono"' build-web-csharp-project/project.n2proj
+          cmake --build build-web-plugins --target web-package -- -k 0
+          grep -q libmonosgen build-web-plugins/build.ninja
+          node scripts/web-package-smoke.mjs build-web-plugins/web-package 30 320x180 --precompressed 2>&1 | tee smoke-csharp-mono.log
+          grep -q "csharp_plugin: the follower arrived and the die rolled" smoke-csharp-mono.log
+          w=build-web-plugins/web-package/index.wasm
+          j=build-web-plugins/web-package/index.js
+          line="build-web-plugins, mono: index.wasm raw $(wc -c < "$w") gzip $(gzip -9 -c "$w" | wc -c) brotli $(wc -c < "$w.br"); index.js raw $(wc -c < "$j") brotli $(wc -c < "$j.br")"
+          echo "[CSHARP-SIZE] $line"
+          echo "    $line" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Build and check the web package (speed profile)
         if: matrix.profile == 'speed'
         # The speed tree has its own flags: nothing in this run can reuse its objects, so ccache is off for it
