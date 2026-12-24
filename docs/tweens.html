@@ -112,7 +112,7 @@
 <!--/gen:meta-->
 <p class="lead">A tween changes a value over time: it moves, turns, scales or fades something, or calls your function with a number that goes from here to there. <code>SpriteAnimation</code> plays the frames of a sprite sheet. Both are for what the player sees, and both work from Lua.</p>
 
-<h2 id="tweens">Tweens <span class="badge">PR #NNN</span></h2>
+<h2 id="tweens">Tweens <span class="badge">PR #599</span></h2>
 <pre class="lang-lua"><code>-- Slide a panel in, and shrink it to nothing when it is closed
 Tween.Position(panel, Vector3(0, 0, 0), 0.4, { ease = "OutBack" })
 Tween.LocalScale(panel, Vector3(0, 0, 0), 0.2, { ease = "InQuad", onComplete = function() panel:Destroy() end })
@@ -204,7 +204,7 @@ auto tween = scene.GetTweens().Start(object, settings, [from, to](GameObject &am
 co_yield Tweening::WaitForTween{*tween};</code></pre>
 <p>What a function throws is logged and ends its tween only.</p>
 
-<h2 id="sprites">Sprite animation <span class="badge">PR #NNN</span></h2>
+<h2 id="sprites">Sprite animation <span class="badge">PR #599</span></h2>
 <p>Put a <code>SpriteAnimation</code> beside a <a href="sprite2d.html"><code>Sprite2D</code></a> or a UI <a href="ui.html#image-region"><code>Image</code></a> whose texture is a sheet of frames of the same size. Say how many columns and rows the sheet has, and it plays when the game starts. It sets only the part of the texture that is shown; texture, size, colour and flip stay the sprite&rsquo;s.</p>
 <p><strong>Frames are numbered from 0, from left to right and then from top to bottom.</strong></p>
 <div class="table-wrap"><table>
@@ -254,7 +254,7 @@ end</code></pre>
 <p class="src">Source: <code>engine/src/rendering/SpriteAnimation.cpp</code>, <code>engine/src/scripting/bindings/LuaTweenBindings.cpp</code>; tests: <code>SpriteSheetTest</code>, <code>SpriteAnimationTest</code>, <code>LuaTweenTest.SpriteAnimationFromAScript</code></p>
 
 <div class="page-footer">
-<span>Describes tweens and sprite animation as of PR #NNN.</span>
+<span>Describes tweens and sprite animation as of PR #599.</span>
 <a href="index.html">Back to overview</a>
 </div>
 
