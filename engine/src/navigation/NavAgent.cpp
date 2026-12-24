@@ -69,10 +69,11 @@ namespace N2Engine::AI
                     0.0f};
         }
 
+        /// Never destroyed, as NavMeshSurface.cpp's list: agents may be freed during static destruction
         std::vector<NavAgent *> &Agents()
         {
-            static std::vector<NavAgent *> agents;
-            return agents;
+            static auto *const agents = new std::vector<NavAgent *>;
+            return *agents;
         }
 
         /// Whether a server moves the object, and this is not it

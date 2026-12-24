@@ -31,11 +31,12 @@ namespace N2Engine::AI
     {
         using Math::Vector3;
 
-        /// Main thread only, like the scene
+        /// Main thread only, like the scene. Never destroyed: a process that ends without Application::Shutdown frees its
+        /// last scene during static destruction, and the surfaces in it still take themselves off the list then
         std::vector<NavMeshSurface *> &Surfaces()
         {
-            static std::vector<NavMeshSurface *> surfaces;
-            return surfaces;
+            static auto *const surfaces = new std::vector<NavMeshSurface *>;
+            return *surfaces;
         }
 
         bool Moves(const GameObject &object)
