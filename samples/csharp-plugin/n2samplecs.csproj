@@ -1,0 +1,8 @@
+<!-- The sample plugin in C#. CMakeLists.txt builds it; an IDE opens it as it is. In a project's plugins/n2samplecs/, give
+     N2CSharpDir the engine's plugins/csharp for the IDE (the build passes it). -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <N2CSharpDir Condition="'$(N2CSharpDir)' == ''">$(MSBuildThisFileDirectory)../../plugins/csharp</N2CSharpDir>
+  </PropertyGroup>
+  <Import Project="$(N2CSharpDir)/N2CSharpPlugin.props" />
+</Project>

@@ -98,6 +98,12 @@
   LANGS.bash = LANGS.shell;
   LANGS.sh = LANGS.shell;
   LANGS.hpp = LANGS.cpp;
+  LANGS.csharp = {
+    rules: LANGS.cpp.rules,
+    kw: words("abstract as base bool break case catch class const continue default delegate do double else enum false finally float for foreach if in int interface internal is long namespace new null object out override partial private protected public readonly record ref return sealed static string struct switch this throw true try uint ulong unsafe using var virtual void while"),
+    ty: {},
+    caps: true
+  };
 
   function esc(s) {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

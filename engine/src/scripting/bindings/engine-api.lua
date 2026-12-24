@@ -2672,6 +2672,8 @@ Entities = {}
 ---plain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.
 ---Steering = { speed = 3 }, with Seek = { target = Vector3(9, 0, 4) } or Seek = { entity = e }, and Flee likewise, sets its
 ---Velocity each tick, past everything that has a Body = { radius = 0.5 }.
+---BodyShape = { halfExtents = Vector3(4, 1, 0.1) } makes it a box for Near, Nearest and Raycast instead of a ball, and
+---BodyShape = { kind = 1, radius = 0.4, height = 1.8 } a capsule. offset moves it, and it turns with the Rotation.
 ---With Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at
 ---once, and is destroyed when e is gone. It is an error if e is gone already.
 ---@param components EntityComponents e.g. { Position = Vector3(0, 5, 0), Lifetime = { seconds = 3 } }
@@ -2723,7 +2725,8 @@ function Entities.First(...) end
 ---@return integer[]
 function Entities.All(...) end
 
----The entities within `radius` of a point, the nearest first: by their edge for one with a Body, else by their Position.
+---The entities within `radius` of a point, the nearest first: by their edge for one with a Body or BodyShape,
+---else by their Position.
 ---Asked about an entity's own place, that entity is among them.
 ---@param point Vector3
 ---@param radius number
@@ -2739,7 +2742,7 @@ function Entities.Near(point, radius, ...) end
 ---@return number|nil distance
 function Entities.Nearest(point, radius, ...) end
 
----The first entity with a Body on a line, how far it is and where; nil when there is none. One that the line starts in is not
+---The first entity with a Body or a BodyShape on a line, how far it is and where; nil when there is none. One that the line starts in is not
 ---met. Colliders are Physics.Raycast's.
 ---@param from Vector3
 ---@param direction Vector3 of any length

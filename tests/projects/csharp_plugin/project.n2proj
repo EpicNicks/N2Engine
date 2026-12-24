@@ -1,0 +1,13 @@
+{
+  "build": {
+    "plugins": ["n2samplecs"],
+    "web": {
+      "csharp": "nativeaot"
+    }
+  },
+  "engineVersion": "1.0.0",
+  "formatVersion": 1,
+  "name": "csharp_plugin",
+  "projectId": "e62f7d06-743c-4222-8e90-7b51f004eca4",
+  "settings": {}
+}

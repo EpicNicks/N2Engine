@@ -32,6 +32,10 @@ Makefile
 # Compiled files
 *.o
 *.obj
+
+# What an IDE writes beside a C# project (the build writes to its own tree)
+samples/csharp-plugin/obj/
+tests/csharp-plugin/obj/
 *.a
 *.lib
 *.so

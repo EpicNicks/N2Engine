@@ -142,6 +142,15 @@ in its headers: the SPIR-V grammar headers) and the default resource limits (`gl
 BSD-2-Clause parts (the GLSL test files, the `Test/` and `External/` folders and the build scripts) are not built here. The licence text
 shipped with a binary that links it is glslang's `LICENSE.txt` of the pinned release.
 
+## In a game with a C# plugin
+
+A native plugin written in C# (`docs/scripting-lua.html#native-csharp`) contains .NET's runtime and the parts of its class library
+that it uses, taken from NuGet when the plugin is built: `Microsoft.DotNet.ILCompiler` and the NativeAOT runtime 10.0.16 on the
+desktop, and on the web `Microsoft.DotNet.ILCompiler.LLVM` 10.0.0-rc.1.26357.1 or, with `"csharp": "mono"`,
+`Microsoft.NETCore.App.Runtime.Mono.browser-wasm` 10.0.16, which has zlib in it. .NET is MIT, Copyright (c) .NET Foundation and
+Contributors; the packages carry a `THIRD-PARTY-NOTICES.TXT` for what .NET itself takes from others. Nothing of it is in this
+repository or in a game without such a plugin, so its notices are the game's to ship.
+
 ## Not shipped
 
 The test model `tests/assets/models/skeleton_minion.glb` is cut from "KayKit Character Pack: Skeletons (1.0)" by Kay Lousberg

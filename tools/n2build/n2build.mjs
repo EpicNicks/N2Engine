@@ -10,7 +10,11 @@
 //   node tools/n2build/n2build.mjs cook   --target <name> --project DIR [--out FILE] [--pack zip|stored|7z]
 //   node tools/n2build/n2build.mjs plugins --project DIR [--target <name>] [--config ...] [--build-dir DIR] [--jobs N]
 //                                          [--dry-run]
+//   node tools/n2build/n2build.mjs plugins add <name | git address> --project DIR [--version V] [--folder F] [--name N]
+//   node tools/n2build/n2build.mjs plugins remove <name> --project DIR [--force]
+//   node tools/n2build/n2build.mjs plugins list --project DIR [--available]
 //
+// plugins add, remove, list: the project's plugins that come from a git repository (lib/plugin-store.mjs). They build nothing.
 // plugins: builds the project's native plugins that have sources and puts each library into
 // plugins/<name>/bin/<system>-<arch>/, where the editor's host and a player running the project folder look. The target
 // is a desktop one (default: this machine's system).
@@ -48,7 +52,8 @@ import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepare
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
 import { PACK_EXTENSION, checkProjectModules, cookPack, findSevenZip } from './lib/cook.mjs';
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
-import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, requirePluginPlatform } from './lib/plugins.mjs';
+import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, requirePluginPlatform, supportedPlugins } from './lib/plugins.mjs';
+import { addPlugin, availablePlugins, listPlugins, removePlugin } from './lib/plugin-store.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
 import { findTool } from '../n2shader/lib/tools.mjs';
 import { PACK_KINDS } from './lib/descriptors.mjs';
@@ -61,11 +66,12 @@ import { checkToolchains, findOnPath, systemProbe } from './lib/toolchains.mjs';
 
 export const ENGINE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const COMMANDS = ['list', 'doctor', 'build', 'run', 'cook', 'plugins', 'apple-workflow'];
+const PLUGIN_ACTIONS = ['add', 'remove', 'list'];
 // The desktop target of each system, which n2build plugins builds for without --target
 const HOST_TARGETS = { win32: 'windows', linux: 'linux', darwin: 'macos' };
 const VALUE_OPTIONS = new Set(['--target', '--project', '--config', '--out', '--build-dir', '--archive', '--jobs', '--frames', '--port', '--targets-dir', '--pack',
-  '--signing', '--device', '--seconds']);
-const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine']);
+  '--signing', '--device', '--seconds', '--version', '--folder', '--name', '--repository']);
+const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available']);
 
 export const USAGE = `Usage: n2build <command> [options]
   list                         the targets, and which build on this machine
@@ -80,6 +86,12 @@ export const USAGE = `Usage: n2build <command> [options]
   plugins --project DIR [--target T] [--config debug|release] [--build-dir DIR] [--jobs N] [--dry-run]
          builds the project's native plugins into plugins/<name>/bin/<system>-<arch>/, for the editor and for running
          the project folder (a desktop target; default: this system's). Takes --allow-plugins, as build does
+  plugins add NAME --project DIR [--version V] [--repository URL]
+  plugins add GIT-ADDRESS --project DIR [--version TAG-OR-COMMIT] [--folder F] [--name N]
+         copies a plugin into the project and lists it; builds and runs nothing. NAME is one of a plugin repository
+         (--repository or N2BUILD_PLUGIN_REPOSITORY)
+  plugins remove NAME --project DIR [--force]
+  plugins list --project DIR [--available [--repository URL]]
   apple-workflow --project DIR   writes .github/workflows/n2build-apple.yml into the game's repository (iOS and
          macOS build there when this machine is not a Mac; docs/apple.html#remote)
          build also takes --pack zip|stored|7z|folder (how the game's files are packaged)
@@ -95,6 +107,13 @@ export function parseArguments(argv) {
   if (command === undefined || command === '--help' || command === '-h') return { command: 'help', options: {} };
   if (!COMMANDS.includes(command)) throw new UsageError(`Unknown command '${command}'`);
   const options = { targetsDir: [] };
+  if (command === 'plugins' && PLUGIN_ACTIONS.includes(rest[0])) {
+    options.action = rest.shift();
+    if (options.action !== 'list') {
+      if (rest[0] === undefined || rest[0].startsWith('-')) throw new UsageError(`plugins ${options.action} needs ${options.action === 'add' ? 'a plugin\'s name or git address' : 'a plugin\'s name'}`);
+      options.plugin = rest.shift();
+    }
+  }
   for (let i = 0; i < rest.length; ++i) {
     let arg = rest[i];
     let value;
@@ -155,6 +174,15 @@ function pluginList(project) {
   } catch (error) {
     throw new BuildError(`${project.file}: ${error.message}`);
   }
+}
+
+/** The listed plugins that are for the target; says which are left out (plugins/<name>/n2plugin.json: platforms) */
+function pluginsForTarget({ projectDir, descriptor, names, reporter }) {
+  const { names: supported, leftOut } = supportedPlugins({ projectDir, descriptor, names });
+  for (const { name, platforms } of leftOut) {
+    reporter.log('stdout', `The plugin ${name} is left out: it is for ${platforms.join(', ') || 'no target'}, not for ${descriptor.name}. Plugins.Get("${name}") gives nil there`);
+  }
+  return supported;
 }
 
 /**
@@ -241,9 +269,9 @@ async function build(descriptor, options, ctx, reporter) {
   }
   // The project's native plugins (docs/scripting-lua.html#native-plugins-packaging). What a target can't take is refused
   // here, before it builds anything, here or in GitHub Actions. Android's are checked with its ABIs (planAndroid)
-  const pluginNames = pluginList(project);
+  const pluginNames = pluginsForTarget({ projectDir, descriptor, names: pluginList(project), reporter });
   const plugging = pluginNames.length ? pluginMode(descriptor) : null;
-  if (plugging === 'linked') checkLinkedPlugins({ projectDir, descriptor, names: pluginNames });
+  if (plugging === 'linked') checkLinkedPlugins({ projectDir, descriptor, names: pluginNames, project: project.project });
   else if (pluginNames.length && plugging !== 'android') requirePluginPlatform(descriptor, pluginNames);
   requirePluginConsent(pluginNames, options);
   const physicsProblem = checkPhysics(project.modules, descriptor);
@@ -327,6 +355,7 @@ async function build(descriptor, options, ctx, reporter) {
     reporter.log('stdout', `game: ${gamePack ? `${packFormat} pack ${gamePack}` : 'the project folder, copied'}`);
     for (const plugin of plugins) {
       reporter.log('stdout', plugin.kind === 'build' ? `plugin ${plugin.name}: cmake ${plugin.configureArgs.join(' ')}` : `plugin ${plugin.name}: prebuilt ${plugin.library}`);
+      for (const { source } of plugin.runtime) reporter.log('stdout', `plugin ${plugin.name}: beside it ${source}`);
     }
     if (plugging === 'linked') for (const name of pluginNames) reporter.log('stdout', `plugin ${name}: linked into the player from plugins/${name}`);
     return { ok: ready, dryRun: true, output: plan.packageDir, treeDir: plan.treeDir, ...playerResult(player),
@@ -642,14 +671,14 @@ async function run(descriptor, options, ctx, reporter) {
 
 /**
  * n2build plugins: each listed plugin with a CMakeLists.txt is built as a package would build it, then copied into the
- * project's bin folder. One without sources keeps the library it brought
+ * project's bin folder. One without sources keeps the library it brought. The files either needs are put beside it
  */
 async function plugins(descriptor, options, ctx, reporter) {
   const projectDir = path.resolve(options.project);
   const project = readProject(projectDir, descriptor.name);
   const config = resolveConfig(options, project.settings);
-  const names = pluginList(project);
-  if (names.length === 0) {
+  const listed = pluginList(project);
+  if (listed.length === 0) {
     reporter.log('stdout', 'The project lists no native plugins (build.plugins): nothing to build');
     return { ok: true, output: projectDir, plugins: [] };
   }
@@ -657,7 +686,8 @@ async function plugins(descriptor, options, ctx, reporter) {
     throw new BuildError(`n2build plugins builds the libraries a desktop target loads from the project's plugins folder, on this machine; `
       + `the ${descriptor.name} target ${pluginMode(descriptor) === 'libraries' ? 'is not built here' : 'takes its plugins as part of the game\'s build'}`);
   }
-  requirePluginPlatform(descriptor, names);
+  requirePluginPlatform(descriptor, listed);
+  const names = pluginsForTarget({ projectDir, descriptor, names: listed, reporter });
   requirePluginConsent(names, options);
   const toolchains = checkedToolchains(descriptor, ctx);
   const report = doctorReport(descriptor, toolchains, ctx.platform);
@@ -672,7 +702,8 @@ async function plugins(descriptor, options, ctx, reporter) {
   const planned = planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor, names, config, options: plan.options, treeDir: plan.treeDir,
     toolchainFile: descriptor.cmake.toolchainFile ? privatePath(descriptor, descriptor.cmake.toolchainFile) : null, jobs });
   const { folder } = pluginPlatform(descriptor);
-  const sources = planned.filter((plugin) => plugin.kind === 'build');
+  // A prebuilt library is in its place already, but not the files its manifest lists
+  const toInstall = planned.filter((plugin) => plugin.kind === 'build' || plugin.runtime.length > 0);
   for (const plugin of planned) {
     if (plugin.kind === 'prebuilt') reporter.log('stdout', `Plugin ${plugin.name}: no CMakeLists.txt, so ${plugin.library} is used as it is`);
     else if (options.dryRun) reporter.log('stdout', `plugin ${plugin.name}: cmake ${plugin.configureArgs.join(' ')} -> plugins/${plugin.name}/bin/${folder}/${plugin.file}`);
@@ -681,13 +712,44 @@ async function plugins(descriptor, options, ctx, reporter) {
   const cmake = findOnPath('cmake', toolchains.env, ctx) ?? 'cmake';
   const written = [];
   // One at a time, so that what was built is in place when a later one fails
-  for (const plugin of sources) {
+  for (const plugin of toInstall) {
     const [library] = await buildPlugins({ plans: [plugin], cmake, env: toolchains.env, reporter });
-    const file = installPlugin({ projectDir, name: plugin.name, folder, file: library.file, source: library.source });
-    reporter.log('stdout', `Plugin ${plugin.name}: ${file}`);
-    written.push(file);
+    // The files first: the library is loaded with what lies beside it
+    for (const { file, source } of [...library.runtime, ...(plugin.kind === 'build' ? [library] : [])]) {
+      if (path.dirname(source) === path.join(projectDir, 'plugins', plugin.name, 'bin', folder)) continue; // there already
+      const target = installPlugin({ projectDir, name: plugin.name, folder, file, source });
+      reporter.log('stdout', `Plugin ${plugin.name}: ${target}`);
+      written.push(target);
+    }
   }
   return { ok: true, output: projectDir, plugins: written };
+}
+
+/** n2build plugins add, remove and list: the project's plugins from elsewhere (docs/scripting-lua.html#native-plugins-add) */
+async function pluginStore(options, ctx, reporter) {
+  const projectDir = path.resolve(options.project);
+  const repository = options.repository ?? ctx.env.N2BUILD_PLUGIN_REPOSITORY;
+  if (options.action === 'list') {
+    const plugins = options.available ? await availablePlugins({ repository, ctx }) : listPlugins({ projectDir });
+    for (const plugin of plugins) {
+      reporter.log('stdout', options.available ? `${plugin.name} ${plugin.latest ?? ''}: ${plugin.description ?? ''} (${plugin.licence ?? 'no licence named'}; ${plugin.platforms?.join(', ') ?? 'every target'})`
+        : `${plugin.name}${plugin.version ? ` ${plugin.version} from ${plugin.source}` : ''}: ${{ 'as-added': 'as it was added', changed: 'changed since it was added', missing: 'its folder is missing',
+          'by-hand': 'not added by n2build' }[plugin.state]}${plugin.listed ? '' : ' (not in build.plugins)'}`);
+    }
+    if (plugins.length === 0) reporter.log('stdout', options.available ? 'The repository has no plugins' : 'The project has no native plugins');
+    return { ok: true, plugins };
+  }
+  if (options.action === 'remove') {
+    const { name, version } = removePlugin({ projectDir, name: options.plugin, force: options.force });
+    reporter.log('stdout', `Removed the plugin ${name} ${version} from the project`);
+    return { ok: true, plugin: name };
+  }
+  const header = fs.readFileSync(path.join(ENGINE_ROOT, 'plugins', 'include', 'n2plugin.h'), 'utf8');
+  const added = await addPlugin({ projectDir, source: options.plugin, options: { ...options, repository }, ctx, engineAbi: Number(/#define N2_PLUGIN_ABI (\d+)/.exec(header)[1]) });
+  reporter.log('stdout', added.unchanged ? `The plugin ${added.name} ${added.version} is in the project already`
+    : `${added.updatedFrom ? `Updated ${added.name} from ${added.updatedFrom} to` : `Added ${added.name}`} ${added.version} (commit ${added.commit}, ${added.licence ? `licence ${added.licence}` : 'no licence named'}) in plugins/${added.name}`);
+  reporter.log('stdout', `Nothing was built. Read plugins/${added.name} before you build it: a plugin's code runs with full rights, when it is built and with the game`);
+  return { ok: true, plugin: added.name, version: added.version, commit: added.commit };
 }
 
 export async function main(argv, { ctx = systemProbe(), reporter } = {}) {
@@ -725,6 +787,10 @@ export async function main(argv, { ctx = systemProbe(), reporter } = {}) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, workflowTemplate());
       r.result({ ok: true, output: file, next: 'Commit and push it; then build --target ios or macos' });
+      return 0;
+    }
+    if (options.action) {
+      r.result(await pluginStore(options, ctx, r));
       return 0;
     }
     const targetName = options.target ?? HOST_TARGETS[ctx.platform];
