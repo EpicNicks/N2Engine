@@ -143,7 +143,7 @@ animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
 <p>The inspector's fields are the clips, <code>playOnStart</code> (plays the first clip when the object enters a scene), <code>loop</code> and <code>speed</code>. An object has at most one <code>Animator</code>.</p>
 <p class="src">Source: <code>Animator::Play</code>, <code>Step</code>, <code>Stop</code>; tests: <code>AnimatorTest.*</code></p>
 
-<h2 id="blend">Blending by a number <span class="badge">PR #MMM</span></h2>
+<h2 id="blend">Blending by a number <span class="badge">PR #600</span></h2>
 <p><code>PlayBlend</code> plays several clips as one, and <code>SetBlend</code> says how they mix. Each clip has the number at which it shows alone. Between two numbers it is a mix of those two clips, and past the first or last number it is that clip.</p>
 <pre class="lang-lua"><code>animator:PlayBlend({ { "Idle", 0 }, { "Walk", 2 }, { "Run", 6 } })
 
@@ -156,7 +156,7 @@ end</code></pre>
 <li>The numbers must rise. Otherwise, or with a name that is not there, <code>PlayBlend</code> returns <code>false</code> with a warning.</li>
 </ul>
 
-<h2 id="layers">Layers: a part of the body <span class="badge">PR #MMM</span></h2>
+<h2 id="layers">Layers: a part of the body <span class="badge">PR #600</span></h2>
 <p>There are 8 layers, 0 to 7, and each plays a clip or a blend of its own. Without a <code>layer</code>, <code>Play</code> uses layer 0. A higher layer covers those below it, for the objects that its clip moves.</p>
 <pre class="lang-lua"><code>animator:SetLayerMask(1, { "Spine" })   -- the upper body
 animator:Play("Walk")
@@ -168,7 +168,7 @@ animator:Play("Wave", { layer = 1, fade = 0.2, loop = false, fadeOut = 0.2 })</c
 <li>Masks and weights belong to the layer and stay when another clip is played. They are not saved with the scene.</li>
 </ul>
 
-<h2 id="events">Events <span class="badge">PR #MMM</span></h2>
+<h2 id="events">Events <span class="badge">PR #600</span></h2>
 <p>An event is a name at a moment of a clip, for a footstep or the moment a sword hits:</p>
 <pre class="lang-lua"><code>animator:AddEvent("Walk", 0.12, "step")
 
@@ -198,7 +198,7 @@ end</code></pre>
 </div>
 <p class="src">Source: <code>engine/src/sceneManagement/Scene.cpp</code> &mdash; <code>Scene::LateUpdate</code>; test: <code>AnimatorTest.TheSceneMovesThemBeforeLateUpdateAndPlaysTheFirstClipAtTheStart</code></p>
 
-<h2 id="skinning">Skinned meshes <span class="badge">PR #NNN</span></h2>
+<h2 id="skinning">Skinned meshes <span class="badge">PR #600</span></h2>
 <p>A <code>SkinnedMesh</code> beside a <code>MeshRenderer</code> makes the mesh follow the joints of a <a href="meshes.html#skins-animations">skin</a>. <code>Model::Instantiate</code> adds one wherever the file binds a mesh to a skin. It does not need an <code>Animator</code>: whatever moves the bones bends the mesh, a clip, a script, or a person in the editor.</p>
 <ul>
 <li><strong>The bones</strong> are the objects with the names and places of the skin's joints, under the nearest object above the mesh that has them all, or else the most of them. So a piece of clothing made for the same skeleton follows a character once it is put under the character's root. A mesh that is moved to another parent looks for its bones again.</li>
@@ -238,7 +238,7 @@ end</code></pre>
 <p><code>"animation": false</code> in <a href="project-modules.html">build.modules</a>, or <code>N2ENGINE_USE_ANIMATION=OFF</code>. The <code>Animator</code> keeps its settings; <code>Play</code> returns <code>false</code>, with one warning. A <code>SkinnedMesh</code> keeps its skin, and the mesh draws as the file has it. Models still import their skins and clips.</p>
 <p>The <a href="project-modules.html#scan">scan</a> looks for the names <code>Animator</code> and <code>SkinnedMesh</code> in scenes, prefabs and scripts. An instance that <code>Model.Instantiate</code> makes at run time is not a use by itself, since it plays nothing: a game that only moves a character's bones by script has to keep the module itself.</p>
 
-<h2 id="simulated">In the simulation <span class="badge">PR #SSS</span></h2>
+<h2 id="simulated">In the simulation <span class="badge">PR #600</span></h2>
 <p>The field <code>_simulated</code> of an <code>Animator</code> (off by default; <code>SetSimulated</code> in C++) makes what it plays part of the game's simulation. Turn it on when the game decides something by where a bone is.</p>
 <ul>
 <li><strong>When it steps.</strong> At the start of each fixed tick, before any <code>OnFixedUpdate</code>, by the fixed delta time. <code>OnAnimationEvent</code> comes in the tick as well. The pose changes only as often as the ticks, so on a faster display it looks less smooth than one that is not simulated.</li>
@@ -260,7 +260,7 @@ end</code></pre>
 </ul>
 <p class="src">Source: <code>Animation::PreviewPose</code>, <code>EditorServer::HandlePreviewAnimation</code>, <code>RenderEditorView</code>; tests: <code>EditorViewportTest.APreviewedClipIsInThePictureAndNowhereElse</code>, <code>APreviewEndsWithItsAnimatorOrItsScene</code></p>
 
-<p id="test-model">The tests use a character made by an artist: <code>tests/assets/models/skeleton_minion.glb</code> by Kay Lousberg (CC0) <span class="badge">PR #TTT</span>, with 41 joints and three clips. <code>RiggedModelTest</code> compares its bones and its bent meshes with places that a separate program worked out from the file.</p>
+<p id="test-model">The tests use a character made by an artist: <code>tests/assets/models/skeleton_minion.glb</code> by Kay Lousberg (CC0) <span class="badge">PR #600</span>, with 41 joints and three clips. <code>RiggedModelTest</code> compares its bones and its bent meshes with places that a separate program worked out from the file.</p>
 
 <h2 id="not-yet">Not there yet</h2>
 <ul>
@@ -270,7 +270,7 @@ end</code></pre>
 </ul>
 
 <div class="page-footer">
-<span>Describes animation as of PR #596.</span>
+<span>Describes animation as of PR #600.</span>
 <a href="index.html">Back to overview</a>
 </div>
 
