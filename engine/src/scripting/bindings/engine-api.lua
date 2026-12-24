@@ -5266,17 +5266,29 @@ function Input.GetTouchCount() end
 function Input.GetTouch(index) end
 
 ---Gamepad rumble (Gamepad.SetMotorSpeeds): low- and high-frequency motors 0..1, for `seconds` of real time (nil or 0:
----until StopGamepadRumble), on `gamepad` (default 0). False when there is no rumble there (Linux, macOS, no pad)
+---until StopGamepadRumble), on `gamepad` (a slot, default 0, or "any": the one used last). False when there is no rumble there
+---(Linux, macOS, no pad, on Windows a controller that isn't XInput)
 ---@param low number
 ---@param high number
 ---@param seconds? number
----@param gamepad? integer
+---@param gamepad? integer|"any"
 ---@return boolean
 function Input.SetGamepadRumble(low, high, seconds, gamepad) end
 
 ---Stops `gamepad`'s rumble, or every gamepad's without an argument
----@param gamepad? integer
+---@param gamepad? integer|"any"
 function Input.StopGamepadRumble(gamepad) end
+
+---The gamepads plugged in now, by slot. `id` is what a binding's gamepadId takes; `mapped` is false for a joystick bindings
+---can't read; `type` says whose button labels it wears. Ask again now and then to see one plugged in or out. Under Steam
+---Input every controller can look like an Xbox one.
+---@return {id: integer, name: string, mapped: boolean, type: "xbox"|"playstation"|"switch"|"unknown"}[]
+function Input.GetConnectedGamepads() end
+
+---The slot of the gamepad used last (a button went down, a stick or trigger moved), nil until one is. gamepadId = "any" reads
+---this one.
+---@return integer|nil
+function Input.GetLastUsedGamepad() end
 
 ---Whether the pointer was over a UI element (a raycast-target graphic under a canvas) in the last pointer update
 ---@return boolean
@@ -5319,6 +5331,7 @@ function Input.GetTypedText() end
 ---  { type = "GamepadAxis", axis = "LeftX", direction = "Negative", pressPoint = 0.5 } (one half of an axis, as a button)
 ---  { type = "GamepadButtonComposite", up = "DpadUp", down = "DpadDown", left = "DpadLeft", right = "DpadRight" }
 ---  { type = "Chord", modifier = { type = "GamepadButton", button = "LeftThumb" }, binding = { type = "GamepadButton", button = "RightThumb" } }
+---Gamepad bindings take gamepadId: a slot (default 0), or "any" for the gamepad used last.
 ---@param mapName string
 ---@param actions table<string, table[]> e.g. { ["Quit"] = { { type = "KeyboardButton", key = "Escape" } } }
 ---@return ActionMap|nil nil without a window, or if the map is malformed. References to a map it replaces stop working.

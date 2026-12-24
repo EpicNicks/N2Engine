@@ -9,6 +9,7 @@
 #include "engine/input/Keyboard.hpp"
 #include "engine/input/Touchscreen.hpp"
 #include "engine/input/Rumble.hpp"
+#include "engine/input/Gamepads.hpp"
 #include "engine/Logger.hpp"
 #include "engine/scripting/LuaJson.hpp"
 #include "engine/scripting/ScriptCallback.hpp"
@@ -20,6 +21,26 @@ namespace N2Engine::Scripting::Bindings
 {
     namespace
     {
+        // The gamepad an optional argument names: a slot, "any" (the one used last), or slot 0 without one
+        int GamepadArgument(const sol::object &gamepad, const char *function)
+        {
+            if (!gamepad.valid() || gamepad.is<sol::lua_nil_t>())
+            {
+                return 0;
+            }
+            if (gamepad.get_type() == sol::type::string && gamepad.as<std::string>() == "any")
+            {
+                return Input::AnyGamepad;
+            }
+            if (gamepad.get_type() == sol::type::number && gamepad.is<int>())
+            {
+                // Below 0 is no slot, and must not pass for AnyGamepad
+                const int id = gamepad.as<int>();
+                return id >= 0 ? id : Input::MaxGamepads;
+            }
+            throw std::runtime_error(std::format("{}: the gamepad is a slot number or \"any\"", function));
+        }
+
         // Input.GetKey/GetKeyDown/GetKeyUp: which 0 = held, 1 = went down this frame, 2 = went up this frame
         bool KeyState(const std::string &name, const char *function, const int which)
         {
@@ -290,23 +311,45 @@ namespace N2Engine::Scripting::Bindings
                     "phase", std::string(Input::TouchPhaseName(t.phase))));
             },
             // Gamepad.SetMotorSpeeds: low- and high-frequency motors 0..1 for `seconds` of real time (0 or nil: until
-            // StopGamepadRumble) on gamepad `gamepad` (default 0). False when there is no rumble there
+            // StopGamepadRumble) on gamepad `gamepad` (default 0; "any": the one used last). False when there is no
+            // rumble there
             "SetGamepadRumble", [](const float low, const float high, const sol::optional<double> seconds,
-                                   const sol::optional<int> gamepad)
+                                   const sol::object &gamepad)
             {
-                return Input::Rumble::Start(gamepad.value_or(0), low, high, seconds.value_or(0.0));
+                return Input::Rumble::Start(GamepadArgument(gamepad, "Input.SetGamepadRumble"), low, high,
+                                            seconds.value_or(0.0));
             },
             // Stops gamepad `gamepad`'s rumble, or every gamepad's without an argument
-            "StopGamepadRumble", [](const sol::optional<int> gamepad)
+            "StopGamepadRumble", [](const sol::object &gamepad)
             {
-                if (gamepad.has_value())
+                if (gamepad.valid() && !gamepad.is<sol::lua_nil_t>())
                 {
-                    Input::Rumble::Stop(*gamepad);
+                    Input::Rumble::Stop(GamepadArgument(gamepad, "Input.StopGamepadRumble"));
                 }
                 else
                 {
                     Input::Rumble::StopAll();
                 }
+            },
+            // The gamepads plugged in now, by slot: { id, name, mapped, type }. id is a binding's gamepadId
+            "GetConnectedGamepads", [](const sol::this_state state)
+            {
+                sol::state_view lua(state);
+                sol::table list = lua.create_table();
+                int n = 0;
+                for (const auto &pad : Input::InputSystem::GetConnectedGamepads())
+                {
+                    list[++n] = lua.create_table_with(
+                        "id", pad.gamepadId, "name", pad.deviceName, "mapped", pad.mapped,
+                        "type", std::string(Input::GamepadTypeName(pad.type)));
+                }
+                return list;
+            },
+            // The slot of the gamepad used last, which is what gamepadId = "any" reads; nil until one is used
+            "GetLastUsedGamepad", []() -> sol::optional<int>
+            {
+                const auto last = Input::Gamepads::LastUsed();
+                return last ? sol::optional<int>(*last) : sol::nullopt;
             },
             // Whether the pointer is over a UI element (PointerDispatcher::IsPointerOverUI)
             "IsPointerOverUI", []()

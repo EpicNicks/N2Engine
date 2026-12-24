@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -27,6 +28,20 @@ namespace N2Engine::Input
 
         [[nodiscard]] bool Button(GamepadButton button) const { return buttons[static_cast<std::size_t>(button)]; }
         [[nodiscard]] float Axis(GamepadAxis axis) const { return axes[static_cast<std::size_t>(axis)]; }
+    };
+
+    /// In place of a slot: the gamepad used last (Gamepads.hpp). "any" in an action map's JSON.
+    inline constexpr int AnyGamepad = -1;
+
+    /// What a gamepad says it is: its USB vendor and product (0 when it doesn't tell), or that it is one of Windows' XInput
+    /// controllers, which hide theirs
+    struct GamepadIdentity
+    {
+        std::uint16_t vendor = 0;
+        std::uint16_t product = 0;
+        bool xinput = false;
+
+        bool operator==(const GamepadIdentity &) const = default;
     };
 
     /// A cursor position in double precision (InputDevice::PreciseCursorPosition)
@@ -61,6 +76,9 @@ namespace N2Engine::Input
         [[nodiscard]] virtual bool IsGamepad(int id) const = 0;
         /// The device's name for a joystick or gamepad slot ("" when there is none)
         [[nodiscard]] virtual std::string GamepadName(int id) const = 0;
+
+        /// What the device at a slot says it is; all zero when it doesn't tell (GamepadIdentityAt then tries the name)
+        [[nodiscard]] virtual GamepadIdentity GetGamepadIdentity(const int id) const { (void)id; return {}; }
 
         /// Sticky keys and mouse buttons: a press shorter than a frame is still seen once (GLFW's sticky input modes)
         virtual void SetStickyInput(bool sticky) = 0;

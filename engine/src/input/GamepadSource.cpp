@@ -2,6 +2,8 @@
 
 #include <utility>
 
+#include "engine/input/Gamepads.hpp"
+
 namespace N2Engine::Input
 {
     namespace
@@ -85,8 +87,17 @@ namespace N2Engine::Input
         return pad != nullptr ? pad->name : std::string{};
     }
 
-    bool ReadGamepadState(const InputDevice *device, const int id, GamepadState &state)
+    bool ReadGamepadState(const InputDevice *device, int id, GamepadState &state)
     {
+        if (id == AnyGamepad)
+        {
+            const auto last = Gamepads::LastUsed();
+            if (!last)
+            {
+                return false;
+            }
+            id = *last;
+        }
         if (const GamepadSource *source = GamepadSource::Get())
         {
             return source->GetGamepadState(id, state);
@@ -119,5 +130,20 @@ namespace N2Engine::Input
             return source->GamepadName(id);
         }
         return device != nullptr ? device->GamepadName(id) : std::string{};
+    }
+
+    GamepadIdentity GamepadIdentityAt(const InputDevice *device, const int id)
+    {
+        const GamepadSource *source = GamepadSource::Get();
+        GamepadIdentity identity;
+        if (source != nullptr)
+        {
+            identity = source->GetGamepadIdentity(id);
+        }
+        else if (device != nullptr)
+        {
+            identity = device->GetGamepadIdentity(id);
+        }
+        return identity == GamepadIdentity{} ? GamepadIdentityFromName(GamepadName(device, id)) : identity;
     }
 }

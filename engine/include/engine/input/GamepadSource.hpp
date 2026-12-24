@@ -32,6 +32,9 @@ namespace N2Engine::Input
         /// The source's name for a joystick or gamepad slot ("" when there is none)
         [[nodiscard]] virtual std::string GamepadName(int id) const = 0;
 
+        /// What the pad at slot id says it is; all zero when it doesn't tell (GamepadIdentityAt then tries the name)
+        [[nodiscard]] virtual GamepadIdentity GetGamepadIdentity(const int id) const { (void)id; return {}; }
+
         /// Installs `source` (nullptr: back to the window's device). Returns the one that was installed.
         static const GamepadSource *Set(const GamepadSource *source);
         /// The installed source, or nullptr when gamepads are read from the window's device
@@ -68,10 +71,12 @@ namespace N2Engine::Input
     /**
      * What the engine reads gamepads from now: the installed GamepadSource, else `device` (a binding's own device, or the
      * application window's when it has none), else nothing. Every gamepad read goes through these, so a source replaces
-     * the device everywhere at once.
+     * the device everywhere at once. ReadGamepadState also takes AnyGamepad: the gamepad used last, and none until one is.
      */
     [[nodiscard]] bool ReadGamepadState(const InputDevice *device, int id, GamepadState &state);
     [[nodiscard]] bool IsJoystickPresent(const InputDevice *device, int id);
     [[nodiscard]] bool IsGamepad(const InputDevice *device, int id);
     [[nodiscard]] std::string GamepadName(const InputDevice *device, int id);
+    /// What the device or source knows, else what the name holds (a browser's ids)
+    [[nodiscard]] GamepadIdentity GamepadIdentityAt(const InputDevice *device, int id);
 }

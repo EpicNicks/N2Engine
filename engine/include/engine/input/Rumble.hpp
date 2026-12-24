@@ -3,6 +3,8 @@
 #include <array>
 #include <chrono>
 
+#include "engine/input/InputDevice.hpp"
+
 namespace N2Engine::Input
 {
     /**
@@ -10,8 +12,8 @@ namespace N2Engine::Input
      * a host that forwards rumble elsewhere).
      *
      *  - Windows: XInput (xinput1_4.dll, else xinput9_1_0.dll, loaded when first needed, so nothing extra is linked).
-     *    Gamepad i is the i-th connected XInput controller, which is GLFW's order for XInput pads but not guaranteed
-     *    when other joysticks are plugged in too.
+     *    A slot whose gamepad isn't an XInput controller has none (Set returns false), and never shakes another one
+     *    (XInputSlots).
      *  - Web: the Gamepad API's vibrationActuator ("dual-rumble") on navigator.getGamepads()[i], where the browser
      *    has it.
      *  - Elsewhere: none (Set returns false). GLFW has no rumble.
@@ -22,6 +24,8 @@ namespace N2Engine::Input
         virtual ~RumbleOutput() = default;
         /// Sets both motors, 0..1 each (0, 0 stops); false when the gamepad has no rumble or is not there
         virtual bool Set(int gamepad, float lowFrequency, float highFrequency) = 0;
+        /// A gamepad was plugged in or out: which one a slot stands for may have changed
+        virtual void GamepadsChanged() {}
     };
 
     /**
@@ -36,14 +40,16 @@ namespace N2Engine::Input
     {
     public:
         using Clock = std::chrono::steady_clock;
-        static constexpr int MaxGamepads = 4;
+        static constexpr int MaxGamepads = Input::MaxGamepads;
 
-        /// Starts a rumble; seconds <= 0 lasts until Stop. Returns whether the output took it (false: no rumble on
+        /// Starts a rumble; seconds <= 0 lasts until Stop. AnyGamepad: on the gamepad used last. Returns whether the output took it (false: no rumble on
         /// this platform or gamepad, or the index is out of range)
         static bool Start(int gamepad, float lowFrequency, float highFrequency, double seconds,
                           Clock::time_point now = Clock::now());
         static void Stop(int gamepad);
         static void StopAll();
+        /// Tells the output that a gamepad was plugged in or out
+        static void GamepadsChanged();
         /// Stops the rumbles whose time is up
         static void Update(Clock::time_point now = Clock::now());
         /// Whether `gamepad` is rumbling now (as far as this module knows)

@@ -22,7 +22,7 @@ namespace N2Engine::Input
         case BindingParseError::MissingCompositeKeys: return "missing composite direction keys";
         case BindingParseError::InvalidValue: return "unknown key, button or axis name";
         case BindingParseError::InvalidOptionalField:
-            return "optional field of the wrong type (gamepadId: non-negative integer, deadzone: number, "
+            return "optional field of the wrong type (gamepadId: non-negative integer or \"any\", deadzone: number, "
                    "invertX/invertY: boolean, direction: Both/Positive/Negative, pressPoint: number 0 to 1)";
         case BindingParseError::MissingChordBinding:
             return "a Chord needs 'modifier' and 'binding' binding objects";
@@ -59,11 +59,25 @@ namespace N2Engine::Input
             // Read as an int: a larger id would wrap
             constexpr auto MaxId = static_cast<std::int64_t>(std::numeric_limits<int>::max());
             const auto &id = j["gamepadId"];
+            if (id.is_string())
+            {
+                return id == "any"; // the gamepad used last
+            }
             if (id.is_number_unsigned())
             {
                 return id.get<std::uint64_t>() <= static_cast<std::uint64_t>(MaxId);
             }
             return id.is_number_integer() && id.get<std::int64_t>() >= 0 && id.get<std::int64_t>() <= MaxId;
+        }
+
+        /// A gamepadId that IsValidGamepadId accepted
+        int GamepadIdOf(const nlohmann::json &j)
+        {
+            if (!j.contains("gamepadId"))
+            {
+                return 0;
+            }
+            return j["gamepadId"].is_string() ? AnyGamepad : j["gamepadId"].get<int>();
         }
 
         bool IsOptionalNumber(const nlohmann::json &j, const char *field)
@@ -134,7 +148,7 @@ namespace N2Engine::Input
                 return std::make_unique<AxisBinding>(
                     window,
                     j["axis"].get<GamepadAxis>(),
-                    j.value("gamepadId", 0),
+                    GamepadIdOf(j),
                     j.contains("direction") ? j["direction"].get<AxisDirection>() : AxisDirection::Both,
                     j.value("pressPoint", 0.0f)
                 );
@@ -155,7 +169,7 @@ namespace N2Engine::Input
                     j["down"].get<GamepadButton>(),
                     j["left"].get<GamepadButton>(),
                     j["right"].get<GamepadButton>(),
-                    j.value("gamepadId", 0)
+                    GamepadIdOf(j)
                 );
             }
 
@@ -188,7 +202,7 @@ namespace N2Engine::Input
                     window,
                     j["xAxis"].get<GamepadAxis>(),
                     j["yAxis"].get<GamepadAxis>(),
-                    j.value("gamepadId", 0),
+                    GamepadIdOf(j),
                     j.value("deadzone", 0.15f),
                     j.value("invertX", false),
                     j.value("invertY", false)
@@ -234,7 +248,7 @@ namespace N2Engine::Input
                 return std::make_unique<GamepadButtonBinding>(
                     window,
                     j["button"].get<GamepadButton>(),
-                    j.value("gamepadId", 0)
+                    GamepadIdOf(j)
                 );
             }
         }
