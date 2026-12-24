@@ -107,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Input</h1>
 <!--gen:meta-->
-<p class="page-meta">47 min read</p>
+<p class="page-meta">49 min read</p>
 <!--/gen:meta-->
 <p class="lead">The input system polls GLFW once per frame and turns keyboard, mouse and gamepad state into named <em>actions</em> grouped in <em>action maps</em>. This page covers who owns it, how bindings combine into a value, the action phase machine and its callbacks, what is safe to change from inside a callback, mouse picking and the <code>OnMouse*</code> callbacks, the JSON format and the Lua surface.</p>
 
@@ -817,7 +817,12 @@ end
 </ol>
 </li>
 <li><a href="#lua">Lua API</a></li>
-<li><a href="#gamepads">Connected gamepads</a></li>
+<li><a href="#gamepads">Connected gamepads</a>
+<ol>
+<li class="outline-sub"><a href="#gamepad-type">Whose button labels it wears</a></li>
+<li class="outline-sub"><a href="#any-gamepad">The gamepad used last</a></li>
+</ol>
+</li>
 </ol>
 </details>
 </aside>
