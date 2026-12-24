@@ -89,7 +89,7 @@ export const USAGE = `Usage: n2build <command> [options]
   plugins add NAME --project DIR [--version V] [--repository URL]
   plugins add GIT-ADDRESS --project DIR [--version TAG-OR-COMMIT] [--folder F] [--name N]
          copies a plugin into the project and lists it; builds and runs nothing. NAME is one of a plugin repository
-         (--repository or N2BUILD_PLUGIN_REPOSITORY)
+         (--repository or N2BUILD_PLUGIN_REPOSITORY; default: github.com/EpicNicks/N2Engine-Plugins)
   plugins remove NAME --project DIR [--force]
   plugins list --project DIR [--available [--repository URL]]
   apple-workflow --project DIR   writes .github/workflows/n2build-apple.yml into the game's repository (iOS and
@@ -728,7 +728,7 @@ async function plugins(descriptor, options, ctx, reporter) {
 /** n2build plugins add, remove and list: the project's plugins from elsewhere (docs/scripting-lua.html#native-plugins-add) */
 async function pluginStore(options, ctx, reporter) {
   const projectDir = path.resolve(options.project);
-  const repository = options.repository ?? ctx.env.N2BUILD_PLUGIN_REPOSITORY;
+  const repository = options.repository ?? (ctx.env.N2BUILD_PLUGIN_REPOSITORY || undefined); // undefined: PLUGIN_REPOSITORY
   if (options.action === 'list') {
     const plugins = options.available ? await availablePlugins({ repository, ctx }) : listPlugins({ projectDir });
     for (const plugin of plugins) {

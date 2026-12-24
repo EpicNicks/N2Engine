@@ -1837,11 +1837,11 @@ test('building plugins: configure and build, the library checked; any failure fa
   const build = (run) => buildPlugins({ plans, cmake: 'cmake', env: {}, reporter, run });
   assert.deepEqual(await build(cmake(true)), [{ name: 'a', file: 'liba.so', source: plans[0].library, runtime: [] }]);
   assert.deepEqual(calls.map((call) => call[1]), ['-S', '--build']);
-  // Again: configured already; and the library of the last run does not count
+  // Again: configured too, since an environment variable it reads may be another; and the library of the last run does not count
   calls.length = 0;
   await assert.rejects(build(cmake(false)), /made no liba\.so/);
-  assert.deepEqual(calls.map((call) => call[1]), ['--build']);
-  await assert.rejects(build(cmake(false, [1])), /'a' failed to build \(exit code 1/);
+  assert.deepEqual(calls.map((call) => call[1]), ['-S', '--build']);
+  await assert.rejects(build(cmake(false, [0, 1])), /'a' failed to build \(exit code 1/);
   fs.rmSync(plans[0].buildDir, { recursive: true });
   await assert.rejects(build(cmake(false, [2])), /could not configure the plugin 'a'/);
 
@@ -1987,7 +1987,7 @@ test('what a plugin\'s own build puts into N2_PLUGIN_RUNTIME_DIR goes beside it,
     return (await buildPlugins({ plans, cmake: 'cmake', env: {}, reporter: capture().reporter, run }))[0].runtime.map(({ file }) => file);
   };
   assert.deepEqual(await build('--build', ['libvendor.so', 'data.bin']), ['data.bin', 'libvendor.so']);
-  // A configure step that copies runs again, as its files were taken away
+  // What the build before copied is gone
   assert.deepEqual(await build('-S', ['libother.so']), ['libother.so']);
   assert.deepEqual(await build('-S', []), []);
   assert.deepEqual(steps, ['-S', '--build', '-S', '--build', '-S', '--build']);

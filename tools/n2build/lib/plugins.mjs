@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { checkPluginFileNames, needsConfigure, recordConfigure, runProcess } from './build.mjs';
+import { checkPluginFileNames, runProcess } from './build.mjs';
 import { BuildError } from './report.mjs';
 
 export const MAX_PROJECT_PLUGINS = 64;
@@ -486,15 +486,13 @@ export async function buildPlugins({ plans, cmake, env, reporter, run = runProce
       fs.mkdirSync(plugin.buildDir, { recursive: true });
       // Emptied, so what is found afterwards is what this build made
       fs.rmSync(plugin.outDir, { recursive: true, force: true });
-      // So is the folder for what it needs beside it; a configure step may have copied into it, so that runs again too
-      const filled = fs.existsSync(plugin.runtimeDir) && fs.readdirSync(plugin.runtimeDir).length > 0;
+      // So is the folder for what it needs beside it
       fs.rmSync(plugin.runtimeDir, { recursive: true, force: true });
       fs.mkdirSync(plugin.runtimeDir);
-      if (filled || needsConfigure(plugin.buildDir, plugin.configureArgs)) {
-        const code = await run(cmake, plugin.configureArgs, { env, cwd: plugin.buildDir, reporter });
-        if (code !== 0) throw new BuildError(`CMake could not configure the plugin '${plugin.name}' (exit code ${code}; see the log above)`);
-        recordConfigure(plugin.buildDir, plugin.configureArgs);
-      }
+      // Configured every time: that step may copy into the folder just emptied, and may read an environment variable (where
+      // an SDK is) that was set since
+      const configured = await run(cmake, plugin.configureArgs, { env, cwd: plugin.buildDir, reporter });
+      if (configured !== 0) throw new BuildError(`CMake could not configure the plugin '${plugin.name}' (exit code ${configured}; see the log above)`);
       const code = await run(cmake, plugin.buildArgs, { env, cwd: plugin.buildDir, reporter });
       if (code !== 0) throw new BuildError(`The plugin '${plugin.name}' failed to build (exit code ${code}; see the log above)`);
       if (!fs.existsSync(plugin.library)) {
