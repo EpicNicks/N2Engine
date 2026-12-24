@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Entities &amp; jobs</h1>
 <!--gen:meta-->
-<p class="page-meta">46 min read</p>
+<p class="page-meta">47 min read</p>
 <!--/gen:meta-->
 <p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
 
@@ -727,9 +727,35 @@ store.Set(one, n2::Lifetime{3.0f});
 const n2::Crowd crowd(Self().FindComponent("Crowd"));
 crowd.SetValue(Circling{0.5f});       // what those it makes from now on start with
 crowd.Spawn(200, Self().Position());</code></pre>
-<p>From C it is <code>register_entity_component</code>, <code>register_system</code> and <code>find_entity_type</code> of <code>n2_host</code>, and the functions of <code>n2_world</code> from <code>create_entities</code> on. Check <code>N2_FEATURE_ENTITIES</code> in <code>engine_features</code> before using them; the header describes each.</p>
+<h3 id="plugins-csharp">In C#</h3>
+<p>A plugin <a href="scripting-lua.html#native-csharp">written in C#</a> does the same. This is the one of <code>samples/csharp-plugin</code>, shortened:</p>
+<pre class="lang-csharp"><code>struct Circling() : IEntityComponent&lt;Circling&gt;
+{
+    public float Turn = 1; // radians a second
+
+    public static string TypeName =&gt; "Circling";
+    public static void Describe(EntityFields&lt;Circling&gt; fields) =&gt; fields.Add("turn", (ref c) =&gt; ref c.Turn);
+}
+
+// in PluginMain.Register
+plugin.AddEntityComponent&lt;Circling&gt;();
+plugin.AddSystem(new EntitySystem("Circle", static chunk =&gt;
+{
+    var velocity = chunk.Write&lt;Velocity&gt;();
+    var circling = chunk.Read&lt;Circling&gt;();
+    for (var i = 0; i &lt; velocity.Length; ++i) velocity[i] = Turned(velocity[i], circling[i].Turn * chunk.DeltaTime);
+}).Writes&lt;Velocity&gt;().Reads&lt;Circling&gt;());</code></pre>
+<ul>
+<li>The rule for threads is the same. In a system, the classes of the binding that would call the engine throw an <code>EngineException</code> instead, also on the main thread. <code>static</code> before the lambda makes the compiler refuse one that captures something.</li>
+<li><code>Writes</code>, <code>Reads</code> and <code>Without</code> say what the system is about, and <code>Stage</code>, <code>Order</code> and <code>Serial</code> are properties: <code>new EntitySystem("Show", Show) { Stage = Stage.Frame }</code>. <code>chunk.Write</code> and <code>chunk.Read</code> of a component it did not name throw.</li>
+<li>A component is a struct without references. Its fields are <code>bool</code>, <code>int</code>, an enum, <code>float</code>, <code>Float2</code>, <code>Float3</code>, <code>Float4</code> (<code>AddColor</code> and <code>AddRotation</code> for a colour and a quaternion), <code>Entity</code> and <code>AssetId</code>.</li>
+<li>In a component&rsquo;s callbacks <code>Self.Entities</code> is the store. A new entity&rsquo;s components are a list: <code>Self.Entities.Create(new EntityValues { new Position(0, 5, 0), new Circling() })</code>. <code>TryGet</code>, <code>Set</code>, <code>Remove</code> and <code>Destroy</code> take an entity, and <code>With&lt;Enemy&gt;()</code> narrows a question: <code>Self.Entities.With&lt;Enemy&gt;().Near(point, 5)</code>, <code>.Raycast(...)</code>, <code>.Count()</code>, <code>.First()</code>, <code>.ToArray()</code>. <code>Engine.FindAsset</code> and <code>new Crowd(Self.FindComponent("Crowd"))</code> are there too.</li>
+<li>Garbage that a system makes is collected while all the engine&rsquo;s threads that run C# stand still. A loop over spans makes none.</li>
+</ul>
+<h3 id="plugins-c">From C</h3>
+<p>It is <code>register_entity_component</code>, <code>register_system</code> and <code>find_entity_type</code> of <code>n2_host</code>, and the functions of <code>n2_world</code> from <code>create_entities</code> on. Check <code>N2_FEATURE_ENTITIES</code> in <code>engine_features</code> before using them; the header describes each.</p>
 <p>In a network game, a plugin&rsquo;s entity components and systems are part of the <a href="scripting-lua.html#native-components-fingerprint">join fingerprint</a>, like its components.</p>
-<p class="src">Source: <code>plugins/include/n2plugin.hpp</code>, <code>plugins/include/n2plugin.h</code>, <code>engine/src/plugins/PluginEntities.cpp</code> (types and systems), <code>engine/src/plugins/PluginWorldEntities.cpp</code> (the store and crowds); tests: <code>PluginEntityTest</code>, <code>CppPluginTest.TheSamplesSystemTurnsACrowd</code></p>
+<p class="src">Source: <code>plugins/include/n2plugin.hpp</code>, <code>plugins/include/n2plugin.h</code>, <code>engine/src/plugins/PluginEntities.cpp</code> (types and systems), <code>engine/src/plugins/PluginWorldEntities.cpp</code> (the store and crowds); <code>plugins/csharp/Entities.cs</code>; tests: <code>PluginEntityTest</code>, <code>CppPluginTest.TheSamplesSystemTurnsACrowd</code>, <a href="testing.html#csharp-plugin"><code>tests/csharp-plugin</code></a></p>
 
 <h2 id="jobs">The worker pool</h2>
 <p><code>Jobs::WorkerPool</code> is what shares out a system's chunks, and engine code can use it for other loops:</p>
@@ -832,7 +858,12 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <li class="outline-sub"><a href="#lua-speed">How fast it is</a></li>
 </ol>
 </li>
-<li><a href="#plugins">In native plugins</a></li>
+<li><a href="#plugins">In native plugins</a>
+<ol>
+<li class="outline-sub"><a href="#plugins-csharp">In C#</a></li>
+<li class="outline-sub"><a href="#plugins-c">From C</a></li>
+</ol>
+</li>
 <li><a href="#jobs">The worker pool</a>
 <ol>
 <li class="outline-sub"><a href="#workers">The setting jobs.workers</a></li>

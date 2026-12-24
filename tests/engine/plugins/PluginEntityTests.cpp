@@ -319,6 +319,13 @@ TEST_F(PluginEntityTest, AComponentMakesReadsAndCountsEntities)
         EXPECT_FALSE(store.Raycast({110, 0, 0}, {1, 0, 0}, 50.0).has_value());
         EXPECT_TRUE(store.Destroy(round) && store.Destroy(walker));
 
+        const n2::Entity wall = store.Create(n2::Position{200, 0, 0}, n2::BodyShape{.halfExtents = {4.0f, 1.0f, 0.5f}});
+        const auto face = store.Raycast({210, 0, 0}, {-1, 0, 0}, 50.0);
+        ASSERT_TRUE(face.has_value());
+        EXPECT_EQ(face->entity, wall);
+        EXPECT_NEAR(face->distance, 6.0, 1e-4);
+        EXPECT_TRUE(store.Destroy(wall));
+
         // Found by what they have
         EXPECT_FALSE(store.FindFirst<n2::Tint>().has_value());
         const n2::Entity red = store.Create(n2::Position{}, n2::Tint{.r = 1.0f, .g = 0.0f});

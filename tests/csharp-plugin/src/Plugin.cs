@@ -17,9 +17,14 @@ static partial class PluginMain
     private static partial void Register(Plugin plugin)
     {
         plugin.Add<Follower>();
+        Things.Add(plugin); // before Broken, whose class can be registered once: harness.c starts the plugin without entities first
         plugin.Add<Dice>();
         plugin.Add<Everything>();
         plugin.Add<Broken>();
+        plugin.Add<Reach>();
+        plugin.Add<Hashed>();
+        plugin.AddFunction("entity_layout", Things.Layout);
+        plugin.AddFunction("score", static arguments => Score.Points = arguments.Integer(0));
         plugin.AddFunction("layout", Layout.Copy);
         plugin.AddFunction("half", static arguments => arguments.IsNil(0) ? default(Result) : arguments.Number(0) / 2);
         plugin.AddFunction("not", static arguments => !arguments.Bool(0));

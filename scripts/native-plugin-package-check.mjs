@@ -16,6 +16,9 @@
 //      its game folder.
 //   5. Windows: a library built against the MSVC debug runtime is refused.
 //
+// With the C# sample, the packaged game also runs its entity system on the engine's worker threads:
+// tests/projects/csharp_plugin/assets/scripts/Flock.lua.
+//
 // With the C sample, tests/plugins/n2vendored is a second plugin, which needs a shared library of its own beside it (issue
 // #613): put there by its build in steps 1 and 2, and listed by its n2plugin.json in step 3. The game calls into it each time.
 import assert from 'node:assert/strict';
@@ -50,6 +53,11 @@ const prebuilt = path.join(plugin, 'bin', platform.folder, library);
 const vendored = sample === 'native-plugin' ? path.join(project, 'plugins', 'n2vendored') : null;
 const vendoredFiles = vendored ? [pluginLibraryName(platform.system, 'n2vendored'), pluginLibraryName(platform.system, 'n2vendor')] : [];
 
+// The game with an entity system written in C#
+const flock = sample === 'csharp-plugin' ? path.join(root, 'tests', 'projects', 'csharp_plugin', 'assets', 'scripts', 'Flock.lua') : null;
+const flockInProject = path.join(project, 'assets', 'scripts', 'NativePluginCheckFlock.lua');
+const FLOCK = 'csharp_plugin: the flock turned';
+
 const SCENE = `local sample = Plugins.Get("${name}")
 if sample then
     local values = Buffer.New("f32", 4)
@@ -62,6 +70,12 @@ local vendored = Plugins.Get("n2vendored")
 if vendored then
     Debug.Log("native plugin check: the other library says " .. vendored.answer())
 end
+${flock ? `if sample then
+    local flock = GameObject.Create("Flock")
+    flock:CreatePositionable()
+    SceneManager.GetCurrentScene():AddRootGameObject(flock)
+    flock:AddComponent("LuaComponent"):SetScript("res://scripts/NativePluginCheckFlock.lua")
+end` : ''}
 `;
 const VENDORED = 'native plugin check: the other library says 42';
 const CALLED = `native plugin check: ${name}.sum = 6.0`;
@@ -85,7 +99,8 @@ function n2build(folder, ...extra) {
 /** The game, headless, started from a folder that is neither the package nor the project */
 function play(executable, ...args) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'n2-plugin-cwd-'));
-  const result = run(executable, [...args, '--headless', '--console-log', '--frames', '5'], { cwd, env: { ...process.env, ALSOFT_DRIVERS: 'null' } });
+  // The flock needs a fixed tick to have passed
+  const result = run(executable, [...args, '--headless', '--console-log', '--frames', flock ? '90' : '5'], { cwd, env: { ...process.env, ALSOFT_DRIVERS: 'null' } });
   assert.equal(result.status, 0, `the player exited with ${result.status}`);
   return result.output;
 }
@@ -101,6 +116,7 @@ function checkPackage(folder) {
   const output = play(packagedExecutable(folder));
   assert.ok(output.includes(CALLED), 'the packaged game did not call its plugin');
   if (vendored) assert.ok(output.includes(VENDORED), 'the packaged game did not reach the library its plugin needs');
+  if (flock) assert.ok(output.includes(FLOCK), 'the C# entity system did not turn the flock');
 }
 
 const projectFile = path.join(project, 'project.n2proj');
@@ -112,6 +128,7 @@ try {
   settings.build = { ...settings.build, plugins: [name, ...(vendored ? ['n2vendored'] : [])] };
   fs.writeFileSync(projectFile, JSON.stringify(settings, null, 2));
   fs.writeFileSync(sceneFile, SCENE);
+  if (flock) fs.copyFileSync(flock, flockInProject);
   fs.mkdirSync(plugin, { recursive: true });
   const sources = fs.readdirSync(path.join(root, 'samples', sample)).filter((part) => !['README.md', 'bin', 'obj'].includes(part));
   for (const part of sources) fs.cpSync(path.join(root, 'samples', sample, part), path.join(plugin, part), { recursive: true });
@@ -185,5 +202,6 @@ try {
   console.log('Native plugin packaging: ok');
 } finally {
   for (const [file, content] of originals) fs.writeFileSync(file, content);
+  fs.rmSync(flockInProject, { force: true });
   fs.rmSync(path.join(project, 'plugins'), { recursive: true, force: true });
 }

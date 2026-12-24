@@ -51,8 +51,7 @@ internal static unsafe partial class PluginMain
 #endif
 }
 
-/// <summary>What PluginMain.Register adds the plugin's parts to. Engine.Host is the C table, for what has no method
-/// here.</summary>
+/// <summary>What PluginMain.Register adds the plugin's parts to</summary>
 public sealed unsafe class Plugin
 {
     internal Plugin() { }
@@ -115,6 +114,97 @@ public sealed unsafe class Plugin
         {
             throw new EngineException(-1, $"function {name} was refused");
         }
+    }
+
+    /// <summary>What the plugin keeps outside its components, for rollback: at most one, and only for a plugin that has such
+    /// state. The plugin's version is then in every snapshot.</summary>
+    public void AddState(IPluginState state)
+    {
+        n2_state_hooks hooks = default;
+        hooks.struct_size = (uint)sizeof(n2_state_hooks);
+        hooks.user = Kept(state);
+        hooks.save = &Callbacks.SavePlugin;
+        hooks.load = &Callbacks.LoadPlugin;
+        hooks.hash = &Callbacks.HashPlugin;
+        if (Engine.Host->register_state(Engine.Host->context, &hooks) != 0) throw new EngineException(-1, "the plugin's state was refused");
+    }
+
+    /// <summary>Registers the entity component "&lt;plugin&gt;.&lt;T.TypeName&gt;" (Entities.cs), at most 1024 bytes. Throws when the
+    /// engine refuses it or has no entities.</summary>
+    public void AddEntityComponent<T>() where T : unmanaged, IEntityComponent<T>
+    {
+        NeedEntities(T.TypeName);
+        if (EngineEntityTypes.Has(T.TypeName)) throw new EngineException(-1, $"entity component {T.TypeName} has the name of one of the engine's");
+        var fields = new EntityFields<T>();
+        T.Describe(fields);
+        using var arena = new Arena();
+        var described = arena.Array<n2_entity_field>(fields.Described.Count);
+        for (var i = 0; i < fields.Described.Count; ++i)
+        {
+            var (name, kind, offset) = fields.Described[i];
+            described[i].name = arena.Text(name);
+            described[i].kind = kind;
+            described[i].offset = offset;
+        }
+        var prototype = new T();
+        Aligned<T> aligned = default;
+        n2_entity_component description = default;
+        description.struct_size = (uint)sizeof(n2_entity_component);
+        description.field_size = (uint)sizeof(n2_entity_field);
+        description.name = arena.Text(T.TypeName);
+        description.size = (uint)sizeof(T);
+        description.alignment = (uint)((byte*)&aligned.Value - (byte*)&aligned);
+        description.fields = described;
+        description.field_count = (uint)fields.Described.Count;
+        description.defaults = &prototype;
+        description.type = EntityType<T>.At;
+        if (Engine.Host->register_entity_component(Engine.Host->context, &description) != 0)
+        {
+            throw new EngineException(-1, $"entity component {T.TypeName} was refused");
+        }
+    }
+
+    private struct Aligned<T> where T : unmanaged
+    {
+        public byte First;
+        public T Value;
+    }
+
+    /// <summary>Registers a system: new EntitySystem("Cool", static chunk => ...).Writes&lt;Heat&gt;().Reads&lt;Velocity&gt;(). Its
+    /// function is called for several chunks at once on different threads (Entities.cs has the rules).</summary>
+    public void AddSystem(EntitySystem system)
+    {
+        NeedEntities(system.Name);
+        // Now, on the engine's thread: a system may name any of them in its commands
+        EngineEntityTypes.Find();
+        using var arena = new Arena();
+        n2_system description = default;
+        description.struct_size = (uint)sizeof(n2_system);
+        description.flags = system.Serial ? C.N2_SYSTEM_SERIAL : 0;
+        description.name = arena.Text(system.Name);
+        description.stage = (uint)system.Stage;
+        description.order = system.Order;
+        description.writes = Names(arena, system.Written.ConvertAll(static one => one.Name));
+        description.reads = Names(arena, system.Read.ConvertAll(static one => one.Name));
+        description.without = Names(arena, system.LeftOut);
+        description.write_count = (uint)system.Written.Count;
+        description.read_count = (uint)system.Read.Count;
+        description.without_count = (uint)system.LeftOut.Count;
+        description.update = &Callbacks.RunSystem;
+        description.user = Kept(system);
+        if (Engine.Host->register_system(Engine.Host->context, &description) != 0) throw new EngineException(-1, $"system {system.Name} was refused");
+    }
+
+    private static byte** Names(Arena arena, List<string> names)
+    {
+        var texts = (byte**)arena.Array<nint>(names.Count);
+        for (var i = 0; i < names.Count; ++i) texts[i] = arena.Text(names[i]);
+        return texts;
+    }
+
+    private void NeedEntities(string what)
+    {
+        if (!Offers(C.N2_FEATURE_ENTITIES)) throw new EngineException(-1, $"the engine has no entities, which {what} needs");
     }
 
     private static void* Kept<T>(T target) where T : class => (void*)GCHandle<T>.ToIntPtr(new GCHandle<T>(target));

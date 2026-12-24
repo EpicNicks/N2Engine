@@ -1,5 +1,6 @@
 // Objects, their transforms and components, as a component's callback reaches them: a layer over n2_world
-// (docs/scripting-lua.html#native-csharp). It has the parts most components need; Engine.World is the whole C table.
+// (docs/scripting-lua.html#native-csharp). Physics.cs has the queries and Entities.cs the entities; Engine.World is the C table
+// itself.
 using System.Text;
 using N2.Native;
 
@@ -48,8 +49,8 @@ public static unsafe class Engine
     /// <summary>The C table of the host. Null until the plugin is loaded.</summary>
     public static n2_host* Host { get; internal set; }
 
-    /// <summary>The C table of the world, for what the classes here do not cover. Null until the first callback; its
-    /// functions work during a callback only.</summary>
+    /// <summary>The C table of the world, which the classes here cover. Null until the first callback; its functions work during a
+    /// callback only.</summary>
     public static n2_world* World { get; internal set; }
 
     /// <summary>Whether the engine offers all of these C.N2_FEATURE_* bits</summary>
@@ -62,6 +63,7 @@ public static unsafe class Engine
 
     private static void Write(int level, string text)
     {
+        if (InSystem) throw InASystem("the log");
         using var bytes = new CText(text, stackalloc byte[CText.Small]);
         if (Host != null) Host->log(Host->context, level, bytes.Pointer);
     }
@@ -84,8 +86,18 @@ public static unsafe class Engine
         _ => "refused",
     });
 
+    /// <summary>Set on a thread while it runs an entity system: the engine's functions are not for that time</summary>
+    [ThreadStatic] internal static bool InSystem;
+
+    private static EngineException InASystem(string what) =>
+        new(C.N2_NOT_NOW, what + ": an entity system calls nothing of the engine but its Chunk");
+
     /// <summary>The first world table: objects and transforms</summary>
-    internal static n2_world* Objects(string what) => World != null ? World : throw Refused(C.N2_NOT_NOW, what);
+    internal static n2_world* Objects(string what)
+    {
+        if (InSystem) throw InASystem(what);
+        return World != null ? World : throw Refused(C.N2_NOT_NOW, what);
+    }
 
     /// <summary>With the fields of other components</summary>
     internal static n2_world* Fields(string what) => Newer(what, C.N2_FEATURE_FIELDS);
@@ -94,10 +106,40 @@ public static unsafe class Engine
     internal static n2_world* Later(string what) =>
         Newer(what, C.N2_FEATURE_ENGINE_COMPONENTS | C.N2_FEATURE_SPAWN | C.N2_FEATURE_PHYSICS | C.N2_FEATURE_INPUT);
 
+    /// <summary>With the entities and crowds, which grew under one feature bit: the last function of them tells</summary>
+    internal static n2_world* Entities(string what)
+    {
+        var world = Newer(what, C.N2_FEATURE_ENTITIES);
+        return world->struct_size >= (byte*)&world->raycast_entities - (byte*)world + sizeof(void*) ? world : throw Older(what);
+    }
+
+    /// <summary>The number of the entity component of that name, or C.N2_NO_ENTITY_TYPE: also in a system, which cannot ask</summary>
+    internal static uint FindEntityType(string name)
+    {
+        if (InSystem || Host == null || !Offers(C.N2_FEATURE_ENTITIES)) return C.N2_NO_ENTITY_TYPE;
+        using var text = new CText(name, stackalloc byte[CText.Small]);
+        return Host->find_entity_type(Host->context, text.Pointer);
+    }
+
+    /// <summary>The asset of that res:// path, or the built-in mesh of that name ("Cube", "Sphere", "Quad"), which is loaded, for a
+    /// Look or a Sprite. Empty when there is none.</summary>
+    public static AssetId FindAsset(string text)
+    {
+        var world = Entities("FindAsset");
+        using var name = new CText(text, stackalloc byte[CText.Small]);
+        AssetId found = default;
+        var code = world->find_asset(world->context, name.Pointer, (n2_asset_id*)&found);
+        if (code == C.N2_GONE) return default;
+        Check(code, "FindAsset");
+        return found;
+    }
+
+    private static EngineException Older(string what) => new(-1, what + ": the engine is older than this function");
+
     private static n2_world* Newer(string what, uint features)
     {
         var world = Objects(what);
-        return Offers(features) ? world : throw new EngineException(-1, what + ": the engine is older than this function");
+        return Offers(features) ? world : throw Older(what);
     }
 
     internal delegate int CopyText(byte* buffer, uint capacity, uint* length);
@@ -153,6 +195,9 @@ public enum Space
 /// </summary>
 public readonly unsafe record struct GameObject(ulong Handle)
 {
+    /// <summary>The handle only: a record would ask the engine for every property</summary>
+    public override string ToString() => $"GameObject {Handle}";
+
     /// <summary>Whether it names an object at all: false for what a find that found none gives. See IsAlive.</summary>
     public bool Exists => Handle != 0;
 
@@ -197,6 +242,26 @@ public readonly unsafe record struct GameObject(ulong Handle)
             using var text = new CText(value, stackalloc byte[CText.Small]);
             Engine.Check(world->set_tag(world->context, Handle, text.Pointer), "Tag");
         }
+    }
+
+    /// <summary>0 to 31. See Physics.LayerMask for a query's layers.</summary>
+    public int Layer
+    {
+        get
+        {
+            var world = Engine.Later("Layer");
+            int layer;
+            Engine.Check(world->get_layer(world->context, Handle, &layer), "Layer");
+            return layer;
+        }
+        set => SetLayer(value);
+    }
+
+    /// <summary>With recursive, that of everything below it too</summary>
+    public void SetLayer(int layer, bool recursive = false)
+    {
+        var world = Engine.Later("SetLayer");
+        Engine.Check(world->set_layer(world->context, Handle, layer, recursive ? 1 : 0), "SetLayer");
     }
 
     /// <summary>The object's own active flag. Setting it takes effect when the callback returns.</summary>
@@ -382,6 +447,21 @@ public readonly unsafe record struct GameObject(ulong Handle)
         return new ComponentRef(found);
     }
 
+    /// <summary>Every component, in the inspector's order. An empty one stands for a component whose plugin is not loaded.</summary>
+    public ComponentRef[] Components()
+    {
+        var world = Engine.Later("Components");
+        var components = new List<ComponentRef>();
+        while (true)
+        {
+            ulong found;
+            var code = world->get_component_at(world->context, Handle, (uint)components.Count, &found);
+            if (code == C.N2_BAD_VALUE) return components.ToArray(); // the end of the list
+            Engine.Check(code, "Components");
+            components.Add(new ComponentRef(found));
+        }
+    }
+
     /// <summary>Adds a component, a plugin's or the engine's. None of its callbacks runs before this one is over, so its fields
     /// can be set first.</summary>
     public ComponentRef AddComponent(string typeName)
@@ -429,35 +509,62 @@ public readonly unsafe record struct GameObject(ulong Handle)
         return new GameObject(created);
     }
 
-    // ----- its body: a Rigidbody. C.N2_NO_BODY for an object without one. -----
+    // ----- its body: a Rigidbody, or with 2D in the name a Rigidbody2D. C.N2_NO_BODY for an object without one. -----
 
     /// <summary>Over the next step: for a push that lasts, call it every OnFixedUpdate</summary>
-    public void AddForce(Vector3 force) => Push(C.N2_PUSH_FORCE, force);
+    public void AddForce(Vector3 force) => Push(C.N2_PHYSICS_3D, C.N2_PUSH_FORCE, force);
     /// <summary>At once: a jump, a hit</summary>
-    public void AddImpulse(Vector3 impulse) => Push(C.N2_PUSH_IMPULSE, impulse);
+    public void AddImpulse(Vector3 impulse) => Push(C.N2_PHYSICS_3D, C.N2_PUSH_IMPULSE, impulse);
 
     /// <summary>Units a second</summary>
-    public Vector3 Velocity
+    public Vector3 Velocity { get => Moving(C.N2_PHYSICS_3D, false); set => Move(C.N2_PHYSICS_3D, false, value); }
+    /// <summary>Radians a second, about the world's axes. The way to turn a 3D body: it has no torque.</summary>
+    public Vector3 AngularVelocity { get => Moving(C.N2_PHYSICS_3D, true); set => Move(C.N2_PHYSICS_3D, true, value); }
+
+    public void AddForce2D(Vector2 force) => Push(C.N2_PHYSICS_2D, C.N2_PUSH_FORCE, new Vector3(force.X, force.Y, 0));
+    public void AddImpulse2D(Vector2 impulse) => Push(C.N2_PHYSICS_2D, C.N2_PUSH_IMPULSE, new Vector3(impulse.X, impulse.Y, 0));
+    /// <summary>Turns it over the next step, counter-clockwise</summary>
+    public void AddTorque2D(double torque) => Push(C.N2_PHYSICS_2D, C.N2_PUSH_TORQUE, new Vector3(0, 0, torque));
+    /// <summary>Turns it at once</summary>
+    public void AddAngularImpulse2D(double impulse) => Push(C.N2_PHYSICS_2D, C.N2_PUSH_ANGULAR_IMPULSE, new Vector3(0, 0, impulse));
+
+    public Vector2 Velocity2D
     {
         get
         {
-            var world = Engine.Later("Velocity");
-            Vector3 velocity;
-            Engine.Check(world->get_velocity(world->context, Handle, C.N2_PHYSICS_3D, (double*)&velocity, null), "Velocity");
-            return velocity;
+            var velocity = Moving(C.N2_PHYSICS_2D, false);
+            return new Vector2(velocity.X, velocity.Y);
         }
-        set
-        {
-            var world = Engine.Later("Velocity");
-            Engine.Check(world->set_velocity(world->context, Handle, C.N2_PHYSICS_3D, (double*)&value, null), "Velocity");
-        }
+        set => Move(C.N2_PHYSICS_2D, false, new Vector3(value.X, value.Y, 0));
     }
 
-    private void Push(uint push, Vector3 value)
+    /// <summary>Radians a second, counter-clockwise</summary>
+    public double AngularVelocity2D { get => Moving(C.N2_PHYSICS_2D, true).Z; set => Move(C.N2_PHYSICS_2D, true, new Vector3(0, 0, value)); }
+
+    private void Push(uint dimensions, uint push, Vector3 value)
     {
         var world = Engine.Later("a push");
-        Engine.Check(world->push_body(world->context, Handle, C.N2_PHYSICS_3D, push, (double*)&value), "a push");
+        Engine.Check(world->push_body(world->context, Handle, dimensions, push, (double*)&value), "a push");
     }
+
+    private Vector3 Moving(uint dimensions, bool angular)
+    {
+        var world = Engine.Later("a velocity");
+        Vector3 velocity;
+        var to = (double*)&velocity;
+        Engine.Check(world->get_velocity(world->context, Handle, dimensions, angular ? null : to, angular ? to : null), "a velocity");
+        return velocity;
+    }
+
+    private void Move(uint dimensions, bool angular, Vector3 velocity)
+    {
+        var world = Engine.Later("a velocity");
+        var from = (double*)&velocity;
+        Engine.Check(world->set_velocity(world->context, Handle, dimensions, angular ? null : from, angular ? from : null), "a velocity");
+    }
+
+    /// <summary>The entities of this object's scene</summary>
+    public EntityStore Entities => new(this);
 }
 
 /// <summary>A lambda cannot capture a pointer</summary>
@@ -470,8 +577,38 @@ internal readonly unsafe struct Table(n2_world* at)
 /// none. A field is named as in a scene file, without its first '_' if you like ("mass" is a Rigidbody's "_mass").</summary>
 public readonly unsafe record struct ComponentRef(ulong Handle)
 {
+    public override string ToString() => $"ComponentRef {Handle}";
+
     /// <summary>False for what a find that found none gives</summary>
     public bool Exists => Handle != 0;
+
+    /// <summary>Its type's name, as a scene saves it: "Rigidbody", "n2samplecs.Follower"</summary>
+    public string Type
+    {
+        get
+        {
+            var (world, handle) = (new Table(Engine.Later("Type")), Handle);
+            return Engine.Copied((buffer, capacity, length) => world.At->get_component_type(world.At->context, handle, buffer, capacity, length), "Type");
+        }
+    }
+
+    /// <summary>Its own active flag, the tick beside it in the inspector. Setting it takes effect when the callback returns, and calls
+    /// no OnEnable or OnDisable.</summary>
+    public bool Active
+    {
+        get
+        {
+            var world = Engine.Later("Active");
+            int active;
+            Engine.Check(world->get_component_active(world->context, Handle, &active), "Active");
+            return active != 0;
+        }
+        set
+        {
+            var world = Engine.Later("Active");
+            Engine.Check(world->set_component_active(world->context, Handle, value ? 1 : 0), "Active");
+        }
+    }
 
     public GameObject Owner
     {
@@ -484,7 +621,7 @@ public readonly unsafe record struct ComponentRef(ulong Handle)
         }
     }
 
-    /// <summary>An INT can be read as a number too</summary>
+    /// <summary>A field that holds a whole number can be read as a number too</summary>
     public double GetNumber(string field)
     {
         n2_field_value value = default;
@@ -508,11 +645,41 @@ public readonly unsafe record struct ComponentRef(ulong Handle)
         return Read(field, &value) == C.N2_FIELD_BOOL ? value.integer != 0 : throw OtherKind(field);
     }
 
+    public Vector2 GetVector2(string field)
+    {
+        var value = Numbers(field, C.N2_FIELD_VECTOR2);
+        return *(Vector2*)value.number;
+    }
+
     public Vector3 GetVector3(string field)
     {
-        n2_field_value value = default;
-        return Read(field, &value) == C.N2_FIELD_VECTOR3 ? new Vector3(value.number[0], value.number[1], value.number[2]) : throw OtherKind(field);
+        var value = Numbers(field, C.N2_FIELD_VECTOR3);
+        return *(Vector3*)value.number;
     }
+
+    public Vector4 GetVector4(string field)
+    {
+        var value = Numbers(field, C.N2_FIELD_VECTOR4);
+        return *(Vector4*)value.number;
+    }
+
+    public Quaternion GetQuaternion(string field)
+    {
+        var value = Numbers(field, C.N2_FIELD_QUATERNION);
+        return *(Quaternion*)value.number;
+    }
+
+    public Color GetColor(string field)
+    {
+        var value = Numbers(field, C.N2_FIELD_COLOR);
+        return *(Color*)value.number;
+    }
+
+    /// <summary>A field that refers to an object: an empty one when it refers to none</summary>
+    public GameObject GetObject(string field) => new(Reference(field, C.N2_FIELD_OBJECT));
+
+    /// <summary>A field that refers to a component</summary>
+    public ComponentRef GetComponent(string field) => new(Reference(field, C.N2_FIELD_COMPONENT));
 
     /// <summary>A string; an ENUM as its option's name; an asset as its UUID; a list or anything else as the JSON a scene
     /// saves</summary>
@@ -564,13 +731,16 @@ public readonly unsafe record struct ComponentRef(ulong Handle)
         Write(field, &value);
     }
 
-    public void Set(string field, Vector3 vector)
-    {
-        n2_field_value value = default;
-        if (Read(field, &value) != C.N2_FIELD_VECTOR3) throw OtherKind(field);
-        *(Vector3*)value.number = vector;
-        Write(field, &value);
-    }
+    public void Set(string field, Vector2 vector) => Set(field, C.N2_FIELD_VECTOR2, (double*)&vector, 2);
+    public void Set(string field, Vector3 vector) => Set(field, C.N2_FIELD_VECTOR3, (double*)&vector, 3);
+    public void Set(string field, Vector4 vector) => Set(field, C.N2_FIELD_VECTOR4, (double*)&vector, 4);
+    public void Set(string field, Quaternion rotation) => Set(field, C.N2_FIELD_QUATERNION, (double*)&rotation, 4);
+    public void Set(string field, Color color) => Set(field, C.N2_FIELD_COLOR, (double*)&color, 4);
+
+    /// <summary>Makes the field refer to that object; default: to none</summary>
+    public void Set(string field, GameObject target) => Refer(field, C.N2_FIELD_OBJECT, target.Handle);
+    /// <summary>Makes the field refer to that component; default: to none</summary>
+    public void Set(string field, ComponentRef target) => Refer(field, C.N2_FIELD_COMPONENT, target.Handle);
 
     /// <summary>A string as GetString gives it, and an asset by its res:// path too</summary>
     public void Set(string field, string text)
@@ -590,6 +760,34 @@ public readonly unsafe record struct ComponentRef(ulong Handle)
         using var bytes = new CText(text, stackalloc byte[CText.Small]);
         value.text.data = bytes.Pointer;
         value.text.length = value.text.capacity = (uint)bytes.Length;
+        Write(field, &value);
+    }
+
+    private n2_field_value Numbers(string field, uint kind)
+    {
+        n2_field_value value = default;
+        return Read(field, &value) == kind ? value : throw OtherKind(field);
+    }
+
+    private void Set(string field, uint kind, double* numbers, int count)
+    {
+        n2_field_value value = default;
+        if (Read(field, &value) != kind) throw OtherKind(field);
+        for (var i = 0; i < count; ++i) value.number[i] = numbers[i];
+        Write(field, &value);
+    }
+
+    private ulong Reference(string field, uint kind)
+    {
+        n2_field_value value = default;
+        return Read(field, &value) == kind ? (ulong)value.integer : throw OtherKind(field);
+    }
+
+    private void Refer(string field, uint kind, ulong handle)
+    {
+        Reference(field, kind);
+        n2_field_value value = default;
+        value.integer = (long)handle;
         Write(field, &value);
     }
 

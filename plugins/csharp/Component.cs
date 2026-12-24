@@ -35,7 +35,7 @@ namespace N2;
 public abstract class Component
 {
     /// <summary>The object the component is on, in a callback</summary>
-    public GameObject Self { get; internal set; }
+    public GameObject Self;
 }
 
 /// <summary>What Plugin.Add asks of a component class</summary>
@@ -79,6 +79,23 @@ public interface IOnMouseUpAsButton { void OnMouseUpAsButton(); }
 /// <summary>The component's own simulation state (docs/netcode.html#component-state), for members that are no fields: in rollback
 /// snapshots, and hashed as the bytes written. SaveState changes nothing; LoadState replaces everything it wrote.</summary>
 public interface IComponentState
+{
+    void SaveState(StateWriter writer);
+    /// <summary>The bytes may come from another player: check the values</summary>
+    void LoadState(ref StateReader reader);
+}
+
+/// <summary>A hash of the state for a component with IComponentState or a plugin's IPluginState: of all that the simulation depends
+/// on, equal on every platform for equal states. Without it the bytes that SaveState wrote are hashed, which is right for most; write one
+/// when that is too slow, or when equal states can be written differently. It changes nothing.</summary>
+public interface IStateHash
+{
+    ulong HashState();
+}
+
+/// <summary>What the whole plugin keeps between calls and its results depend on (docs/netcode.html#plugin-state), for Plugin.AddState:
+/// in rollback snapshots and the state hash. It changes only inside the simulation's ticks.</summary>
+public interface IPluginState
 {
     void SaveState(StateWriter writer);
     /// <summary>The bytes may come from another player: check the values</summary>
@@ -478,7 +495,7 @@ internal static unsafe class Callbacks
         return 1;
     }
 
-    private static T Target<T>(void* handle) where T : class => GCHandle<T>.FromIntPtr((nint)handle).Target;
+    internal static T Target<T>(void* handle) where T : class => GCHandle<T>.FromIntPtr((nint)handle).Target;
 
     /// <summary>Before a callback: the fields into the members</summary>
     private static Instance Enter(void* handle, n2_component_call* call)
@@ -512,6 +529,21 @@ internal static unsafe class Callbacks
 
     private static readonly StateWriter Writer = new(); // kept between saves, which run every tick of a rollback session
 
+    /// <summary>What was written, to the engine</summary>
+    private static void Send(delegate* unmanaged[Cdecl]<void*, void*, ulong, int> write, void* to)
+    {
+        var bytes = Writer.Bytes;
+        fixed (byte* data = bytes)
+        {
+            if (bytes.Length != 0 && write(to, data, (ulong)bytes.Length) != 0) throw new EngineException(-1, "the engine refused the saved state");
+        }
+    }
+
+    private static void ReadAll(in StateReader reader)
+    {
+        if (reader.Remaining != 0) throw new EngineException(-1, "LoadState left bytes of the saved state unread");
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Save(void* instance, void* user, delegate* unmanaged[Cdecl]<void*, void*, ulong, int> write, void* to, byte* error, uint capacity)
     {
@@ -519,11 +551,7 @@ internal static unsafe class Callbacks
         {
             Writer.Clear();
             ((IComponentState)Target<Instance>(instance).Component).SaveState(Writer);
-            var bytes = Writer.Bytes;
-            fixed (byte* data = bytes)
-            {
-                if (bytes.Length != 0 && write(to, data, (ulong)bytes.Length) != 0) throw new EngineException(-1, "the engine refused the saved state");
-            }
+            Send(write, to);
             return 0;
         }
         catch (Exception e) { return Fail(error, capacity, e); }
@@ -536,10 +564,87 @@ internal static unsafe class Callbacks
         {
             var reader = new StateReader(new ReadOnlySpan<byte>(data, checked((int)size)));
             ((IComponentState)Target<Instance>(instance).Component).LoadState(ref reader);
-            if (reader.Remaining != 0) throw new EngineException(-1, "LoadState left bytes of the saved state unread");
+            ReadAll(reader);
             return 0;
         }
         catch (Exception e) { return Fail(error, capacity, e); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Hash(void* instance, void* user, ulong* hash, byte* error, uint capacity)
+    {
+        try
+        {
+            *hash = ((IStateHash)Target<Instance>(instance).Component).HashState();
+            return 0;
+        }
+        catch (Exception e) { return Fail(error, capacity, e); }
+    }
+
+    // ----- a plugin's state: Plugin.AddState -----
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static int SavePlugin(void* user, delegate* unmanaged[Cdecl]<void*, void*, ulong, int> write, void* to, byte* error, uint capacity)
+    {
+        try
+        {
+            Writer.Clear();
+            Target<IPluginState>(user).SaveState(Writer);
+            Send(write, to);
+            return 0;
+        }
+        catch (Exception e) { return Fail(error, capacity, e); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static int LoadPlugin(void* user, void* data, ulong size, byte* error, uint capacity)
+    {
+        try
+        {
+            var reader = new StateReader(new ReadOnlySpan<byte>(data, checked((int)size)));
+            Target<IPluginState>(user).LoadState(ref reader);
+            ReadAll(reader);
+            return 0;
+        }
+        catch (Exception e) { return Fail(error, capacity, e); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static int HashPlugin(void* user, ulong* hash, byte* error, uint capacity)
+    {
+        try
+        {
+            var state = Target<IPluginState>(user);
+            if (state is IStateHash own)
+            {
+                *hash = own.HashState();
+                return 0;
+            }
+            Writer.Clear();
+            state.SaveState(Writer);
+            // FNV-1a
+            var sum = 14695981039346656037;
+            foreach (var one in Writer.Bytes) sum = unchecked((sum ^ one) * 1099511628211);
+            *hash = sum;
+            return 0;
+        }
+        catch (Exception e) { return Fail(error, capacity, e); }
+    }
+
+    // ----- a system: Plugin.AddSystem. On any thread, several at once. -----
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static int RunSystem(void* user, n2_chunk* chunk, byte* error, uint capacity)
+    {
+        try
+        {
+            Engine.InSystem = true;
+            var system = Target<EntitySystem>(user);
+            system.Update(new Chunk(chunk, system));
+            return 0;
+        }
+        catch (Exception e) { return Fail(error, capacity, e); }
+        finally { Engine.InSystem = false; }
     }
 
     private static Contact Read(n2_contact* from) => new(new GameObject(from->other), (int)from->point_count, *(Vector3*)from->point,
@@ -648,6 +753,11 @@ internal static unsafe class Callbacks
             needed |= C.N2_FEATURE_COMPONENT_STATE;
             description->save_instance = &Save;
             description->load_instance = &Load;
+            if (of is IStateHash) description->hash_instance = &Hash;
+        }
+        else if (of is IStateHash)
+        {
+            throw new EngineException(-1, $"{of.GetType().Name} has IStateHash without IComponentState");
         }
         return needed;
     }
