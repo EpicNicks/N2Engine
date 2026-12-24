@@ -106,6 +106,7 @@ namespace N2Engine::Editor
             {CommandType::GetAutosave, false},
             {CommandType::RestoreAutosave, false},
             {CommandType::DiscardAutosave, false},
+            {CommandType::FlushAutosave, false},
             // Play: a snapshot is written for another process, and the keys and the clock belong to a play host
             {CommandType::WritePlaySnapshot, false},
             {CommandType::SetPaused, false},

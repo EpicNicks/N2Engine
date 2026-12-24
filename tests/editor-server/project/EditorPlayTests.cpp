@@ -644,7 +644,7 @@ TEST_F(EditorPlayTest, APlayHostRefusesTheCommandsThatWriteTheProjectOrSwapTheSc
     for (const CommandType type : {CommandType::OpenScene, CommandType::NewScene, CommandType::SaveSceneToFile,
                                    CommandType::DeleteScene, CommandType::SetProjectSettings,
                                    CommandType::SetStartupScene, CommandType::RestoreAutosave,
-                                   CommandType::DiscardAutosave, CommandType::LoadScene,
+                                   CommandType::DiscardAutosave, CommandType::FlushAutosave, CommandType::LoadScene,
                                    CommandType::SetImportSettings, CommandType::WriteTextAsset,
                                    CommandType::CreateScriptAsset, CommandType::CreateFolder,
                                    CommandType::CreatePrefab, CommandType::ApplyPrefab,

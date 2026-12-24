@@ -165,6 +165,7 @@ namespace
             {"GetAutosave", CommandType::GetAutosave},
             {"RestoreAutosave", CommandType::RestoreAutosave},
             {"DiscardAutosave", CommandType::DiscardAutosave},
+            {"FlushAutosave", CommandType::FlushAutosave},
             {"Shutdown", CommandType::Shutdown},
         };
         return commands;
@@ -990,7 +991,7 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         // Write the project's files, or replace the scene the host is playing
         {"LoadScene", true}, {"SaveSceneToFile", true}, {"DeleteScene", true}, {"OpenScene", true},
         {"NewScene", true}, {"SetProjectSettings", true}, {"SetStartupScene", true}, {"RestoreAutosave", true},
-        {"DiscardAutosave", true},
+        {"DiscardAutosave", true}, {"FlushAutosave", true},
         {"SetImportSettings", true}, {"WriteTextAsset", true}, {"CreateScriptAsset", true}, {"CreateFolder", true},
         // The prefab commands that write a .prefab file (InstantiatePrefab only reads one, UnpackPrefab changes the scene)
         {"CreatePrefab", true}, {"ApplyPrefab", true}, {"ApplyPrefabOverrides", true},

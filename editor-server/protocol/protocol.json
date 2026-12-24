@@ -1,5 +1,5 @@
 {
-  "version": "1.51.0",
+  "version": "1.52.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -1070,6 +1070,17 @@
       "description": "Deletes the open scene's autosave (and lets the host write new ones). Ok when there was none. Error without a project or a scene.",
       "request": {},
       "response": { "type": "Ok" }
+    },
+    "FlushAutosave": {
+      "id": "0x98",
+      "description": "Since 1.52.0. Write command (a viewer is refused with forbidden, a --read-only host with readOnly; a play host refuses it, as it refuses every command that writes the project's files; stageOpen while a prefab stage is open). Writes the open scene's unsaved changes to its autosave now, whatever the interval. For a client that is about to restart the host: it opens the same scene in the new host and sends RestoreAutosave, and the unsaved changes are there. The client ends the old host by closing the connection or ending its process, not with Shutdown, which deletes the autosave. The answer comes once the file is written, and is GetAutosave's; info is {exists: false} when the scene has no unsaved changes, whatever file is there from before. Error without a project or a scene, while an autosave from an earlier session is kept (none is written over it), or when the file couldn't be written.",
+      "request": {},
+      "response": {
+        "type": "Autosave",
+        "fields": {
+          "info": "json:AutosaveInfo"
+        }
+      }
     },
     "WritePlaySnapshot": {
       "id": "0xB0",

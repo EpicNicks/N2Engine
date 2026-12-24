@@ -410,6 +410,7 @@ TEST_F(EditorPrefabStageTest, EveryCommandThatSavesOpensSwapsOrPlaysTheSceneIsRe
     for (const CommandType type : {CommandType::SaveSceneToFile, CommandType::SaveScene, CommandType::OpenScene,
                                    CommandType::NewScene, CommandType::LoadScene, CommandType::CreateScene,
                                    CommandType::DeleteScene, CommandType::RestoreAutosave, CommandType::DiscardAutosave,
+                                   CommandType::FlushAutosave,
                                    CommandType::WritePlaySnapshot, CommandType::CreatePrefab,
                                    CommandType::InstantiatePrefab, CommandType::ApplyPrefab, CommandType::UnpackPrefab,
                                    CommandType::OpenPrefabStage})

@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { checkPluginFileNames, runProcess } from './build.mjs';
+import { DiagnosticReader, diagnosticText } from './diagnostics.mjs';
 import { BuildError } from './report.mjs';
 
 export const MAX_PROJECT_PLUGINS = 64;
@@ -445,9 +446,11 @@ export function checkLibrary({ name, file, system, library }) {
  * Copies a built library to plugins/<name>/bin/<folder>/ of the project, where the editor's host and a desktop player
  * that runs the project folder look for it. The engine loads a library only when its real path is inside plugins/<name>/,
  * so none is written through a link that leads out of it. The file is replaced by a rename: a failure leaves the old one.
+ * Windows replaces no library a process has loaded, but lets it be renamed: the old one is moved aside then, so the
+ * editor can build while its host runs. What was moved aside is deleted by the next install that can.
  * @returns {string} the file written
  */
-export function installPlugin({ projectDir, name, folder, file, source }) {
+export function installPlugin({ projectDir, name, folder, file, source, rename = fs.renameSync }) {
   const pluginDir = path.join(projectDir, 'plugins', name);
   const target = path.join(pluginDir, 'bin', folder, file);
   // The deepest folder that is there already: what is made below it is made inside it
@@ -462,8 +465,9 @@ export function installPlugin({ projectDir, name, folder, file, source }) {
   const temporary = `${target}.n2new`;
   try {
     fs.mkdirSync(path.dirname(target), { recursive: true });
+    removeMovedAside(target);
     fs.copyFileSync(source, temporary);
-    fs.renameSync(temporary, target);
+    replaceFile(temporary, target, rename);
   } catch (error) {
     fs.rmSync(temporary, { force: true });
     throw new BuildError(`The plugin '${name}': ${target} could not be written (${error.code ?? error.message}). If the editor's host or a running game `
@@ -472,12 +476,74 @@ export function installPlugin({ projectDir, name, folder, file, source }) {
   return target;
 }
 
+// ship.dll.n2old-1, -2...: libraries that were in use when a new one took their place
+const MOVED_ASIDE = '.n2old-';
+
+function replaceFile(from, to, rename) {
+  try {
+    rename(from, to);
+    return;
+  } catch (error) {
+    if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || !fs.existsSync(to)) throw error;
+  }
+  let count = 1;
+  while (fs.existsSync(`${to}${MOVED_ASIDE}${count}`)) count++;
+  const aside = `${to}${MOVED_ASIDE}${count}`;
+  rename(to, aside);
+  try {
+    rename(from, to);
+  } catch (error) {
+    rename(aside, to);
+    throw error;
+  }
+}
+
+/** Deletes what earlier installs moved aside, but for what is still loaded */
+function removeMovedAside(target) {
+  const folder = path.dirname(target);
+  const start = `${path.basename(target)}${MOVED_ASIDE}`;
+  for (const entry of fs.readdirSync(folder)) {
+    if (!entry.startsWith(start) || !/^\d+$/.test(entry.slice(start.length))) continue;
+    try {
+      fs.unlinkSync(path.join(folder, entry));
+    } catch {
+      // Loaded: a later install deletes it
+    }
+  }
+}
+
+/** Runs CMake for one plugin; its output goes to the reporter, and what a compiler says in it as diagnostics as well */
+async function runReported({ run, cmake, args, env, plugin, projectDir, reporter }) {
+  if (!projectDir) return { code: await run(cmake, args, { env, cwd: plugin.buildDir, reporter }), errors: [] };
+  const reader = new DiagnosticReader({
+    projectDir,
+    // CMake names a file from the sources, Ninja's compilers from the build tree
+    folders: [path.join(projectDir, 'plugins', plugin.name), plugin.buildDir],
+    onDiagnostic: (diagnostic) => reporter.diagnostic(plugin.name, diagnostic),
+  });
+  const listening = {
+    log(stream, text) {
+      reporter.log(stream, text);
+      reader.read(stream, text);
+    },
+  };
+  const code = await run(cmake, args, { env, cwd: plugin.buildDir, reporter: listening });
+  reader.end();
+  return { code, errors: reader.errors };
+}
+
+function failure({ code, errors }) {
+  if (errors.length === 0) return `exit code ${code}; see the log above`;
+  return `${errors.length === 1 ? '1 error' : `${errors.length} errors, the first`}: ${diagnosticText(errors[0])}`;
+}
+
 /**
  * Builds the plugins that have sources, each in its own tree, and checks every library. Any that fails fails the build.
+ * With projectDir, what the compilers report is given to the reporter as diagnostics too.
  * @returns {Promise<{name: string, file: string, source: string, runtime: {file: string, source: string}[]}[]>} the
  *   libraries to package, each with the files it needs beside it
  */
-export async function buildPlugins({ plans, cmake, env, reporter, run = runProcess }) {
+export async function buildPlugins({ plans, cmake, env, reporter, projectDir = null, run = runProcess }) {
   const libraries = [];
   for (const plugin of plans) {
     const runtime = [...plugin.runtime];
@@ -491,10 +557,10 @@ export async function buildPlugins({ plans, cmake, env, reporter, run = runProce
       fs.mkdirSync(plugin.runtimeDir);
       // Configured every time: that step may copy into the folder just emptied, and may read an environment variable (where
       // an SDK is) that was set since
-      const configured = await run(cmake, plugin.configureArgs, { env, cwd: plugin.buildDir, reporter });
-      if (configured !== 0) throw new BuildError(`CMake could not configure the plugin '${plugin.name}' (exit code ${configured}; see the log above)`);
-      const code = await run(cmake, plugin.buildArgs, { env, cwd: plugin.buildDir, reporter });
-      if (code !== 0) throw new BuildError(`The plugin '${plugin.name}' failed to build (exit code ${code}; see the log above)`);
+      const configured = await runReported({ run, cmake, args: plugin.configureArgs, env, plugin, projectDir, reporter });
+      if (configured.code !== 0) throw new BuildError(`CMake could not configure the plugin '${plugin.name}' (${failure(configured)})`);
+      const built = await runReported({ run, cmake, args: plugin.buildArgs, env, plugin, projectDir, reporter });
+      if (built.code !== 0) throw new BuildError(`The plugin '${plugin.name}' failed to build (${failure(built)})`);
       if (!fs.existsSync(plugin.library)) {
         throw new BuildError(`Building the plugin '${plugin.name}' made no ${plugin.file} in ${plugin.outDir}: its CMakeLists.txt must make a library `
           + `named ${plugin.name} (add_library(${plugin.name} MODULE ...)) and leave the output folder to n2build`);

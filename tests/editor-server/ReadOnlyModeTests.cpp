@@ -98,7 +98,7 @@ namespace
             {"RemoveComponent", Class::Write}, {"SetComponentFields", Class::Write},
             {"SetProjectSettings", Class::Write}, {"SetStartupScene", Class::Write}, {"SetBuildTargets", Class::Write}, {"SetBuildSettings", Class::Write}, {"Undo", Class::Write},
             {"Redo", Class::Write}, {"BeginEditGroup", Class::Write}, {"EndEditGroup", Class::Write},
-            {"RestoreAutosave", Class::Write}, {"DiscardAutosave", Class::Write},
+            {"RestoreAutosave", Class::Write}, {"DiscardAutosave", Class::Write}, {"FlushAutosave", Class::Write},
             {"WritePlaySnapshot", Class::Write}, {"SetPaused", Class::Write}, {"Step", Class::Write},
             {"SendInput", Class::Write},
             // Runs an extension's code, which changes the scene as the invoking user
@@ -253,7 +253,7 @@ TEST(CommandClassificationTest, NothingThatChangesStateOrRunsCodeIsARead)
                              "CreateScriptAsset", "CreateFolder", "MoveAsset", "OpenPrefabStage", "SetPrefabStageMode",
                              "SavePrefabStage", "ClosePrefabStage", "LoadScene", "OpenScene", "NewScene",
                              "DeleteScene",
-                             "SetProjectSettings", "SetStartupScene", "SetBuildTargets", "SetBuildSettings", "RestoreAutosave", "DiscardAutosave",
+                             "SetProjectSettings", "SetStartupScene", "SetBuildTargets", "SetBuildSettings", "RestoreAutosave", "DiscardAutosave", "FlushAutosave",
                              "SetCameraPosition", "CreateScript", "BeginEditGroup", "EndEditGroup"})
     {
         const auto found = ExpectedClasses().find(name);

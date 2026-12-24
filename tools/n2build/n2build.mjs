@@ -364,7 +364,7 @@ async function build(descriptor, options, ctx, reporter) {
 
   const cmake = findOnPath('cmake', toolchains.env, ctx) ?? 'cmake';
   // Before the engine: a plugin that can't be built fails the build while that is cheap
-  const pluginLibraries = await buildPlugins({ plans: plugins, cmake, env: toolchains.env, reporter });
+  const pluginLibraries = await buildPlugins({ plans: plugins, cmake, env: toolchains.env, reporter, projectDir });
   // The web package preloads the pack (N2ENGINE_WEB_PACK) and the iOS app bundles it, so it is cooked before CMake runs
   if (packBeforeConfigure(descriptor) && gamePack) {
     await prepareShaderTools({ descriptor, projectDir, env: toolchains.env, reporter });
@@ -713,7 +713,7 @@ async function plugins(descriptor, options, ctx, reporter) {
   const written = [];
   // One at a time, so that what was built is in place when a later one fails
   for (const plugin of toInstall) {
-    const [library] = await buildPlugins({ plans: [plugin], cmake, env: toolchains.env, reporter });
+    const [library] = await buildPlugins({ plans: [plugin], cmake, env: toolchains.env, reporter, projectDir });
     // The files first: the library is loaded with what lies beside it
     for (const { file, source } of [...library.runtime, ...(plugin.kind === 'build' ? [library] : [])]) {
       if (path.dirname(source) === path.join(projectDir, 'plugins', plugin.name, 'bin', folder)) continue; // there already
