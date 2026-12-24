@@ -15,6 +15,7 @@
 #include "engine/input/Rumble.hpp"
 
 #include <ranges>
+#include <utility>
 
 using namespace N2Engine::Input;
 
@@ -154,15 +155,14 @@ std::vector<GamepadInfo> InputSystem::GetConnectedGamepads()
             continue;
         }
         const std::string name = Input::GamepadName(device, i);
-        if (Input::IsGamepad(device, i))
+        const bool mapped = Input::IsGamepad(device, i);
+        const GamepadType type = GamepadTypeOf(GamepadIdentityAt(device, i), name);
+        std::string shown = !name.empty() ? name : "Nameless Gamepad";
+        if (!mapped)
         {
-            result.push_back(!name.empty() ? GamepadInfo{name, i} : GamepadInfo{"Nameless Gamepad", i});
+            shown = !name.empty() ? "Unrecognized Gamepad Mapping: " + name : "Nameless Unrecognized Gamepad Mapping";
         }
-        else
-        {
-            result.push_back(!name.empty() ? GamepadInfo{"Unrecognized Gamepad Mapping: " + name, i}
-                                           : GamepadInfo{"Namless Unrecognized Gamepad Mapping", i});
-        }
+        result.push_back(GamepadInfo{std::move(shown), i, mapped, type, name});
     }
     return result;
 }
@@ -173,6 +173,8 @@ void InputSystem::Update()
     _keyboard->Update();
     Touchscreen::Get().Update();
     Rumble::Update();
+    // Before the maps: a binding to any gamepad reads the one pressed this frame
+    Gamepads::Update(_window.GetInputDevice());
 
     UpdatingScope scope{*this};
 

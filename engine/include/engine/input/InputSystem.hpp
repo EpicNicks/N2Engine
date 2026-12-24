@@ -8,6 +8,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "engine/input/Gamepads.hpp"
+
 namespace N2Engine::Input
 {
     class InputDevice;
@@ -28,6 +30,11 @@ namespace N2Engine::Input
     {
         std::string name;
         int gamepadId;
+        /// Whether it has a gamepad mapping: bindings read nothing from one without
+        bool mapped = true;
+        GamepadType type = GamepadType::Unknown;
+        /// The device's own name, without the words `name` puts before one that isn't mapped
+        std::string deviceName;
     };
 
     class InputSystem

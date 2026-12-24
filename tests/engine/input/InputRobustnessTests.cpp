@@ -327,6 +327,7 @@ TEST(BindingValidationTest, WrongTypedOptionalFieldIsAParseErrorNotAnException)
         {{"type", "GamepadAxis"}, {"axis", "LeftX"}, {"gamepadId", true}},
         {{"type", "GamepadAxis"}, {"axis", "LeftX"}, {"gamepadId", 1.5}},
         {{"type", "GamepadButton"}, {"button", "South"}, {"gamepadId", -1}},
+        {{"type", "GamepadButton"}, {"button", "South"}, {"gamepadId", "Any"}},
         {{"type", "GamepadButton"}, {"button", "South"}, {"gamepadId", 3000000000u}}, // above INT_MAX
     };
     for (const auto &binding : bad)

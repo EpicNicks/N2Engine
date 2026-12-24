@@ -4,6 +4,7 @@
 #include <unordered_map>
 
 #include "GlfwInputMapping.hpp"
+#include "engine/input/Gamepads.hpp"
 
 namespace N2Engine::Input
 {
@@ -100,6 +101,12 @@ namespace N2Engine::Input
                 }
                 const char *name = IsGamepad(id) ? glfwGetGamepadName(id) : glfwGetJoystickName(id);
                 return name ? std::string(name) : std::string();
+            }
+
+            GamepadIdentity GetGamepadIdentity(const int id) const override
+            {
+                const char *guid = IsJoystickPresent(id) ? glfwGetJoystickGUID(id) : nullptr;
+                return guid != nullptr ? GamepadIdentityFromGuid(guid) : GamepadIdentity{};
             }
 
             void SetStickyInput(const bool sticky) override

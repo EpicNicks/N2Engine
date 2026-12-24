@@ -22,6 +22,12 @@ InputBinding::InputBinding(const Window &win)
 
 namespace
 {
+    /// A binding's gamepadId as the JSON has it: "any" for the gamepad used last
+    nlohmann::json GamepadIdJson(const int id)
+    {
+        return id == AnyGamepad ? nlohmann::json("any") : nlohmann::json(id);
+    }
+
     /// A gamepad binding's device: its own, else the application window's. Gamepads are the system's, not a window's
     /// (GLFW reads them without one), so a binding made without a device still sees them while a window is open. An
     /// installed GamepadSource replaces either (ReadGamepadState).
@@ -239,7 +245,7 @@ nlohmann::json AxisBinding::Serialize() const
     nlohmann::json j = {
             {"type", GetType()},
             {"axis", boundAxis},
-            {"gamepadId", gamepadId}
+            {"gamepadId", GamepadIdJson(gamepadId)}
     };
     // Written only when set, so maps saved before these fields existed serialize as they did
     if (direction != AxisDirection::Both)
@@ -261,7 +267,7 @@ nlohmann::json GamepadButtonCompositeBinding::Serialize() const
             {"down", down},
             {"left", left},
             {"right", right},
-            {"gamepadId", gamepadId}
+            {"gamepadId", GamepadIdJson(gamepadId)}
     };
 }
 
@@ -280,7 +286,7 @@ nlohmann::json GamepadStickBinding::Serialize() const
             {"type", GetType()},
             {"xAxis", xAxis},
             {"yAxis", yAxis},
-            {"gamepadId", gamepadId},
+            {"gamepadId", GamepadIdJson(gamepadId)},
             {"deadzone", deadzone},
             {"invertX", invertXAxis},
             {"invertY", invertYAxis}
@@ -311,6 +317,6 @@ nlohmann::json GamepadButtonBinding::Serialize() const
     return {
             {"type", GetType()},
             {"button", boundButton},
-            {"gamepadId", gamepadId}
+            {"gamepadId", GamepadIdJson(gamepadId)}
     };
 }

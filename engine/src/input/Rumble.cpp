@@ -3,6 +3,11 @@
 #include <algorithm>
 #include <cstdint>
 
+#include "engine/Application.hpp"
+#include "engine/Window.hpp"
+#include "engine/input/GamepadSource.hpp"
+#include "engine/input/Gamepads.hpp"
+
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -35,7 +40,6 @@ namespace N2Engine::Input
         };
         using SetStateFn = DWORD(WINAPI *)(DWORD, XInputVibration *);
         using GetStateFn = DWORD(WINAPI *)(DWORD, XInputStateData *);
-        constexpr DWORD XInputUsers = 4;
 
         class XInputOutput final : public RumbleOutput
         {
@@ -46,22 +50,27 @@ namespace N2Engine::Input
                 {
                     return false;
                 }
-                // Gamepad i: the i-th connected controller
-                int seen = 0;
-                for (DWORD user = 0; user < XInputUsers; ++user)
+                if (!_assigned)
                 {
-                    XInputStateData state{};
-                    if (_getState(user, &state) != ERROR_SUCCESS)
-                    {
-                        continue;
-                    }
-                    if (seen++ == gamepad)
-                    {
-                        XInputVibration v{Speed(low), Speed(high)}; // left motor: low frequency
-                        return _setState(user, &v) == ERROR_SUCCESS;
-                    }
+                    Assign();
                 }
-                return false;
+                const int user = _slots.UserOf(gamepad);
+                if (user < 0)
+                {
+                    return false; // not an XInput controller: no other one shakes instead
+                }
+                XInputVibration v{Speed(low), Speed(high)}; // left motor: low frequency
+                return _setState(static_cast<DWORD>(user), &v) == ERROR_SUCCESS;
+            }
+
+            void GamepadsChanged() override
+            {
+                // Only once something has rumbled: a game without rumble never loads XInput. But from then on in step with
+                // every change, as the order they come in tells which is which
+                if (_assigned)
+                {
+                    Assign();
+                }
             }
 
         private:
@@ -69,6 +78,27 @@ namespace N2Engine::Input
             SetStateFn _setState = nullptr;
             GetStateFn _getState = nullptr;
             bool _tried = false;
+            XInputSlots _slots;
+            bool _assigned = false;
+
+            void Assign()
+            {
+                _assigned = true;
+                const InputDevice *device = Application::GetInstance().GetWindow().GetInputDevice();
+                std::array<bool, Input::MaxGamepads> isXInput{};
+                for (int id = 0; id < Input::MaxGamepads; ++id)
+                {
+                    isXInput[static_cast<std::size_t>(id)] =
+                        IsJoystickPresent(device, id) && GamepadIdentityAt(device, id).xinput;
+                }
+                std::array<bool, XInputSlots::Users> connected{};
+                for (DWORD user = 0; user < XInputSlots::Users; ++user)
+                {
+                    XInputStateData state{};
+                    connected[user] = _getState(user, &state) == ERROR_SUCCESS;
+                }
+                _slots.Assign(isXInput, connected);
+            }
 
             static std::uint16_t Speed(const float value)
             {
@@ -153,9 +183,13 @@ namespace N2Engine::Input
         return previous;
     }
 
-    bool Rumble::Start(const int gamepad, const float lowFrequency, const float highFrequency, const double seconds,
+    bool Rumble::Start(int gamepad, const float lowFrequency, const float highFrequency, const double seconds,
                        const Clock::time_point now)
     {
+        if (gamepad == AnyGamepad)
+        {
+            gamepad = Gamepads::LastUsed().value_or(AnyGamepad); // none used yet: out of range, below
+        }
         if (gamepad < 0 || gamepad >= MaxGamepads)
         {
             return false;
@@ -172,8 +206,12 @@ namespace N2Engine::Input
         return true;
     }
 
-    void Rumble::Stop(const int gamepad)
+    void Rumble::Stop(int gamepad)
     {
+        if (gamepad == AnyGamepad)
+        {
+            gamepad = Gamepads::LastUsed().value_or(AnyGamepad);
+        }
         if (gamepad < 0 || gamepad >= MaxGamepads)
         {
             return;
@@ -192,6 +230,11 @@ namespace N2Engine::Input
         {
             Stop(i);
         }
+    }
+
+    void Rumble::GamepadsChanged()
+    {
+        Output().GamepadsChanged();
     }
 
     void Rumble::Update(const Clock::time_point now)
