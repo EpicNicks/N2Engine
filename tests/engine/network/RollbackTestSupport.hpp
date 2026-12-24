@@ -6,6 +6,7 @@
 // sessions, which is what the equality tests compare.
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -92,16 +93,21 @@ namespace N2Engine::Network::Testing::Rollback
         (void)done;
     }
 
-    /// The prefab "RbShotPrefab" (a NetworkObject and a Shot on the root) registered for this object's life
+    /// The prefab "RbShotPrefab" (a NetworkObject and a Shot on the root, and what `add` puts there) registered for this
+    /// object's life
     class ShotPrefab
     {
     public:
-        ShotPrefab()
+        explicit ShotPrefab(const std::function<void(GameObject &)> &add = {})
         {
             RegisterTestComponents();
             const GameObject::Ptr root = GameObject::Create("ShotPrefab");
             root->AddComponent<NetworkObject>();
             root->AddComponent<Shot>();
+            if (add)
+            {
+                add(*root);
+            }
             EXPECT_TRUE(PrefabManager::RegisterPrefab(kShotPrefab, root));
         }
         ~ShotPrefab() { PrefabManager::UnregisterPrefab(kShotPrefab); }

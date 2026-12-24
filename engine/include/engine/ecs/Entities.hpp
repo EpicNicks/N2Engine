@@ -2,10 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,6 +15,11 @@
 #include <vector>
 
 #include "engine/ecs/EntityTypes.hpp"
+
+namespace N2Engine
+{
+    class Component;
+}
 
 namespace N2Engine::Jobs
 {
@@ -101,6 +108,20 @@ namespace N2Engine::ECS
     };
 
     class Entities;
+    class EntityGroup;
+    struct EntitiesSnapshot;
+
+    /// A component that makes entities of its own, such as a Crowd: how a network session has it begin at a moment that is the
+    /// same on every machine (docs/entities.html#rollback)
+    class EntitySource
+    {
+    public:
+        virtual ~EntitySource() = default;
+        [[nodiscard]] virtual const Component &SourceComponent() const = 0;
+        [[nodiscard]] virtual EntityGroup &SourceGroup() = 0;
+        /// Takes a group and makes the entities it begins with
+        virtual void StartEntities() = 0;
+    };
 
     /// What a system gets to work on: some of the entities that have what it asked for, their data in arrays.
     class ChunkView
@@ -272,6 +293,37 @@ namespace N2Engine::ECS
         /// The names, in the order they run
         [[nodiscard]] std::vector<std::string> SystemNames(SystemStage stage) const;
 
+        /**
+         * Lockstep and rollback (docs/entities.html#rollback). Save and Restore copy everything but the systems and the
+         * sources. Restore makes the store what it was: the same handles, order and groups, so what happens next happens
+         * again.
+         */
+        void Save(EntitiesSnapshot &out, Jobs::WorkerPool &pool) const;
+        /// `foreign`: made by another store, maybe of another process. All of it is checked before anything changes, and the
+        /// error says what is wrong. No EntityGroup here has one of its groups until EntityGroup::TakeOver.
+        [[nodiscard]] std::expected<void, std::string> Restore(const EntitiesSnapshot &from, bool foreign, Jobs::WorkerPool &pool);
+        /// Of what decides the future: equal on machines whose entities are the same. Left out: components that a system of
+        /// the frame writes and no fixed system names, and bytes that no field describes. Nullopt for a store that has never
+        /// had an entity or a group.
+        [[nodiscard]] std::optional<std::uint64_t> HashSimulatedState(Jobs::WorkerPool &pool) const;
+        /// For each component that a system of the frame writes and a fixed one uses, a sentence naming the three. Such a
+        /// value depends on the frame rate.
+        [[nodiscard]] std::vector<std::string> FrameWritesOfTickState() const;
+        /// Empty, as if new, with the systems and the sources kept. Every EntityGroup is without its group then.
+        void StartOver();
+
+        /// Whether it may be changed now. A session closes it between ticks: Create, Destroy, Set, Remove and the groups
+        /// then throw std::logic_error, and what a frame system asks for is dropped with an error.
+        void SetOpen(const bool open) { _open = open; }
+        [[nodiscard]] bool IsOpen() const { return _open; }
+        /// Whether a session starts the sources (StartEntities), rather than they themselves
+        void SetStartsSources(const bool starts) { _startsSources = starts; }
+        [[nodiscard]] bool StartsSources() const { return _startsSources; }
+        /// Those that registered (EntitySourceLink), in no meaningful order
+        [[nodiscard]] const std::vector<EntitySource *> &Sources() const { return _sources; }
+        /// It is in Sources() no longer
+        void RemoveSource(const EntitySource &source) { std::erase(_sources, &source); }
+
         /// Runs the systems of a stage, each on all its chunks before the next begins. An exception from a system (the
         /// first chunk's that threw) is thrown here, with that system's commands dropped and the later systems not run.
         void Run(SystemStage stage, float deltaTime, Jobs::WorkerPool &pool);
@@ -288,7 +340,17 @@ namespace N2Engine::ECS
 
         std::vector<std::unique_ptr<Archetype>> _archetypes;
         std::map<std::pair<std::uint32_t, std::vector<ComponentId>>, std::uint32_t> _byTypes; // with the group
-        std::vector<bool> _groups{true}; // which numbers are taken; kNoGroup is
+        struct Group
+        {
+            std::uint64_t serial = 0; // of this process; 0: the number is free
+            std::uint64_t counter = 0; // its owner's (EntityGroup::Counter)
+        };
+        std::vector<Group> _groups{Group{.serial = 1}}; // kNoGroup is always there
+        std::uint64_t _nextSerial = 2;                  // never goes back, so a group that was undone is never mistaken
+        std::vector<EntitySource *> _sources;
+        std::set<std::string> _refused; // the frame systems whose commands were dropped, said once each
+        bool _open = true;
+        bool _startsSources = false;
         std::shared_ptr<const int> _lifetime = std::make_shared<const int>(0);
         std::vector<Slot> _slots;
         std::vector<std::uint32_t> _freeSlots; // the last one freed is used first
@@ -297,7 +359,10 @@ namespace N2Engine::ECS
         std::vector<EntityCommands> _commands; // one per chunk of the system running; kept for their memory
         bool _running = false;
 
+        friend class EntityGroup;
+        friend class EntitySourceLink;
         void CheckNotRunning() const;
+        void CheckMayChange() const;
         std::uint32_t ArchetypeOf(std::uint32_t group, const std::vector<ComponentId> &types);
         void EmptyArchetype(Archetype &archetype);
         const Slot *Find(Entity entity) const;
@@ -313,7 +378,7 @@ namespace N2Engine::ECS
     {
     public:
         EntityGroup() = default;
-        explicit EntityGroup(Entities &store) : _store(&store), _lifetime(store.Lifetime()), _group(store.NewGroup()) {}
+        explicit EntityGroup(Entities &store);
         ~EntityGroup() { Reset(); }
         EntityGroup(const EntityGroup &) = delete;
         EntityGroup &operator=(const EntityGroup &) = delete;
@@ -322,14 +387,40 @@ namespace N2Engine::ECS
         void Reset();
         /// Gives this group up and takes a new one of `store`, unless it is one of that store already
         void MoveTo(Entities &store);
-        /// The store, or null without one or once it is gone
-        [[nodiscard]] Entities *Store() const { return _lifetime.expired() ? nullptr : _store; }
+        /// The store, or null without one, once it is gone, or while a rollback is before the group was made
+        [[nodiscard]] Entities *Store() const { return _lifetime.expired() || !IsCurrent() ? nullptr : _store; }
         [[nodiscard]] std::uint32_t Number() const { return _group; }
         [[nodiscard]] std::size_t Count() const { return Store() != nullptr ? _store->CountIn(_group) : 0; }
+        /// A number for the owner's own use that is saved and restored with the group, 0 at first. Only while Store() is
+        /// not null.
+        [[nodiscard]] std::uint64_t &Counter();
+        /// Makes the group of that number, which is there, this one, and leaves the one before as it is
+        void TakeOver(Entities &store, std::uint32_t group);
 
     private:
+        [[nodiscard]] bool IsCurrent() const;
+
         Entities *_store = nullptr;
         std::weak_ptr<const void> _lifetime;
         std::uint32_t _group = Entities::kNoGroup;
+        std::uint64_t _serial = 0;
+    };
+
+    /// Has a source in its store's Sources() for as long as this lives. Safe to keep past the store's end.
+    class EntitySourceLink
+    {
+    public:
+        EntitySourceLink() = default;
+        ~EntitySourceLink() { Remove(); }
+        EntitySourceLink(const EntitySourceLink &) = delete;
+        EntitySourceLink &operator=(const EntitySourceLink &) = delete;
+
+        void Add(Entities &store, EntitySource &source);
+        void Remove();
+
+    private:
+        Entities *_store = nullptr;
+        EntitySource *_source = nullptr;
+        std::weak_ptr<const void> _lifetime;
     };
 }

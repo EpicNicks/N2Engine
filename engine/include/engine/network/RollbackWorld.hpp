@@ -23,6 +23,7 @@
 #include "engine/network/NetworkId.hpp"
 #include "engine/network/NetworkObject.hpp"
 #include "engine/network/NetworkWorld.hpp"
+#include "engine/network/SessionEntities.hpp"
 #include "engine/network/ReplicationLayout.hpp"
 
 namespace N2Engine::Physics
@@ -169,6 +170,9 @@ namespace N2Engine::Network
         /// ring slot reuses its capacity and a save allocates nothing per instance (format 5)
         std::vector<std::byte> instanceBytes;
 
+        /// The scene's entities (docs/entities.html#rollback, format 6)
+        EntitiesState entities;
+
         /// The bytes of one instance state
         [[nodiscard]] std::span<const std::byte> InstanceBytes(const Object::InstanceState &state) const
         {
@@ -178,12 +182,13 @@ namespace N2Engine::Network
 
     /// The bytes of a snapshot that travel to a late joiner or a spectator (netcode C6): "N2WS", a format version (2: the
     /// body handles were added; 3: the 2D part, each object's 2D bodies and the parked objects; 4: the native plugins'
-    /// state; 5: the plugin components' instance states), the tick, the id counter,
+    /// state; 5: the plugin components' instance states; 6: the scene's entities), the tick, the id counter,
     /// the random streams, each object (id, owner, spawned and active flags, prefab, layout hash, its replicated fields as
     /// CBOR, the root body state, its bodies' handles, its 2D bodies), each parked object (id, owner, spawned flag, park
     /// reason and tick, prefab, its bodies' handles, its 2D bodies), the physics bytes, the 2D physics bytes, each native
-    /// plugin's state (name, version, bytes), each object's instance states (component index, bytes), and an FNV-1a
-    /// 64-bit checksum of all of it.
+    /// plugin's state (name, version, bytes), each object's instance states (component index, bytes), the
+    /// entities (their component types by name and fields, how many of each set, the groups, the slots, the owners, the data
+    /// itself), and an FNV-1a 64-bit checksum of all of it.
     /// Little-endian. The physics parts are still the backends' own bytes: they restore only on the same build, and only
     /// into a backend with the same bodies (see RestoreForJoin).
     [[nodiscard]] std::vector<std::uint8_t> SerializeWorldSnapshot(const WorldSnapshot &snapshot);
@@ -242,9 +247,9 @@ namespace N2Engine::Network
      *
      * SIM STATE = what a snapshot holds: the net id set and each object's owner, spawn flag, prefab, active flag and every
      * replicated field (NetworkTransform included), the id counter, the global seeded RNG stream, the physics world
-     * (IPhysicsBackend::SaveState), the state of every native plugin with state callbacks (StatePlugins) and the own
-     * state of each plugin component instance with instance state callbacks on a net object's root
-     * (docs/netcode.html#component-state). Lua script state is part of it only through the script's declared replicated fields
+     * (IPhysicsBackend::SaveState), the state of every native plugin with state callbacks (StatePlugins), the scene's
+     * entities (docs/entities.html#rollback) and the own state of each plugin component instance with instance state
+     * callbacks on a net object's root (docs/netcode.html#component-state). Lua script state is part of it only through the script's declared replicated fields
      * (LuaComponent::SerializeReplicated), exactly as the design asks; locals, closures and coroutines are not captured.
      * Everything else (audio, particles, UI, a component's non-replicated fields) is presentation, rebuilt from sim state or
      * left alone.
@@ -369,8 +374,8 @@ namespace N2Engine::Network
         [[nodiscard]] bool PhysicsActive() const;
         /// Whether the snapshot's plugin states are of exactly StatePlugins
         [[nodiscard]] std::expected<void, std::string> CheckPluginStates(const WorldSnapshot &snapshot) const;
-        /// Restore, with the 2D part left out when `with2D` is false (RestoreForJoin puts it back itself, renamed)
-        [[nodiscard]] std::expected<void, std::string> RestoreImpl(const WorldSnapshot &snapshot, bool with2D);
+        /// Restore; not `whole`: without the 2D part and the entities, which RestoreForJoin puts back itself, renamed
+        [[nodiscard]] std::expected<void, std::string> RestoreImpl(const WorldSnapshot &snapshot, bool whole);
         /// A pooled object's Rigidbodies (the root's and its descendants') go back to their poses with zero velocities
         /// and awake
         void ResetBody(GameObject &gameObject) const;
@@ -399,7 +404,6 @@ namespace N2Engine::Network
         std::string _loggedPluginError;
         /// Whether a snapshot's instance states passed Plugins::InstanceStateWarnBytes (warned once)
         bool _warnedInstanceBytes = false;
-        bool _warnedEntities = false;
         /// Pooled objects waiting for CommitSpawns
         std::vector<std::uint32_t> _uncommitted;
         /// By net id: the replicated fields of a spawned object right after it was instantiated

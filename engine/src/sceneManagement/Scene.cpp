@@ -610,6 +610,10 @@ bool Scene::HasAttachedComponents() const
 
 void Scene::ClearImpl(const bool attachedOnly)
 {
+    if (_entities)
+    {
+        _entities->SetOpen(true); // a session's rule for its ticks (docs/entities.html#rollback), which are over
+    }
     // Same teardown as ProcessDestroyed, so leaving a scene releases what its components hold
     // (physics bodies, audio sources, script state) instead of leaving it pointing at freed objects
     // attachedOnly: only objects with a component that attached here are torn down; the others are just

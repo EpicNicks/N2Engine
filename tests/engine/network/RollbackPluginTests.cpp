@@ -329,7 +329,7 @@ TEST(RollbackPluginTest, TheSerialisedSnapshotCarriesTheStateAndALateJoinerRunsO
     WorldSnapshot snapshot;
     ASSERT_TRUE(first.arena.rollback.Save(47, snapshot));
     const std::vector<std::uint8_t> bytes = SerializeWorldSnapshot(snapshot);
-    EXPECT_EQ(bytes[4], 5u) << "the format";
+    EXPECT_EQ(bytes[4], 6u) << "the format";
     const auto decoded = DeserializeWorldSnapshot(bytes);
     ASSERT_TRUE(decoded.has_value()) << decoded.error();
     EXPECT_EQ(decoded->plugins, snapshot.plugins);
@@ -409,7 +409,7 @@ TEST(RollbackPluginTest, AnOlderSnapshotFormatIsRefused)
     Reseal(bytes);
     const auto old = DeserializeWorldSnapshot(bytes);
     ASSERT_FALSE(old.has_value());
-    EXPECT_EQ(old.error(), "world snapshot format 4 (this build reads 5)");
+    EXPECT_EQ(old.error(), "world snapshot format 4 (this build reads 6)");
 }
 
 TEST(RollbackPluginTest, TheDecoderBoundsEveryPluginState)

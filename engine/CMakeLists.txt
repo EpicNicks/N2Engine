@@ -115,6 +115,7 @@ set(N2ENGINE_NETWORK_SOURCES
     src/network/RollbackRuntime.cpp
     src/network/RollbackSession.cpp
     src/network/RollbackWorld.cpp
+    src/network/SessionEntities.cpp
     src/network/StateHash.cpp
     src/scripting/bindings/LuaNetworkBindings.cpp
     src/scripting/bindings/LuaNetworkInterestBindings.cpp
