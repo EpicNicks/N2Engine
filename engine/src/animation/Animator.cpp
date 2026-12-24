@@ -189,32 +189,7 @@ namespace N2Engine::Animation
 
     std::vector<std::size_t> Animator::Bind(const AnimationClip &clip)
     {
-        const ClipNodes &tree = *clip.GetNodes();
-        std::vector<GameObject *> objects(tree.nodes.size(), nullptr);
-        // Down the tree and the objects together. Among siblings of one name the first node is the first object.
-        std::vector<std::pair<const std::vector<std::size_t> *, GameObject *>> open = {{&tree.roots, &GetGameObject()}};
-        while (!open.empty())
-        {
-            const auto [nodes, parent] = open.back();
-            open.pop_back();
-            std::unordered_map<std::string_view, std::vector<GameObject *>> named;
-            const auto &children = parent->GetChildren();
-            for (auto child = children.rbegin(); child != children.rend(); ++child)
-            {
-                named[(*child)->GetName()].push_back(child->get());
-            }
-            for (const std::size_t node : *nodes)
-            {
-                const auto found = named.find(tree.nodes[node].name);
-                if (found == named.end() || found->second.empty())
-                {
-                    continue;
-                }
-                objects[node] = found->second.back();
-                found->second.pop_back();
-                open.emplace_back(&tree.nodes[node].children, objects[node]);
-            }
-        }
+        const std::vector<GameObject *> objects = FindObjects(*clip.GetNodes(), GetGameObject());
         std::vector<std::size_t> bones;
         bones.reserve(clip.GetChannels().size());
         for (const AnimationChannel &channel : clip.GetChannels())

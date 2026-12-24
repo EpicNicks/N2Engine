@@ -95,7 +95,7 @@ The pages describe `master`. `PR #nn` badges stay as history, pointing readers a
 | `apple.html` | The iOS and macOS targets: building on a Mac or in GitHub Actions, settings, the players, signing, CI |
 | `private-targets.html` | Private targets: a target folder outside the repository, with its own player, backend and renderer |
 | `physics2d.html` | 2D physics on Box2D: components, the world and fixed step, events, bodies and shapes, layers, queries, Lua, networking, leaving it out |
-| `animation.html` | The `Animator`: clips and the objects they move, playing, looping and fading, when objects move, Lua, leaving it out |
+| `animation.html` | The `Animator`: clips and the objects they move, playing, looping and fading, when objects move, skinned meshes and what they cost, Lua, leaving it out |
 | `sprite2d.html` | `Sprite2D`: shapes, fields, draw order, colour effects, the software renderer, Lua |
 | `testing.html` | Test layout, CI, conventions, pixel tests with the headless software renderer, the Jolt smoke test and its cross-leg state hash, the typed physics tests over both backends and the Jolt backend determinism numbers |
 

@@ -39,9 +39,10 @@ export const MODULES = {
     components: ['NavMeshSurface', 'NavAgent'],
     luaPatterns: [/(?<![\w.])NavMesh\.[A-Za-z]\w*/],
   },
-  // Model.Instantiate adds an Animator to a model with animations by itself, which plays nothing until something names it
+  // Model.Instantiate adds an Animator to a model with animations by itself, which plays nothing until something names it. Without
+  // the module a skinned mesh draws as the file has it, which is also how it looks until something moves its bones.
   animation: {
-    components: ['Animator'],
+    components: ['Animator', 'SkinnedMesh'],
     luaPatterns: [],
   },
   // AudioListener is not a use: a listener with no sound to hear does nothing, so a scene that only has one (on its camera)

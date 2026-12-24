@@ -18,6 +18,7 @@
 #include "engine/Logger.hpp"
 #include "engine/Positionable.hpp"
 #include "engine/animation/Animator.hpp"
+#include "engine/animation/SkinnedMesh.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/Resources.hpp"
 #include "engine/io/Vfs.hpp"
@@ -210,7 +211,8 @@ namespace N2Engine::Rendering
             return nodeName.empty() ? std::format("Node {}", index) : nodeName;
         }
 
-        std::shared_ptr<Animation::Skin> MakeSkin(const AssetImport::ImportedSkin &imported)
+        std::shared_ptr<Animation::Skin> MakeSkin(const AssetImport::ImportedSkin &imported,
+                                                  const std::shared_ptr<const Animation::NodeTree> &nodes)
         {
             if (imported.joints.empty())
             {
@@ -228,11 +230,11 @@ namespace N2Engine::Rendering
                     }
                 }
             }
-            return std::make_shared<Animation::Skin>(std::move(joints));
+            return std::make_shared<Animation::Skin>(std::move(joints), nodes);
         }
 
         std::shared_ptr<Animation::AnimationClip> MakeClip(AssetImport::ImportedAnimation &imported,
-                                                           const std::shared_ptr<const Animation::ClipNodes> &nodes)
+                                                           const std::shared_ptr<const Animation::NodeTree> &nodes)
         {
             std::vector<Animation::AnimationChannel> channels;
             channels.reserve(imported.channels.size());
@@ -546,33 +548,33 @@ namespace N2Engine::Rendering
             _meshes[i] = MakeMesh(scene.meshes[i]);
         }
 
-        // Skins and animations
+        // Skins and animations, which find an instance's objects by the names of the nodes
+        const auto tree = std::make_shared<Animation::NodeTree>();
+        if (!scene.skins.empty() || !scene.animations.empty())
+        {
+            tree->roots.assign(scene.rootNodes.begin(), scene.rootNodes.end());
+            for (std::size_t i = 0; i < scene.nodes.size(); ++i)
+            {
+                const AssetImport::ImportedNode &node = scene.nodes[i];
+                tree->nodes.push_back({ObjectName(node.name, i), {node.children.begin(), node.children.end()}});
+            }
+        }
         std::vector<std::string> skinNames;
         skinNames.reserve(scene.skins.size());
         _skins.clear();
         for (const AssetImport::ImportedSkin &skin : scene.skins)
         {
             skinNames.push_back(skin.name);
-            _skins.push_back(MakeSkin(skin));
+            _skins.push_back(MakeSkin(skin, tree));
         }
         _skinKeys = MakeSubAssetKeys("skin", skinNames);
-        const auto clipNodes = std::make_shared<Animation::ClipNodes>();
-        if (!scene.animations.empty())
-        {
-            clipNodes->roots.assign(scene.rootNodes.begin(), scene.rootNodes.end());
-            for (std::size_t i = 0; i < scene.nodes.size(); ++i)
-            {
-                const AssetImport::ImportedNode &node = scene.nodes[i];
-                clipNodes->nodes.push_back({ObjectName(node.name, i), {node.children.begin(), node.children.end()}});
-            }
-        }
         std::vector<std::string> animationNames;
         animationNames.reserve(scene.animations.size());
         _animations.clear();
         for (AssetImport::ImportedAnimation &animation : scene.animations)
         {
             animationNames.push_back(animation.name);
-            _animations.push_back(MakeClip(animation, clipNodes));
+            _animations.push_back(MakeClip(animation, tree));
         }
         _animationKeys = MakeSubAssetKeys("animation", animationNames);
 
@@ -715,6 +717,10 @@ namespace N2Engine::Rendering
                 // Empty in the prefab: Instantiate gives it the mesh and materials directly, so a model that isn't a
                 // project file (no stable sub-asset UUIDs) instantiates the same way
                 gameObject->AddComponent<MeshRenderer>();
+                if (node.skinIndex >= 0)
+                {
+                    gameObject->AddComponent<Animation::SkinnedMesh>();
+                }
             }
             for (const std::size_t child : node.children)
             {
@@ -764,6 +770,10 @@ namespace N2Engine::Rendering
                     slots.push_back(material >= 0 ? _materials[static_cast<std::size_t>(material)] : nullptr);
                 }
                 renderer->SetMaterials(std::move(slots));
+            }
+            if (auto *skinned = gameObject.GetComponent<Animation::SkinnedMesh>(); skinned && node.skinIndex >= 0)
+            {
+                skinned->SetSkin(_skins[static_cast<std::size_t>(node.skinIndex)]);
             }
         }
         // The prefab's children are in node order, skipping none (BuildTemplate makes one per valid child)

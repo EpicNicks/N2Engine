@@ -28,6 +28,7 @@
 #include "engine/Logger.hpp"
 #include "engine/Time.hpp"
 #include "engine/animation/Animator.hpp"
+#include "engine/animation/SkinnedMesh.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/ecs/EntitiesSnapshot.hpp"
@@ -129,6 +130,7 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
     {
         CollectRenderablesRecursive(rootObject, renderables, hidden);
     }
+    Animation::SkinnedMesh::Pose(renderables);
 
     struct TransparentEntry
     {

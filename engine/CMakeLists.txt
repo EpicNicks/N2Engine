@@ -55,10 +55,10 @@ if(NOT N2ENGINE_USE_NAVIGATION)
     list(REMOVE_ITEM ENGINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/navigation/NavMeshBake.cpp")
 endif()
 
-# The animation module (N2ENGINE_USE_ANIMATION; docs/project-modules.html): moving objects by clips. Without it Animator keeps its
-# data and plays nothing, and the linker drops Sampling.cpp, which nothing else calls. Clips and skins stay: a Model imports them.
+# The animation module (N2ENGINE_USE_ANIMATION; docs/project-modules.html): moving objects by clips, and skinned meshes by those
+# objects. Without it Animator and SkinnedMesh keep their data and do nothing, and the linker drops what only they call. Clips and skins stay: a Model imports them.
 if(N2ENGINE_USE_ANIMATION)
-    set_property(SOURCE src/animation/Animator.cpp APPEND PROPERTY COMPILE_DEFINITIONS N2ENGINE_ANIMATION_ENABLED=1)
+    set_property(SOURCE src/animation/Animator.cpp src/animation/SkinnedMesh.cpp APPEND PROPERTY COMPILE_DEFINITIONS N2ENGINE_ANIMATION_ENABLED=1)
 endif()
 
 # The audio and UI modules (N2ENGINE_USE_AUDIO, N2ENGINE_USE_UI; docs/project-modules.html), the same way. Audio is the audio system's device code (the

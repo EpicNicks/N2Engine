@@ -33,7 +33,7 @@ using Animation::AnimationChannel;
 using Animation::AnimationClip;
 using Animation::Animator;
 using Animation::ChannelPath;
-using Animation::ClipNodes;
+using Animation::NodeTree;
 using Animation::Interpolation;
 using MeshTestSupport::WarningCapture;
 
@@ -42,12 +42,12 @@ namespace
     constexpr float kHalfRoot = 0.70710678f;
 
     /// Root's child "Arm" and Arm's child "Hand"
-    std::shared_ptr<const ClipNodes> ArmNodes()
+    std::shared_ptr<const NodeTree> ArmNodes()
     {
-        ClipNodes nodes;
+        NodeTree nodes;
         nodes.nodes = {{"Arm", {1}}, {"Hand", {}}};
         nodes.roots = {0};
-        return std::make_shared<const ClipNodes>(std::move(nodes));
+        return std::make_shared<const NodeTree>(std::move(nodes));
     }
 
     AnimationChannel MoveX(const std::size_t node, std::vector<float> times, const std::vector<float> &x)
@@ -347,12 +347,12 @@ TEST_F(AnimatorTest, AnObjectThatIsGoneIsLeftOut)
 
 TEST_F(AnimatorTest, AClipThatFindsNothingToMoveSaysSo)
 {
-    ClipNodes other;
+    NodeTree other;
     other.nodes = {{"Tail", {}}};
     other.roots = {0};
     WarningCapture capture;
     EXPECT_TRUE(animator->Play(std::make_shared<AnimationClip>("Wag", 1.0f, std::vector{MoveX(0, {0.0f}, {1.0f})},
-                                                               std::make_shared<const ClipNodes>(std::move(other)))));
+                                                               std::make_shared<const NodeTree>(std::move(other)))));
     EXPECT_EQ(capture.messages.size(), 1u);
     animator->Step(0.1f);
     EXPECT_FALSE(animator->Play("No such clip"));
@@ -365,11 +365,11 @@ TEST_F(AnimatorTest, SiblingsWithOneNameAreTakenInOrder)
     const auto second = GameObject::Create("Arm");
     second->CreatePositionable();
     root->AddChild(second, false);
-    ClipNodes nodes;
+    NodeTree nodes;
     nodes.nodes = {{"Arm", {}}, {"Arm", {}}};
     nodes.roots = {0, 1};
     animator->Play(std::make_shared<AnimationClip>("Both", 1.0f, std::vector{MoveX(0, {0.0f}, {1.0f}), MoveX(1, {0.0f}, {2.0f})},
-                                                   std::make_shared<const ClipNodes>(std::move(nodes))));
+                                                   std::make_shared<const NodeTree>(std::move(nodes))));
     animator->Step(0.0f);
     EXPECT_FLOAT_EQ(ArmX(), 1.0f);
     EXPECT_FLOAT_EQ(second->GetPositionable()->GetLocalPosition().x, 2.0f);

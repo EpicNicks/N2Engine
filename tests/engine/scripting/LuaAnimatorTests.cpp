@@ -45,10 +45,10 @@ namespace
             root->CreatePositionable();
             hand->CreatePositionable();
             root->AddChild(hand, false);
-            Animation::ClipNodes nodes;
+            Animation::NodeTree nodes;
             nodes.nodes = {{"Hand", {}}};
             nodes.roots = {0};
-            const auto shared = std::make_shared<const Animation::ClipNodes>(nodes);
+            const auto shared = std::make_shared<const Animation::NodeTree>(nodes);
             const auto clip = [&](const std::string &name, const float to)
             {
                 Animation::AnimationChannel channel;

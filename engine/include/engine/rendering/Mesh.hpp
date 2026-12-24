@@ -115,6 +115,16 @@ namespace N2Engine::Rendering
         /// False, changing nothing, unless there is one per vertex (or none) or for a built-in mesh. The geometry stays as
         /// it is, so the version doesn't go up.
         bool SetSkinWeights(std::vector<SkinWeights> weights);
+        /// One more than the highest joint the weights name; 0 without weights
+        [[nodiscard]] std::size_t GetSkinJointCount() const { return _skinJointCount; }
+
+        /**
+         * The vertices, to move them where they are: for a mesh that changes shape every frame, without the copy and the checks
+         * of SetData. Call VerticesMoved when done. Empty for a built-in mesh.
+         */
+        [[nodiscard]] std::span<Renderer::Common::Vertex> EditVertices();
+        /// Bumps the version. `bounds` is a box around every vertex, which every submesh gets too.
+        void VerticesMoved(const BoundingBox &bounds);
 
         /// What GetResourceType() returns, for code that needs it without an instance (asset metadata, a field's asset type)
         static constexpr std::string_view ResourceTypeName = "Mesh";
@@ -168,6 +178,7 @@ namespace N2Engine::Rendering
         Renderer::Common::MeshData _data;
         std::vector<Submesh> _submeshes;
         std::vector<SkinWeights> _skinWeights;
+        std::size_t _skinJointCount = 0;
         BoundingBox _bounds;
         std::uint64_t _version = 0;
         mutable std::shared_ptr<const void> _cpuCache;

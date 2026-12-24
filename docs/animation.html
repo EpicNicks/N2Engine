@@ -108,9 +108,9 @@
 <!--/gen:trail-->
 <h1>Animation</h1>
 <!--gen:meta-->
-<p class="page-meta">5 min read</p>
+<p class="page-meta">7 min read</p>
 <!--/gen:meta-->
-<p class="lead">An <code>Animator</code> plays the animations of a model file on the objects the model was made into. This page covers what it plays, which objects it moves and when, fades between clips, and what scripts can call.</p>
+<p class="lead">An <code>Animator</code> plays the animations of a model file on the objects the model was made into. A <code>SkinnedMesh</code> bends a character's mesh to the objects that are its bones. This page covers which objects a clip moves and when, fades between clips, skinning and what it costs, and what scripts can call.</p>
 
 <h2 id="start">In short <span class="badge">PR #596</span></h2>
 <p><code>Model.Instantiate</code> puts an <code>Animator</code> with the model's clips on the root object, when the file has animations. It plays nothing until it is told to:</p>
@@ -118,10 +118,7 @@
 local animator = fox:GetComponent("Animator")
 animator:Play("Run")
 animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
-<div class="callout warning">
-<p class="callout-title">A skinned mesh does not bend yet</p>
-<p>The bones are objects, and the clip moves them and everything under them. A mesh that is bound to a <a href="meshes.html#skins-animations">skin</a> still draws in its bind pose: skinning is the next step.</p>
-</div>
+<p>A mesh that the file binds to a skeleton gets a <a href="#skinning"><code>SkinnedMesh</code></a>, so it bends with its bones.</p>
 
 <h2 id="clips">Clips and the objects they move</h2>
 <p>A clip is an <code>AnimationClip</code>, a <a href="meshes.html#skins-animations">sub-asset of its model</a>. It moves the translation, rotation and scale of nodes.</p>
@@ -131,7 +128,7 @@ animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
 <li>Objects that are renamed, added or moved to another parent later are not looked for until a clip is played again. A destroyed one is left out.</li>
 <li>Between two keys the value holds (step), goes in a straight line, or follows glTF's cubic spline. A rotation takes the shorter way round. Before the first key and after the last, the value of that key holds.</li>
 </ul>
-<p class="src">Source: <code>engine/src/animation/Animator.cpp</code> &mdash; <code>Bind</code>; <code>engine/src/animation/Sampling.cpp</code> &mdash; <code>SampleChannel</code>; tests: <code>AnimationSamplingTest.*</code>, <code>AnimatorTest.SiblingsWithOneNameAreTakenInOrder</code>, <code>AClipThatFindsNothingToMoveSaysSo</code></p>
+<p class="src">Source: <code>engine/src/animation/Animator.cpp</code> &mdash; <code>Bind</code>; <code>NodeTree.cpp</code> &mdash; <code>FindObjects</code>; <code>Sampling.cpp</code> &mdash; <code>SampleChannel</code>; tests: <code>AnimationSamplingTest.*</code>, <code>AnimatorTest.SiblingsWithOneNameAreTakenInOrder</code>, <code>AClipThatFindsNothingToMoveSaysSo</code></p>
 
 <h2 id="play">Playing, looping and fading</h2>
 <ul>
@@ -159,6 +156,21 @@ animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
 </div>
 <p class="src">Source: <code>engine/src/sceneManagement/Scene.cpp</code> &mdash; <code>Scene::LateUpdate</code>; test: <code>AnimatorTest.TheSceneMovesThemBeforeLateUpdateAndPlaysTheFirstClipAtTheStart</code></p>
 
+<h2 id="skinning">Skinned meshes <span class="badge">PR #NNN</span></h2>
+<p>A <code>SkinnedMesh</code> beside a <code>MeshRenderer</code> makes the mesh follow the joints of a <a href="meshes.html#skins-animations">skin</a>. <code>Model::Instantiate</code> adds one wherever the file binds a mesh to a skin. It does not need an <code>Animator</code>: whatever moves the bones bends the mesh, a clip, a script, or a person in the editor.</p>
+<ul>
+<li><strong>The bones</strong> are the objects with the names and places of the skin's joints, under the nearest object above the mesh that has them all, or else the most of them. So a piece of clothing made for the same skeleton follows a character once it is put under the character's root. A mesh that is moved to another parent looks for its bones again.</li>
+<li><strong>A bone that is not there</strong> leaves the vertices that follow it where the file has them. That is one warning. With no bone at all the mesh draws as the file has it.</li>
+<li><strong>The object with the mesh</strong> may be anywhere: as in glTF, only the bones say where the mesh is.</li>
+<li><strong>When.</strong> Each time <code>Scene::Render</code> begins, so also after <code>LateUpdate</code>. A mesh whose bones have not moved since the last time costs no more than looking. A server that draws nothing bends nothing.</li>
+<li><strong>What is drawn</strong> is a copy (<a href="meshes.html#mesh-renderer"><code>SetDeformedMesh</code></a>), so bounds, culling and picking follow the pose, and <code>GetMesh</code> is still the file's mesh. Every skinned mesh has a copy of its own, and is a draw of its own.</li>
+<li><strong>Normals and tangents</strong> turn with the bones and stay 1 long. That is exact for turns and even scales, and close for a bone that is stretched along one axis.</li>
+<li>A mesh that a <a href="soft-bodies.html"><code>SoftBody</code></a> deforms is left to it.</li>
+</ul>
+<h3 id="skinning-cost">What it costs</h3>
+<p>The processor bends the meshes, on the <a href="entities.html#jobs">worker threads</a> and in pieces of 1,024 vertices. The result is the same with any number of workers. The changed vertices then go to the graphics card every frame. <code>SkinningBenchTest</code> times 1, 10 and 100 characters of 60 bones and 6,000 vertices, and CI puts the numbers into the job summary with the other benches. Bending on the graphics card comes only if those numbers call for it.</p>
+<p class="src">Source: <code>engine/src/animation/SkinnedMesh.cpp</code> &mdash; <code>Pose</code>, <code>Prepare</code>, <code>Bind</code>; <code>Skinning.cpp</code> &mdash; <code>SkinVertices</code>; <code>NodeTree.cpp</code> &mdash; <code>FindObjects</code>; tests: <code>SkinningTest.*</code>, <code>SkinnedMeshTest.*</code></p>
+
 <h2 id="lua">From Lua</h2>
 <div class="table-wrap">
 <table>
@@ -177,12 +189,11 @@ animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
 <p class="src">Source: <code>LuaAnimationBindings.cpp</code>, <code>engine-api.lua</code>; tests: <code>LuaAnimatorTest.*</code></p>
 
 <h2 id="module">Leaving it out of a game</h2>
-<p><code>"animation": false</code> in <a href="project-modules.html">build.modules</a>, or <code>N2ENGINE_USE_ANIMATION=OFF</code>. The <code>Animator</code> keeps its settings; <code>Play</code> returns <code>false</code>, with one warning. Models still import their skins and clips.</p>
-<p>The <a href="project-modules.html#scan">scan</a> looks for the name <code>Animator</code> in scenes, prefabs and scripts. An instance that <code>Model.Instantiate</code> makes at run time is not a use by itself, since it plays nothing.</p>
+<p><code>"animation": false</code> in <a href="project-modules.html">build.modules</a>, or <code>N2ENGINE_USE_ANIMATION=OFF</code>. The <code>Animator</code> keeps its settings; <code>Play</code> returns <code>false</code>, with one warning. A <code>SkinnedMesh</code> keeps its skin, and the mesh draws as the file has it. Models still import their skins and clips.</p>
+<p>The <a href="project-modules.html#scan">scan</a> looks for the names <code>Animator</code> and <code>SkinnedMesh</code> in scenes, prefabs and scripts. An instance that <code>Model.Instantiate</code> makes at run time is not a use by itself, since it plays nothing: a game that only moves a character's bones by script has to keep the module itself.</p>
 
 <h2 id="not-yet">Not there yet</h2>
 <ul>
-<li>Skinning: a mesh that follows its bones.</li>
 <li>Blending several clips by weights, clips for a part of the body, and events at a moment of a clip.</li>
 <li>A preview in the editor.</li>
 <li>Morph targets, inverse kinematics and ragdolls.</li>
@@ -211,6 +222,11 @@ animator:Play("Jump", { fade = 0.2, loop = false })</code></pre>
 <li><a href="#clips">Clips and the objects they move</a></li>
 <li><a href="#play">Playing, looping and fading</a></li>
 <li><a href="#when">When the objects move</a></li>
+<li><a href="#skinning">Skinned meshes</a>
+<ol>
+<li class="outline-sub"><a href="#skinning-cost">What it costs</a></li>
+</ol>
+</li>
 <li><a href="#lua">From Lua</a></li>
 <li><a href="#module">Leaving it out of a game</a></li>
 <li><a href="#not-yet">Not there yet</a></li>

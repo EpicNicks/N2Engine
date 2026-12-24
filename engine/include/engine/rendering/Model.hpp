@@ -99,7 +99,7 @@ namespace N2Engine::Rendering
      *
      * Instantiate builds a GameObject hierarchy through PrefabManager: one object per node, with the node's name and
      * local transform, and a MeshRenderer whose material slots are the mesh's submesh materials. A model with animations gets
-     * an Animator with them on the root object.
+     * an Animator with them on the root object, and a mesh bound to a skin a SkinnedMesh beside its MeshRenderer.
      */
     class Model final : public Base::Asset
     {

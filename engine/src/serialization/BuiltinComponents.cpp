@@ -6,6 +6,7 @@
 #include "engine/navigation/NavMeshSurface.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/animation/Animator.hpp"
+#include "engine/animation/SkinnedMesh.hpp"
 #include "engine/audio/AudioListener.hpp"
 #include "engine/audio/AudioSource.hpp"
 #include "engine/example/renderers/CubeRenderer.hpp"
@@ -97,6 +98,7 @@ namespace N2Engine
         Add<Rendering::ParticleSystem>(registry, "ParticleSystem");
         Add<Rendering::Crowd>(registry, "Crowd");
         Add<Animation::Animator>(registry, "Animator");
+        Add<Animation::SkinnedMesh>(registry, "SkinnedMesh");
         Add<AI::NavMeshSurface>(registry, "NavMeshSurface");
         Add<AI::NavAgent>(registry, "NavAgent");
         Add<ECS::EntityObject>(registry, "EntityObject");
