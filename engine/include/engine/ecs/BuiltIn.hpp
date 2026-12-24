@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 #include <math/UUID.hpp>
 
@@ -159,7 +161,11 @@ namespace N2Engine::ECS
     /// Registers the component types above by name, which otherwise happens when each is first used
     void RegisterBuiltInTypes();
 
-    /// Adds MoveSystem, MoveAttachedSystem, LifetimeSystem and AttachSystem, in this order, all at SystemStage::Fixed and
-    /// EntitySystem::kEngineOrder
-    void AddBuiltInSystems(Entities &entities);
+    struct SteerNeighbour;
+    /// Bodies that are no entities, which those that steer go round too: whoever keeps the list changes it between ticks
+    using SteerGuests = std::shared_ptr<std::vector<SteerNeighbour>>;
+
+    /// Adds SteerSystem (engine/ecs/Steering.hpp), MoveSystem, MoveAttachedSystem, LifetimeSystem and AttachSystem, in this
+    /// order, all at SystemStage::Fixed and EntitySystem::kEngineOrder
+    void AddBuiltInSystems(Entities &entities, SteerGuests guests = nullptr);
 }

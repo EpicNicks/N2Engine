@@ -304,7 +304,8 @@ typedef uint32_t n2_entity_type;
 #define N2_NO_ENTITY_TYPE 0xFFFFFFFFu
 
 /* The engine's entity component types, as they lie in memory, by the names "Position", "Rotation", "Scale", "Velocity",
- * "Lifetime", "Tint", "Parent", "Look" and "Sprite" (the last from an engine that has it: find_entity_type says) */
+ * "Lifetime", "Tint", "Parent", "Look", "Sprite", "Networked", "Body", "Steering", "Seek" and "Flee" (find_entity_type says
+ * whether the engine has it) */
 typedef struct n2_position
 {
     float x, y, z; /* in the world, also with a parent */
@@ -371,6 +372,46 @@ typedef struct n2_networked
     float priority; /* 1: how much sooner than others it goes when not everything fits */
     int32_t jump;   /* change it when you put the entity somewhere else, and clients do not show it gliding there */
 } n2_networked;
+
+/* How much room the entity takes up: a ball around its position. Those that steer keep off it, and find_entities_near and
+ * raycast_entities go by it. */
+typedef struct n2_body
+{
+    float radius; /* 0.5 */
+} n2_body;
+#define N2_STEER_GROUND 0  /* in x and z */
+#define N2_STEER_PICTURE 1 /* in x and y, for 2D games */
+#define N2_STEER_SPACE 2   /* in all three; it does not look ahead there */
+/* The engine sets the entity's velocity each fixed tick, to where n2_seek and n2_flee want it and past the others */
+typedef struct n2_steering
+{
+    float speed;        /* 3.5: the most, in units a second */
+    float acceleration; /* 20: units a second, a second; 0: at once */
+    float spacing;      /* 0.25: how much room it likes between its body and another */
+    float look_ahead;   /* 1: it goes round whom it would run into within so many seconds; 0: it does not */
+    float turn_speed;   /* 0: degrees a second its rotation turns to where it goes */
+    int32_t plane;      /* N2_STEER_* */
+} n2_steering;
+typedef struct n2_seek
+{
+    float target[3];
+    n2_entity entity;        /* when it is alive, the engine sets `target` to where it is */
+    float slowing_distance;  /* 1: it slows down from this far */
+    float stopping_distance; /* 0.1: and stands from this far */
+} n2_seek;
+typedef struct n2_flee
+{
+    float from[3];
+    n2_entity entity; /* as in n2_seek, for `from` */
+    float distance;   /* 10: farther away than this it does not mind */
+} n2_flee;
+
+/* What find_entities_near found */
+typedef struct n2_near_entity
+{
+    n2_entity entity;
+    float distance; /* to its edge; below 0 for a point inside it */
+} n2_near_entity;
 
 /* A component and its value, for a new entity: `value` has the type's bytes, or null for its defaults */
 typedef struct n2_entity_value
@@ -656,6 +697,17 @@ typedef struct n2_world
      * create_entities; N2_REFUSED, with the reason in the log, for a prefab that is not there or has a NetworkObject. */
     int (*spawn_entities)(void *context, n2_object in_scene_of, const char *prefab, const n2_entity_value *values,
                           uint32_t value_count, uint32_t count, n2_entity *created);
+    /* The entities within `radius` of a point that have all of `types` (none: any), the nearest first: by its edge for one with
+     * a body, else by its position. The first `capacity` go into `found`, and how many there are into `count`. The nearest one
+     * alone is a capacity of 1. Comes with N2_FEATURE_ENTITIES. */
+    int (*find_entities_near)(void *context, n2_object in_scene_of, const double point[3], double radius,
+                              const n2_entity_type *types, uint32_t type_count, n2_near_entity *found, uint64_t capacity,
+                              uint64_t *count);
+    /* The first entity with a body that a ray meets, how far it is and where; an `entity` of generation 0 when there is none.
+     * One that the ray starts in is not met. `distance` and `point` may be null. Comes with N2_FEATURE_ENTITIES. */
+    int (*raycast_entities)(void *context, n2_object in_scene_of, const double from[3], const double direction[3],
+                            double max_distance, const n2_entity_type *types, uint32_t type_count, n2_entity *entity,
+                            double *distance, double point[3]);
 } n2_world;
 
 /* What a callback gets. Valid during the call only. */

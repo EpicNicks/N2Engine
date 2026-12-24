@@ -4,16 +4,23 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include <math/DeterministicMath.hpp>
 #include <math/Vector3.hpp>
 
 #include "../physics/PhysicsTestFixture.hpp"
 #include "engine/Application.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/Positionable.hpp"
+#include "engine/Time.hpp"
+#include "engine/ecs/BuiltIn.hpp"
+#include "engine/ecs/Entities.hpp"
+#include "engine/ecs/Steering.hpp"
 #include "engine/jobs/WorkerPool.hpp"
 #include "engine/navigation/NavAgent.hpp"
 #include "engine/navigation/NavMesh.hpp"
@@ -231,6 +238,135 @@ TEST_F(NavComponentTest, WhatIsReplicatedIsAllThereIsToAWalk)
     EXPECT_EQ(At(*twin).z, At(*agent).z);
 }
 
+namespace
+{
+    /// The tick of a scene, as the application's
+    void Tick(const Level &level, const int ticks, const std::function<void()> &after = {})
+    {
+        for (int i = 0; i < ticks; ++i)
+        {
+            level.scene->FixedUpdate();
+            level.scene->RunEntitySystems(ECS::SystemStage::Fixed, Time::GetFixedDeltaTime());
+            if (after)
+            {
+                after();
+            }
+        }
+    }
+
+    float FlatBetween(const Vector3 &a, const Vector3 &b)
+    {
+        return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z));
+    }
+}
+
+TEST_F(NavComponentTest, AgentsGoRoundEachOtherAndRoundEntities)
+{
+    Level level;
+    level.surface->agentRadius = 0.3f;
+    NavAgent *const one = level.Agent({-6, 0, -8});
+    NavAgent *const two = level.Agent({6, 0, -8});
+    NavAgent *const blind = level.Agent({-6, 0, -14});
+    blind->lookAhead = 0;
+    ECS::Entities &store = level.scene->GetOrCreateEntities();
+    const auto body = [&](const float x, const float z)
+    { return store.Create(ECS::EntityTemplate().With(ECS::Position{x, 0, z}).With(ECS::Body{0.8f})); };
+    body(2.5f, -8);
+    body(0, -14);
+    const ECS::Entity walker = store.Create(ECS::EntityTemplate()
+                                                .With(ECS::Position{-6, 0, 12})
+                                                .With<ECS::Velocity>()
+                                                .With<ECS::Body>()
+                                                .With<ECS::Steering>()
+                                                .With(ECS::Seek{.target = {6, 0, 12}}));
+    level.Agent({0, 0, 12}); // it stands in the walker's way
+    ASSERT_TRUE(one->SetDestination({6, 0, -8}) && two->SetDestination({-6, 0, -8}) && blind->SetDestination({6, 0, -14}));
+
+    float apart = 99, fromBody = 99, fromBlind = 99, fromAgent = 99;
+    Tick(level, 900, [&]
+    {
+        apart = std::min(apart, FlatBetween(At(*one), At(*two)));
+        fromBody = std::min({fromBody, FlatBetween(At(*one), {2.5f, 0, -8}), FlatBetween(At(*two), {2.5f, 0, -8})});
+        fromBlind = std::min(fromBlind, FlatBetween(At(*blind), {0, 0, -14}));
+        const ECS::Position &at = *store.Get<ECS::Position>(walker);
+        fromAgent = std::min(fromAgent, FlatBetween({at.x, at.y, at.z}, {0, 0, 12}));
+    });
+    EXPECT_GT(apart, 0.9f);
+    EXPECT_GT(fromBody, 1.2f);
+    EXPECT_LT(fromBlind, 0.2f) << "looking 0 seconds ahead it walks through";
+    EXPECT_GT(fromAgent, 0.9f);
+    for (const NavAgent *const agent : {one, two, blind})
+    {
+        EXPECT_FALSE(agent->IsMoving());
+        EXPECT_LT(FlatBetween(At(*agent), agent->GetDestination()), 0.2f);
+    }
+    EXPECT_NEAR(store.Get<ECS::Position>(walker)->x, 6, 0.2f);
+}
+
+TEST_F(NavComponentTest, ManyAtOneGoalStandAroundIt)
+{
+    Level level;
+    std::vector<NavAgent *> all;
+    for (int i = 0; i < 6; ++i)
+    {
+        all.push_back(level.Agent({-10 + 1.5f * static_cast<float>(i), 0, -12}));
+        ASSERT_TRUE(all.back()->SetDestination({5, 0, -6}));
+    }
+    Tick(level, 1500);
+    for (const NavAgent *const agent : all)
+    {
+        EXPECT_FALSE(agent->IsMoving());
+        EXPECT_LT(FlatBetween(At(*agent), {5, 0, -6}), 3.0f);
+    }
+}
+
+TEST_F(NavComponentTest, AgentsThatSetOutPackedWalkAllTheWay)
+{
+    // Nobody has a speed in the first tick: that is not a crowd which has arrived
+    Level level;
+    std::vector<NavAgent *> all;
+    for (int i = 0; i < 16; ++i)
+    {
+        all.push_back(level.Agent({-12 + 1.02f * static_cast<float>(i % 4), 0, -14 + 1.02f * static_cast<float>(i / 4)}));
+        ASSERT_TRUE(all.back()->SetDestination({-2, 0, -8}));
+    }
+    Tick(level, 1500);
+    for (const NavAgent *const agent : all)
+    {
+        EXPECT_FALSE(agent->IsMoving());
+        EXPECT_LT(FlatBetween(At(*agent), {-2, 0, -8}), 5.0f);
+    }
+}
+
+// Each looks at where the others were when the tick began
+TEST_F(NavComponentTest, TheOrderTheyAttachedInMakesNoDifference)
+{
+    const auto run = [](const bool turned)
+    {
+        Level level;
+        std::vector<NavAgent *> all(5);
+        for (int n = 0; n < 5; ++n)
+        {
+            const int i = turned ? 4 - n : n;
+            const float angle = 1.2566f * static_cast<float>(i);
+            const Vector3 from(5 * static_cast<float>(Math::Cos(angle)), 0, -10 + 5 * static_cast<float>(Math::Sin(angle)));
+            all[static_cast<std::size_t>(i)] = level.Agent(from);
+            EXPECT_TRUE(all[static_cast<std::size_t>(i)]->SetDestination({-from.x, 0, -20 - from.z}));
+        }
+        Tick(level, 200);
+        std::vector<Vector3> places;
+        std::ranges::transform(all, std::back_inserter(places), [](const NavAgent *const agent) { return At(*agent); });
+        return places;
+    };
+    const auto one = run(false);
+    const auto other = run(true);
+    for (std::size_t i = 0; i < one.size(); ++i)
+    {
+        EXPECT_EQ(one[i].x, other[i].x) << i;
+        EXPECT_EQ(one[i].z, other[i].z) << i;
+    }
+}
+
 TEST_F(NavComponentTest, TheComponentsKeepTheirSettingsAndAreKnownByName)
 {
     Level level;
@@ -287,6 +423,9 @@ TEST_F(NavComponentTest, LuaAsksForPathsAndSendsAgents)
         walker:GetPositionable():SetPosition(Vector3(0, 0, -5))
         SceneManager.GetCurrentScene():AddRootGameObject(walker)
         agent:SetSpeed(6)
+        agent:SetRadius(0.4)
+        agent:SetLookAhead(2)
+        assert(math.abs(agent:GetRadius() - 0.4) < 1e-6 and agent:GetLookAhead() == 2)
         assert(agent:SetDestination(Vector3(0, 0, 5)) and agent:IsMoving() and agent:GetPathStatus() == "Complete")
         assert(agent:GetRemainingDistance() > 30 and #agent:GetCorners() >= 2 and agent:GetDestination().z == 5)
         agent:Stop()

@@ -13,6 +13,7 @@
 #include "engine/Logger.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
+#include "engine/ecs/Steering.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 
 namespace N2Engine::Plugins
@@ -41,6 +42,14 @@ namespace N2Engine::Plugins
                       offsetof(n2_sprite, region_size) == offsetof(ECS::Sprite, regionSize) &&
                       offsetof(n2_sprite, sorting_order) == offsetof(ECS::Sprite, sortingOrder) &&
                       offsetof(n2_sprite, circle) == offsetof(ECS::Sprite, circle) && sizeof(bool) == 1);
+        static_assert(sizeof(n2_body) == sizeof(ECS::Body) && sizeof(n2_steering) == sizeof(ECS::Steering) &&
+                      offsetof(n2_steering, look_ahead) == offsetof(ECS::Steering, lookAhead) &&
+                      offsetof(n2_steering, plane) == offsetof(ECS::Steering, plane) && sizeof(n2_seek) == sizeof(ECS::Seek) &&
+                      offsetof(n2_seek, entity) == offsetof(ECS::Seek, entity) &&
+                      offsetof(n2_seek, stopping_distance) == offsetof(ECS::Seek, stoppingDistance) &&
+                      sizeof(n2_flee) == sizeof(ECS::Flee) && offsetof(n2_flee, distance) == offsetof(ECS::Flee, distance) &&
+                      N2_STEER_PICTURE == static_cast<int>(ECS::SteerPlane::Picture) &&
+                      N2_STEER_SPACE == static_cast<int>(ECS::SteerPlane::Space));
         static_assert(N2_NO_ENTITY_TYPE == ComponentId{}.index);
         static_assert(N2_PLUGIN_MAX_ENTITY_TYPES > 0 && N2_PLUGIN_MAX_SYSTEMS > 0);
 

@@ -324,8 +324,8 @@ TEST(EntitySystemTest, SystemsRunByOrderThenAsAdded)
     entities.Run(SystemStage::Fixed, 0.1f, none);
     EXPECT_EQ(ran, "abcz");
     EXPECT_EQ(entities.SystemNames(SystemStage::Fixed),
-              (std::vector<std::string>{"a", "b", "c", "MoveSystem", "MoveAttachedSystem", "LifetimeSystem",
-                                        "AttachSystem", "z"}));
+              (std::vector<std::string>{"a", "b", "c", "SteerSystem", "MoveSystem", "MoveAttachedSystem",
+                                        "LifetimeSystem", "AttachSystem", "z"}));
     EXPECT_TRUE(entities.SystemNames(SystemStage::Frame).empty());
 }
 

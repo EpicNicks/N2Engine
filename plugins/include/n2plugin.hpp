@@ -385,7 +385,7 @@ namespace n2
         inline const n2_world &EntityWorld(const char *what)
         {
             const n2_world &table = World(what);
-            if (table.struct_size < offsetof(n2_world, spawn_entities) + sizeof(table.spawn_entities))
+            if (table.struct_size < offsetof(n2_world, raycast_entities) + sizeof(table.raycast_entities))
             {
                 throw Error(-1, std::string(what) + ": the engine is older than this function");
             }
@@ -2012,6 +2012,68 @@ namespace n2
     };
     static_assert(sizeof(Networked) == sizeof(n2_networked));
 
+    /// How much room the entity takes up: a ball around its Position. Those that steer keep off it, and EntityStore's Near and
+    /// Raycast go by it.
+    struct Body
+    {
+        static constexpr const char *Name = "Body";
+        float radius = 0.5f;
+    };
+    static_assert(sizeof(Body) == sizeof(n2_body));
+
+    enum class SteerPlane : std::int32_t
+    {
+        Ground = N2_STEER_GROUND,   ///< in x and z
+        Picture = N2_STEER_PICTURE, ///< in x and y, for 2D games
+        Space = N2_STEER_SPACE,     ///< in all three; it does not look ahead there
+    };
+
+    /// The engine sets the entity's Velocity each fixed tick: to where Seek and Flee want it, and past the others with a Body
+    struct Steering
+    {
+        static constexpr const char *Name = "Steering";
+        float speed = 3.5f;
+        float acceleration = 20.0f; ///< 0: at once
+        float spacing = 0.25f;      ///< how much room it likes between its Body and another
+        float lookAhead = 1.0f;     ///< it goes round whom it would run into within so many seconds; 0: it does not
+        float turnSpeed = 0.0f;     ///< degrees a second its Rotation turns to where it goes
+        SteerPlane plane = SteerPlane::Ground;
+    };
+    static_assert(sizeof(Steering) == sizeof(n2_steering));
+
+    struct Seek
+    {
+        static constexpr const char *Name = "Seek";
+        Float3 target{};
+        Entity entity{};               ///< when it is alive, the engine sets `target` to where it is
+        float slowingDistance = 1.0f;  ///< it slows down from this far
+        float stoppingDistance = 0.1f; ///< and stands from this far
+    };
+    static_assert(sizeof(Seek) == sizeof(n2_seek));
+
+    struct Flee
+    {
+        static constexpr const char *Name = "Flee";
+        Float3 from{};
+        Entity entity{};        ///< as in Seek, for `from`
+        float distance = 10.0f; ///< farther away than this it does not mind
+    };
+    static_assert(sizeof(Flee) == sizeof(n2_flee));
+
+    /// What EntityStore::Near found
+    struct NearEntity
+    {
+        Entity entity{};
+        float distance = 0.0f; ///< to its edge; below 0 for a point inside it
+    };
+    /// What EntityStore::Raycast met
+    struct EntityRayHit
+    {
+        Entity entity{};
+        double distance = 0.0;
+        Vector3 point{};
+    };
+
     /// The kind of an entity component's member. Specialise it for a type of your own of the same layout (floats).
     template <typename T>
     struct EntityFieldTraits;
@@ -2134,7 +2196,8 @@ namespace n2
         };
 
         /// Every struct above: the engine's own components. One that is not here has no number, so nothing can use it.
-        using EngineTypes = TypeList<Position, Rotation, Scale, Velocity, Lifetime, Tint, Parent, Look, Sprite, Networked>;
+        using EngineTypes = TypeList<Position, Rotation, Scale, Velocity, Lifetime, Tint, Parent, Look, Sprite, Networked, Body, Steering,
+                                     Seek, Flee>;
     }
 
     /**
@@ -2369,6 +2432,53 @@ namespace n2
             detail::Check(world.find_entities(world.context, _object, types, static_cast<std::uint32_t>(1 + sizeof...(More)), &found,
                                               1, &count), "FindFirst");
             return count > 0 ? std::optional<Entity>({found.slot, found.generation}) : std::nullopt;
+        }
+
+        /// The entities within `radius` of a point that have all of these, the nearest first: by its edge for one with a Body,
+        /// else by its Position. At most `most`.
+        template <detail::EntityData... With>
+        [[nodiscard]] std::vector<NearEntity> Near(const Vector3 &point, const double radius,
+                                                   const std::uint64_t most = static_cast<std::uint64_t>(-1)) const
+        {
+            const n2_world &world = detail::EntityWorld("Near");
+            // (one more, as an array of nothing is not allowed)
+            const n2_entity_type types[] = {detail::TypeOf<With>()..., N2_NO_ENTITY_TYPE};
+            const double at[3] = {point.x, point.y, point.z};
+            std::vector<n2_near_entity> raw(static_cast<std::size_t>(most < 32 ? most : 32));
+            std::uint64_t count = 0;
+            const auto find = [&]
+            {
+                detail::Check(world.find_entities_near(world.context, _object, at, radius, types, sizeof...(With), raw.data(),
+                                                       raw.size(), &count), "Near");
+            };
+            find();
+            if (const std::uint64_t wanted = count < most ? count : most; wanted > raw.size())
+            {
+                raw.resize(static_cast<std::size_t>(wanted));
+                find();
+            }
+            std::vector<NearEntity> found;
+            for (std::size_t i = 0; i < raw.size() && i < count; ++i)
+            {
+                found.push_back({{raw[i].entity.slot, raw[i].entity.generation}, raw[i].distance});
+            }
+            return found;
+        }
+        /// The first entity with a Body that a ray meets. One that the ray starts in is not met.
+        template <detail::EntityData... With>
+        [[nodiscard]] std::optional<EntityRayHit> Raycast(const Vector3 &from, const Vector3 &direction, const double distance) const
+        {
+            const n2_world &world = detail::EntityWorld("Raycast");
+            const n2_entity_type types[] = {detail::TypeOf<With>()..., N2_NO_ENTITY_TYPE};
+            const double start[3] = {from.x, from.y, from.z};
+            const double way[3] = {direction.x, direction.y, direction.z};
+            n2_entity entity{};
+            double away = 0.0;
+            double point[3]{};
+            detail::Check(world.raycast_entities(world.context, _object, start, way, distance, types, sizeof...(With), &entity, &away,
+                                                 point), "Raycast");
+            return entity.generation == 0 ? std::nullopt
+                                          : std::optional(EntityRayHit{{entity.slot, entity.generation}, away, {point[0], point[1], point[2]}});
         }
 
     private:

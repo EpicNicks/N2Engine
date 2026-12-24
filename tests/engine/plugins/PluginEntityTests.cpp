@@ -298,6 +298,27 @@ TEST_F(PluginEntityTest, AComponentMakesReadsAndCountsEntities)
         EXPECT_TRUE(store.Get<n2::Networked>(shared).has_value());
         EXPECT_TRUE(store.Destroy(shared));
 
+        const n2::Entity round = store.Create(n2::Position{100, 0, 0}, n2::Body{2.0f});
+        const n2::Entity walker = store.Create(n2::Position{105, 0, 0}, n2::Steering{.plane = n2::SteerPlane::Picture},
+                                               n2::Seek{.entity = round}, n2::Flee{.distance = 3.0f});
+        EXPECT_EQ(store.Get<n2::Steering>(walker)->speed, 3.5f);
+        EXPECT_EQ(store.Get<n2::Seek>(walker)->entity, round);
+        EXPECT_EQ(store.Get<n2::Flee>(walker)->distance, 3.0f);
+        const auto found = store.Near({104, 0, 0}, 2.5);
+        ASSERT_EQ(found.size(), 2u);
+        EXPECT_EQ(found[0].entity, walker);
+        EXPECT_EQ(found[1].entity, round);
+        EXPECT_FLOAT_EQ(found[1].distance, 2.0f);
+        EXPECT_EQ(store.Near<n2::Body>({104, 0, 0}, 2.5).size(), 1u);
+        EXPECT_EQ(store.Near({104, 0, 0}, 2.5, 1).size(), 1u);
+        const auto hit = store.Raycast({110, 0, 0}, {-1, 0, 0}, 50.0);
+        ASSERT_TRUE(hit.has_value());
+        EXPECT_EQ(hit->entity, round);
+        EXPECT_NEAR(hit->distance, 8.0, 1e-4);
+        EXPECT_NEAR(hit->point.x, 102.0, 1e-4);
+        EXPECT_FALSE(store.Raycast({110, 0, 0}, {1, 0, 0}, 50.0).has_value());
+        EXPECT_TRUE(store.Destroy(round) && store.Destroy(walker));
+
         // Found by what they have
         EXPECT_FALSE(store.FindFirst<n2::Tint>().has_value());
         const n2::Entity red = store.Create(n2::Position{}, n2::Tint{.r = 1.0f, .g = 0.0f});

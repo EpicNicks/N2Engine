@@ -31,6 +31,7 @@
 #include "engine/ecs/EntitiesSnapshot.hpp"
 #include "engine/ecs/EntityObject.hpp"
 #include "engine/ecs/EntityPrefab.hpp"
+#include "engine/navigation/Walkers.hpp"
 #include "engine/plugins/PluginEntities.hpp"
 #ifdef N2ENGINE_SCRIPTING_ENABLED
 #include "engine/scripting/LuaSystems.hpp"
@@ -41,7 +42,8 @@
 using namespace N2Engine;
 
 Scene::Scene(std::string name)
-    : _coroutineScheduler(std::make_unique<Scheduling::CoroutineScheduler>(this)), sceneName(std::move(name)) {}
+    : _coroutineScheduler(std::make_unique<Scheduling::CoroutineScheduler>(this)), _walkers(std::make_unique<AI::Walkers>()),
+      sceneName(std::move(name)) {}
 
 Scene::~Scene()
 {
@@ -657,6 +659,7 @@ void Scene::Update() const
 
 void Scene::FixedUpdate() const
 {
+    _walkers->Begin(*this);
     OnAllActiveComponents(kFixedUpdateCallback, &Component::OnFixedUpdate);
 }
 
@@ -795,7 +798,7 @@ ECS::Entities &Scene::GetOrCreateEntities()
     if (!_entities)
     {
         auto entities = std::make_unique<ECS::Entities>();
-        ECS::AddBuiltInSystems(*entities);
+        ECS::AddBuiltInSystems(*entities, _walkers->Guests());
         Plugins::AddPluginSystems(*entities);
 #ifdef N2ENGINE_SCRIPTING_ENABLED
         Scripting::LuaSystems::Instance().AddTo(*entities);

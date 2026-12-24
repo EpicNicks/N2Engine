@@ -1,8 +1,12 @@
 #include "engine/navigation/NavAgent.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
 
 #include <math/DeterministicMath.hpp>
 #include <math/Quaternion.hpp>
@@ -12,6 +16,7 @@
 #include "engine/Time.hpp"
 #include "engine/common/ScriptUtils.hpp"
 #include "engine/navigation/NavMeshSurface.hpp"
+#include "engine/navigation/Walkers.hpp"
 #include "engine/physics/CharacterController.hpp"
 #if N2ENGINE_NETWORK_ENABLED
 #include "engine/network/NetworkClient.hpp"
@@ -64,6 +69,12 @@ namespace N2Engine::AI
                     0.0f};
         }
 
+        std::vector<NavAgent *> &Agents()
+        {
+            static std::vector<NavAgent *> agents;
+            return agents;
+        }
+
         /// Whether a server moves the object, and this is not it
         bool IsTheServersToMove([[maybe_unused]] const GameObject &object)
         {
@@ -88,11 +99,109 @@ namespace N2Engine::AI
         RegisterMember(NAMEOF(heightOffset), heightOffset).Range(-1000.0, 1000.0)
             .Tooltip("How high the object's origin is above the ground, such as half its height. Not used with a CharacterController.");
 
+        RegisterMember(NAMEOF(radius), radius).Range(0.0, 1000.0)
+            .Tooltip("How much room it takes up for others that walk, and for entities that steer; 0: they do not see it");
+        RegisterMember(NAMEOF(lookAhead), lookAhead).Range(0.0, 10.0)
+            .Tooltip("It goes round whom it would run into within so many seconds; 0: it walks through them");
+
         RegisterMember("navMoving", _moving).Replicated().Hidden().ReadOnly();
         RegisterMember("navFrom", _from).Replicated().Hidden().ReadOnly();
         RegisterMember("navGoal", _goal).Replicated().Hidden().ReadOnly();
         RegisterMember("navCorner", _corner).Replicated().Hidden().ReadOnly();
         RegisterMember("navPace", _pace).Replicated().Hidden().ReadOnly();
+        RegisterMember("navVelocity", _velocity).Replicated().Hidden().ReadOnly();
+        RegisterMember("navNearest", _nearest).Replicated().Hidden().ReadOnly();
+        RegisterMember("navHeld", _held).Replicated().Hidden().ReadOnly();
+    }
+
+    NavAgent::~NavAgent() { std::erase(Agents(), this); }
+
+    void NavAgent::OnAttach()
+    {
+        if (!_listed)
+        {
+            _listed = true;
+            Agents().push_back(this);
+        }
+    }
+
+    void NavAgent::OnDestroy()
+    {
+        _listed = false;
+        std::erase(Agents(), this);
+    }
+
+    std::vector<NavAgent *> NavAgent::In(const Scene &scene)
+    {
+        std::vector<NavAgent *> found;
+        std::ranges::copy_if(Agents(), std::back_inserter(found), [&](const NavAgent *const agent)
+        {
+            return agent->GetGameObject().GetScene() == &scene && agent->IsActive() && agent->GetGameObject().IsActiveInHierarchy();
+        });
+        return found;
+    }
+
+    Vector3 NavAgent::Foot(const Positionable &place) const
+    {
+        const Vector3 at = place.GetPosition();
+        return {at.x, at.y - Offset(), at.z};
+    }
+
+    bool NavAgent::IsPlaceTaken(const Vector3 &foot, const float remaining, const float dt)
+    {
+        // Held up for so long, it asks; and for so long, it also settles for the edge of the crowd
+        constexpr float kTouching = 0.1f;
+        constexpr float kWaiting = 1.0f;
+
+        const Scene *const scene = GetGameObject().GetScene();
+        const ECS::SteerField *const field = scene != nullptr ? scene->GetWalkers().Field() : nullptr;
+        if (field == nullptr || !(lookAhead > 0))
+        {
+            return false;
+        }
+        if (_nearest <= 0 || remaining < _nearest - 0.05f * radius)
+        {
+            _nearest = remaining;
+            _held = 0;
+            return false;
+        }
+        _held += dt;
+        if (_held < kTouching)
+        {
+            return false;
+        }
+
+        const float own = Flat(foot, _corners.back());
+        // Those who stand and are nearer to the goal
+        const auto isBefore = [&](const ECS::SteerNeighbour &other)
+        {
+            return !other.yields && std::fabs(other.velocity.x) + std::fabs(other.velocity.z) < 0.01f &&
+                   std::fabs(other.position.y - foot.y) <= radius + other.radius &&
+                   Flat(Vector3(other.position.x, other.position.y, other.position.z), _corners.back()) < own;
+        };
+        std::array<std::uint32_t, ECS::SteerField::kMost> near{};
+        const std::size_t count = field->Nearest({foot.x, foot.y, foot.z}, radius * 1.3f, near, _walker);
+        float widest = radius;
+        bool isTouching = false;
+        for (const std::uint32_t index : std::span(near).first(count))
+        {
+            widest = std::max(widest, field->Get(index).radius);
+            isTouching = isTouching || isBefore(field->Get(index));
+        }
+        const bool isWaiting = _held > kWaiting;
+        if (!isTouching && !isWaiting)
+        {
+            return false;
+        }
+        // Agents only: things that lie about are no crowd. So many have about this much room round the goal.
+        const std::vector<ECS::SteerNeighbour> &agents = *scene->GetWalkers().Guests();
+        const float crowd = 2 * radius * std::sqrt(static_cast<float>(std::ranges::count_if(agents, isBefore)));
+        if (isWaiting)
+        {
+            _held = kTouching; // it asks again after another wait
+            return remaining <= stoppingDistance + radius + widest + 2 * crowd;
+        }
+        return remaining <= stoppingDistance + crowd;
     }
 
     float NavAgent::Offset() const
@@ -141,6 +250,8 @@ namespace N2Engine::AI
             return false;
         }
         _corner = 1;
+        _nearest = 0;
+        _held = 0;
         _moving = true;
         return true;
     }
@@ -156,6 +267,8 @@ namespace N2Engine::AI
         }
         _moving = false;
         _pace = 0;
+        _nearest = 0;
+        _held = 0;
         _velocity = Vector3(0, 0, 0);
     }
 
@@ -217,8 +330,7 @@ namespace N2Engine::AI
         }
         auto *const controller = GetGameObject().GetComponent<Physics::CharacterController>();
         const float offset = Offset();
-        const Vector3 at = place->GetPosition();
-        Vector3 foot(at.x, at.y - offset, at.z);
+        Vector3 foot = Foot(*place);
 
         // Pushed or put aside: from there it is another path
         const auto corner = [&] { return std::clamp<std::size_t>(static_cast<std::size_t>(std::max(_corner, 1)), 1, _corners.size() - 1); };
@@ -237,7 +349,7 @@ namespace N2Engine::AI
         const float remaining = RemainingFrom(foot);
         // A controller gets no nearer than its own steps are long
         const float near = std::max(stoppingDistance, controller != nullptr ? 0.02f : 1.0e-4f);
-        if (_corners.size() < 2 || remaining <= near)
+        if (_corners.size() < 2 || remaining <= near || IsPlaceTaken(foot, remaining, dt))
         {
             Stop();
             return;
@@ -266,12 +378,45 @@ namespace N2Engine::AI
             break;
         }
 
-        const float x = target.x - foot.x;
-        const float z = target.z - foot.z;
+        float x = target.x - foot.x;
+        float z = target.z - foot.z;
+        const Scene *const scene = GetGameObject().GetScene();
+        const ECS::SteerField *const field = scene != nullptr ? scene->GetWalkers().Field() : nullptr;
+        bool isAside = false;
+        if (field != nullptr && lookAhead > 0)
+        {
+            const ECS::SteerPoint before{_velocity.x, 0, _velocity.z};
+            const ECS::SteerPoint wanted{x / dt, 0, z / dt};
+            const ECS::SteerPoint steered = field->Steer({.position = {foot.x, foot.y, foot.z},
+                                                          .velocity = before,
+                                                          .wanted = wanted,
+                                                          .speed = most,
+                                                          .radius = radius,
+                                                          .lookAhead = std::min(lookAhead, Walkers::kMostReach / std::max(most, 1.0f)),
+                                                          .entity = _walker},
+                                                         dt);
+            isAside = Flat(Vector3(wanted.x, 0, wanted.z), Vector3(steered.x, 0, steered.z)) > 1.0e-3f * most;
+            if (isAside)
+            {
+                const ECS::SteerPoint next = acceleration > 0 ? ECS::TowardsVelocity(before, steered, 2 * acceleration * dt) : steered;
+                x = next.x * dt;
+                z = next.z * dt;
+                target = Vector3(foot.x + x, foot.y, foot.z + z);
+                // It gets up to speed again from what it has now
+                _pace = std::min(_pace, std::sqrt(next.x * next.x + next.z * next.z));
+                // Many at one corner would wait for each other to pass through that very point: from here, maybe it is past it
+                if (corner() + 1 < _corners.size() && Flat(foot, _corners[corner()]) < 4 * radius)
+                {
+                    _from = foot;
+                    _corner = 1;
+                }
+            }
+        }
         const float length = std::sqrt(x * x + z * z);
         if (controller != nullptr)
         {
-            const float pace = length > 0 ? step / dt / length : 0.0f;
+            // Round a corner the way is longer than what it gets forward
+            const float pace = isAside ? 1.0f / dt : length > 0 ? step / dt / length : 0.0f;
             (void)controller->SetInput({.move = Vector3(x * pace, 0, z * pace)});
             _velocity = Vector3(x * pace, 0, z * pace);
         }

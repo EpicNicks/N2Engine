@@ -106,7 +106,7 @@
 <!--/gen:trail-->
 <h1>Navigation</h1>
 <!--gen:meta-->
-<p class="page-meta">7 min read</p>
+<p class="page-meta">8 min read</p>
 <!--/gen:meta-->
 <p class="lead">Characters find their way with a <em>navigation mesh</em>: the ground that an agent of one size can walk on, worked out from the scene. This page covers how it is baked, how an agent walks on it, what scripts can ask, and what it costs.</p>
 
@@ -151,6 +151,8 @@ end</code></pre>
 <tr><td><code>acceleration</code></td><td>20</td><td>units a second, a second, also for slowing down at the goal; 0 is full speed at once</td></tr>
 <tr><td><code>turnSpeed</code></td><td>360</td><td>degrees a second towards where it goes, with +Z in front; 0 leaves the rotation alone</td></tr>
 <tr><td><code>stoppingDistance</code></td><td>0.1</td><td>it has arrived this far from its goal</td></tr>
+<tr><td><code>radius</code></td><td>0.5</td><td>how much room it takes up for other agents, and for <a href="entities.html#steering">entities that steer</a>; 0: they do not see it. It does not change which ground it can walk on: that is the surface&rsquo;s <code>agentRadius</code></td></tr>
+<tr><td><code>lookAhead</code></td><td>1</td><td>it goes round whom it would run into within so many seconds; 0: it walks through them</td></tr>
 <tr><td><code>heightOffset</code></td><td>0</td><td>how high the object&rsquo;s origin is above the ground: 1 for a capsule of height 2. Not used with a <code>CharacterController</code></td></tr>
 </tbody></table></div>
 <ul>
@@ -158,7 +160,8 @@ end</code></pre>
 <li>It walks in fixed ticks. The time scale slows it down, and a paused game stops it.</li>
 <li>A goal that cannot be reached is no error: it walks to the nearest place that can, and <code>GetPathStatus()</code> says <code>"Partial"</code>. <code>SetDestination</code> is false when the goal or the agent is more than 2 units from the mesh.</li>
 <li>Pushed aside by more than its radius, it finds a new way from there. A new <code>Bake</code> counts from the next <code>SetDestination</code>.</li>
-<li><strong>Agents do not see each other yet</strong> and may walk through one another. Avoidance is the next step of issue #563.</li>
+<li><strong>Agents go round each other</strong>, and round every entity with a <a href="entities.html#steering"><code>Body</code></a>, by where they all are when the tick begins. Two that meet each go half of the way round. One that stands does not make room. In a passage that is too narrow for two that come from both ends, they wait for each other for ever.</li>
+<li><strong>Many with one goal</strong> stand around it: an agent that no longer gets nearer has arrived when it touches one who stands nearer to the goal, or after a second of waiting, at the edge of those who stand there. The more agents stand there, the farther from the goal that is; entities do not count. A <code>stoppingDistance</code> as large as the group, or a goal for each, gets them there sooner.</li>
 </ul>
 
 <h2 id="lua">Questions from scripts</h2>
@@ -175,7 +178,7 @@ end</code></pre>
 <h2 id="network">In network games</h2>
 <ul>
 <li><strong>Server and clients:</strong> the server&rsquo;s agents walk, and a <code>NetworkTransform</code> brings their places to the clients. There, an agent whose object has a <code>NetworkObject</code> does nothing.</li>
-<li><strong><a href="netcode.html#rollback">Rollback</a> and lockstep:</strong> an agent&rsquo;s goal, the place it started from, its next corner and its pace are replicated fields, so a snapshot has them. The way follows from the two places.</li>
+<li><strong><a href="netcode.html#rollback">Rollback</a> and lockstep:</strong> an agent&rsquo;s goal, the place it started from, its next corner, its pace and its velocity are replicated fields, so a snapshot has them. The way follows from the two places.</li>
 <li><strong>Use a baked file there.</strong> The way through a given file is the same on every machine. Baking is not promised to be: two machines may get slightly different meshes, and the game would drift apart.</li>
 </ul>
 
@@ -214,7 +217,7 @@ end</code></pre>
 
 <h2 id="not-yet">Not there yet</h2>
 <ul>
-<li>Avoidance between agents, and entities that find their way.</li>
+<li>Entities that find their way by themselves.</li>
 <li>Kinds of ground with a cost of their own, links for jumps and ladders, and obstacles that move and cut the mesh.</li>
 <li>A function table for native plugins. They can add the components and set their fields.</li>
 </ul>

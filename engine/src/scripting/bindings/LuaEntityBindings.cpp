@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,7 @@
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/ecs/EntityPrefab.hpp"
+#include "engine/ecs/EntityQueries.hpp"
 #include "engine/ecs/EntityTypes.hpp"
 #include "engine/rendering/Crowd.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
@@ -172,6 +174,64 @@ namespace N2Engine::Scripting::Bindings
             return std::move(*spawned);
         }
 
+        ECS::Position PointOf(const Math::Vector3 &v) { return {v.x, v.y, v.z}; }
+
+        float Distance(const float value, const std::string_view caller)
+        {
+            if (!(value >= 0.0f))
+            {
+                Raise(caller, "the distance must be a number from 0 on");
+            }
+            return value;
+        }
+
+        void BindQueries(sol::table table)
+        {
+            table.set_function("Near", [](const Math::Vector3 &point, const float radius, const sol::variadic_args names)
+            {
+                constexpr std::string_view caller = "Entities.Near";
+                const std::vector<ECS::ComponentId> types = TypesNamed(names, caller);
+                std::vector<lua_Integer> handles;
+                if (const ECS::Entities *const store = StoreIfAny())
+                {
+                    for (const ECS::NearEntity &one : ECS::Near(*store, PointOf(point), Distance(radius, caller), types))
+                    {
+                        handles.push_back(EntityToLua(one.entity));
+                    }
+                }
+                return sol::as_table(std::move(handles));
+            });
+            table.set_function("Nearest", [](const Math::Vector3 &point, const float radius, const sol::variadic_args names)
+                                              -> std::tuple<sol::optional<lua_Integer>, sol::optional<float>>
+            {
+                constexpr std::string_view caller = "Entities.Nearest";
+                const std::vector<ECS::ComponentId> types = TypesNamed(names, caller);
+                const ECS::Entities *const store = StoreIfAny();
+                const auto found = store != nullptr ? ECS::Near(*store, PointOf(point), Distance(radius, caller), types, 1)
+                                                    : std::vector<ECS::NearEntity>{};
+                if (found.empty())
+                {
+                    return {sol::nullopt, sol::nullopt};
+                }
+                return {EntityToLua(found.front().entity), found.front().distance};
+            });
+            table.set_function("Raycast", [](const Math::Vector3 &from, const Math::Vector3 &direction, const float distance,
+                                             const sol::variadic_args names)
+                                              -> std::tuple<sol::optional<lua_Integer>, sol::optional<float>, sol::optional<Math::Vector3>>
+            {
+                constexpr std::string_view caller = "Entities.Raycast";
+                const std::vector<ECS::ComponentId> types = TypesNamed(names, caller);
+                const ECS::Entities *const store = StoreIfAny();
+                const auto hit = store != nullptr ? ECS::Raycast(*store, PointOf(from), PointOf(direction), Distance(distance, caller), types)
+                                                  : std::nullopt;
+                if (!hit)
+                {
+                    return {sol::nullopt, sol::nullopt, sol::nullopt};
+                }
+                return {EntityToLua(hit->entity), hit->distance, Math::Vector3(hit->point.x, hit->point.y, hit->point.z)};
+            });
+        }
+
         void BindStore(sol::state &lua)
         {
             // An entity is an integer: what chunk.entities holds
@@ -285,6 +345,7 @@ namespace N2Engine::Scripting::Bindings
     {
         auto &lua = runtime.GetState();
         BindStore(lua);
+        BindQueries(lua["Entities"]);
         using Rendering::Crowd;
         using CrowdRef = ComponentRef<Crowd>;
         BindComponentType<Crowd>(
