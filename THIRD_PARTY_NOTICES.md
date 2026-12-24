@@ -144,6 +144,10 @@ shipped with a binary that links it is glslang's `LICENSE.txt` of the pinned rel
 
 ## Not shipped
 
+The test model `tests/assets/models/skeleton_minion.glb` is cut from "KayKit Character Pack: Skeletons (1.0)" by Kay Lousberg
+(<https://www.kaylousberg.com>, <https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0>), CC0 1.0; the licence
+text is beside it. Only the tests read it.
+
 The Vulkan SDK and loader headers, Mesa lavapipe, the Khronos validation layers and glslang are build
 or CI tools only. The Docker runtime image (`deploy/Dockerfile`) does not install them: it installs
 only `libvulkan1` and other system libraries from the Ubuntu base image, which carry their own

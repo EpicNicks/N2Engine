@@ -108,7 +108,7 @@
 <!--/gen:trail-->
 <h1>Animation</h1>
 <!--gen:meta-->
-<p class="page-meta">12 min read</p>
+<p class="page-meta">13 min read</p>
 <!--/gen:meta-->
 <p class="lead">An <code>Animator</code> plays the animations of a model file on the objects the model was made into. A <code>SkinnedMesh</code> bends a character's mesh to the objects that are its bones. This page covers which objects a clip moves and when, fades between clips, skinning and what it costs, and what scripts can call.</p>
 
@@ -259,6 +259,8 @@ end</code></pre>
 <li>There is one preview on a host, for everyone who is connected, as there is one editor camera. It ends when another scene is opened. A play host refuses it.</li>
 </ul>
 <p class="src">Source: <code>Animation::PreviewPose</code>, <code>EditorServer::HandlePreviewAnimation</code>, <code>RenderEditorView</code>; tests: <code>EditorViewportTest.APreviewedClipIsInThePictureAndNowhereElse</code>, <code>APreviewEndsWithItsAnimatorOrItsScene</code></p>
+
+<p id="test-model">The tests use a character made by an artist: <code>tests/assets/models/skeleton_minion.glb</code> by Kay Lousberg (CC0) <span class="badge">PR #TTT</span>, with 41 joints and three clips. <code>RiggedModelTest</code> compares its bones and its bent meshes with places that a separate program worked out from the file.</p>
 
 <h2 id="not-yet">Not there yet</h2>
 <ul>
