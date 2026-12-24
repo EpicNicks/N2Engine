@@ -1139,7 +1139,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build
           ndk="$(node -e 'console.log(require("./targets/android/target.json").pins["android-ndk"])')"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" > /dev/null
+          # The download arrives corrupt now and then ("Error on ZipFile unknown archive"): try again from an empty folder
+          for attempt in 1 2 3; do
+            if yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" > /dev/null; then break; fi
+            if [ "$attempt" = 3 ]; then echo "::error::the NDK could not be installed in 3 attempts"; exit 1; fi
+            echo "NDK install attempt $attempt failed; trying again"
+            rm -rf "$ANDROID_HOME/.temp" "$ANDROID_HOME/.downloadIntermediates" "$ANDROID_HOME/ndk/$ndk"
+            sleep 20
+          done
 
       - name: The project, for the emulator's ABI only
         run: |

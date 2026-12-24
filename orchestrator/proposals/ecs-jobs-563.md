@@ -1,8 +1,9 @@
 # Jobs, an entity store, native component reach and game AI (issue #563)
 
-Status (2026-12-23): the direction is decided by the owner (section 1). Stages E1 to E6, N1 to N4 and a first part of F are
-built and in open pull requests (#569 to #573, #575 to #577); `docs/entities.html` describes what came out and wins where it
-differs from this note. O and A1 to A3 are not built. Points marked **open** are settled by the stage that meets them.
+Status (2026-12-23): the direction is decided by the owner (section 1). Every stage is built and merged (#569 to #573, #575 to
+#577, #579 to #583, #585 to #587, #589, #590). The pages that describe what came out win where they differ from this note:
+`docs/entities.html`, `docs/navigation.html` and `docs/decisions.html`. Points marked **open** were settled by the stage that met
+them.
 
 ## 1. What was decided
 
