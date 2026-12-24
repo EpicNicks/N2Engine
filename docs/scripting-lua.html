@@ -107,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Lua scripting</h1>
 <!--gen:meta-->
-<p class="page-meta">190 min read</p>
+<p class="page-meta">193 min read</p>
 <!--/gen:meta-->
 <p class="lead">N2Engine embeds Lua 5.4 through sol2. One process-wide <code>LuaRuntime</code> owns a single Lua state with the engine bindings; <code>LuaComponent</code> runs a behaviour script on a GameObject. This page covers the runtime, the script shape and lifecycle, serializable fields, the checked handles scripts receive instead of raw engine pointers, subscriptions, and the <code>engine-api.lua</code> annotation file.</p>
 
@@ -971,6 +971,7 @@ n2_add_csharp_plugin(mine mine.csproj)</code></pre>
 }</code></pre>
 <pre class="lang-text"><code>&lt;project&gt;/plugins/n2sample/
   CMakeLists.txt, sources              built by n2build for the game's package
+  n2plugin.json                        optional: the targets it is for, the files it needs beside its library
   bin/linux-x86_64/libn2sample.so      a built library: windows-x86_64/n2sample.dll, linux-arm64/..., macos-arm64/libn2sample.so,
                                        android-arm64/libn2sample.so, ... (the web and iOS use sources only)</code></pre>
 <ul>
@@ -993,7 +994,7 @@ n2_add_csharp_plugin(mine mine.csproj)</code></pre>
 <p id="native-plugins-into-project">To run a project that is not packaged, or to use its plugins in the editor, each library must be in its <code>bin</code> folder. <code>n2build plugins</code> builds them there:</p>
 <pre class="lang-shell"><code>node tools/n2build/n2build.mjs plugins --project /path/to/game --allow-plugins</code></pre>
 <ul>
-<li>Every listed plugin with a <code>CMakeLists.txt</code> is built as a package builds it (<a href="#native-plugins-packaging">below</a>), in the target&rsquo;s build tree, and its library is written to <code>plugins/&lt;name&gt;/bin/&lt;system&gt;-&lt;arch&gt;/</code>, over what is there. One without sources keeps the library it brought.</li>
+<li>Every listed plugin with a <code>CMakeLists.txt</code> is built as a package builds it (<a href="#native-plugins-packaging">below</a>), in the target&rsquo;s build tree, and its library is written to <code>plugins/&lt;name&gt;/bin/&lt;system&gt;-&lt;arch&gt;/</code>, over what is there. One without sources keeps the library it brought. The <a href="#native-plugins-files">files a plugin needs</a> are put beside its library.</li>
 <li>The target is a desktop one that this machine builds: this system&rsquo;s without <code>--target</code>. <code>--config</code>, <code>--build-dir</code>, <code>--jobs</code> and <code>--dry-run</code> are as for <code>build</code>.</li>
 <li>It runs the project&rsquo;s code, so it needs <code>--allow-plugins</code> as <code>build</code> does.</li>
 <li>Close an editor host or a game that has a plugin loaded first: Windows does not let a loaded library be replaced. Nothing is written through a link that leaves the plugin&rsquo;s folder.</li>
@@ -1008,11 +1009,38 @@ cmake --build build-n2sample</code></pre>
 <ul>
 <li><strong>With a <code>CMakeLists.txt</code></strong>, the plugin is built with its own CMake build, in the target&rsquo;s build tree (<code>n2plugins/&lt;name&gt;</code>). What is in its <code>bin</code> folder is then not used. The build gets the target&rsquo;s <code>CMAKE_*</code> options (compiler, configuration, architectures) and toolchain file, <code>N2_PLUGIN_INCLUDE_DIR</code> (the folder holding <code>n2plugin.h</code>) and an output folder. The <code>CMakeLists.txt</code> must make a library named after the plugin (<code>add_library(&lt;name&gt; MODULE ...)</code>) and leave the output folder alone.</li>
 <li><strong>Without one</strong>, the prebuilt library <code>plugins/&lt;name&gt;/bin/&lt;system&gt;-&lt;arch&gt;/</code> of the target is taken.</li>
-<li><strong>The package</strong> holds the library beside the executable and, in <code>n2player-files.txt</code>, the list of its player files (the executable, the runtime files shipped and the plugins&rsquo; libraries); a package without plugins has no such file. Only that one library per plugin is copied: link what it depends on into it. The <code>plugins</code> folder is never part of the game&rsquo;s files.</li>
+<li><strong>The package</strong> holds the library beside the executable and, in <code>n2player-files.txt</code>, the list of its player files (the executable, the runtime files shipped and the plugins&rsquo; libraries); a package without plugins has no such file. Of a plugin only that library is copied, and the <a href="#native-plugins-files">files it names</a>. The <code>plugins</code> folder is never part of the game&rsquo;s files.</li>
 <li><strong>The build fails</strong> when a listed plugin has no folder, has neither a <code>CMakeLists.txt</code> nor a library for the target, does not build, makes no library of that name, or would be packaged under the name of another file of the package (compared without case, for example <code>OpenAL32.dll</code>); and when the target takes no plugins (a <a href="private-targets.html#plugins">private target</a> without <a href="build-targets.html#descriptors"><code>package.plugins</code></a>).</li>
 <li><strong>Windows runtime:</strong> plugins are built with the release runtime linked in, as the player is (<code>CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded</code>; a debug package builds them <code>RelWithDebInfo</code>). A library that imports a debug runtime DLL (<code>ucrtbased.dll</code>, <code>vcruntime140d.dll</code>, ...) loads in a player you run yourself but is not packaged. A debug runtime linked statically (<code>/MTd</code>) imports none and is not detected. A library that uses the DLL runtime (<code>/MD</code>: it imports <code>vcruntime140.dll</code>, <code>msvcp140.dll</code>, ...) is packaged with a warning: those DLLs are not in the package, so the player&rsquo;s machine needs the Visual C++ redistributable.</li>
 </ul>
 <div class="callout warning"><p class="callout-title">Building runs the project&rsquo;s code</p><p>A plugin&rsquo;s <code>CMakeLists.txt</code> can run any command on the machine that builds it, and its library runs with the game&rsquo;s full rights. Build only projects you trust. So <code>n2build build</code> and <code>n2build run</code> refuse a project that lists plugins unless given <code>--allow-plugins</code>, and the editor passes it only after asking you whether you trust the project.</p></div>
+<h3 id="native-plugins-files">Files a plugin needs beside its library: <code>n2plugin.json</code> <span class="badge">issue #613</span></h3>
+<p>A plugin that wraps an SDK often needs the SDK&rsquo;s own library beside the game. There are two ways to say so, and a plugin can use both. A plugin that uses neither is packaged as before.</p>
+<p><strong>Its build copies them</strong> into the folder <code>N2_PLUGIN_RUNTIME_DIR</code>, which n2build makes for each desktop build. This suits an SDK that is not in the project: the <code>CMakeLists.txt</code> finds it where the developer says, by an environment variable for example, and copies its library from there.</p>
+<pre class="lang-cmake"><code>if(N2_PLUGIN_RUNTIME_DIR)
+    add_custom_command(TARGET mine POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$ENV{VENDOR_SDK}/bin/vendor64.dll" "${N2_PLUGIN_RUNTIME_DIR}")
+endif()</code></pre>
+<p><strong>Its manifest lists them</strong>, by their paths in the plugin&rsquo;s folder, for each platform. This is the way for a prebuilt plugin, and on Android.</p>
+<pre class="lang-json"><code>{
+  "platforms": ["windows", "linux"],
+  "runtimeFiles": {
+    "windows-x86_64": ["redist/vendor64.dll"],
+    "linux-x86_64": ["redist/libvendor.so"]
+  }
+}</code></pre>
+<ul>
+<li><strong><code>runtimeFiles</code>:</strong> the keys are the names of the <code>bin</code> folders: <code>windows</code>, <code>linux</code> and <code>macos</code> with <code>-x86_64</code> or <code>-arm64</code>, and <code>android-arm64</code>, <code>-arm</code>, <code>-x86_64</code> and <code>-x86</code>. At most 64 files each.</li>
+<li><strong><code>platforms</code>:</strong> the targets the plugin is for: <code>windows</code>, <code>linux</code>, <code>macos</code>, <code>web</code>, <code>android</code>, <code>ios</code>, or a private target&rsquo;s name. Every other target is built without the plugin, and the build says so. There the player still finds the name in the project&rsquo;s list and logs that it is not loaded, and <code>Plugins.Get</code> gives nil, which a script can check. Without the key the plugin is for every target.</li>
+<li><strong>Where they go:</strong> beside the executable, and into the package&rsquo;s <code>n2player-files.txt</code>. <code>n2build plugins</code> puts them beside the plugin&rsquo;s library in <code>bin/&lt;system&gt;-&lt;arch&gt;/</code>, for the editor and an unpackaged project; it does this for a prebuilt plugin too.</li>
+<li><strong>How the library finds them:</strong> Windows looks in the folder of the library that needs them. A library that n2build builds for Linux or macOS does the same (<code>$ORIGIN</code>, <code>@loader_path</code>); link a prebuilt one with <code>-Wl,-rpath,'$ORIGIN'</code> or <code>-Wl,-rpath,@loader_path</code>. On macOS the SDK&rsquo;s library must also be named <code>@rpath/...</code> (<code>otool -D</code> shows its name).</li>
+<li><strong>Refused, with the plugin&rsquo;s name:</strong> a listed file that is missing, a path or link that leaves the plugin&rsquo;s folder, a name that another file of the package or another plugin has, a <a href="#native-plugins-reserved-names">reserved name</a>, and a Windows library that needs the debug runtime.</li>
+<li><strong>Android:</strong> each file is packaged for its ABI, and must be called <code>lib&lt;something&gt;.so</code>. Do not list a library that the plugin&rsquo;s <code>CMakeLists.txt</code> links as an <code>IMPORTED</code> target: Gradle packages that one itself.</li>
+<li><strong>The web and iOS</strong> link a plugin into the player, so nothing can lie beside it: <code>runtimeFiles</code> has no key for them. Link a static library there, or leave the plugin out with <code>platforms</code>.</li>
+</ul>
+<p>Check an SDK&rsquo;s licence before you put its files into a public repository. Many allow shipping them with a game and nothing more.</p>
+<p class="src">Source: <code>tools/n2build/lib/plugins.mjs</code> &mdash; <code>readPluginManifest</code>, <code>supportedPlugins</code>, <code>buildPlugins</code>; <code>cmake/N2EnginePlugins.cmake</code> &mdash; <code>_n2_leave_out_plugins</code>; tests: <code>tools/n2build/n2build.test.mjs</code>, <code>scripts/native-plugin-package-check.mjs</code> with <code>tests/plugins/n2vendored</code></p>
+
 <h3 id="native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS <span class="badge">stage 5</span></h3>
 <p>For <code>android</code>, <code>web</code> and <code>ios</code>, a plugin with sources is compiled by the build of the player itself: <code>cmake/N2EnginePlugins.cmake</code> adds <code>plugins/&lt;name&gt;/</code> to the engine&rsquo;s CMake tree (<code>add_subdirectory</code>). Android gets a <a href="android.html#plugins">shared library per ABI</a>, or takes a prebuilt one; the <a href="web-build.html#plugins">web</a> and <a href="apple.html#plugins">iOS</a> players have the plugin linked in, from its sources only. One <code>CMakeLists.txt</code> serves these builds and the desktop&rsquo;s when it is written like this:</p>
 <pre class="lang-cmake"><code>cmake_minimum_required(VERSION 3.25)
@@ -1998,6 +2026,7 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <li class="outline-sub"><a href="#native-plugins-project">In a project</a></li>
 <li class="outline-sub"><a href="#native-plugins-folders">Where the player looks</a></li>
 <li class="outline-sub"><a href="#native-plugins-packaging">Building and packaging</a></li>
+<li class="outline-sub"><a href="#native-plugins-files">Files a plugin needs beside its library: n2plugin.json</a></li>
 <li class="outline-sub"><a href="#native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS</a></li>
 <li class="outline-sub"><a href="#native-plugins-static">Linked into a program: names and symbols</a></li>
 <li class="outline-sub"><a href="#native-plugins-loading">Loading</a></li>

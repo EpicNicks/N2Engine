@@ -23,6 +23,8 @@
 #
 # A plugin written in C# calls n2_add_csharp_plugin instead (cmake/N2CSharpPlugin.cmake).
 #
+# Either one leaves out a plugin whose n2plugin.json names the targets it is for, and not this one.
+#
 # The folder is added with add_subdirectory, so it shares this build's target names and compile options: the plugin names
 # its other targets <name>_..., and finds its files from CMAKE_CURRENT_SOURCE_DIR. N2_PLUGIN_INCLUDE_DIR holds n2plugin.h.
 
@@ -154,8 +156,61 @@ function(_n2_read_csharp_web_backend project_dir out_var)
     endif()
 endfunction()
 
+# Takes the plugins that are not for this target out of the list: plugins/<name>/n2plugin.json can name the targets one is
+# for ("platforms"). n2build does the same before it configures (supportedPlugins, tools/n2build/lib/plugins.mjs).
+function(_n2_leave_out_plugins project_dir list_var)
+    if(N2ENGINE_TARGET)
+        set(target "${N2ENGINE_TARGET}")
+    elseif(EMSCRIPTEN)
+        set(target web)
+    elseif(ANDROID)
+        set(target android)
+    elseif(IOS)
+        set(target ios)
+    else()
+        return()
+    endif()
+    set(kept "")
+    foreach(name IN LISTS ${list_var})
+        set(manifest "${project_dir}/plugins/${name}/n2plugin.json")
+        set(supported TRUE)
+        if(EXISTS "${manifest}")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
+            file(READ "${manifest}" text)
+            string(JSON unused ERROR_VARIABLE error LENGTH "${text}")
+            if(error)
+                message(FATAL_ERROR "${manifest}: not valid JSON (${error})")
+            endif()
+            string(JSON type ERROR_VARIABLE error TYPE "${text}" platforms)
+            if(NOT error AND NOT type STREQUAL "NULL")
+                if(NOT type STREQUAL "ARRAY")
+                    message(FATAL_ERROR "${manifest}: platforms must be a list of targets")
+                endif()
+                set(supported FALSE)
+                string(JSON count LENGTH "${text}" platforms)
+                if(count GREATER 0)
+                    math(EXPR last "${count} - 1")
+                    foreach(index RANGE ${last})
+                        string(JSON platform GET "${text}" platforms ${index})
+                        if(platform STREQUAL target)
+                            set(supported TRUE)
+                        endif()
+                    endforeach()
+                endif()
+            endif()
+        endif()
+        if(supported)
+            list(APPEND kept "${name}")
+        else()
+            message(STATUS "The native plugin ${name} is left out: ${manifest} does not name the target ${target}")
+        endif()
+    endforeach()
+    set(${list_var} "${kept}" PARENT_SCOPE)
+endfunction()
+
 function(n2_link_project_plugins program project_dir)
     n2_read_project_plugins("${project_dir}" names)
+    _n2_leave_out_plugins("${project_dir}" names)
     _n2_read_csharp_web_backend("${project_dir}" N2_CSHARP_WEB_BACKEND)
     set(symbols "")
     set(declarations "")
@@ -215,6 +270,7 @@ endfunction()
 
 function(n2_add_project_plugin_libraries project_dir)
     n2_read_project_plugins("${project_dir}" names)
+    _n2_leave_out_plugins("${project_dir}" names)
     # Libraries of these names are the app's or the system's
     set(taken n2game openal c m dl log android z)
     foreach(name IN LISTS names)

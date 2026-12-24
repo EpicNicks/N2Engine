@@ -48,7 +48,7 @@ import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepare
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
 import { PACK_EXTENSION, checkProjectModules, cookPack, findSevenZip } from './lib/cook.mjs';
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
-import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, requirePluginPlatform } from './lib/plugins.mjs';
+import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, requirePluginPlatform, supportedPlugins } from './lib/plugins.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
 import { findTool } from '../n2shader/lib/tools.mjs';
 import { PACK_KINDS } from './lib/descriptors.mjs';
@@ -157,6 +157,15 @@ function pluginList(project) {
   }
 }
 
+/** The listed plugins that are for the target; says which are left out (plugins/<name>/n2plugin.json: platforms) */
+function pluginsForTarget({ projectDir, descriptor, names, reporter }) {
+  const { names: supported, leftOut } = supportedPlugins({ projectDir, descriptor, names });
+  for (const { name, platforms } of leftOut) {
+    reporter.log('stdout', `The plugin ${name} is left out: it is for ${platforms.join(', ') || 'no target'}, not for ${descriptor.name}. Plugins.Get("${name}") gives nil there`);
+  }
+  return supported;
+}
+
 /**
  * A project that lists native plugins is built and run only with --allow-plugins: a plugin's CMakeLists.txt runs commands
  * when it is built and its library runs in the game, both with the user's rights. A dry run runs nothing, so it needs none
@@ -241,7 +250,7 @@ async function build(descriptor, options, ctx, reporter) {
   }
   // The project's native plugins (docs/scripting-lua.html#native-plugins-packaging). What a target can't take is refused
   // here, before it builds anything, here or in GitHub Actions. Android's are checked with its ABIs (planAndroid)
-  const pluginNames = pluginList(project);
+  const pluginNames = pluginsForTarget({ projectDir, descriptor, names: pluginList(project), reporter });
   const plugging = pluginNames.length ? pluginMode(descriptor) : null;
   if (plugging === 'linked') checkLinkedPlugins({ projectDir, descriptor, names: pluginNames, project: project.project });
   else if (pluginNames.length && plugging !== 'android') requirePluginPlatform(descriptor, pluginNames);
@@ -327,6 +336,7 @@ async function build(descriptor, options, ctx, reporter) {
     reporter.log('stdout', `game: ${gamePack ? `${packFormat} pack ${gamePack}` : 'the project folder, copied'}`);
     for (const plugin of plugins) {
       reporter.log('stdout', plugin.kind === 'build' ? `plugin ${plugin.name}: cmake ${plugin.configureArgs.join(' ')}` : `plugin ${plugin.name}: prebuilt ${plugin.library}`);
+      for (const { source } of plugin.runtime) reporter.log('stdout', `plugin ${plugin.name}: beside it ${source}`);
     }
     if (plugging === 'linked') for (const name of pluginNames) reporter.log('stdout', `plugin ${name}: linked into the player from plugins/${name}`);
     return { ok: ready, dryRun: true, output: plan.packageDir, treeDir: plan.treeDir, ...playerResult(player),
@@ -642,14 +652,14 @@ async function run(descriptor, options, ctx, reporter) {
 
 /**
  * n2build plugins: each listed plugin with a CMakeLists.txt is built as a package would build it, then copied into the
- * project's bin folder. One without sources keeps the library it brought
+ * project's bin folder. One without sources keeps the library it brought. The files either needs are put beside it
  */
 async function plugins(descriptor, options, ctx, reporter) {
   const projectDir = path.resolve(options.project);
   const project = readProject(projectDir, descriptor.name);
   const config = resolveConfig(options, project.settings);
-  const names = pluginList(project);
-  if (names.length === 0) {
+  const listed = pluginList(project);
+  if (listed.length === 0) {
     reporter.log('stdout', 'The project lists no native plugins (build.plugins): nothing to build');
     return { ok: true, output: projectDir, plugins: [] };
   }
@@ -657,7 +667,8 @@ async function plugins(descriptor, options, ctx, reporter) {
     throw new BuildError(`n2build plugins builds the libraries a desktop target loads from the project's plugins folder, on this machine; `
       + `the ${descriptor.name} target ${pluginMode(descriptor) === 'libraries' ? 'is not built here' : 'takes its plugins as part of the game\'s build'}`);
   }
-  requirePluginPlatform(descriptor, names);
+  requirePluginPlatform(descriptor, listed);
+  const names = pluginsForTarget({ projectDir, descriptor, names: listed, reporter });
   requirePluginConsent(names, options);
   const toolchains = checkedToolchains(descriptor, ctx);
   const report = doctorReport(descriptor, toolchains, ctx.platform);
@@ -672,7 +683,8 @@ async function plugins(descriptor, options, ctx, reporter) {
   const planned = planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor, names, config, options: plan.options, treeDir: plan.treeDir,
     toolchainFile: descriptor.cmake.toolchainFile ? privatePath(descriptor, descriptor.cmake.toolchainFile) : null, jobs });
   const { folder } = pluginPlatform(descriptor);
-  const sources = planned.filter((plugin) => plugin.kind === 'build');
+  // A prebuilt library is in its place already, but not the files its manifest lists
+  const toInstall = planned.filter((plugin) => plugin.kind === 'build' || plugin.runtime.length > 0);
   for (const plugin of planned) {
     if (plugin.kind === 'prebuilt') reporter.log('stdout', `Plugin ${plugin.name}: no CMakeLists.txt, so ${plugin.library} is used as it is`);
     else if (options.dryRun) reporter.log('stdout', `plugin ${plugin.name}: cmake ${plugin.configureArgs.join(' ')} -> plugins/${plugin.name}/bin/${folder}/${plugin.file}`);
@@ -681,11 +693,15 @@ async function plugins(descriptor, options, ctx, reporter) {
   const cmake = findOnPath('cmake', toolchains.env, ctx) ?? 'cmake';
   const written = [];
   // One at a time, so that what was built is in place when a later one fails
-  for (const plugin of sources) {
+  for (const plugin of toInstall) {
     const [library] = await buildPlugins({ plans: [plugin], cmake, env: toolchains.env, reporter });
-    const file = installPlugin({ projectDir, name: plugin.name, folder, file: library.file, source: library.source });
-    reporter.log('stdout', `Plugin ${plugin.name}: ${file}`);
-    written.push(file);
+    // The files first: the library is loaded with what lies beside it
+    for (const { file, source } of [...library.runtime, ...(plugin.kind === 'build' ? [library] : [])]) {
+      if (path.dirname(source) === path.join(projectDir, 'plugins', plugin.name, 'bin', folder)) continue; // there already
+      const target = installPlugin({ projectDir, name: plugin.name, folder, file, source });
+      reporter.log('stdout', `Plugin ${plugin.name}: ${target}`);
+      written.push(target);
+    }
   }
   return { ok: true, output: projectDir, plugins: written };
 }

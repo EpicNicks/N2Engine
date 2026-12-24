@@ -15,7 +15,7 @@ import {
 import { loadDescriptors, readUserSettings, userSettingsFile, validateDescriptor } from './lib/descriptors.mjs';
 import { androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath, screenOrientation } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
-import { RESERVED_LIBRARY_NAMES, ANDROID_PLUGIN_FOLDERS, buildPlugins, checkLibrary, checkLinkedPlugins, debugRuntimeImports, elfMachine, importedDlls, installPlugin, planAndroidPlugins, planPlugins, pluginCmake, pluginLibraryName, pluginMode, pluginPlatform, readPluginList } from './lib/plugins.mjs';
+import { ANDROID_PLUGIN_FOLDERS, RESERVED_LIBRARY_NAMES, buildPlugins, checkLibrary, checkLinkedPlugins, debugRuntimeImports, elfMachine, importedDlls, installPlugin, planAndroidPlugins, planPlugins, pluginCmake, pluginLibraryName, pluginMode, pluginPlatform, readPluginList, readPluginManifest, supportedPlugins } from './lib/plugins.mjs';
 import {
   ANDROID_FOREGROUNDS, WEB_ICONS, androidIconDir, appliesIcon, centred, decodePng, effectiveIcon, encodeIco, encodePng,
   flattened, iconFile, iconResourcePath, iosIconCatalog, loadIcon, resized, webIconDir, writeAndroidIcon, writeIconResource,
@@ -1835,7 +1835,7 @@ test('building plugins: configure and build, the library checked; any failure fa
     return codes.shift() ?? 0;
   };
   const build = (run) => buildPlugins({ plans, cmake: 'cmake', env: {}, reporter, run });
-  assert.deepEqual(await build(cmake(true)), [{ name: 'a', file: 'liba.so', source: plans[0].library }]);
+  assert.deepEqual(await build(cmake(true)), [{ name: 'a', file: 'liba.so', source: plans[0].library, runtime: [] }]);
   assert.deepEqual(calls.map((call) => call[1]), ['-S', '--build']);
   // Again: configured already; and the library of the last run does not count
   calls.length = 0;
@@ -1852,7 +1852,7 @@ test('building plugins: configure and build, the library checked; any failure fa
   fs.writeFileSync(library, fakeDll(['KERNEL32.dll', 'ucrtbased.dll']));
   await assert.rejects(buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter, run: never }), /'w' is not packaged.*ucrtbased\.dll/);
   fs.writeFileSync(library, fakeDll(['KERNEL32.dll']));
-  assert.deepEqual(await buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter, run: never }), [{ name: 'w', file: 'w.dll', source: library }]);
+  assert.deepEqual(await buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter, run: never }), [{ name: 'w', file: 'w.dll', source: library, runtime: [] }]);
   const warned = capture();
   fs.writeFileSync(library, fakeDll(['KERNEL32.dll', 'VCRUNTIME140.dll']));
   assert.equal((await buildPlugins({ plans: windows(), cmake: 'cmake', env: {}, reporter: warned.reporter, run: never })).length, 1);
@@ -1907,6 +1907,108 @@ test('n2build plugins: builds into the project\'s bin folder, asks first, and re
   assert.deepEqual(lines.at(-1).plugins, []);
 });
 
+test('a plugin\'s manifest: the targets it is for and the files it needs', () => {
+  const read = (manifest) => readPluginManifest(pluginProject([], { 'plugins/a/n2plugin.json': typeof manifest === 'string' ? manifest : JSON.stringify(manifest) }), 'a');
+  assert.deepEqual(readPluginManifest(pluginProject([]), 'a'), { platforms: null, runtimeFiles: {} }, 'a plugin needs none');
+  assert.deepEqual(read({ name: 'a', licence: 'MIT' }), { platforms: null, runtimeFiles: {} });
+  assert.deepEqual(read({ platforms: ['windows', 'web'], runtimeFiles: { 'windows-x86_64': ['redist/v.dll'], 'android-arm': [] } }),
+    { platforms: ['windows', 'web'], runtimeFiles: { 'windows-x86_64': ['redist/v.dll'], 'android-arm': [] } });
+  for (const [manifest, message] of [
+    ['{', /plugins\/a\/n2plugin\.json: not valid JSON/], ['[]', /not an object/], ['null', /not an object/],
+    [{ platforms: 'windows' }, /platforms must be a list/], [{ platforms: [1] }, /platforms must be a list/], [{ platforms: ['Windows'] }, /platforms must be a list/],
+    [{ runtimeFiles: ['v.dll'] }, /runtimeFiles must be an object/], [{ runtimeFiles: { 'windows-x64': [] } }, /runtimeFiles\.windows-x64: not one of windows-x86_64/],
+    [{ runtimeFiles: { web: ['v.wasm'] } }, /link a plugin into the player/], [{ runtimeFiles: { 'linux-x86_64': 'v.so' } }, /must be a list/],
+    [{ runtimeFiles: { 'linux-x86_64': [1] } }, /must be a list/], [{ runtimeFiles: { 'linux-x86_64': Array(65).fill('v.so') } }, /at most 64/],
+  ]) assert.throws(() => read(manifest), message, JSON.stringify(manifest));
+});
+
+test('a plugin that is not for the target is left out, with a message', async () => {
+  const only = (...platforms) => JSON.stringify({ platforms });
+  const projectDir = pluginProject(['desk', 'all', 'nowhere'], {
+    'plugins/desk/n2plugin.json': only('windows', 'linux'), 'plugins/desk/CMakeLists.txt': 'x', 'plugins/all/CMakeLists.txt': 'x',
+    'plugins/nowhere/n2plugin.json': only(),
+  });
+  const kept = (descriptor) => supportedPlugins({ projectDir, descriptor, names: ['desk', 'all', 'nowhere'] }).names;
+  assert.deepEqual(kept(targets.get('linux')), ['desk', 'all']);
+  assert.deepEqual(kept(targets.get('web')), ['all']);
+  assert.deepEqual(supportedPlugins({ projectDir, descriptor: targets.get('web'), names: ['desk'] }).leftOut, [{ name: 'desk', platforms: ['windows', 'linux'] }]);
+  // A private target counts as the system its libraries are for
+  assert.deepEqual(kept(descriptor({ package: { kind: 'desktop', from: 'bin', plugins: { system: 'linux' } } })), ['desk', 'all']);
+  const { reporter, lines } = capture();
+  await main(['build', '--target', 'web', '--project', projectDir, '--dry-run', '--json'], { ctx: fakeProbe({ files: [], env: { HOME: tmp('n2build-home-') }, commands: {} }), reporter });
+  const said = lines.filter((line) => line.type === 'log').map((line) => line.text);
+  assert.ok(said.some((text) => /The plugin desk is left out: it is for windows, linux, not for web/.test(text)), said.join('\n'));
+  assert.ok(said.includes('plugin all: linked into the player from plugins/all'));
+  assert.ok(!said.some((text) => text.startsWith('plugin desk:')));
+});
+
+test('the files a plugin needs: real files of its folder, under names that shadow nothing', () => {
+  const outside = tmp('n2build-outside-');
+  write(path.join(outside, 'libvendor.so'), 'x');
+  const files = (...paths) => {
+    const projectDir = pluginProject([], { 'plugins/a/bin/linux-x86_64/liba.so': 'x', 'plugins/a/redist/libvendor.so.3': 'x', 'plugins/a/redist/libvulkan.so.1': 'x',
+      'plugins/a/redist/con.dat': 'x', 'plugins/a/redist/a b.so': 'x', 'plugins/a/n2plugin.json': JSON.stringify({ runtimeFiles: { 'linux-x86_64': paths, 'windows-x86_64': ['no.dll'] } }) });
+    fs.symlinkSync(outside, path.join(projectDir, 'plugins', 'a', 'link'), 'junction');
+    return planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor: targets.get('linux'), names: ['a'], config: 'release', options: {}, treeDir: 't', hostArch: 'x64' })[0].runtime
+      .map(({ file, source }) => [file, path.relative(path.join(projectDir, 'plugins', 'a'), source).replaceAll('\\', '/')]);
+  };
+  assert.deepEqual(files(), []);
+  assert.deepEqual(files('redist/libvendor.so.3'), [['libvendor.so.3', 'redist/libvendor.so.3']]);
+  assert.throws(() => files('redist/gone.so'), /'a' needs plugins\/a\/redist\/gone\.so, which is not there/);
+  assert.throws(() => files('redist'), /which is not there/, 'a folder is no file');
+  for (const bad of ['../b/x.so', '/etc/passwd', 'C:/x.dll', 'redist\\\\x.so', 'redist//x.so', './x.so', '']) {
+    assert.throws(() => files(bad), /is not a path in the plugin's folder/, bad);
+  }
+  assert.throws(() => files('link/libvendor.so'), /leads outside plugins\/a\//);
+  assert.throws(() => files('redist/libvulkan.so.1'), /name of a system or engine library/);
+  assert.throws(() => files('redist/con.dat'), /no name for a file beside a game/);
+  assert.throws(() => files('redist/a b.so'), /no name for a file beside a game/);
+});
+
+test('what a plugin\'s own build puts into N2_PLUGIN_RUNTIME_DIR goes beside it, each build anew', async () => {
+  const projectDir = pluginProject([], { 'plugins/a/CMakeLists.txt': 'x' });
+  const treeDir = path.join(projectDir, 'tree');
+  const plans = planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor: targets.get('linux'), names: ['a'], config: 'release', options: {}, treeDir, hostArch: 'x64' });
+  const { runtimeDir } = plans[0];
+  assert.ok(plans[0].configureArgs.includes(`-DN2_PLUGIN_RUNTIME_DIR=${runtimeDir.replaceAll('\\', '/')}`));
+  assert.ok(plans[0].configureArgs.includes('-DCMAKE_INSTALL_RPATH=$ORIGIN'), 'its library finds them in its own folder');
+  let step;
+  let makes;
+  const steps = [];
+  const run = async (command, args) => {
+    steps.push(args[0]);
+    if (args[0] === '--build') write(plans[0].library, 'library');
+    if (args[0] === '-S') write(path.join(plans[0].buildDir, 'CMakeCache.txt'), 'cache');
+    if (args[0] === step) for (const file of makes) write(path.join(runtimeDir, file), 'x');
+    return 0;
+  };
+  const build = async (...options) => {
+    [step, makes] = options;
+    return (await buildPlugins({ plans, cmake: 'cmake', env: {}, reporter: capture().reporter, run }))[0].runtime.map(({ file }) => file);
+  };
+  assert.deepEqual(await build('--build', ['libvendor.so', 'data.bin']), ['data.bin', 'libvendor.so']);
+  // A configure step that copies runs again, as its files were taken away
+  assert.deepEqual(await build('-S', ['libother.so']), ['libother.so']);
+  assert.deepEqual(await build('-S', []), []);
+  assert.deepEqual(steps, ['-S', '--build', '-S', '--build', '-S', '--build']);
+  await assert.rejects(build('--build', ['folder/x.so']), /put the folder folder into N2_PLUGIN_RUNTIME_DIR/);
+  await assert.rejects(build('--build', ['liba.so']), /'a' needs the file liba\.so.*another file of the package/);
+  await assert.rejects(build('--build', ['libc.so.6']), /name of a system or engine library/);
+});
+
+test('n2build plugins puts the files a prebuilt plugin lists beside its library', async () => {
+  const folder = `linux-${process.arch === 'arm64' ? 'arm64' : 'x86_64'}`;
+  const project = pluginProject(['a', 'other'], { [`plugins/a/bin/${folder}/liba.so`]: 'brought', [`plugins/a/bin/${folder}/libthere.so`]: 'there', 'plugins/a/redist/libvendor.so': 'vendor',
+    'plugins/a/n2plugin.json': JSON.stringify({ runtimeFiles: { [folder]: ['redist/libvendor.so', `bin/${folder}/libthere.so`] } }), 'plugins/other/n2plugin.json': '{"platforms": ["windows"]}' });
+  const { reporter, lines } = capture();
+  const code = await main(['plugins', '--project', project, '--allow-plugins', '--json'], { ctx: fakeProbe({ files: ['/usr/bin/cmake', '/usr/bin/ninja', '/usr/bin/c++'],
+    env: { HOME: tmp('n2build-home-') }, commands: { cmake: 'cmake version 3.30.0', ninja: '1.12', 'c++': 'g++ 14.2.0' } }), reporter });
+  assert.equal(code, 0, lines.at(-1).error);
+  const bin = path.join(project, 'plugins', 'a', 'bin', folder);
+  assert.deepEqual(lines.at(-1).plugins, [path.join(bin, 'libvendor.so')]);
+  assert.deepEqual(fs.readdirSync(bin).sort(), ['liba.so', 'libthere.so', 'libvendor.so']);
+});
+
 test('installing a plugin: into bin/<system>-<arch>/, over the old library, never through a link that leaves its folder', () => {
   const projectDir = pluginProject([], { 'plugins/a/CMakeLists.txt': 'x', 'plugins/out/CMakeLists.txt': 'x', 'built.so': 'new' });
   const source = path.join(projectDir, 'built.so');
@@ -1957,6 +2059,14 @@ test('a desktop package carries the plugins beside the player and lists them; wi
     assert.throws(() => pack([{ name, file, source }]), /the name of another file of the package/, file);
   }
   assert.throws(() => checkPluginFileNames([{ name: 'a', file: 'a.dll' }, { name: 'A', file: 'A.dll' }], []), /another file/);
+  // The files a plugin needs go beside it and into the list; two plugins can't both bring one
+  const vendor = { file: 'vendor64.dll', source };
+  const withFiles = pack([{ name: 'a', file: 'a.dll', source, runtime: [vendor] }]);
+  assert.equal(fs.readFileSync(path.join(withFiles, 'vendor64.dll'), 'utf8'), 'plugin');
+  assert.equal(fs.readFileSync(path.join(withFiles, 'n2player-files.txt'), 'utf8'), 'Tri.exe\nOpenAL32.dll\na.dll\nvendor64.dll\n');
+  assert.throws(() => pack([{ name: 'a', file: 'a.dll', source, runtime: [vendor] }, { name: 'b', file: 'b.dll', source, runtime: [{ file: 'Vendor64.dll', source }] }]),
+    /'b' needs the file Vendor64\.dll beside its library, which is the name of another file/);
+  assert.throws(() => pack([{ name: 'a', file: 'a.dll', source, runtime: [{ file: 'tri.exe', source }] }]), /another file of the package/);
 });
 
 test('build: the plugins are in the dry run\'s plan; a target that packages none, a bad list and a missing plugin fail', async () => {
@@ -2040,6 +2150,21 @@ test('android plugins: built by Gradle from sources, else a prebuilt library of 
   assert.throws(() => plan(['ready']), /is not a library for arm64-v8a/);
   assert.throws(() => plan(['absent']), /no plugins\/absent folder/);
   assert.throws(() => plan(['log']), /liblog\.so is the name of a library/);
+  // The files a plugin needs, built by Gradle or not: an app has only libraries called lib*.so
+  const vendor = path.join(projectDir, 'plugins', 'built', 'libs', 'libvendor.so');
+  write(vendor, '');
+  fs.writeFileSync(vendor, fakeElf(62));
+  const manifest = (...files) => write(path.join(projectDir, 'plugins', 'built', 'n2plugin.json'), JSON.stringify({ runtimeFiles: { 'android-x86_64': files } }));
+  manifest('libs/libvendor.so');
+  assert.deepEqual(plan(['built'], ['x86_64']), [{ name: 'built', kind: 'build', libraries: [{ abi: 'x86_64', file: 'libvendor.so', source: vendor }] }]);
+  fs.writeFileSync(vendor, fakeElf(183));
+  assert.throws(() => plan(['built'], ['x86_64']), /libvendor\.so is not a library for x86_64/);
+  for (const file of ['vendor.so', 'libvendor.so.3', 'libopenal.so', 'libz.so', 'libbuilt.so']) {
+    write(path.join(projectDir, 'plugins', 'built', 'libs', file), '');
+    fs.writeFileSync(path.join(projectDir, 'plugins', 'built', 'libs', file), fakeElf(62));
+    manifest(`libs/${file}`);
+    assert.throws(() => plan(['built'], ['x86_64']), /an Android app can't have|system or engine library|another file of the package/, file);
+  }
 });
 
 test('the android plan with plugins: Gradle is given their names and libraries, and the list is part of the tree', () => {

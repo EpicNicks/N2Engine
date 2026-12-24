@@ -13,10 +13,12 @@
 //   checkLinkedPlugins  the sources a target that links plugins needs
 //   planAndroidPlugins  per plugin and ABI: built by Gradle, or the prebuilt library
 //   debugRuntimeImports what a Windows library takes from the MSVC debug runtime
+//   readPluginManifest  plugins/<name>/n2plugin.json: the platforms a plugin is for, and the files it needs beside its library
+//   supportedPlugins    the listed plugins without those that are not for the target
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { needsConfigure, recordConfigure, runProcess } from './build.mjs';
+import { checkPluginFileNames, needsConfigure, recordConfigure, runProcess } from './build.mjs';
 import { BuildError } from './report.mjs';
 
 export const MAX_PROJECT_PLUGINS = 64;
@@ -109,12 +111,14 @@ export function pluginLibraryName(system, name) {
 }
 
 const forward = (file) => file.replaceAll('\\', '/');
+const runtimeDirOf = (buildDir) => path.join(buildDir, 'n2runtime');
 
 /**
  * The CMake configure and build arguments of one plugin's own build. It gets the target's CMAKE_* settings (compiler,
  * configuration, architectures) and toolchain file, N2_PLUGIN_INCLUDE_DIR (the folder holding n2plugin.h), and an output
  * folder of n2build's. On Windows a debug package still takes the release runtime (RelWithDebInfo), linked statically as
- * the player links it, so the library needs no redistributable.
+ * the player links it, so the library needs no redistributable. Files it needs beside its library go into
+ * N2_PLUGIN_RUNTIME_DIR; on Linux and macOS its library looks for them in its own folder, as a Windows one does.
  */
 export function pluginCmake({ engineRoot, descriptor, platform, sourceDir, buildDir, outDir, config, options, toolchainFile = null, jobs }) {
   let buildType = options.CMAKE_BUILD_TYPE ?? (config === 'debug' ? 'Debug' : 'Release');
@@ -123,6 +127,11 @@ export function pluginCmake({ engineRoot, descriptor, platform, sourceDir, build
   settings.CMAKE_BUILD_TYPE = buildType;
   if (toolchainFile) settings.CMAKE_TOOLCHAIN_FILE = forward(toolchainFile);
   settings.N2_PLUGIN_INCLUDE_DIR = forward(path.join(engineRoot, 'plugins', 'include'));
+  settings.N2_PLUGIN_RUNTIME_DIR = forward(runtimeDirOf(buildDir));
+  if (platform.system !== 'windows') {
+    settings.CMAKE_BUILD_WITH_INSTALL_RPATH = 'ON';
+    settings.CMAKE_INSTALL_RPATH = platform.system === 'macos' ? '@loader_path' : '$ORIGIN';
+  }
   // A MODULE library goes to the library folder, a SHARED one to the runtime folder on Windows; the per-configuration
   // names keep a multi-configuration generator from adding a subfolder
   for (const kind of ['LIBRARY', 'RUNTIME']) {
@@ -138,6 +147,98 @@ export function pluginCmake({ engineRoot, descriptor, platform, sourceDir, build
     ...Object.entries(settings).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `-D${key}=${value}`)];
   const buildArgs = ['--build', buildDir, '--config', buildType, ...(jobs ? ['-j', String(jobs)] : [])];
   return { configureArgs, buildArgs };
+}
+
+export const PLUGIN_MANIFEST = 'n2plugin.json';
+const MAX_RUNTIME_FILES = 64;
+// The folders of plugins/<name>/bin/ that hold a library: the web and iOS link a plugin in, so no file can lie beside it
+const RUNTIME_PLATFORMS = [...['windows', 'linux', 'macos'].flatMap((system) => ['x86_64', 'arm64'].map((arch) => `${system}-${arch}`)),
+  'android-arm64', 'android-arm', 'android-x86_64', 'android-x86'];
+
+/**
+ * plugins/<name>/n2plugin.json, which a plugin can do without: platforms, the targets it is for (null: every one), and
+ * runtimeFiles, per <system>-<arch> the files it needs beside its library, by their paths in the plugin's folder. Keys
+ * n2build does not know are left alone.
+ * @returns {{platforms: string[]|null, runtimeFiles: Record<string, string[]>}}
+ */
+export function readPluginManifest(projectDir, name) {
+  const file = path.join(projectDir, 'plugins', name, PLUGIN_MANIFEST);
+  if (!fs.existsSync(file)) return { platforms: null, runtimeFiles: {} };
+  const fail = (why) => { throw new BuildError(`plugins/${name}/${PLUGIN_MANIFEST}: ${why}`); };
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    fail(`not valid JSON (${error.message})`);
+  }
+  if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) fail('not an object');
+  const { platforms = null, runtimeFiles = {} } = manifest;
+  if (platforms !== null && !(Array.isArray(platforms) && platforms.every((target) => typeof target === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(target)))) {
+    fail('platforms must be a list of targets, such as ["windows", "linux"]');
+  }
+  if (runtimeFiles === null || typeof runtimeFiles !== 'object' || Array.isArray(runtimeFiles)) fail('runtimeFiles must be an object');
+  for (const [folder, files] of Object.entries(runtimeFiles)) {
+    if (!RUNTIME_PLATFORMS.includes(folder)) {
+      fail(`runtimeFiles.${folder}: not one of ${RUNTIME_PLATFORMS.join(', ')}${/^(web|ios)/.test(folder) ? ' (the web and iOS link a plugin into the player: link what it needs there too)' : ''}`);
+    }
+    if (!Array.isArray(files) || files.length > MAX_RUNTIME_FILES || !files.every((entry) => typeof entry === 'string')) {
+      fail(`runtimeFiles.${folder} must be a list of at most ${MAX_RUNTIME_FILES} paths`);
+    }
+  }
+  return { platforms, runtimeFiles };
+}
+
+/** The listed plugins whose manifests name the target (or no targets at all), and those left out, with what they are for */
+export function supportedPlugins({ projectDir, descriptor, names }) {
+  const targets = [descriptor.name, descriptor.package.plugins?.system];
+  const leftOut = names.map((name) => ({ name, platforms: readPluginManifest(projectDir, name).platforms }))
+    .filter(({ platforms }) => platforms !== null && !platforms.some((platform) => targets.includes(platform)));
+  return { names: names.filter((name) => !leftOut.some((plugin) => plugin.name === name)), leftOut };
+}
+
+/** Refuses a name that a file beside the player's library may not have: another file would be found instead, or it instead of another */
+function checkRuntimeFileName(plugin, file) {
+  const stem = file.toLowerCase().split('.')[0];
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}$/.test(file) || DEVICE_NAME.test(stem)) {
+    throw new BuildError(`The plugin '${plugin}' needs the file ${JSON.stringify(file)}, which is no name for a file beside a game (letters, digits, '_', '.', '+' and '-', at most 128)`);
+  }
+  if ([stem, stem.replace(/^lib/, '')].some((name) => RESERVED_LIBRARY_NAMES.includes(name))) {
+    throw new BuildError(`The plugin '${plugin}' needs the file ${file}, which has the name of a system or engine library and would shadow it beside the game`);
+  }
+}
+
+/** The files a plugin's manifest lists for `folder`, each a real file inside plugins/<name>/ */
+function manifestFiles({ projectDir, name, folder }) {
+  const pluginDir = path.join(projectDir, 'plugins', name);
+  return (readPluginManifest(projectDir, name).runtimeFiles[folder] ?? []).map((relative) => {
+    const where = `plugins/${name}/${PLUGIN_MANIFEST}: runtimeFiles.${folder}: ${JSON.stringify(relative)}`;
+    const parts = relative.split('/');
+    if (/[\\:]/.test(relative) || parts.some((part) => part === '' || part === '.' || part === '..')) {
+      throw new BuildError(`${where} is not a path in the plugin's folder, with '/' between its parts`);
+    }
+    const file = parts.at(-1);
+    checkRuntimeFileName(name, file);
+    const source = path.join(pluginDir, ...parts);
+    if (!fs.existsSync(source) || !fs.statSync(source).isFile()) {
+      throw new BuildError(`The plugin '${name}' needs plugins/${name}/${relative}, which is not there (${PLUGIN_MANIFEST} lists it for ${folder}). `
+        + 'If it is part of an SDK, the plugin\'s README says where to get it');
+    }
+    const real = fs.realpathSync.native(source);
+    if (!real.startsWith(fs.realpathSync.native(pluginDir) + path.sep)) {
+      throw new BuildError(`${where} leads outside plugins/${name}/, to ${real} (a symbolic link or junction)`);
+    }
+    return { file, source };
+  });
+}
+
+/** What a plugin's own build put into its N2_PLUGIN_RUNTIME_DIR */
+function builtFiles({ name, runtimeDir }) {
+  return fs.readdirSync(runtimeDir).sort().map((file) => {
+    checkRuntimeFileName(name, file);
+    const source = path.join(runtimeDir, file);
+    if (!fs.statSync(source).isFile()) throw new BuildError(`The plugin '${name}' put the folder ${file} into N2_PLUGIN_RUNTIME_DIR, which takes files only`);
+    return { file, source };
+  });
 }
 
 /** plugins/<name> of the project; a BuildError when the project has none */
@@ -196,15 +297,25 @@ export function elfMachine(file) {
 /**
  * What an Android build does for each listed plugin: one with a CMakeLists.txt is built by Gradle's CMake step, for every
  * ABI (what is in its bin/ is not used); another must bring plugins/<name>/bin/<folder>/lib<name>.so for each ABI.
+ * What its manifest lists for an ABI's folder is packaged beside either.
  * @returns {{name: string, kind: 'build'|'prebuilt', libraries: {abi: string, file: string, source: string}[]}[]}
  */
 export function planAndroidPlugins({ projectDir, names, abis }) {
-  return names.map((name) => {
+  const runtimeLibraries = (name) => abis.flatMap((abi) => manifestFiles({ projectDir, name, folder: ANDROID_PLUGIN_FOLDERS[abi] }).map(({ file, source }) => {
+    // An installed app has only the libraries that are called lib*.so
+    if (!/^lib.+\.so$/.test(file) || ANDROID_TAKEN_NAMES.includes(file.slice(3, -3).toLowerCase())) {
+      throw new BuildError(`The plugin '${name}' needs the file ${file}, which an Android app can't have beside its libraries: it must be called lib<something>.so, `
+        + 'and not as a library of the app or the system');
+    }
+    if (elfMachine(source) !== ANDROID_MACHINES[abi]) throw new BuildError(`The plugin '${name}': ${source} is not a library for ${abi}`);
+    return { abi, file, source };
+  }));
+  const plans = names.map((name) => {
     if (ANDROID_TAKEN_NAMES.includes(name.toLowerCase())) {
       throw new BuildError(`The plugin '${name}' can't be packaged for the android target: lib${name}.so is the name of a library the app or the system has; rename it`);
     }
     const folder = pluginFolder(projectDir, name);
-    if (fs.existsSync(path.join(folder, 'CMakeLists.txt'))) return { name, kind: 'build', libraries: [] };
+    if (fs.existsSync(path.join(folder, 'CMakeLists.txt'))) return { name, kind: 'build', libraries: [], runtime: runtimeLibraries(name) };
     const libraries = abis.map((abi) => {
       const file = pluginLibraryName('android', name);
       const relative = `plugins/${name}/bin/${ANDROID_PLUGIN_FOLDERS[abi]}/${file}`;
@@ -216,15 +327,21 @@ export function planAndroidPlugins({ projectDir, names, abis }) {
       if (elfMachine(source) !== ANDROID_MACHINES[abi]) throw new BuildError(`The plugin '${name}': ${relative} is not a library for ${abi}`);
       return { abi, file, source };
     });
-    return { name, kind: 'prebuilt', libraries };
+    return { name, kind: 'prebuilt', libraries, runtime: runtimeLibraries(name) };
   });
+  for (const abi of abis) {
+    checkPluginFileNames(plans.map(({ name, runtime }) => (
+      { name, file: pluginLibraryName('android', name), runtime: runtime.filter((library) => library.abi === abi) })), []);
+  }
+  return plans.map(({ name, kind, libraries, runtime }) => ({ name, kind, libraries: [...libraries, ...runtime] }));
 }
 
 /**
  * What to do for each listed plugin of a desktop package, decided before anything compiles: a folder with a
  * CMakeLists.txt is built (what is in its bin/ is not used), else the library in its bin/<system>-<arch>/ is taken. A
  * plugin with neither fails. A target that links its plugins has nothing to do here: an empty list.
- * @returns {{name: string, file: string, library: string, kind: 'build'|'prebuilt'}[]} library: where the file will be
+ * @returns {{name: string, file: string, library: string, kind: 'build'|'prebuilt', runtime: {file: string, source: string}[]}[]}
+ *   library: where the file will be; runtime: what its manifest lists beside it
  */
 export function planPlugins({ engineRoot, projectDir, descriptor, names, config, options, treeDir, toolchainFile = null, jobs, hostArch }) {
   if (names.length === 0 || pluginMode(descriptor) === 'linked') return [];
@@ -232,10 +349,11 @@ export function planPlugins({ engineRoot, projectDir, descriptor, names, config,
   return names.map((name) => {
     const sourceDir = pluginFolder(projectDir, name);
     const file = pluginLibraryName(platform.system, name);
+    const runtime = manifestFiles({ projectDir, name, folder: platform.folder });
     if (fs.existsSync(path.join(sourceDir, 'CMakeLists.txt'))) {
       const buildDir = path.join(treeDir, 'n2plugins', name);
       const outDir = path.join(buildDir, 'n2out');
-      return { name, file, kind: 'build', system: platform.system, library: path.join(outDir, file), buildDir, outDir,
+      return { name, file, kind: 'build', system: platform.system, library: path.join(outDir, file), runtime, buildDir, outDir, runtimeDir: runtimeDirOf(buildDir),
         ...pluginCmake({ engineRoot, descriptor, platform, sourceDir, buildDir, outDir, config, options, toolchainFile, jobs }) };
     }
     const library = path.join(sourceDir, 'bin', platform.folder, file);
@@ -243,7 +361,7 @@ export function planPlugins({ engineRoot, projectDir, descriptor, names, config,
       throw new BuildError(`The plugin '${name}' can't be built for the ${descriptor.name} target: plugins/${name} has no CMakeLists.txt, `
         + `and there is no prebuilt library plugins/${name}/bin/${platform.folder}/${file}`);
     }
-    return { name, file, kind: 'prebuilt', system: platform.system, library };
+    return { name, file, kind: 'prebuilt', system: platform.system, library, runtime };
   });
 }
 
@@ -356,17 +474,23 @@ export function installPlugin({ projectDir, name, folder, file, source }) {
 
 /**
  * Builds the plugins that have sources, each in its own tree, and checks every library. Any that fails fails the build.
- * @returns {Promise<{name: string, file: string, source: string}[]>} the libraries to package
+ * @returns {Promise<{name: string, file: string, source: string, runtime: {file: string, source: string}[]}[]>} the
+ *   libraries to package, each with the files it needs beside it
  */
 export async function buildPlugins({ plans, cmake, env, reporter, run = runProcess }) {
   const libraries = [];
   for (const plugin of plans) {
+    const runtime = [...plugin.runtime];
     if (plugin.kind === 'build') {
       reporter.step('plugin', `Building the plugin ${plugin.name}`);
       fs.mkdirSync(plugin.buildDir, { recursive: true });
       // Emptied, so what is found afterwards is what this build made
       fs.rmSync(plugin.outDir, { recursive: true, force: true });
-      if (needsConfigure(plugin.buildDir, plugin.configureArgs)) {
+      // So is the folder for what it needs beside it; a configure step may have copied into it, so that runs again too
+      const filled = fs.existsSync(plugin.runtimeDir) && fs.readdirSync(plugin.runtimeDir).length > 0;
+      fs.rmSync(plugin.runtimeDir, { recursive: true, force: true });
+      fs.mkdirSync(plugin.runtimeDir);
+      if (filled || needsConfigure(plugin.buildDir, plugin.configureArgs)) {
         const code = await run(cmake, plugin.configureArgs, { env, cwd: plugin.buildDir, reporter });
         if (code !== 0) throw new BuildError(`CMake could not configure the plugin '${plugin.name}' (exit code ${code}; see the log above)`);
         recordConfigure(plugin.buildDir, plugin.configureArgs);
@@ -377,12 +501,17 @@ export async function buildPlugins({ plans, cmake, env, reporter, run = runProce
         throw new BuildError(`Building the plugin '${plugin.name}' made no ${plugin.file} in ${plugin.outDir}: its CMakeLists.txt must make a library `
           + `named ${plugin.name} (add_library(${plugin.name} MODULE ...)) and leave the output folder to n2build`);
       }
+      runtime.push(...builtFiles(plugin));
     } else {
       reporter.log('stdout', `Plugin ${plugin.name}: the prebuilt ${plugin.library}`);
     }
-    const warning = checkLibrary(plugin);
-    if (warning) reporter.warning(warning);
-    libraries.push({ name: plugin.name, file: plugin.file, source: plugin.library });
+    for (const { file, source } of [{ file: plugin.file, source: plugin.library }, ...runtime.filter(({ file }) => /\.dll$/i.test(file))]) {
+      const warning = checkLibrary({ name: plugin.name, file, system: plugin.system, library: source });
+      if (warning) reporter.warning(warning);
+    }
+    if (runtime.length) reporter.log('stdout', `Plugin ${plugin.name}: with ${runtime.map(({ file }) => file).join(', ')} beside it`);
+    libraries.push({ name: plugin.name, file: plugin.file, source: plugin.library, runtime });
   }
+  checkPluginFileNames(libraries, []);
   return libraries;
 }

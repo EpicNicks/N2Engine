@@ -15,6 +15,9 @@
 //   4. With the library gone from beside the executable, the game starts, says why, and never takes the one that is in
 //      its game folder.
 //   5. Windows: a library built against the MSVC debug runtime is refused.
+//
+// With the C sample, tests/plugins/n2vendored is a second plugin, which needs a shared library of its own beside it (issue
+// #613): put there by its build in steps 1 and 2, and listed by its n2plugin.json in step 3. The game calls into it each time.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -43,6 +46,9 @@ assert.ok(name, `no sample ${sample}`);
 const library = pluginLibraryName(platform.system, name);
 const plugin = path.join(project, 'plugins', name);
 const prebuilt = path.join(plugin, 'bin', platform.folder, library);
+// The plugin with a dependency, and that dependency
+const vendored = sample === 'native-plugin' ? path.join(project, 'plugins', 'n2vendored') : null;
+const vendoredFiles = vendored ? [pluginLibraryName(platform.system, 'n2vendored'), pluginLibraryName(platform.system, 'n2vendor')] : [];
 
 const SCENE = `local sample = Plugins.Get("${name}")
 if sample then
@@ -52,7 +58,12 @@ if sample then
 else
     Debug.Log("native plugin check: ${name} is not loaded")
 end
+local vendored = Plugins.Get("n2vendored")
+if vendored then
+    Debug.Log("native plugin check: the other library says " .. vendored.answer())
+end
 `;
+const VENDORED = 'native plugin check: the other library says 42';
 const CALLED = `native plugin check: ${name}.sum = 6.0`;
 const NOT_LOADED = `native plugin check: ${name} is not loaded`;
 
@@ -85,10 +96,11 @@ const packagedExecutable = (folder) => path.join(folder, JSON.parse(fs.readFileS
 function checkPackage(folder) {
   assert.ok(fs.statSync(path.join(folder, library)).size > 0, `${library} is not in ${folder}`);
   const listed = fs.readFileSync(path.join(folder, 'n2player-files.txt'), 'utf8').split('\n');
-  assert.ok(listed.includes(library), `n2player-files.txt does not list ${library}: ${listed.join(', ')}`);
+  for (const file of [library, ...vendoredFiles]) assert.ok(listed.includes(file), `n2player-files.txt does not list ${file}: ${listed.join(', ')}`);
   assert.ok(listed.includes(path.basename(packagedExecutable(folder))), 'n2player-files.txt does not list the executable');
   const output = play(packagedExecutable(folder));
   assert.ok(output.includes(CALLED), 'the packaged game did not call its plugin');
+  if (vendored) assert.ok(output.includes(VENDORED), 'the packaged game did not reach the library its plugin needs');
 }
 
 const projectFile = path.join(project, 'project.n2proj');
@@ -97,12 +109,13 @@ const originals = [projectFile, sceneFile].map((file) => [file, fs.readFileSync(
 assert.ok(!fs.existsSync(path.join(project, 'plugins')), `${project} already has a plugins folder`);
 try {
   const settings = JSON.parse(fs.readFileSync(projectFile, 'utf8'));
-  settings.build = { ...settings.build, plugins: [name] };
+  settings.build = { ...settings.build, plugins: [name, ...(vendored ? ['n2vendored'] : [])] };
   fs.writeFileSync(projectFile, JSON.stringify(settings, null, 2));
   fs.writeFileSync(sceneFile, SCENE);
   fs.mkdirSync(plugin, { recursive: true });
   const sources = fs.readdirSync(path.join(root, 'samples', sample)).filter((part) => !['README.md', 'bin', 'obj'].includes(part));
   for (const part of sources) fs.cpSync(path.join(root, 'samples', sample, part), path.join(plugin, part), { recursive: true });
+  if (vendored) fs.cpSync(path.join(root, 'tests', 'plugins', 'n2vendored'), vendored, { recursive: true });
 
   console.log('== 0. not built without --allow-plugins');
   const refusedConsent = run(process.execPath, [path.join(root, 'tools', 'n2build', 'n2build.mjs'), 'build', '--target', options.target, '--project', project,
@@ -128,10 +141,19 @@ try {
     '--build-dir', buildDir, '--allow-plugins']);
   assert.equal(intoProject.status, 0, 'n2build plugins failed');
   assert.ok(fs.statSync(prebuilt).size > 0, `n2build plugins wrote no ${prebuilt}`);
-  assert.ok(play(treePlayer, project).includes(CALLED), 'the project folder\'s plugin was not called');
+  const fromProject = play(treePlayer, project);
+  assert.ok(fromProject.includes(CALLED), 'the project folder\'s plugin was not called');
+  if (vendored) assert.ok(fromProject.includes(VENDORED), 'the project folder\'s plugin did not reach the library it needs');
 
   console.log('== 3. the prebuilt library, the game as a folder');
   for (const part of sources) fs.rmSync(path.join(plugin, part), { recursive: true });
+  if (vendored) {
+    for (const part of ['CMakeLists.txt', 'src', 'vendor']) fs.rmSync(path.join(vendored, part), { recursive: true });
+    const [, dependency] = vendoredFiles;
+    fs.mkdirSync(path.join(vendored, 'redist'));
+    fs.renameSync(path.join(vendored, 'bin', platform.folder, dependency), path.join(vendored, 'redist', dependency));
+    fs.writeFileSync(path.join(vendored, 'n2plugin.json'), JSON.stringify({ runtimeFiles: { [platform.folder]: [`redist/${dependency}`] } }));
+  }
   const folder = path.join(out, 'prebuilt');
   assert.equal(n2build(folder, '--pack', 'folder').status, 0, 'n2build failed');
   assert.ok(!fs.existsSync(path.join(folder, 'game', 'plugins')), 'the plugins folder went into the game folder');

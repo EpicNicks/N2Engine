@@ -176,6 +176,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <p>An app may not load code of its own from elsewhere, so the iOS app has its <a href="scripting-lua.html#native-plugins">native plugins</a> (<code>build.plugins</code>) compiled from their sources and linked into it, as <a href="web-build.html#plugins">the web player</a> does. <code>n2build</code> builds such a project only with <a href="scripting-lua.html#native-plugins-packaging"><code>--allow-plugins</code></a>; <code>cmake</code> run directly asks nothing.</p>
 <ul>
 <li>Every listed plugin needs <code>plugins/&lt;name&gt;/CMakeLists.txt</code>, written to <a href="scripting-lua.html#native-plugins-cmake">the rules for a plugin that a game build adds</a>; without one the configure fails. A prebuilt library in <code>bin/</code> is not used. A framework or library the plugin needs is named in its own <code>target_link_libraries</code>.</li>
+<li>A plugin whose <a href="scripting-lua.html#native-plugins-files"><code>n2plugin.json</code></a> does not name <code>ios</code> among its <code>platforms</code> is left out <span class="badge">issue #613</span>.</li>
 <li>The app loads the linked plugins before any script runs. One that refuses to start is an error in the log, and the game goes on without it.</li>
 <li>A remote build (<a href="#remote">GitHub Actions</a>) builds the plugins on the runner from the pushed project, so a plugin&rsquo;s sources must be committed to the game&rsquo;s repository.</li>
 </ul>

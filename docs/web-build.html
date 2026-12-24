@@ -257,6 +257,7 @@ cmake --build build-web --target web_tests web-package    # the player: see "Bui
 <li>Every listed plugin needs <code>plugins/&lt;name&gt;/CMakeLists.txt</code>, written to <a href="scripting-lua.html#native-plugins-cmake">the rules for a plugin that a game build adds</a>; without one the configure fails. A prebuilt library in <code>bin/</code> is not used.</li>
 <li>The plugin is compiled with the player&rsquo;s flags (the <a href="#profiles">profile</a>&rsquo;s optimisation and LTO, WebAssembly exceptions) and is part of <code>index.wasm</code>. Its files are not in <code>index.data</code> or the pack.</li>
 <li>The player loads the linked plugins before <code>scene.lua</code> or the startup scene runs. One that refuses to start is logged as an error, <code>The native plugin '&lt;name&gt;' is not loaded: &lt;reason&gt;</code>, which reaches the browser&rsquo;s console (<a href="#log">the engine&rsquo;s log</a>), and the game goes on without it.</li>
+<li>A plugin whose <a href="scripting-lua.html#native-plugins-files"><code>n2plugin.json</code></a> does not name <code>web</code> among its <code>platforms</code> is left out <span class="badge">issue #613</span>.</li>
 <li>The web build is <a href="#single-thread">single-threaded</a>: a plugin cannot start threads there.</li>
 <li>A change to the list configures the build tree again, and a changed source file rebuilds as any other does.</li>
 </ul>
