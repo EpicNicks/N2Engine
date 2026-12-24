@@ -107,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Lua scripting</h1>
 <!--gen:meta-->
-<p class="page-meta">186 min read</p>
+<p class="page-meta">190 min read</p>
 <!--/gen:meta-->
 <p class="lead">N2Engine embeds Lua 5.4 through sol2. One process-wide <code>LuaRuntime</code> owns a single Lua state with the engine bindings; <code>LuaComponent</code> runs a behaviour script on a GameObject. This page covers the runtime, the script shape and lifecycle, serializable fields, the checked handles scripts receive instead of raw engine pointers, subscriptions, and the <code>engine-api.lua</code> annotation file.</p>
 
@@ -919,6 +919,50 @@ N2_PLUGIN_ENTRY(mine)
 </ul>
 <p>The plugin&rsquo;s <code>CMakeLists.txt</code> is the one <a href="#native-plugins-cmake">below</a> with <code>LANGUAGES CXX</code>, <code>target_compile_features(mine PRIVATE cxx_std_20)</code> and <code>CXX_VISIBILITY_PRESET hidden</code>. Keep the classes in a namespace of the plugin&rsquo;s own (<a href="#native-plugins-static">why</a>).</p>
 <p class="src">Source: <code>plugins/include/n2plugin.hpp</code>; <code>samples/native-plugin-cpp</code>; tests: <code>CppPluginTest.*</code> (<code>tests/engine/plugins/CppPluginTests.cpp</code>)</p>
+<h3 id="native-csharp">Components in C#</h3>
+<p>A native plugin can be written in C#. .NET&rsquo;s NativeAOT compiles it to the library a C plugin would be, exporting the same entry function, so the engine, the editor host and n2build treat it as any other plugin, and everything above holds for it. Lua stays the scripting language: a project uses both, choosing per component. <code>plugins/csharp</code> is the binding: a layer of classes in the namespace <code>N2</code> and, below it, the whole C interface in <code>N2.Native</code>. The sample is <code>samples/csharp-plugin</code>.</p>
+<pre class="lang-csharp"><code>using N2;
+
+sealed class Turner : Component, IComponent&lt;Turner&gt;, IOnUpdate
+{
+    public static string TypeName =&gt; "Turner";      // the component type "mine.Turner"
+
+    public double Speed = 90;                       // initial values are the fields' defaults
+    public double Angle;
+
+    public static void Describe(Fields&lt;Turner&gt; fields)
+    {
+        fields.Add("speed", c =&gt; ref c.Speed).Range(0, 3600).Tooltip("Degrees a second");
+        fields.Add("angle", c =&gt; ref c.Angle).Replicated();
+    }
+
+    public void OnUpdate(double deltaTime) =&gt; Angle += Speed * deltaTime;
+}</code></pre>
+<pre class="lang-csharp"><code>namespace N2;
+
+static partial class PluginMain
+{
+    private static partial string Name =&gt; "mine";
+    private static partial string Version =&gt; "1.0";
+    private static partial void Register(Plugin plugin) =&gt; plugin.Add&lt;Turner&gt;();
+}</code></pre>
+<ul>
+<li><strong>Fields.</strong> <code>Add</code> takes a member of type <code>bool</code>, <code>int</code>, <code>long</code>, <code>float</code>, <code>double</code>, <code>string</code>, <code>Vector2</code>, <code>Vector3</code>, <code>Vector4</code>, <code>Quaternion</code> or <code>Color</code>, and <code>AddEnum</code> an enum with the values 0, 1, 2, ... They return the field, to chain <code>Range</code>, <code>Replicated</code>, <code>ReadOnly</code>, <code>Hidden</code>, <code>Tooltip</code> and <code>Capacity</code>. When a member is current is as in <a href="#native-cpp">C++</a>: copied in before each callback, and back after it when it changed.</li>
+<li><strong>Callbacks</strong> are interfaces, one method each: <code>IOnAttach</code>, <code>IOnEnable</code>, <code>IOnDisable</code>, <code>IOnDestroy</code>, <code>IOnUpdate</code>, <code>IOnFixedUpdate</code>, <code>IOnLateUpdate</code>, the collision and trigger ones (also with <code>2D</code>) and the mouse ones. A method without its interface is never called. There is no reflection, which NativeAOT&rsquo;s trimming would break.</li>
+<li><strong>Exceptions</strong> stop at the boundary. One that leaves a callback is that callback&rsquo;s failure: its type and message are logged and its field writes dropped. That includes a null reference. One in a function that Lua calls is a Lua error, and one in <code>Register</code> refuses the plugin.</li>
+<li><strong>The world.</strong> <code>Self</code> is a <code>GameObject</code>: a handle with <code>Name</code>, <code>Position</code>, <code>FindInScene</code>, <code>FindComponent</code>, <code>AddComponent</code>, <code>CreateChild</code>, <code>Spawn</code>, <code>AddForce</code>, <code>Destroy</code> and more. A refusal by the engine is an <code>EngineException</code>; ask <code>IsAlive</code> of a handle kept across frames. <code>Engine</code> has the log and <code>Input</code>.</li>
+<li><strong>Functions for Lua:</strong> <code>plugin.AddFunction("sum", arguments =&gt; ...)</code>, with <code>arguments.Number(0)</code> and <code>arguments.Buffer&lt;float&gt;(0)</code>, a <code>Span</code> over the script&rsquo;s buffer.</li>
+<li><strong>Rollback.</strong> <code>IComponentState</code> (<code>SaveState</code>, <code>LoadState</code>) puts the members that are not fields in <a href="netcode.html#component-state">snapshots</a>.</li>
+<li><strong>Only through <code>Engine.World</code> and <code>Engine.Host</code></strong>, the C tables with their pointers: raycasts and overlaps, 2D and angular pushes, reference fields, layers, <a href="entities.html#plugins">entity components and systems</a>, <code>register_state</code> and <code>hash_instance</code>. A system runs on the engine&rsquo;s worker threads, which nothing has tried with C#.</li>
+</ul>
+<p id="native-csharp-build"><strong>Building.</strong> A plugin folder holds the C# project, which imports <code>N2CSharpPlugin.props</code> as the sample&rsquo;s does, and this <code>CMakeLists.txt</code>:</p>
+<pre class="lang-cmake"><code>cmake_minimum_required(VERSION 3.25)
+project(mine LANGUAGES C)
+include("${N2_PLUGIN_INCLUDE_DIR}/../../cmake/N2CSharpPlugin.cmake")
+n2_add_csharp_plugin(mine mine.csproj)</code></pre>
+<p>It needs the .NET SDK 10.0.401 or a later 10.0 one, and what NativeAOT links with: Visual Studio&rsquo;s C++ tools on Windows, clang or gcc on Linux. A project without a C# plugin needs none of it. The first build downloads .NET&rsquo;s compiler and runtime at versions pinned in <code>N2CSharpPlugin.props</code>, which security releases of .NET therefore have to raise. The library is about 1 MB and needs no .NET on the player&rsquo;s machine. The <a href="web-build.html#plugins-csharp">web</a> links it into the player.</p>
+<div class="callout warning"><p class="callout-title">Limits</p><p>A C# plugin is trusted native code. It has no instruction budget and no memory limit, unlike a <a href="#lua-limits">script</a>: an endless loop hangs the game or the editor. The editor host loads it as it loads every native plugin, <a href="logging-and-editor.html#host-plugins">only with <code>--allow-plugins</code></a>, so a shared host refuses it unless its owner turns that on, for all native plugins together. .NET&rsquo;s runtime cannot be unloaded, and on the desktop it keeps a thread for finalizers, which must not call the engine: write none that do. Garbage collections run inside callbacks; how long they pause a real game was not measured.</p><p>Built for Windows and Linux on x86_64 and for the web. Android, iOS, macOS and arm64 are refused when the build is configured. A change to the code needs a new build and a restart.</p></div>
+<p class="src">Source: <code>plugins/csharp</code> (<code>Native.g.cs</code> is made from <code>n2plugin.h</code> by <code>generate-native.mjs</code>); <code>cmake/N2CSharpPlugin.cmake</code>; <code>samples/csharp-plugin</code>; tests: <a href="testing.html#csharp-plugin"><code>tests/csharp-plugin</code></a></p>
 <h3 id="native-plugins-project">In a project <span class="badge">stage 2</span></h3>
 <p>A plugin lives in the project&rsquo;s <code>plugins/&lt;name&gt;/</code> folder, and <code>project.n2proj</code> lists the ones the game uses:</p>
 <pre class="lang-json"><code>"build": {
@@ -1949,6 +1993,7 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <li class="outline-sub"><a href="#native-plugins-writing">Writing one</a></li>
 <li class="outline-sub"><a href="#native-components">Components</a></li>
 <li class="outline-sub"><a href="#native-cpp">Components as C++ classes</a></li>
+<li class="outline-sub"><a href="#native-csharp">Components in C#</a></li>
 <li class="outline-sub"><a href="#native-plugins-project">In a project</a></li>
 <li class="outline-sub"><a href="#native-plugins-folders">Where the player looks</a></li>
 <li class="outline-sub"><a href="#native-plugins-packaging">Building and packaging</a></li>
