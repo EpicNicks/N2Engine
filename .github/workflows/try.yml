@@ -1,0 +1,74 @@
+# Scratch: runs only on the branch csharp-try
+name: Try
+on:
+  push:
+    branches: [csharp-try]
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04-arm, windows-11-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.401
+      - run: cmake -S tests/csharp-plugin -B b -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build b --config Release
+      - run: ctest --test-dir b --build-config Release --output-on-failure
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        generator: [Ninja, Xcode]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.401
+      - run: brew install ninja
+      - run: cmake -S tests/csharp-plugin -B b -G ${{ matrix.generator }} -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.3
+      - run: cmake --build b --config Release
+      - name: Run
+        run: |
+          udid="$(xcrun simctl list devices available --json | node -e 'const l=JSON.parse(require("fs").readFileSync(0));for(const [r,d] of Object.entries(l.devices))for(const x of d)if(/iPhone/.test(x.name)&&/iOS/.test(r)){console.log(x.udid);process.exit()}')"
+          xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b
+          ctest --test-dir b --build-config Release --output-on-failure
+      - name: For a device
+        run: |
+          cmake -S tests/csharp-plugin -B d -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.3
+          cmake --build d
+          ls -la d/csharp_harness; otool -L d/csharp_harness; vtool -show d/csharp_harness
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.401
+      - run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" > /dev/null
+          for abi in x86_64 arm64-v8a armeabi-v7a; do
+            cmake -S tests/csharp-plugin -B b-$abi -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.0.12077973/build/cmake/android.toolchain.cmake" -DANDROID_ABI=$abi -DANDROID_PLATFORM=26
+            cmake --build b-$abi
+          done
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            bash scripts/csharp-harness-android.sh b-x86_64
+            bash scripts/csharp-harness-android.sh b-arm64-v8a || true
+            bash scripts/csharp-harness-android.sh b-armeabi-v7a || true
