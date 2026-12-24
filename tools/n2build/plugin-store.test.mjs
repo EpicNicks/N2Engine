@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-import { withPluginList } from './lib/plugin-store.mjs';
+import { PLUGIN_REPOSITORY, withPluginList } from './lib/plugin-store.mjs';
 import { systemProbe } from './lib/toolchains.mjs';
 import { UsageError, main, parseArguments } from './n2build.mjs';
 
@@ -58,9 +58,13 @@ function project(text = PROJECT) {
 }
 
 async function n2build(dir, action, ...args) {
+  return n2buildWith(systemProbe(), dir, action, ...args);
+}
+
+async function n2buildWith(ctx, dir, action, ...args) {
   const lines = [];
   const reporter = { result: (result) => lines.push(result), log: (_, text) => lines.push(text), step() {}, warning() {}, out() {}, targets() {}, doctor() {} };
-  const code = await main(['plugins', action, ...args, '--project', dir], { ctx: systemProbe(), reporter });
+  const code = await main(['plugins', action, ...args, '--project', dir], { ctx, reporter });
   const result = lines.at(-1);
   return { code, result, error: result.error, lines };
 }
@@ -133,7 +137,6 @@ test('a plugin by its name: the repository\'s index pins each version to a commi
     broken: { latest: '1.0', versions: { '1.0': 'main' } } } } });
   const dir = project('{"build": {"plugins": ["own"]}}');
   write(dir, { 'plugins/own/CMakeLists.txt': '' });
-  assert.match((await n2build(dir, 'add', 'steam')).error, /No plugin repository is set/);
   assert.equal((await n2build(dir, 'add', 'steam', '--version', '1.0', '--repository', url)).code, 0);
   assert.equal(read(dir, 'plugins/steam/src/a.c'), 'int a;\n');
   const { source: from, folder, version, commit: at } = lock(dir).steam;
@@ -148,9 +151,28 @@ test('a plugin by its name: the repository\'s index pins each version to a commi
   const available = await n2build(dir, 'list', '--available', '--repository', url);
   assert.deepEqual(available.result.plugins[0], { name: 'steam', latest: '1.1', versions: ['1.0', '1.1'], platforms: ['windows'], licence: 'MIT', description: 'Achievements' });
   assert.deepEqual((await n2build(dir, 'list')).result.plugins.map(({ name, state }) => [name, state]), [['own', 'by-hand'], ['steam', 'as-added']]);
+  const probe = systemProbe();
+  const ctx = { ...probe, env: { ...probe.env, N2BUILD_PLUGIN_REPOSITORY: url } };
+  assert.equal((await n2buildWith(ctx, dir, 'list', '--available')).result.plugins.length, 2);
   assert.match((await n2build(dir, 'remove', 'own')).error, /did not add a plugin 'own'.*yourself/);
   assert.equal((await n2build(dir, 'remove', 'steam')).code, 0);
   assert.equal(read(dir, 'project.n2proj'), '{"build": {"plugins": ["own"]}}');
+});
+
+test('without another repository, a name is looked up in the engine\'s own', async () => {
+  // Nothing goes over the network here: git's fetch is answered with a failure
+  for (const variable of [undefined, '']) {
+    const fetched = [];
+    const probe = systemProbe();
+    const ctx = { ...probe, env: { ...probe.env, N2BUILD_PLUGIN_REPOSITORY: variable }, run: (command, args, options) => {
+      if (!args.includes('fetch')) return probe.run(command, args, options);
+      fetched.push(args.at(-2));
+      return { status: 1, stdout: '', stderr: 'offline' };
+    } };
+    assert.match((await n2buildWith(ctx, project(), 'add', 'steam')).error, /offline/);
+    assert.match((await n2buildWith(ctx, project(), 'list', '--available')).error, /offline/);
+    assert.deepEqual(fetched, [PLUGIN_REPOSITORY, PLUGIN_REPOSITORY]);
+  }
 });
 
 test('what is not added, and that the project is then as it was', async () => {
@@ -178,7 +200,7 @@ test('what is not added, and that the project is then as it was', async () => {
   git(linked, 'update-index', '--add', '--cacheinfo', `120000,${blob},src/link`);
   git(linked, 'commit', '-q', '-m', 'link');
   assert.match((await n2build(dir, 'add', url)).error, /src\/link is a symbolic link/);
-  for (const [address, message] of [['http://example.invalid/x', /is not a git address/], ['ext::sh', /No plugin repository/], ['https://me:secret@example.invalid/x', /user name or a password/]]) {
+  for (const [address, message] of [['http://example.invalid/x', /is not a git address/], ['ext::sh', /neither a plugin's name nor a git address/], ['../x', /neither a plugin's name nor a git address/], ['https://me:secret@example.invalid/x', /user name or a password/]]) {
     assert.match((await n2build(dir, 'add', address)).error, message, address);
   }
   assert.equal(read(dir, 'project.n2proj'), PROJECT);

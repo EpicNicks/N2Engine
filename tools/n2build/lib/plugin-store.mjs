@@ -20,6 +20,8 @@ import { BuildError } from './report.mjs';
 
 export const PLUGIN_INDEX = 'n2plugins.json';
 export const PLUGIN_LOCK = 'n2plugins.lock.json';
+/** Where a plugin given by its name comes from, unless another repository is named */
+export const PLUGIN_REPOSITORY = 'https://github.com/EpicNicks/N2Engine-Plugins.git';
 const FORMAT = 1;
 const MAX_FILES = 5000;
 const MAX_BYTES = 512 * 1024 * 1024;
@@ -276,15 +278,8 @@ function readIndex(repository, url) {
   return index.plugins;
 }
 
-function requireRepository(repository) {
-  if (!repository) {
-    throw new BuildError('No plugin repository is set: name one with --repository URL or the environment variable N2BUILD_PLUGIN_REPOSITORY, or give the plugin\'s own git address');
-  }
-  return checkUrl(repository);
-}
-
-export async function availablePlugins({ repository, ctx }) {
-  const url = requireRepository(repository);
+export async function availablePlugins({ repository = PLUGIN_REPOSITORY, ctx }) {
+  const url = checkUrl(repository);
   return inTemporaryFolder(async (folder) => Object.entries(readIndex(fetchCommit({ ctx, url, ref: 'HEAD', dir: folder('index') }), url)).map(([name, entry]) => (
     { name, latest: entry?.latest, versions: Object.keys(entry?.versions ?? {}), platforms: entry?.platforms, licence: entry?.licence, description: entry?.description })));
 }
@@ -298,7 +293,9 @@ function resolveSource({ source, options, ctx, folder }) {
     return { url: checkUrl(source), ref, folder: options.folder ?? '', version, name: options.name };
   }
   if (options.folder !== undefined || options.name !== undefined) throw new BuildError('--folder and --name are for a plugin given by its git address');
-  const url = requireRepository(options.repository);
+  // Said here, before anything is fetched: 'http://...' or a path was meant as an address
+  if (!/^[A-Za-z0-9_-]+$/.test(source)) throw new BuildError(`'${source}' is neither a plugin's name nor a git address n2build takes (https://..., ssh://..., git@host:... or file://...)`);
+  const url = checkUrl(options.repository ?? PLUGIN_REPOSITORY);
   const plugins = readIndex(fetchCommit({ ctx, url, ref: 'HEAD', dir: folder('index') }), url);
   const entry = Object.hasOwn(plugins, source) ? plugins[source] : undefined;
   if (!entry) throw new BuildError(`${url} has no plugin '${source}' (it has ${Object.keys(plugins).sort().join(', ') || 'none'})`);

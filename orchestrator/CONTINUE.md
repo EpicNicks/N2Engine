@@ -11,7 +11,7 @@ Read the memory index first, then orchestrator/README.md and the LAST entries of
 
 **For the owner:**
 
-- #614: whether to create the public plugin repository, and under which name.
+- The plugin repository exists: EpicNicks/N2Engine-Plugins, with `steamworks` as its first plugin, and `n2build plugins add NAME` looks there by default. Left of #614: browsing and adding from the editor ("later" in the issue).
 - The size limits for C# web games (the sizes are in the progress log).
 - Not tried: the clipboard in a real browser, the clip preview in a real Electron window.
 
