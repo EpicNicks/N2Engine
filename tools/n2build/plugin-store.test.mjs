@@ -1,0 +1,194 @@
+// n2build plugins add, remove and list (lib/plugin-store.mjs), on real git repositories in temporary folders
+//   node --test tools/n2build/plugin-store.test.mjs
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+import { withPluginList } from './lib/plugin-store.mjs';
+import { systemProbe } from './lib/toolchains.mjs';
+import { UsageError, main, parseArguments } from './n2build.mjs';
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'n2build-store-'));
+process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
+let count = 0;
+const tmp = () => {
+  const dir = path.join(root, String(++count));
+  fs.mkdirSync(dir);
+  return dir;
+};
+
+function write(dir, files) {
+  for (const [name, text] of Object.entries(files)) {
+    const file = path.join(dir, ...name.split('/'));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, typeof text === 'string' || Buffer.isBuffer(text) ? text : JSON.stringify(text));
+  }
+}
+
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args],
+  { encoding: 'utf8' }).trim();
+
+/** A repository with these files committed */
+function repository(files) {
+  const dir = tmp();
+  git(dir, 'init', '-q');
+  commit(dir, files);
+  return { dir, url: pathToFileURL(dir).href };
+}
+
+function commit(dir, files, tag) {
+  write(dir, files);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'x');
+  if (tag) git(dir, 'tag', tag);
+  return git(dir, 'rev-parse', 'HEAD');
+}
+
+const plugin = (name, extra = {}, more = {}) => ({ 'CMakeLists.txt': `project(${name})\n`, 'src/a.c': 'int a;\n', 'n2plugin.json': { name, licence: 'MIT', ...extra }, ...more });
+
+const PROJECT = '{\n    "name": "G",\n    "settings": { "gravity": -10.0, "text": "a } \\" ]" },\n    "startupScene": ""\n}\n';
+function project(text = PROJECT) {
+  const dir = tmp();
+  write(dir, { 'project.n2proj': text, 'assets/scene.lua': '' });
+  return dir;
+}
+
+async function n2build(dir, action, ...args) {
+  const lines = [];
+  const reporter = { result: (result) => lines.push(result), log: (_, text) => lines.push(text), step() {}, warning() {}, out() {}, targets() {}, doctor() {} };
+  const code = await main(['plugins', action, ...args, '--project', dir], { ctx: systemProbe(), reporter });
+  const result = lines.at(-1);
+  return { code, result, error: result.error, lines };
+}
+
+const read = (dir, file) => fs.readFileSync(path.join(dir, ...file.split('/')), 'utf8');
+const lock = (dir) => JSON.parse(read(dir, 'plugins/n2plugins.lock.json')).plugins;
+
+test('the plugin list is edited in place: nothing else of project.n2proj changes', () => {
+  assert.equal(withPluginList(PROJECT, ['a']), PROJECT.replace('{\n', '{\n    "build": {\n        "plugins": ["a"]\n    },\n'));
+  assert.equal(withPluginList('{}', ['a']), '{\n  "build": {\n    "plugins": ["a"]\n  }\n}');
+  assert.equal(withPluginList('{\n  "x": 1.0,\n  "build": {\n    "icon": "i"\n  }\n}', ['a', 'b']), '{\n  "x": 1.0,\n  "build": {\n    "plugins": ["a", "b"],\n    "icon": "i"\n  }\n}');
+  assert.equal(withPluginList('{\r\n\t"build": {}\r\n}', ['a']), '{\r\n\t"build": {\r\n\t\t"plugins": ["a"]\r\n\t}\r\n}');
+  assert.equal(withPluginList('{"plugins": [1], "build": {"x": {"plugins": [2]}, "plugins": [ "a",\n "b" ], "y": 1e3}}', ['b']), '{"plugins": [1], "build": {"x": {"plugins": [2]}, "plugins": ["b"], "y": 1e3}}');
+  assert.throws(() => withPluginList('{"build": 3}', ['a']), /not an object/);
+});
+
+test('a plugin by its git address: copied at a commit, listed, recorded, and nothing of it run', async () => {
+  const { dir: source, url } = repository(plugin('mine', {}, { 'data.bin': Buffer.from([0, 13, 10]), 'bin/linux-x86_64/libmine.so': 'old build' }));
+  git(source, 'tag', '1.0');
+  const head = git(source, 'rev-parse', 'HEAD');
+  const dir = project();
+  const added = await n2build(dir, 'add', url, '--version', '1.0');
+  assert.equal(added.code, 0, added.error);
+  assert.deepEqual([added.result.plugin, added.result.version, added.result.commit], ['mine', '1.0', head]);
+  assert.ok(added.lines.some((line) => /licence MIT/.test(line)));
+  assert.ok(added.lines.some((line) => /Nothing was built/.test(line)));
+  assert.deepEqual(JSON.parse(read(dir, 'project.n2proj')).build, { plugins: ['mine'] });
+  assert.ok(read(dir, 'project.n2proj').includes('"gravity": -10.0'));
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'plugins', 'mine')).sort(), ['CMakeLists.txt', 'data.bin', 'n2plugin.json', 'src'], 'no .git, and no builds of a plugin that has its sources');
+  assert.deepEqual(Object.keys(lock(dir).mine), ['source', 'version', 'commit', 'files']);
+  assert.deepEqual(Object.keys(lock(dir).mine.files), ['CMakeLists.txt', 'data.bin', 'n2plugin.json', 'src/a.c']);
+
+  // Again: nothing to do. The project's own git may have changed the line ends, and n2build plugins writes into bin
+  write(dir, { 'plugins/mine/src/a.c': 'int a;\r\n', 'plugins/mine/bin/linux-x86_64/libmine.so': 'built' });
+  assert.ok((await n2build(dir, 'add', url, '--version', '1.0')).lines.some((line) => /in the project already/.test(line)));
+  assert.deepEqual((await n2build(dir, 'list')).result.plugins.map(({ name, state, version, listed }) => [name, state, version, listed]), [['mine', 'as-added', '1.0', true]]);
+
+  // An update takes away what the new version no longer has, and keeps what the developer put there
+  write(dir, { 'plugins/mine/redist/vendor64.dll': 'sdk' });
+  fs.rmSync(path.join(source, 'src', 'a.c'));
+  const second = commit(source, { 'lib/b.c': 'int b;\n' });
+  const updated = await n2build(dir, 'add', url);
+  assert.equal(updated.code, 0, updated.error);
+  assert.equal(updated.result.version, second, 'without a version: the newest commit, by its hash');
+  assert.ok(updated.lines.some((line) => /Updated mine from 1\.0/.test(line)));
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'plugins', 'mine')).sort(), ['CMakeLists.txt', 'bin', 'data.bin', 'lib', 'n2plugin.json', 'redist']);
+
+  // A version that is no longer what it was
+  assert.equal((await n2build(dir, 'add', url, '--version', '1.0')).code, 0);
+  git(source, 'tag', '-f', '1.0');
+  assert.match((await n2build(dir, 'add', url, '--version', '1.0')).error, /Version 1\.0 of 'mine' is not what it was/);
+  // Changes of the developer's are not written over
+  write(dir, { 'plugins/mine/src/a.c': 'int mine;\n' });
+  assert.match((await n2build(dir, 'add', url)).error, /was changed since it was added \(src\/a\.c\)/);
+  assert.equal((await n2build(dir, 'list')).result.plugins[0].state, 'changed');
+  assert.match((await n2build(dir, 'remove', 'mine')).error, /\(src\/a\.c, redist\/vendor64\.dll\).*--force/);
+  assert.ok(fs.existsSync(path.join(dir, 'plugins', 'mine')));
+  const removed = await n2build(dir, 'remove', 'mine', '--force');
+  assert.equal(removed.code, 0, removed.error);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'plugins')), []);
+  assert.deepEqual(JSON.parse(read(dir, 'project.n2proj')).build, { plugins: [] });
+});
+
+test('a plugin by its name: the repository\'s index pins each version to a commit', async () => {
+  const { dir: source, url } = repository(Object.fromEntries(Object.entries(plugin('steam')).map(([file, text]) => [`plugins/steam/${file}`, text])));
+  const first = git(source, 'rev-parse', 'HEAD');
+  const second = commit(source, { 'plugins/steam/src/a.c': 'int two;\n' });
+  commit(source, { 'n2plugins.json': { format: 1, plugins: {
+    steam: { latest: '1.1', versions: { '1.0': first, 1.1: second }, licence: 'MIT', platforms: ['windows'], description: 'Achievements' },
+    broken: { latest: '1.0', versions: { '1.0': 'main' } } } } });
+  const dir = project('{"build": {"plugins": ["own"]}}');
+  write(dir, { 'plugins/own/CMakeLists.txt': '' });
+  assert.match((await n2build(dir, 'add', 'steam')).error, /No plugin repository is set/);
+  assert.equal((await n2build(dir, 'add', 'steam', '--version', '1.0', '--repository', url)).code, 0);
+  assert.equal(read(dir, 'plugins/steam/src/a.c'), 'int a;\n');
+  const { source: from, folder, version, commit: at } = lock(dir).steam;
+  assert.deepEqual([from, folder, version, at], [url, 'plugins/steam', '1.0', first]);
+  assert.equal((await n2build(dir, 'add', 'steam', '--repository', url)).result.version, '1.1');
+  assert.equal(read(dir, 'plugins/steam/src/a.c'), 'int two;\n');
+  assert.equal(read(dir, 'project.n2proj'), '{"build": {"plugins": ["own", "steam"]}}');
+  assert.match((await n2build(dir, 'add', 'steam', '--version', '2.0', '--repository', url)).error, /no version 2\.0 of 'steam' \(it has 1\.0, 1\.1\)/);
+  assert.match((await n2build(dir, 'add', 'broken', '--repository', url)).error, /no version 1\.0 of 'broken'/, 'a branch is no version');
+  assert.match((await n2build(dir, 'add', 'toString', '--repository', url)).error, /has no plugin 'toString' \(it has broken, steam\)/);
+  assert.match((await n2build(dir, 'add', 'steam', '--folder', 'x', '--repository', url)).error, /--folder and --name are for/);
+  const available = await n2build(dir, 'list', '--available', '--repository', url);
+  assert.deepEqual(available.result.plugins[0], { name: 'steam', latest: '1.1', versions: ['1.0', '1.1'], platforms: ['windows'], licence: 'MIT', description: 'Achievements' });
+  assert.deepEqual((await n2build(dir, 'list')).result.plugins.map(({ name, state }) => [name, state]), [['own', 'by-hand'], ['steam', 'as-added']]);
+  assert.match((await n2build(dir, 'remove', 'own')).error, /did not add a plugin 'own'.*yourself/);
+  assert.equal((await n2build(dir, 'remove', 'steam')).code, 0);
+  assert.equal(read(dir, 'project.n2proj'), '{"build": {"plugins": ["own"]}}');
+});
+
+test('what is not added, and that the project is then as it was', async () => {
+  const dir = project();
+  write(dir, { 'plugins/taken/CMakeLists.txt': 'mine' });
+  const refused = async (files, message, ...args) => {
+    const { url } = repository(files);
+    const { code, error } = await n2build(dir, 'add', url, ...args);
+    assert.equal(code, 1);
+    assert.match(error, message);
+  };
+  await refused({ 'README.md': 'x' }, /does not say what the plugin is called/);
+  await refused({ 'README.md': 'x' }, /neither a CMakeLists\.txt nor a bin folder/, '--name', 'a');
+  await refused(plugin('../up'), /can't be added.*not a plugin name/);
+  await refused(plugin('kernel32'), /can't be added.*system or engine library/);
+  await refused(plugin('taken'), /plugins\/taken folder that n2build did not add/);
+  await refused(plugin('newer', { abi: 99 }), /needs N2_PLUGIN_ABI 99/);
+  await refused(plugin('a'), /has no tag 9\.9/, '--version', '9.9');
+  await refused(plugin('a'), /is no tag or commit/, '--version', '--upload-pack=x');
+  await refused(plugin('a'), /is no folder of a repository/, '--folder', '../x');
+  await refused(plugin('a'), /has no folder gone/, '--folder', 'gone');
+  // A symbolic link could lead anywhere once it is in the project
+  const { dir: linked, url } = repository(plugin('linked'));
+  const blob = execFileSync('git', ['-C', linked, 'hash-object', '-w', '--stdin'], { input: '../../secret', encoding: 'utf8' }).trim();
+  git(linked, 'update-index', '--add', '--cacheinfo', `120000,${blob},src/link`);
+  git(linked, 'commit', '-q', '-m', 'link');
+  assert.match((await n2build(dir, 'add', url)).error, /src\/link is a symbolic link/);
+  for (const [address, message] of [['http://example.invalid/x', /is not a git address/], ['ext::sh', /No plugin repository/], ['https://me:secret@example.invalid/x', /user name or a password/]]) {
+    assert.match((await n2build(dir, 'add', address)).error, message, address);
+  }
+  assert.equal(read(dir, 'project.n2proj'), PROJECT);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'plugins')), ['taken']);
+});
+
+test('the command line of plugins add, remove and list', () => {
+  assert.deepEqual(parseArguments(['plugins', 'add', 'steam', '--project', 'p', '--version', '1.0']).options, { targetsDir: [], action: 'add', plugin: 'steam', project: 'p', version: '1.0' });
+  assert.equal(parseArguments(['plugins', '--project', 'p']).options.action, undefined, 'without one of them, the plugins are built');
+  for (const args of [['add'], ['add', '--project', 'p'], ['remove', '--project', 'p'], ['add', 'a'], ['list'], ['update', 'a', '--project', 'p']]) {
+    assert.throws(() => parseArguments(['plugins', ...args]), UsageError, args.join(' '));
+  }
+});

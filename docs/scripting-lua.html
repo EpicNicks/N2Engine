@@ -107,7 +107,7 @@
 <!--/gen:trail-->
 <h1>Lua scripting</h1>
 <!--gen:meta-->
-<p class="page-meta">193 min read</p>
+<p class="page-meta">195 min read</p>
 <!--/gen:meta-->
 <p class="lead">N2Engine embeds Lua 5.4 through sol2. One process-wide <code>LuaRuntime</code> owns a single Lua state with the engine bindings; <code>LuaComponent</code> runs a behaviour script on a GameObject. This page covers the runtime, the script shape and lifecycle, serializable fields, the checked handles scripts receive instead of raw engine pointers, subscriptions, and the <code>engine-api.lua</code> annotation file.</p>
 
@@ -1004,6 +1004,37 @@ n2_add_csharp_plugin(mine mine.csproj)</code></pre>
   -DN2_PLUGIN_INCLUDE_DIR=/path/to/engine/plugins/include \
   -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PWD/plugins/n2sample/bin/linux-x86_64"
 cmake --build build-n2sample</code></pre>
+<h3 id="native-plugins-add">Adding a plugin from elsewhere <span class="badge">issue #614</span></h3>
+<p><code>n2build plugins add</code> copies a plugin at a fixed version out of a git repository into <code>plugins/&lt;name&gt;/</code> and lists it in <code>build.plugins</code>. It needs git. It builds and runs nothing of the plugin: that still needs <code>--allow-plugins</code>.</p>
+<pre class="lang-shell"><code>node tools/n2build/n2build.mjs plugins add https://example.com/me/my-plugin.git --version 1.2 --project /path/to/game
+node tools/n2build/n2build.mjs plugins add steam --repository https://example.com/plugins.git --project /path/to/game
+node tools/n2build/n2build.mjs plugins list --project /path/to/game
+node tools/n2build/n2build.mjs plugins remove steam --project /path/to/game</code></pre>
+<ul>
+<li><strong>By a git address</strong> (<code>https</code>, <code>ssh</code>, <code>git@host:</code> or <code>file</code>): <code>--version</code> is a tag or a full commit hash, not a branch. Without it the newest commit is taken, and recorded by its hash. <code>--folder</code> names the plugin&rsquo;s folder in the repository. Its name comes from <code>name</code> in its <a href="#native-plugins-files"><code>n2plugin.json</code></a>, or from <code>--name</code>. An address with a password in it is refused, because the address is recorded in the project.</li>
+<li><strong>By its name</strong>, from a plugin repository: any git repository with an <code>n2plugins.json</code> (below), given with <code>--repository</code> or the environment variable <code>N2BUILD_PLUGIN_REPOSITORY</code>. There is no built-in one yet. <code>plugins list --available</code> shows what it has. Without <code>--version</code> its <code>latest</code> is taken.</li>
+<li><strong>The record:</strong> <code>plugins/n2plugins.lock.json</code> holds each added plugin&rsquo;s source, version, commit and the SHA-256 of every file. Commit it with the game. Adding a version again whose commit or files are no longer the recorded ones is refused.</li>
+<li><strong>Updating</strong> is adding another version. Files that the new version no longer has are deleted, and files you put into the folder yourself, such as an SDK&rsquo;s, stay. Nothing is written over when a file that came with the plugin was changed.</li>
+<li><strong>Removing</strong> works only for a plugin that was added this way. It refuses when the folder has changed files or files that did not come with the plugin; <code>--force</code> deletes those too.</li>
+<li><strong>Refused:</strong> a name that <code>build.plugins</code> would not take, a <code>plugins/&lt;name&gt;</code> folder that n2build did not add, symbolic links and submodules, more than 5,000 files or 512 MB, and a plugin whose manifest has an <code>abi</code> newer than the engine&rsquo;s <code>N2_PLUGIN_ABI</code>. The project then stays as it was.</li>
+<li>In a plugin that has a <code>CMakeLists.txt</code>, its <code>bin</code> and <code>obj</code> folders are not copied, recorded or compared: they hold what building makes.</li>
+</ul>
+<p>The manifest&rsquo;s <code>licence</code> is shown when the plugin is added. A plugin repository&rsquo;s <code>n2plugins.json</code> ties each version to a commit of that repository; a version without a full commit hash is refused:</p>
+<pre class="lang-json"><code>{
+  "format": 1,
+  "plugins": {
+    "steam": {
+      "folder": "plugins/steam",
+      "latest": "1.1",
+      "versions": { "1.0": "&lt;commit hash&gt;", "1.1": "&lt;commit hash&gt;" },
+      "platforms": ["windows", "linux", "macos"],
+      "licence": "MIT",
+      "description": "Achievements and cloud saves"
+    }
+  }
+}</code></pre>
+<p>Read a plugin before you build it. It is native code: it runs with your full rights when it is built and with every copy of the game. The record shows that a plugin did not change, not that it is safe.</p>
+<p class="src">Source: <code>tools/n2build/lib/plugin-store.mjs</code>, <code>pluginStore</code> in <code>tools/n2build/n2build.mjs</code>; tests: <code>tools/n2build/plugin-store.test.mjs</code></p>
 <h3 id="native-plugins-packaging">Building and packaging <span class="badge">stage 2</span></h3>
 <p><code>n2build build</code> for <code>windows</code>, <code>linux</code> or <code>macos</code> (<a href="build-targets.html">Build targets</a>) takes each listed plugin before it compiles the engine, and puts its library beside the packaged executable (the other targets: <a href="#native-plugins-cmake">below</a>):</p>
 <ul>
@@ -2025,6 +2056,7 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <li class="outline-sub"><a href="#native-csharp">Components in C#</a></li>
 <li class="outline-sub"><a href="#native-plugins-project">In a project</a></li>
 <li class="outline-sub"><a href="#native-plugins-folders">Where the player looks</a></li>
+<li class="outline-sub"><a href="#native-plugins-add">Adding a plugin from elsewhere</a></li>
 <li class="outline-sub"><a href="#native-plugins-packaging">Building and packaging</a></li>
 <li class="outline-sub"><a href="#native-plugins-files">Files a plugin needs beside its library: n2plugin.json</a></li>
 <li class="outline-sub"><a href="#native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS</a></li>
