@@ -22,6 +22,8 @@ namespace N2Engine::UI
         RegisterMember("sliceBorder", _sliceBorder).Tooltip("9-slice borders in texture pixels: x left, y bottom, z right, w top");
         RegisterMember("sliceScale", _sliceScale).Tooltip("Canvas units per border pixel");
         RegisterMember("fillCenter", _fillCenter);
+        RegisterMember("regionOffset", _regionOffset).Tooltip("Lower-left corner of the part of the texture shown (0 to 1, y up)");
+        RegisterMember("regionSize", _regionSize).Tooltip("Size of the part of the texture shown; 1, 1 is all of it");
         // A user shader and its values, only when one is set (stage 9g): an image without one saves what it always did
         RegisterOptionalState("shaderState", [this] { return _shaderSlot.Save(); }, [this](const nlohmann::json &json) { _shaderSlot.Load(json); });
     }
@@ -162,9 +164,12 @@ namespace N2Engine::UI
     {
         std::vector<Quad> quads;
         const bool sliced = IsSliced() && textureSize.x > 0.0f && textureSize.y > 0.0f;
+        const bool whole = (_regionOffset.x == 0.0f && _regionOffset.y == 0.0f && _regionSize.x == 1.0f && _regionSize.y == 1.0f) ||
+                           !std::isfinite(_regionOffset.x) || !std::isfinite(_regionOffset.y) ||
+                           !std::isfinite(_regionSize.x) || !std::isfinite(_regionSize.y);
         if (!sliced)
         {
-            if (!clip || clip->ContainsRect(rect))
+            if (whole && (!clip || clip->ContainsRect(rect)))
             {
                 return quads; // the plain unit quad
             }
@@ -172,7 +177,16 @@ namespace N2Engine::UI
         }
         else
         {
-            quads = SliceQuads(rect, textureSize);
+            quads = SliceQuads(rect, whole ? textureSize
+                                           : Math::Vector2(textureSize.x * std::abs(_regionSize.x), textureSize.y * std::abs(_regionSize.y)));
+        }
+        if (!whole)
+        {
+            for (Quad &quad : quads)
+            {
+                quad.uv = Rect{_regionOffset.x + quad.uv.x * _regionSize.x, _regionOffset.y + quad.uv.y * _regionSize.y,
+                               quad.uv.width * _regionSize.x, quad.uv.height * _regionSize.y};
+            }
         }
         if (clip && !clip->ContainsRect(rect))
         {

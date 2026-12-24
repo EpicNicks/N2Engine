@@ -917,7 +917,7 @@ function GameObject:Destroy() end
 ---Types: "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "CharacterController", "Joint", "Rigidbody2D", "BoxCollider2D",
 ---"CircleCollider2D", "PolygonCollider2D", "Joint2D", "CubeRenderer",
 ---"SphereRenderer", "QuadRenderer", "Sprite2D", "MeshRenderer", "TextRenderer", "ParticleSystem", "LineRenderer", "TrailRenderer", "MeshRenderer2D",
----"Crowd", "NavMeshSurface", "NavAgent", "Animator", "SoftBody", "Light", "AudioSource", "AudioListener",
+---"SpriteAnimation", "Crowd", "NavMeshSurface", "NavAgent", "Animator", "SoftBody", "Light", "AudioSource", "AudioListener",
 ---"LuaComponent", "RectTransform", "Canvas", "Image", "UIText", "Button", "RectMask", "ScrollView", "Slider", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup",
 ---"LayoutElement", "ContentSizeFitter". Unknown names raise an error.
 ---@param typeName string
@@ -1726,7 +1726,8 @@ function LuaComponent:GetScript() end
 
 ---Runs fn(...) as a coroutine of this object, resumed once per frame by its scheduler (the first resume is on the next
 ---update, not inside this call). Inside it, coroutine.yield() waits a frame, coroutine.yield(seconds) waits that long in
----scaled time, and coroutine.yield(WaitForSecondsRealtime(seconds)) waits that long in unscaled time.
+---scaled time, coroutine.yield(WaitForSecondsRealtime(seconds)) waits that long in unscaled time, and coroutine.yield(tween)
+---waits until a Tween is over, whatever ended it.
 ---Each resume gets the instruction budget (the script class's InstructionBudget when it declares a larger one).
 ---Stops with the object. Returns nil when none started (inactive object, script switched off).
 ---@param fn function
@@ -1991,6 +1992,15 @@ function Image:SetSprite(path) end
 ---The sprite's path ("res://..." for a project asset), or nil without a sprite
 ---@return string|nil
 function Image:GetSprite() end
+---The part of the texture shown, as Sprite2D:SetRegion takes it: its lower-left corner and its size, in uv from 0 to 1 with y
+---up. Vector2(0, 0) and Vector2(1, 1) is all of it. Saved with the scene.
+---@param offset Vector2
+---@param size Vector2
+function Image:SetRegion(offset, size) end
+---@return Vector2
+function Image:GetRegionOffset() end
+---@return Vector2
+function Image:GetRegionSize() end
 
 ---Text drawn inside its object's rect, with an SDF font. Sizes are canvas pixels. Unlike Image it is not a
 ---raycast target by default, so a label lets the pointer through to what is underneath.
@@ -3990,6 +4000,147 @@ function TrailRenderer:GetBlendMode() end
 function TrailRenderer:SetSortingOrder(order) end
 ---@return integer
 function TrailRenderer:GetSortingOrder() end
+
+---How a tween gets from its beginning to its end. In starts slowly, Out ends slowly, InOut does both. Back and Elastic go past
+---the end on the way.
+---@alias EaseName "Linear"|"InSine"|"OutSine"|"InOutSine"|"InQuad"|"OutQuad"|"InOutQuad"|"InCubic"|"OutCubic"|"InOutCubic"|"InQuart"|"OutQuart"|"InOutQuart"|"InQuint"|"OutQuint"|"InOutQuint"|"InExpo"|"OutExpo"|"InOutExpo"|"InCirc"|"OutCirc"|"InOutCirc"|"InBack"|"OutBack"|"InOutBack"|"InElastic"|"OutElastic"|"InOutElastic"|"InBounce"|"OutBounce"|"InOutBounce"
+
+---@class TweenOptions
+---@field ease EaseName|nil the curve (default "Linear")
+---@field delay number|nil seconds before it starts to move (default 0)
+---@field loops integer|nil how many times it plays (default 1); -1: until it is stopped
+---@field yoyo boolean|nil every second play goes backwards
+---@field from any where it begins, set at once (default: where the object is when the delay is over). Not for Tween.Value
+---@field onComplete function|nil called once at the end; not when it is stopped or its object goes
+
+---A value that changes over time (docs/tweens.html). It counts scaled time from the frame after the one it was started in,
+---stands still while its object is inactive, and ends quietly when its object is destroyed or leaves the scene.
+---@class Tween
+Tween = {}
+---@param gameObject GameObject
+---@param to Vector3
+---@param duration number seconds; 0 is there in the next frame
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Position(gameObject, to, duration, options) end
+---@param gameObject GameObject
+---@param to Vector3
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.LocalPosition(gameObject, to, duration, options) end
+---The shorter way round
+---@param gameObject GameObject
+---@param to Quaternion
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Rotation(gameObject, to, duration, options) end
+---@param gameObject GameObject
+---@param to Quaternion
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.LocalRotation(gameObject, to, duration, options) end
+---@param gameObject GameObject
+---@param to Vector3
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Scale(gameObject, to, duration, options) end
+---@param gameObject GameObject
+---@param to Vector3
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.LocalScale(gameObject, to, duration, options) end
+---The colour of a Sprite2D, Image, UIText, TextRenderer, MeshRenderer2D, CubeRenderer, SphereRenderer or QuadRenderer
+---@param component Component
+---@param to Color
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Color(component, to, duration, options) end
+---The alpha of the same components; the rest of the colour stays free to change
+---@param component Component
+---@param to number
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Alpha(component, to, duration, options) end
+---Any value: setter is called with it once a frame. from and to are both numbers, or both a Vector2, Vector3, Color or
+---Quaternion. An error in setter is logged and ends the tween.
+---@generic T
+---@param gameObject GameObject the object it lives and dies with
+---@param from T
+---@param to T
+---@param duration number
+---@param setter fun(value: T)
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Value(gameObject, from, to, duration, setter, options) end
+---Stops every tween of an object, not those of its children
+---@param gameObject GameObject
+function Tween.StopAll(gameObject) end
+---The curve alone: the eased progress for a progress from 0 to 1
+---@param ease EaseName
+---@param t number
+---@return number
+function Tween.Ease(ease, t) end
+---Ends it where it is; onComplete is not called. Does nothing when it is over.
+function Tween:Stop() end
+---@return boolean true until it has completed, failed or been stopped
+function Tween:IsRunning() end
+
+---Plays the frames of a sprite sheet on the Sprite2D, or the UI Image, of its object (docs/tweens.html#sprites). Frames are
+---numbered from 0, from left to right and then from top to bottom.
+---@class SpriteAnimation : Component
+SpriteAnimation = {}
+---Plays from the first frame: a clip, or without a name the component's own frames (SetFrames). What plays already goes on.
+---Raises an error for a clip that does not exist.
+---@param clip string|nil
+function SpriteAnimation:Play(clip) end
+---Stays at the frame it is at; the next Play begins at the first one
+function SpriteAnimation:Stop() end
+---@return boolean false once one that does not loop is at its end
+function SpriteAnimation:IsPlaying() end
+---@return integer the frame it shows, counted in the whole sheet
+function SpriteAnimation:GetFrame() end
+---Goes to a frame of what it plays, or played last; one outside is cut to the nearest
+---@param frame integer counted in the whole sheet
+function SpriteAnimation:SetFrame(frame) end
+---@return string|nil the clip it plays, or played last; nil for the component's own frames
+function SpriteAnimation:GetClip() end
+---Adds a clip, or replaces the one of that name. Not saved with the scene.
+---@param name string
+---@param firstFrame integer
+---@param frameCount integer 0: to the end of the sheet
+---@param framesPerSecond number|nil default: the component's
+---@param loop boolean|nil default: the component's
+function SpriteAnimation:AddClip(name, firstFrame, frameCount, framesPerSecond, loop) end
+---@param columns integer how many frames stand side by side (1 to 1024)
+---@param rows integer
+function SpriteAnimation:SetSheet(columns, rows) end
+---@return integer columns, integer rows
+function SpriteAnimation:GetSheet() end
+---What Play() without a name plays
+---@param firstFrame integer
+---@param frameCount integer 0: to the end of the sheet
+function SpriteAnimation:SetFrames(firstFrame, frameCount) end
+---@return integer firstFrame, integer frameCount
+function SpriteAnimation:GetFrames() end
+---@param framesPerSecond number default 12; 0 stands still
+function SpriteAnimation:SetFramesPerSecond(framesPerSecond) end
+---@return number
+function SpriteAnimation:GetFramesPerSecond() end
+---@param loop boolean false: it stops at the last frame
+function SpriteAnimation:SetLoop(loop) end
+---@return boolean
+function SpriteAnimation:GetLoop() end
+---@param play boolean whether it plays its own frames as soon as its object is in the scene (default true)
+function SpriteAnimation:SetPlayOnStart(play) end
+---@return boolean
+function SpriteAnimation:GetPlayOnStart() end
 
 ---Draws a mesh as Sprite2D draws its shapes: unlit, both faces, blended, in the vertex colours times its colour, by sorting order
 ---(docs/meshes.html#mesh-renderer-2d)

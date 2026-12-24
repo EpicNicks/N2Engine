@@ -108,6 +108,17 @@ namespace N2Engine::UI
         /// Whether it is drawn 9-sliced: a border above 0
         [[nodiscard]] bool IsSliced() const;
 
+        /// The part of the texture shown, in uv with v up, as Sprite2D::SetRegion: its lower-left corner and its size. (0, 0) and
+        /// (1, 1), the default, is all of it. Slice borders are measured from the edges of the part. Saved as "regionOffset" and
+        /// "regionSize". One that is not finite shows all of it.
+        void SetRegion(const Math::Vector2 &offset, const Math::Vector2 &size)
+        {
+            _regionOffset = offset;
+            _regionSize = size;
+        }
+        [[nodiscard]] const Math::Vector2 &GetRegionOffset() const { return _regionOffset; }
+        [[nodiscard]] const Math::Vector2 &GetRegionSize() const { return _regionSize; }
+
         /// The model matrix (row-major, as the renderers take it) that maps the unit square onto the rect
         [[nodiscard]] static Math::Matrix<float, 4, 4> ModelMatrixFor(const Rect &rect);
 
@@ -128,7 +139,7 @@ namespace N2Engine::UI
 
         /**
          * The quads this image draws over `rect` with `clip` (GetRenderClip during a UI draw): empty when it draws its plain
-         * unit quad (no clip cuts it), else the visible quads, in canvas space. A clip that leaves nothing gives one quad
+         * unit quad (no clip cuts it, and it shows the whole texture), else the visible quads, in canvas space. A clip that leaves nothing gives one quad
          * without area, which draws nothing.
          */
         [[nodiscard]] std::vector<Quad> BuildQuads(const Rect &rect, const std::optional<Rect> &clip,
@@ -144,6 +155,8 @@ namespace N2Engine::UI
         Math::Vector4 _sliceBorder{0.0f, 0.0f, 0.0f, 0.0f};
         float _sliceScale = 1.0f;
         bool _fillCenter = true;
+        Math::Vector2 _regionOffset{0.0f, 0.0f};
+        Math::Vector2 _regionSize{1.0f, 1.0f};
         Common::Color _flash{Common::Color::Transparent};
         Rendering::GpuCache::Handle _spriteTexture;  // _sprite's texture on _renderer, once drawn
         // The last sprite a renderer failed to make a texture for, so it isn't retried every frame

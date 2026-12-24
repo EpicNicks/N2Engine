@@ -26,6 +26,11 @@ namespace N2Engine
         class CoroutineScheduler;
     }
 
+    namespace Tweening
+    {
+        class Tweens;
+    }
+
     namespace Physics2D
     {
         class Physics2DWorld;
@@ -87,6 +92,8 @@ namespace N2Engine
         std::vector<Rendering::Light*> _sceneLights;
 
         std::unique_ptr<Scheduling::CoroutineScheduler> _coroutineScheduler;
+
+        std::unique_ptr<Tweening::Tweens> _tweens;
 
         // Created by the first 2D component that attaches, so a scene without any has none. Components hold weak references:
         // an object can outlive its scene's world.
@@ -269,10 +276,15 @@ namespace N2Engine
          */
         void Render(Renderer::Common::IRenderer *renderer, const Camera &camera, const GameObject *hidden = nullptr);
         [[nodiscard]] Scheduling::CoroutineScheduler* GetCoroutineScheduler() const;
+        /// This scene's tweens (docs/tweens.html)
+        [[nodiscard]] Tweening::Tweens &GetTweens() const { return *_tweens; }
         /// Expires when this scene is freed (for references that must not dangle, e.g. from Lua)
         [[nodiscard]] std::weak_ptr<const bool> GetLifetimeToken() const { return _lifetime.Get(); }
 
         void ProcessAttachQueue();
+        /// Moves the scene's tweens on by the frame's scaled time. Application calls it first in a frame, so a tween's time
+        /// counts from the frame after the one it was started in.
+        void AdvanceTweens() const;
         void Update() const;
         void FixedUpdate() const;
         void LateUpdate() const;

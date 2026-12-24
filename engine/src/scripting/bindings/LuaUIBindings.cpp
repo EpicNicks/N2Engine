@@ -571,6 +571,10 @@ namespace N2Engine::Scripting::Bindings
             "GetFillCenter", Forward<ImageRef, &UI::Image::GetFillCenter>(),
             "SetFillCenter", Forward<ImageRef, &UI::Image::SetFillCenter>(),
             "IsSliced", Forward<ImageRef, &UI::Image::IsSliced>(),
+            // The part of the texture shown, as Sprite2D:SetRegion takes it
+            "SetRegion", Forward<ImageRef, &UI::Image::SetRegion>(),
+            "GetRegionOffset", Forward<ImageRef, &UI::Image::GetRegionOffset>(),
+            "GetRegionSize", Forward<ImageRef, &UI::Image::GetRegionSize>(),
             "GetSaturation", Forward<ImageRef, &UI::Image::GetSaturation>(),
             "SetSaturation", Forward<ImageRef, &UI::Image::SetSaturation>(),
             "GetFlash", Forward<ImageRef, &UI::Image::GetFlash>(),

@@ -90,6 +90,10 @@
           "title": "Sprites & 2D shapes"
         },
         {
+          "file": "tweens.html",
+          "title": "Tweens & sprite animation"
+        },
+        {
           "file": "post-processing.html",
           "title": "Post-processing & render textures"
         },

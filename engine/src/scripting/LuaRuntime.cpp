@@ -769,6 +769,7 @@ namespace N2Engine::Scripting
         Bindings::BindEntities(*this);
         Bindings::BindNavigation(*this);
         Bindings::BindAnimation(*this);
+        Bindings::BindTweens(*this);
         Bindings::BindPrefab(*this);
         Bindings::BindUI(*this);
 

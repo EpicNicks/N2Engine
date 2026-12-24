@@ -45,6 +45,7 @@
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
 <li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -119,6 +120,7 @@
 <li><strong>Root objects</strong>: <code>std::vector&lt;std::shared_ptr&lt;GameObject&gt;&gt;</code>. The scene co-owns its roots; children are owned by their parents.</li>
 <li><strong>Component views</strong>: raw <code>Component*</code> lists for attached components (<code>_components</code>, lights included), components waiting for <code>OnAttach</code> (<code>_attachQueue</code>), and attached lights again (<code>_sceneLights</code>, for rendering). Components themselves are owned by their GameObject (<code>unique_ptr</code>).</li>
 <li><strong>A coroutine scheduler</strong>, one per scene (see <a href="coroutines.html">Coroutines</a>).</li>
+<li><strong>Its tweens</strong> <span class="badge">PR #599</span>, which end with it (see <a href="tweens.html">Tweens</a>).</li>
 <li><strong>A destruction queue</strong> of objects passed to <code>DestroyGameObject</code>.</li>
 <li><code>sceneName</code>, a public string. It is what <code>Serialize</code> writes as <code>"name"</code> and what <code>SceneManager</code> keys stored scenes by.</li>
 </ul>
@@ -213,7 +215,7 @@ player-&gt;Destroy();                  // queued; OnDisable/OnDestroy run in Pro
 <li>A component removed during the loop is nulled out rather than erased, so the loop skips it. The nulls are compacted when the outermost iteration ends. One removed between frames leaves a null too, compacted by the next pass, <code>ProcessAttachQueue</code> or <code>ProcessDestroyed</code>; the order of the others never changes.</li>
 <li>Iteration depth is held by a scope guard, so an exception thrown by a callback still brings the depth back down and compacts. The exception itself propagates to the caller.</li>
 </ul>
-<p>Order within one frame of <code>Application::Run</code>: <code>ProcessAttachQueue</code>, then zero or more fixed steps (<code>FixedUpdate</code> inside <code>PhysicsUpdate</code>), then <code>Update</code>, then <code>AdvanceCoroutines</code>, then <code>LateUpdate</code>. Audio update and render follow, then <code>ProcessDestroyed</code>, and finally <code>SceneManager::ProcessAnyPendingSceneChange</code>. See <a href="application.html">Application &amp; frame loop</a> for the full loop.</p>
+<p>Order within one frame of <code>Application::Run</code>: <code>AdvanceTweens</code> <span class="badge">PR #599</span>, <code>ProcessAttachQueue</code>, then zero or more fixed steps (<code>FixedUpdate</code> inside <code>PhysicsUpdate</code>), then <code>Update</code>, then <code>AdvanceCoroutines</code>, then <code>LateUpdate</code>. Audio update and render follow, then <code>ProcessDestroyed</code>, and finally <code>SceneManager::ProcessAnyPendingSceneChange</code>. See <a href="application.html">Application &amp; frame loop</a> for the full loop.</p>
 <p class="src">Source: <code>engine/src/sceneManagement/Scene.cpp</code> — <code>Scene::ProcessAttachQueue</code>, <code>Scene::OnAllActiveComponents</code>, <code>Scene::Update</code>/<code>FixedUpdate</code>/<code>LateUpdate</code>/<code>OnApplicationQuit</code>; <code>engine/src/Application.cpp</code> — <code>Application::Run</code>; tests: <code>LifecycleTest.RemoveComponentDuringUpdateSkipsIt</code>, <code>LifecycleTest.ThrowingComponentDoesNotWedgeIteration</code>, <code>LifecycleTest.RemoveComponentBeforeAttachLeavesNothingQueued</code>, <code>LifecycleTest.ReparentingWithinSceneDoesNotAttachTwice</code>, <code>SceneBookkeepingTest.*</code></p>
 
 <div class="callout guarantee">
