@@ -1,0 +1,166 @@
+<!--
+  The web backend "mono" (docs/web-build.html#plugins-csharp): N2CSharpPlugin.props imports this when N2CSharpWebBackend is mono.
+
+  The publish trims .NET's class library to what the plugin uses. The target N2MonoLibrary then compiles the plugin and what is left
+  of the library ahead of time and makes what cmake/N2CSharpPlugin.cmake links: <name>.a, and beside it the runtime's libraries.
+  Mono's interpreter is in the player too: it runs what the compiler could not compile, which is some generic code.
+
+  The tasks and the compiler are those of .NET's own browser-wasm build (WasmApp.Common.targets in Microsoft.NET.Runtime.WebAssembly.Sdk
+  does the same steps for a page that .NET itself starts). They come from NuGet packages: no workload is installed. N2Emcc and N2Emar
+  are the compiler and archiver of the Emscripten that builds the player, EMSDK its folder.
+-->
+<Project>
+  <PropertyGroup>
+    <UseMonoRuntime>true</UseMonoRuntime>
+    <!-- Raise it with .NET's security releases, as in N2CSharpPlugin.props -->
+    <N2DotNetVersion>10.0.16</N2DotNetVersion>
+    <!-- The trimmer runs on the SDK's own .NET, so it is that of the oldest SDK global.json allows. Nothing of it is in the
+         plugin. -->
+    <N2ILLinkVersion>10.0.12</N2ILLinkVersion>
+    <DefineConstants>$(DefineConstants);N2_CSHARP_MONO</DefineConstants>
+    <TrimMode>full</TrimMode>
+    <UseAppHost>false</UseAppHost>
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The runtime itself, microsoft.netcore.app.runtime.mono.browser-wasm, comes with the publish -->
+    <PackageDownload Include="Microsoft.NETCore.App.Runtime.AOT.$(N2ToolsPlatform)-x64.Cross.browser-wasm" Version="[$(N2DotNetVersion)]" />
+    <PackageDownload Include="Microsoft.NET.Runtime.MonoAOTCompiler.Task" Version="[$(N2DotNetVersion)]" />
+    <PackageDownload Include="Microsoft.NET.Runtime.MonoTargets.Sdk" Version="[$(N2DotNetVersion)]" />
+    <PackageDownload Include="Microsoft.NET.Runtime.WebAssembly.Sdk" Version="[$(N2DotNetVersion)]" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <N2Packages>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))</N2Packages>
+    <N2MonoPack>$(N2Packages)microsoft.netcore.app.runtime.mono.browser-wasm/$(N2DotNetVersion)/runtimes/browser-wasm/</N2MonoPack>
+    <N2MonoSdk>$(N2Packages)microsoft.net.runtime.webassembly.sdk/$(N2DotNetVersion)/</N2MonoSdk>
+    <N2MonoCross>$(N2Packages)microsoft.netcore.app.runtime.aot.$(N2ToolsPlatform)-x64.cross.browser-wasm/$(N2DotNetVersion)/tools/mono-aot-cross</N2MonoCross>
+    <N2MonoCross Condition="'$(N2ToolsPlatform)' == 'win'">$(N2MonoCross).exe</N2MonoCross>
+    <!-- Without the library's variants for WebAssembly's SIMD instructions, which the player is not built with -->
+    <_ExtraTrimmerArgs>$(_ExtraTrimmerArgs) --substitutions "$(N2MonoSdk)Sdk/ILLink.Substitutions.NoWasmIntrinsics.xml"</_ExtraTrimmerArgs>
+  </PropertyGroup>
+  <UsingTask TaskName="MonoAOTCompiler" AssemblyFile="$(N2Packages)microsoft.net.runtime.monoaotcompiler.task/$(N2DotNetVersion)/tasks/net10.0/MonoAOTCompiler.dll" />
+  <UsingTask TaskName="ILStrip" AssemblyFile="$(N2Packages)microsoft.net.runtime.monotargets.sdk/$(N2DotNetVersion)/tasks/net10.0/MonoTargetsTasks.dll" />
+  <UsingTask TaskName="Microsoft.WebAssembly.Build.Tasks.ManagedToNativeGenerator" AssemblyFile="$(N2MonoSdk)tasks/net10.0/WasmAppBuilder.dll" />
+
+  <!-- The trimmer keeps what MonoEntry reaches. By itself it looks for a Main, which a library does not have. -->
+  <Target Name="N2MonoRoots" AfterTargets="PrepareForILLink">
+    <PropertyGroup>
+      <N2MonoRootsFile>$(IntermediateOutputPath)n2-mono-roots.xml</N2MonoRootsFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <N2MonoRoot Include="&lt;linker&gt;&lt;assembly fullname=&quot;$(AssemblyName)&quot;&gt;" />
+      <N2MonoRoot Include="  &lt;type fullname=&quot;N2.PluginMain&quot;&gt;&lt;method name=&quot;MonoEntry&quot; /&gt;&lt;/type&gt;" />
+      <N2MonoRoot Include="  &lt;type fullname=&quot;N2.MonoInstances&quot; preserve=&quot;all&quot; /&gt;" />
+      <N2MonoRoot Include="  &lt;type fullname=&quot;N2.Native.MonoSignatures*&quot; preserve=&quot;all&quot; /&gt;" />
+      <N2MonoRoot Include="&lt;/assembly&gt;&lt;/linker&gt;" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(N2MonoRootsFile)" Lines="@(N2MonoRoot)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <TrimmerRootAssembly Remove="@(TrimmerRootAssembly)" />
+      <TrimmerRootDescriptor Include="$(N2MonoRootsFile)" />
+      <!-- C#'s access to JavaScript, kept whole when it is there. The class library does without it. -->
+      <ManagedAssemblyToLink Remove="@(ManagedAssemblyToLink)" Condition="'%(Filename)' == 'System.Runtime.InteropServices.JavaScript'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The trimmed assemblies go into the library, and nothing of the runtime's package is published as a file -->
+  <Target Name="N2MonoAssemblies" AfterTargets="ILLink">
+    <ItemGroup>
+      <N2MonoAssembly Include="@(ResolvedFileToPublish)"
+        Condition="'%(Extension)' == '.dll' and '%(Filename)' != 'System.Runtime.InteropServices.JavaScript'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="N2MonoLibrary" AfterTargets="Publish">
+    <PropertyGroup>
+      <N2MonoWork>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'n2-mono'))</N2MonoWork>
+      <N2MonoLibraryFile>$(PublishDir)$(AssemblyName).a</N2MonoLibraryFile>
+      <N2MonoAotArguments>no-opt;static;direct-icalls;deterministic</N2MonoAotArguments>
+      <N2MonoAotArguments Condition="'$(N2ToolsPlatform)' != 'win'">$(N2MonoAotArguments);compile-in-child</N2MonoAotArguments>
+    </PropertyGroup>
+    <Error Condition="'$(N2Emcc)' == '' or '$(N2Emar)' == '' or '$(EMSDK)' == ''" Text="N2Emcc, N2Emar and EMSDK are not set: cmake/N2CSharpPlugin.cmake sets them" />
+    <RemoveDir Directories="$(N2MonoWork)" />
+    <MakeDir Directories="$(N2MonoWork)" />
+
+    <!-- C# to LLVM bitcode. aot-instances.dll is an empty assembly: the compiler puts the generic code there that several assemblies
+         use. All assemblies or none: compiled code calls functions that only the compiled class library has. -->
+    <WriteLinesToFile File="$(N2MonoWork)aot-instances.cs" Lines="" Overwrite="true" />
+    <Csc Sources="$(N2MonoWork)aot-instances.cs" OutputAssembly="$(N2MonoWork)aot-instances.dll" TargetType="library" Deterministic="true"
+      References="@(ReferencePath)" ToolExe="$(CscToolExe)" ToolPath="$(CscToolPath)" UseSharedCompilation="false" />
+    <ItemGroup>
+      <N2MonoInput Include="@(N2MonoAssembly->'%(FullPath)');$(N2MonoWork)aot-instances.dll">
+        <AotArguments>$(N2MonoAotArguments)</AotArguments>
+        <ProcessArguments>--wasm-exceptions</ProcessArguments>
+      </N2MonoInput>
+      <N2MonoSearch Include="@(N2MonoAssembly->'%(RootDir)%(Directory)')" />
+    </ItemGroup>
+    <MonoAOTCompiler CompilerBinaryPath="$(N2MonoCross)" OutputDir="$(N2MonoWork)" IntermediateOutputPath="$(N2MonoWork)"
+      Mode="LLVMOnlyInterp" OutputType="AsmOnly" Assemblies="@(N2MonoInput)" AdditionalAssemblySearchPaths="@(N2MonoSearch->Distinct())"
+      DedupAssembly="$(N2MonoWork)aot-instances.dll" UseAotDataFile="false" AotModulesTablePath="$(N2MonoWork)driver-gen.c" UseLLVM="true"
+      LLVMPath="$(EMSDK)/upstream/bin" CacheFilePath="$(N2MonoWork)aot_cache.json" CollectTrimmingEligibleMethods="true"
+      TrimmingEligibleMethodsOutputDirectory="$(N2MonoWork)tokens">
+      <Output TaskParameter="CompiledAssemblies" ItemName="N2MonoCompiled" />
+    </MonoAOTCompiler>
+    <!-- The assemblies are still needed, for their metadata and for the interpreter, but not the bodies of the compiled methods -->
+    <ILStrip TrimIndividualMethods="true" IntermediateOutputPath="$(N2MonoWork)" Assemblies="@(N2MonoCompiled)">
+      <Output TaskParameter="UpdatedAssemblies" ItemName="N2MonoStripped" />
+    </ILStrip>
+    <ItemGroup>
+      <N2MonoBitcode Include="%(N2MonoCompiled.LlvmBitcodeFile)" />
+    </ItemGroup>
+
+    <!-- The tables of what C# calls in C, and the C functions that enter C#, for the pack's runtime.c and pinvoke.c -->
+    <Exec Command="&quot;$(N2MonoCross)&quot; --print-icall-table &gt; &quot;$(N2MonoWork)runtime-icall-table.h&quot;" />
+    <ItemGroup>
+      <N2MonoModule Include="libSystem.Native" />
+      <N2MonoFacade Include="$(N2MonoPack)lib/net10.0/mscorlib.dll" />
+    </ItemGroup>
+    <ManagedToNativeGenerator Assemblies="@(N2MonoStripped->'%(FullPath)');@(N2MonoFacade)" RuntimeIcallTableFile="$(N2MonoWork)runtime-icall-table.h"
+      IcallOutputPath="$(N2MonoWork)icall-table.h" PInvokeModules="@(N2MonoModule)" PInvokeOutputPath="$(N2MonoWork)pinvoke-table.h"
+      InterpToNativeOutputPath="$(N2MonoWork)wasm_m2n_invoke.g.h" CacheFilePath="$(N2MonoWork)m2n_cache.txt" IsLibraryMode="true" />
+
+    <!-- The assemblies as C arrays, for MonoEntry.c -->
+    <ItemGroup>
+      <N2MonoEmbedded Include="@(N2MonoStripped->'%(FullPath)')">
+        <Symbol>n2_$([System.String]::Copy('%(Filename)').Replace('.', '_').Replace('-', '_'))</Symbol>
+        <CPath>$([System.String]::Copy('%(FullPath)').Replace('\', '/'))</CPath>
+      </N2MonoEmbedded>
+      <N2MonoLine Include="#define N2_MONO_PLUGIN &quot;$(AssemblyName)&quot;" />
+      <N2MonoLine Include="@(N2MonoEmbedded->'static const unsigned char %(Symbol)[] = {%0A#embed &quot;%(CPath)&quot;%0A}%3B')" />
+      <N2MonoLine Include="static const n2_assembly n2_assemblies[] = {" />
+      <N2MonoLine Include="@(N2MonoEmbedded->'    {&quot;%(Filename).dll&quot;, %(Symbol), sizeof(%(Symbol))},')" />
+      <N2MonoLine Include="}%3B" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(N2MonoWork)n2-assemblies.h" Lines="@(N2MonoLine)" Overwrite="true" />
+
+    <!-- All of it to one library -->
+    <PropertyGroup>
+      <N2MonoOptimize>-Oz</N2MonoOptimize>
+      <N2MonoOptimize Condition="'$(OptimizationPreference)' == 'Speed'">-O2</N2MonoOptimize>
+      <N2MonoFlags>-fwasm-exceptions -Wno-c23-extensions -Wno-invalid-pp-token -Wno-extra-tokens -DENABLE_AOT=1 -DDRIVER_GEN=1 -DGEN_PINVOKE=1 -DLINK_ICALLS=1</N2MonoFlags>
+      <N2MonoFlags>$(N2MonoFlags) -DINVARIANT_GLOBALIZATION=1 -DINVARIANT_TIMEZONE=1 -DDISABLE_PERFTRACING_LISTEN_PORTS=1</N2MonoFlags>
+      <N2MonoFlags>$(N2MonoFlags) &quot;-I$(N2MonoWork.TrimEnd('\/'))&quot; &quot;-I$(N2MonoPack)native/include/mono-2.0&quot;</N2MonoFlags>
+      <N2MonoFlags>$(N2MonoFlags) &quot;-I$(N2MonoPack)native/include/wasm&quot; &quot;-I$(MSBuildThisFileDirectory)../include&quot;</N2MonoFlags>
+    </PropertyGroup>
+    <ItemGroup>
+      <N2MonoSource Include="$(N2MonoPack)native/src/runtime.c;$(N2MonoPack)native/src/pinvoke.c;$(MSBuildThisFileDirectory)MonoEntry.c" />
+      <N2MonoObject Include="@(N2MonoSource->'$(N2MonoWork)%(Filename).o');@(N2MonoBitcode->'$(N2MonoWork)%(Filename).o')" />
+    </ItemGroup>
+    <Exec Command="&quot;$(N2Emcc)&quot; -Oz $(N2MonoFlags) -c &quot;%(N2MonoSource.FullPath)&quot; -o &quot;$(N2MonoWork)%(N2MonoSource.Filename).o&quot;" />
+    <Exec Command="&quot;$(N2Emcc)&quot; $(N2MonoOptimize) -fwasm-exceptions -c &quot;%(N2MonoBitcode.FullPath)&quot; -o &quot;$(N2MonoWork)%(N2MonoBitcode.Filename).o&quot;" />
+    <Delete Files="$(N2MonoLibraryFile)" />
+    <Exec Command="&quot;$(N2Emar)&quot; qc &quot;$(N2MonoLibraryFile)&quot; @(N2MonoObject->'&quot;%(FullPath)&quot;', ' ')" />
+
+    <!-- The runtime's libraries beside it. The list in cmake/N2CSharpPlugin.cmake is the same. -->
+    <ItemGroup>
+      <N2MonoRuntime Include="libmonosgen-2.0.a;libmono-ee-interp.a;libmono-icall-table.a;libmono-wasm-eh-wasm.a;libmono-wasm-nosimd.a" />
+      <N2MonoRuntime Include="libmono-component-debugger-stub-static.a;libmono-component-diagnostics_tracing-stub-static.a" />
+      <N2MonoRuntime Include="libmono-component-hot_reload-stub-static.a;libmono-component-marshal-ilgen-static.a" />
+      <N2MonoRuntime Include="libSystem.Native.a;libz.a" />
+      <!-- marshal-ilgen is no stub: a call that passes a struct by value, such as n2_entity, needs it -->
+    </ItemGroup>
+    <Copy SourceFiles="@(N2MonoRuntime->'$(N2MonoPack)native/%(Identity)')" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

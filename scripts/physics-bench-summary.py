@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Turns the "[BENCH]" lines of tests/engine/physics/PhysicsBackendBenchTests.cpp (issue #381 item 7) and of
 tests/engine/particles/ParticleCollisionBenchTests.cpp (issue #478), tests/engine/sceneManagement/SceneBenchTests.cpp and
-tests/engine/ecs/EntitiesBenchTests.cpp (issue #563) into Markdown tables.
+tests/engine/ecs/EntitiesBenchTests.cpp (issue #563), tests/engine/animation/SkinnedMeshTests.cpp and
+tests/engine/scripting/LuaCallbackTests.cpp (issue #604) into Markdown tables.
 
 Usage: physics-bench-summary.py --leg NAME LOG [LOG ...]
 
@@ -110,6 +111,21 @@ def main(argv):
         out.append("")
         out += table(entities, [("case", "case"), ("entities", "entities"), ("workers", "workers"), ("median", "median_us"),
                                 ("worst", "worst_us")])
+        out.append("")
+    skinning = [row for row in rows if row.get("kind") == "skinning"]
+    if skinning:
+        out.append("**Skinned characters** (60 bones and 6,000 vertices each, all moving; animate: sampling the clip and moving "
+                   "the bones; skin: bending the meshes, without the upload; median and worst of 60 frames)")
+        out.append("")
+        out += table(skinning, [("case", "case"), ("characters", "characters"), ("workers", "workers"), ("median", "median_us"),
+                                ("worst", "worst_us")])
+        out.append("")
+    callbacks = [row for row in rows if row.get("kind") == "lua-callback"]
+    if callbacks:
+        out.append("**Lua callbacks** (an empty OnUpdate of so many components, median of 60 frames; index-function: the class's "
+                   "__index is a function; budget-only and bare-pcall: parts of it for comparison)")
+        out.append("")
+        out += table(callbacks, [("case", "case"), ("scripts", "scripts"), ("median", "median_us"), ("each (ns)", "each_ns")])
         out.append("")
     if not rows:
         out.append("No [BENCH] line was found: the bench did not run.")

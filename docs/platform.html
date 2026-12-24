@@ -43,7 +43,9 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -107,7 +109,7 @@
 <!--/gen:trail-->
 <h1>The platform layer</h1>
 <!--gen:meta-->
-<p class="page-meta">5 min read</p>
+<p class="page-meta">7 min read</p>
 <!--/gen:meta-->
 <p class="lead">Everything the engine asks of the platform it runs on (a window or surface, its events, the lifecycle, who owns the frame loop, the input devices and the folders) goes through one interface, <code>Platform::IPlatformHost</code>, with one backend per platform. GLFW is used only inside the desktop backend. This is stage 6 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #341</span>; it changes no behaviour on the platforms that exist.</p>
 
@@ -117,8 +119,8 @@
 <table>
 <thead><tr><th>Part</th><th>What a backend provides</th></tr></thead>
 <tbody>
-<tr><td>The surface</td><td><code>CreateSurface</code> (title, size, an OpenGL context or not, sRGB, visible), <code>DestroySurface</code>, <code>Surface()</code> (a <code>NativeSurface</code>: its kind and handle, for the renderer), its size in pixels, the content scale, the screen&rsquo;s pixels per inch (<code>ScreenDpi</code>, 0 for none: <a href="ui.html#scaler-physical">which platforms report one</a>), the safe-area insets, and a resize handler</td></tr>
-<tr><td>The window</td><td>Title, window mode (windowed, fullscreen, borderless), cursor, clipboard, the soft keyboard (text input on and off), keeping the screen on; no-ops where there is no window</td></tr>
+<tr><td>The surface</td><td><code>CreateSurface</code> (title, size, an OpenGL context or not, sRGB, visible, shown later), <code>DestroySurface</code>, <code>Surface()</code> (a <code>NativeSurface</code>: its kind and handle, for the renderer), its size in pixels, the content scale, the screen&rsquo;s pixels per inch (<code>ScreenDpi</code>, 0 for none: <a href="ui.html#scaler-physical">which platforms report one</a>), the safe-area insets, and a resize handler</td></tr>
+<tr><td>The window</td><td>Title, window mode (windowed, fullscreen, borderless), <a href="#show">showing it</a> (<code>Show</code>), <a href="#focus">the focus</a> (<code>IsFocused</code>), cursor, <a href="scripting-lua.html#clipboard">clipboard</a> (<code>ClipboardText</code>, <code>SetClipboardText</code>), the soft keyboard (text input on and off), keeping the screen on; no-ops where there is no window</td></tr>
 <tr><td>Events and the lifecycle</td><td><code>PollEvents</code> once a frame; <code>ShouldClose</code>; a handler for <code>LifecycleEvent</code>s: Paused, Resumed, SurfaceLost, SurfaceRecreated, LowMemory, QuitRequested, BackRequested</td></tr>
 <tr><td>The loop</td><td><code>OwnsLoop()</code>: false where the engine runs its own loop (desktop, headless); true where the OS calls the engine once a frame (the web, Android, iOS)</td></tr>
 <tr><td>Input</td><td><code>Input()</code>: the <a href="input.html#devices">input device</a>, in engine codes, or null (input is then injected)</td></tr>
@@ -133,8 +135,8 @@
 <table>
 <thead><tr><th>Backend</th><th>Where</th><th>What it is</th></tr></thead>
 <tbody>
-<tr><td><code>desktop-glfw</code></td><td>Windows, Linux, macOS</td><td>A GLFW window (<code>engine/src/platform/DesktopGlfwHost.cpp</code>), its events, window modes and monitors, and the GLFW input device. Moved from <code>Window.cpp</code> as it was: the window's size (half the primary monitor, else 1280 x 720), its hints and its modes behave exactly as before.</td></tr>
-<tr><td><code>headless</code></td><td>Everywhere</td><td>No window, no surface, no input device (<code>engine/src/platform/HeadlessHost.cpp</code>). The editor host (Docker included), <code>n2server</code>, the test suites, the replay legs and the web player run on it. A program can hand it lifecycle events with <code>PostLifecycleEvent</code> (tests, or a host that relays a browser tab's visibility), and the screen's DPI with <code>SetReportedScreenDpi</code> (the web player).</td></tr>
+<tr><td><code>desktop-glfw</code></td><td>Windows, Linux, macOS</td><td>A GLFW window (<code>engine/src/platform/DesktopGlfwHost.cpp</code>), its events, window modes and monitors, and the GLFW input device. Moved from <code>Window.cpp</code> as it was: the window's size (half the primary monitor, else 1280 x 720), its hints and its modes behave exactly as before. It is <a href="#show">hidden until it has a picture</a> <span class="badge">issue #611</span>.</td></tr>
+<tr><td><code>headless</code></td><td>Everywhere</td><td>No window, no surface, no input device (<code>engine/src/platform/HeadlessHost.cpp</code>). The editor host (Docker included), <code>n2server</code>, the test suites, the replay legs and the web player run on it. A program can hand it lifecycle events with <code>PostLifecycleEvent</code> (tests, or a host that relays a browser tab's visibility), and the screen's DPI with <code>SetReportedScreenDpi</code>, the focus with <code>SetReportedFocus</code> and a clipboard with <code>SetHeadlessClipboard</code> (the web player).</td></tr>
 <tr><td><code>android</code>, <code>ios</code></td><td>Stages 8 and 10</td><td>Their own surfaces, lifecycle and input behind the same interface; the OS owns the loop</td></tr>
 </tbody>
 </table>
@@ -142,6 +144,31 @@
 <p><code>Window</code> chooses the backend in <code>InitWindow</code>: <code>RenderBackend::NONE</code> and the windowless renderers (<code>Window::UsesNoWindow</code>) run on the headless backend, everything else on the desktop one. <code>Window::GetPlatformHost()</code> returns it, <code>Window::GetInputDevice()</code> its input device, and <code>Window::SetLifecycleHandler</code> receives its lifecycle events. The desktop backend sends none today.</p>
 <p><strong>The window's icon:</strong> <code>Window::SetIcon</code> hands <code>IPlatformHost::SetIcon</code> one picture at several sizes (<code>IconImage</code>, 8-bit RGBA, top row first). It does nothing unless a backend implements it. <code>desktop-glfw</code> gives them to GLFW (X11), and on macOS sets the largest as the Dock icon, because GLFW sets no window icon there. The desktop player calls it with the project's <a href="build-targets.html#icon">icon</a> on Linux and macOS; on Windows the executable carries the icon.</p>
 <p>A host also reports the window's size (<code>IPlatformHost::WindowSize</code>), which <code>Window::GetWindowDimensions</code> returns and the UI, the pointer and <code>Window.GetWidth</code> in Lua use. <code>desktop-glfw</code> gives the window in screen coordinates. Every other host, unless it says otherwise, gives its surface in pixels, the units its touches arrive in (<code>PlatformHostTest.APlatformThatBringsItsOwnRendererGetsItInsteadOfTheConfiguredOne</code> checks it with such a host).</p>
+
+<h2 id="show">Showing the window <span class="badge">issue #611</span></h2>
+<p>A window that has no frame yet is white on Windows, for as long as the renderer starts and the game loads. So <code>InitWindow</code> leaves it hidden (<code>SurfaceOptions::showLater</code>), and <code>Window::Show()</code> puts it on screen: it draws and presents one frame in <code>Window::clearColor</code> (black unless the game set one) while the window is hidden, shows it, and presents that frame again, since some systems keep nothing of what was drawn before. Fullscreen that was asked for before then is entered at that moment.</p>
+<ul>
+<li>The desktop player calls it once <a href="build-targets.html#player-config">the player's settings</a> are applied, before the game loads: a slow start shows a dark window.</li>
+<li><code>Application::BeginRun</code> (and so <code>Run</code>) and the first <code>Tick</code> that draws call it too, so another host needs no change. Calling it again does nothing.</li>
+<li>A window that was asked to be hidden stays hidden, and a start that fails shows no window: the player reports the reason as before.</li>
+</ul>
+
+<h2 id="focus">The focus <span class="badge">issue #609</span></h2>
+<p><code>Application::IsFocused()</code> (<code>Application.IsFocused()</code> in Lua) says whether the player's input goes to the game. When it changes, every active component of the scene gets <code>OnApplicationFocus(focused)</code>, a method of the same name in a script: to open the pause menu, or to be quieter. It comes at the start of a frame, after the window's events and before the fixed steps and <code>OnUpdate</code>; the engine changes nothing by itself.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Platform</th><th>Not focused</th></tr></thead>
+<tbody>
+<tr><td>Desktop</td><td>Another window has the keyboard, or this one is minimised. The frames go on. During the first half second on screen the window counts as focused, since some systems give it the focus a moment late.</td></tr>
+<tr><td>Web</td><td>The page or the browser lost the focus, or the page is hidden. The event comes at once, because a hidden page gets no frames. A game in a frame of another page starts without the focus until the player clicks it.</td></tr>
+<tr><td>Android</td><td>The app is paused (the event comes at once: no frames follow), or its window lost the focus to a dialog or to an app beside it (the frames go on)</td></tr>
+<tr><td>iOS</td><td>The app is not active; the event comes at once, since the frames stop</td></tr>
+<tr><td>Without a window</td><td>Never: the headless backend, <code>n2server</code>, the editor's play mode</td></tr>
+</tbody>
+</table>
+</div>
+<p>It is a fact about one machine: keep it out of the simulation of a network game. A component that joins the scene later, or is inactive as the focus changes, gets no event; it can ask <code>IsFocused</code>.</p>
+<p class="src">Source: <code>engine/src/Application.cpp</code> &mdash; <code>UpdateFocus</code>; <code>engine/src/Window.cpp</code> &mdash; <code>Show</code>; <code>engine/src/platform/DesktopGlfwHost.cpp</code> &mdash; <code>Show</code>, <code>IsFocused</code>; <code>web/player/WebPlayer.cpp</code> &mdash; <code>ReportFocus</code>; tests: <code>ApplicationFocusTest.*</code>, <code>LuaApplicationFocusTest.*</code>, <code>PlatformHostTest.AWindowIsShownWithAPictureInTheClearColor</code></p>
 
 <h2 id="surfaces">Renderer surfaces <span class="badge">stage 7</span></h2>
 <p>A renderer starts on a <code>Renderer::Common::Surface</code> (<code>renderer/include/renderer/common/Surface.hpp</code>), not a <code>GLFWwindow*</code>: the platform's native surface (its kind and handle) and the few window-system operations a renderer needs, supplied by the platform backend (<code>IPlatformHost::RenderSurface()</code>), so no renderer calls the window system itself.</p>
@@ -163,7 +190,8 @@
 
 <h2 id="tests">Tests</h2>
 <ul>
-<li><code>tests/engine/platform/PlatformHostTests.cpp</code>: the headless backend; every lifecycle event's name; a windowless <code>Window</code> on the headless backend forwarding lifecycle events; a fake mobile backend written against the interface alone (the OS owns the loop, the surface is lost and recreated around the background, insets, the soft keyboard).</li>
+<li><code>tests/engine/platform/PlatformHostTests.cpp</code>: the headless backend; every lifecycle event's name; a windowless <code>Window</code> on the headless backend forwarding lifecycle events; a fake mobile backend written against the interface alone (the OS owns the loop, the surface is lost and recreated around the background, insets, the soft keyboard); the window shown with a picture; the headless backend's focus and clipboard.</li>
+<li><code>tests/engine/ApplicationFocusTests.cpp</code>, <code>tests/engine/scripting/LuaApplicationFocusTests.cpp</code>: the focus reaching components and scripts, and the clipboard from Lua. The GLFW calls themselves have no test in CI.</li>
 <li>Every existing test, smoke plan, web package smoke and web budget passes unchanged: the stage changes no behaviour.</li>
 </ul>
 
@@ -188,6 +216,8 @@
 <ol>
 <li><a href="#interface">The interface</a></li>
 <li><a href="#backends">Backends</a></li>
+<li><a href="#show">Showing the window</a></li>
+<li><a href="#focus">The focus</a></li>
 <li><a href="#surfaces">Renderer surfaces</a></li>
 <li><a href="#web">The web build has no GLFW</a></li>
 <li><a href="#tests">Tests</a></li>

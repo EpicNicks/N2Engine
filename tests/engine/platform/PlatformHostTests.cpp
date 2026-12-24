@@ -1,6 +1,10 @@
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <format>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -170,8 +174,16 @@ namespace
         int *framesShown = nullptr;
         int lastWidth = 0;
 
+        SurfaceOptions options;
+        std::function<void()> paint;
+
         std::string_view Name() const override { return "fake-private"; }
-        bool CreateSurface(const SurfaceOptions &) override { return true; }
+        bool CreateSurface(const SurfaceOptions &given) override
+        {
+            options = given;
+            return true;
+        }
+        void Show(const std::function<void()> &given) override { paint = given; }
         void DestroySurface() override {}
         NativeSurface Surface() const override { return {NativeSurface::Kind::Custom, reinterpret_cast<void *>(0x2), nullptr, 320, 180}; }
         Renderer::Common::Surface RenderSurface() const override
@@ -233,6 +245,59 @@ TEST(PlatformHostTest, APlatformThatBringsItsOwnRendererGetsItInsteadOfTheConfig
     EXPECT_EQ(framesShown, 1) << "the frame reached the platform through presentPixels";
     EXPECT_EQ(raw->lastWidth, 320);
     window.Shutdown();
+}
+
+TEST(PlatformHostTest, AWindowIsShownWithAPictureInTheClearColor)
+{
+    int presents = 0;
+    int framesShown = 0;
+    auto host = std::make_unique<FakePrivateHost>();
+    host->presents = &presents;
+    host->framesShown = &framesShown;
+    FakePrivateHost *raw = host.get();
+    Window window;
+    window.SetPlatformHost(std::move(host));
+    window.Show(); // no window yet: nothing
+    Config::ApplicationOptions options;
+    options.isHeadless = false;
+    ASSERT_TRUE(window.InitWindow(options)) << window.GetInitError();
+    EXPECT_TRUE(raw->options.visible);
+    EXPECT_TRUE(raw->options.showLater) << "the system would show it white until the first frame";
+    EXPECT_FALSE(raw->paint);
+
+    window.clearColor = Common::Color(1.0f, 0.0f, 0.0f, 1.0f);
+    window.Show();
+    ASSERT_TRUE(raw->paint);
+    raw->paint();
+    EXPECT_EQ(framesShown, 1);
+    std::vector<std::uint8_t> pixels(320u * 180u * 4u);
+    window.GetRenderer()->ReadFramebuffer(pixels.data(), 320, 180);
+    EXPECT_EQ(pixels[0], 255);
+    EXPECT_EQ(pixels[1], 0);
+    window.Shutdown();
+}
+
+TEST(PlatformHostTest, OnlyTheHeadlessBackendIsToldItsFocusAndClipboard)
+{
+    const auto host = MakeHeadlessHost();
+    EXPECT_TRUE(host->IsFocused());
+    EXPECT_TRUE(SetReportedFocus(*host, false));
+    EXPECT_FALSE(host->IsFocused());
+    EXPECT_FALSE(host->ClipboardText().has_value());
+    EXPECT_FALSE(host->SetClipboardText("text"));
+    std::string kept;
+    EXPECT_TRUE(SetHeadlessClipboard(*host, {.read = [&] { return std::optional<std::string>(kept); },
+                                             .write = [&](const std::string &text) {
+                                                 kept = text;
+                                                 return true;
+                                             }}));
+    EXPECT_TRUE(host->SetClipboardText("text"));
+    EXPECT_EQ(host->ClipboardText(), "text");
+
+    FakeMobileHost mobile;
+    EXPECT_TRUE(mobile.IsFocused()) << "a backend that does not say";
+    EXPECT_FALSE(SetReportedFocus(mobile, false));
+    EXPECT_FALSE(SetHeadlessClipboard(mobile, {}));
 }
 
 TEST(PlatformHostTest, TheRendererHearsTheSurfaceGoAndComeBackBeforeTheGame)

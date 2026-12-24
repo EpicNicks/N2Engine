@@ -37,11 +37,13 @@ namespace N2Engine::Scripting
      * class's own metatable or called any other way (`Script.helper(self)`), coroutines, and state kept in C++ objects
      * the script calls. Writes in other callbacks (OnAttach, OnUpdate) are not reported: they do not run in a tick.
      *
+     * `animationEvents`: OnAnimationEvent runs in a tick as well, which it does beside a simulated Animator alone.
      * `classIndex` is a stack index of the class table. The stack is left as it was. It allocates nothing in the Lua state
      * and runs no Lua code (raw reads only); it needs 6 free stack slots per level of nesting and stops following when
      * lua_checkstack refuses. Each finding is one sentence, "<callback> <what>", with no duplicates, in the order found.
      * Depends on Lua 5.4.8 internals (lobject.h, lopcodes.h).
      */
     [[nodiscard]] std::vector<std::string> LintTickState(lua_State *L, int classIndex,
-                                                         const std::set<std::string, std::less<>> &replicatedFields);
+                                                         const std::set<std::string, std::less<>> &replicatedFields,
+                                                         bool animationEvents = false);
 }

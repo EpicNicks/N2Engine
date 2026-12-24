@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "engine/animation/NodeTree.hpp"
 #include "engine/base/Asset.hpp"
 
 namespace N2Engine::Animation
@@ -44,13 +45,15 @@ namespace N2Engine::Animation
 
     /**
      * An animation from a model's file: how its nodes' local transforms change over time. A sub-asset of a Model
-     * ("animation/<name>"), and never changed once made. Nothing in the engine plays it yet.
+     * ("animation/<name>"), and never changed once made. An Animator plays it.
      */
     class AnimationClip final : public Base::Asset
     {
     public:
-        AnimationClip(std::string name, const float duration, std::vector<AnimationChannel> channels)
-            : _name(std::move(name)), _duration(duration), _channels(std::move(channels))
+        /// `nodes` is never null, and has every node the channels name
+        AnimationClip(std::string name, const float duration, std::vector<AnimationChannel> channels,
+                      std::shared_ptr<const NodeTree> nodes)
+            : _name(std::move(name)), _duration(duration), _channels(std::move(channels)), _nodes(std::move(nodes))
         {
         }
 
@@ -63,10 +66,12 @@ namespace N2Engine::Animation
         [[nodiscard]] float GetDuration() const { return _duration; }
         /// At least one, and at most one for each node and path
         [[nodiscard]] const std::vector<AnimationChannel> &GetChannels() const { return _channels; }
+        [[nodiscard]] const std::shared_ptr<const NodeTree> &GetNodes() const { return _nodes; }
 
     private:
         std::string _name;
         float _duration = 0.0f;
         std::vector<AnimationChannel> _channels;
+        std::shared_ptr<const NodeTree> _nodes;
     };
 }

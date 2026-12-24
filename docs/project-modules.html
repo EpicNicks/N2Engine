@@ -43,7 +43,9 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -109,7 +111,7 @@
 <!--gen:meta-->
 <p class="page-meta">11 min read</p>
 <!--/gen:meta-->
-<p class="lead">A game can leave out the engine modules it does not use, so its build is smaller. The project lists its modules, a scan checks the list against what the project uses, and the build compiles the rest out. So far the list covers physics, particles, soft bodies, navigation, audio, UI, scripting, network and the Vulkan and WebGPU renderer backends.</p>
+<p class="lead">A game can leave out the engine modules it does not use, so its build is smaller. The project lists its modules, a scan checks the list against what the project uses, and the build compiles the rest out. So far the list covers physics, particles, soft bodies, navigation, animation, audio, UI, scripting, network and the Vulkan and WebGPU renderer backends.</p>
 
 <h2 id="list">The list</h2>
 <p>A project lists its modules in <code>project.n2proj</code>. The editor keeps the key when it saves the file.</p>
@@ -130,6 +132,7 @@
 <tr><td><code>particles</code></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_PARTICLES</code></td></tr>
 <tr><td><code>softbodies</code></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_SOFTBODIES</code></td></tr>
 <tr><td><code>navigation</code></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_NAVIGATION</code></td></tr>
+<tr><td><code>animation</code> <span class="badge">PR #596</span></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_ANIMATION</code></td></tr>
 <tr><td><code>audio</code></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_AUDIO</code></td></tr>
 <tr><td><code>ui</code></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_UI</code></td></tr>
 <tr><td><code>scripting</code></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_SCRIPTING</code></td></tr>
@@ -191,6 +194,7 @@ node scripts/project-modules.mjs path/to/game --target android   # the list a bu
 <li><strong>Particles:</strong> a <code>ParticleSystem</code> keeps its settings, plays and stops, and emits and draws nothing (<a href="particles.html#leaving-it-out">Leaving it out</a>).</li>
 <li><strong>Soft bodies:</strong> a <code>SoftBody</code> keeps its settings and never starts, so its <code>MeshRenderer</code> draws the mesh as it is (<a href="soft-bodies.html#leaving-it-out">Leaving it out</a>).</li>
 <li><strong>Navigation:</strong> <code>NavMeshSurface</code> and <code>NavAgent</code> keep their settings; nothing is baked or loaded, and nobody walks (<a href="navigation.html#module">Leaving it out</a>).</li>
+<li><strong>Animation:</strong> an <code>Animator</code> keeps its settings and plays nothing, and a <code>SkinnedMesh</code> does not bend its mesh (<a href="animation.html#module">Leaving it out</a>).</li>
 <li><strong>Network:</strong> the server and client sessions, lockstep, rollback, replication, prediction and the <code>Network</code> Lua table are not in the build, and N2Server is not built (<a href="netcode.html#leaving-it-out">Leaving it out</a>). The network components, the settings and the fingerprint registry stay, so the fingerprint does not change.</li>
 </ul>
 <p>Particles and soft bodies do not depend on physics: each has a CPU backend, so a game can keep them with <code>"physics3d": "none"</code>. Leaving one out removes all of its backends, the PhysX GPU one included, from a build that keeps PhysX.</p>

@@ -43,7 +43,9 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -107,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Lua scripting</h1>
 <!--gen:meta-->
-<p class="page-meta">186 min read</p>
+<p class="page-meta">198 min read</p>
 <!--/gen:meta-->
 <p class="lead">N2Engine embeds Lua 5.4 through sol2. One process-wide <code>LuaRuntime</code> owns a single Lua state with the engine bindings; <code>LuaComponent</code> runs a behaviour script on a GameObject. This page covers the runtime, the script shape and lifecycle, serializable fields, the checked handles scripts receive instead of raw engine pointers, subscriptions, and the <code>engine-api.lua</code> annotation file.</p>
 
@@ -919,6 +921,51 @@ N2_PLUGIN_ENTRY(mine)
 </ul>
 <p>The plugin&rsquo;s <code>CMakeLists.txt</code> is the one <a href="#native-plugins-cmake">below</a> with <code>LANGUAGES CXX</code>, <code>target_compile_features(mine PRIVATE cxx_std_20)</code> and <code>CXX_VISIBILITY_PRESET hidden</code>. Keep the classes in a namespace of the plugin&rsquo;s own (<a href="#native-plugins-static">why</a>).</p>
 <p class="src">Source: <code>plugins/include/n2plugin.hpp</code>; <code>samples/native-plugin-cpp</code>; tests: <code>CppPluginTest.*</code> (<code>tests/engine/plugins/CppPluginTests.cpp</code>)</p>
+<h3 id="native-csharp">Components in C#</h3>
+<p>A native plugin can be written in C#. .NET&rsquo;s NativeAOT compiles it to the library a C plugin would be, exporting the same entry function, so the engine, the editor host and n2build treat it as any other plugin, and everything above holds for it. Lua stays the scripting language: a project uses both, choosing per component. <code>plugins/csharp</code> is the binding: a layer of classes in the namespace <code>N2</code> and, below it, the whole C interface in <code>N2.Native</code>. The sample is <code>samples/csharp-plugin</code>.</p>
+<pre class="lang-csharp"><code>using N2;
+
+sealed class Turner : Component, IComponent&lt;Turner&gt;, IOnUpdate
+{
+    public static string TypeName =&gt; "Turner";      // the component type "mine.Turner"
+
+    public double Speed = 90;                       // initial values are the fields' defaults
+    public double Angle;
+
+    public static void Describe(Fields&lt;Turner&gt; fields)
+    {
+        fields.Add("speed", c =&gt; ref c.Speed).Range(0, 3600).Tooltip("Degrees a second");
+        fields.Add("angle", c =&gt; ref c.Angle).Replicated();
+    }
+
+    public void OnUpdate(double deltaTime) =&gt; Angle += Speed * deltaTime;
+}</code></pre>
+<pre class="lang-csharp"><code>namespace N2;
+
+static partial class PluginMain
+{
+    private static partial string Name =&gt; "mine";
+    private static partial string Version =&gt; "1.0";
+    private static partial void Register(Plugin plugin) =&gt; plugin.Add&lt;Turner&gt;();
+}</code></pre>
+<ul>
+<li><strong>Fields.</strong> <code>Add</code> takes a member of type <code>bool</code>, <code>int</code>, <code>long</code>, <code>float</code>, <code>double</code>, <code>string</code>, <code>Vector2</code>, <code>Vector3</code>, <code>Vector4</code>, <code>Quaternion</code> or <code>Color</code>, and <code>AddEnum</code> an enum with the values 0, 1, 2, ... They return the field, to chain <code>Range</code>, <code>Replicated</code>, <code>ReadOnly</code>, <code>Hidden</code>, <code>Tooltip</code> and <code>Capacity</code>. When a member is current is as in <a href="#native-cpp">C++</a>: copied in before each callback, and back after it when it changed.</li>
+<li><strong>Callbacks</strong> are interfaces, one method each: <code>IOnAttach</code>, <code>IOnEnable</code>, <code>IOnDisable</code>, <code>IOnDestroy</code>, <code>IOnUpdate</code>, <code>IOnFixedUpdate</code>, <code>IOnLateUpdate</code>, the collision and trigger ones (also with <code>2D</code>) and the mouse ones. A method without its interface is never called. There is no reflection, which NativeAOT&rsquo;s trimming would break.</li>
+<li><strong>Exceptions</strong> stop at the boundary. One that leaves a callback is that callback&rsquo;s failure: its type and message are logged and its field writes dropped. That includes a null reference. One in a function that Lua calls is a Lua error, and one in <code>Register</code> refuses the plugin.</li>
+<li><strong>The world.</strong> <code>Self</code> is a <code>GameObject</code>: a handle with <code>Name</code>, <code>Position</code>, <code>FindInScene</code>, <code>FindComponent</code>, <code>AddComponent</code>, <code>CreateChild</code>, <code>Spawn</code>, <code>AddForce</code>, <code>Destroy</code> and more. A refusal by the engine is an <code>EngineException</code>; ask <code>IsAlive</code> of a handle kept across frames. <code>Engine</code> has the log and <code>Input</code>.</li>
+<li><strong>Functions for Lua:</strong> <code>plugin.AddFunction("sum", arguments =&gt; ...)</code>, with <code>arguments.Number(0)</code> and <code>arguments.Buffer&lt;float&gt;(0)</code>, a <code>Span</code> over the script&rsquo;s buffer.</li>
+<li><strong>Rollback.</strong> <code>IComponentState</code> (<code>SaveState</code>, <code>LoadState</code>) puts the members that are not fields in <a href="netcode.html#component-state">snapshots</a>.</li>
+<li><strong>Only through <code>Engine.World</code> and <code>Engine.Host</code></strong>, the C tables with their pointers: raycasts and overlaps, 2D and angular pushes, reference fields, layers, <a href="entities.html#plugins">entity components and systems</a>, <code>register_state</code> and <code>hash_instance</code>. A system runs on the engine&rsquo;s worker threads, which nothing has tried with C#.</li>
+</ul>
+<p id="native-csharp-build"><strong>Building.</strong> A plugin folder holds the C# project, which imports <code>N2CSharpPlugin.props</code> as the sample&rsquo;s does, and this <code>CMakeLists.txt</code>:</p>
+<pre class="lang-cmake"><code>cmake_minimum_required(VERSION 3.25)
+project(mine LANGUAGES C)
+include("${N2_PLUGIN_INCLUDE_DIR}/../../cmake/N2CSharpPlugin.cmake")
+n2_add_csharp_plugin(mine mine.csproj)</code></pre>
+<p>A change to any file in the folder compiles the plugin again. Name what the project takes from another folder: <code>n2_add_csharp_plugin(mine mine.csproj DEPENDS ../shared/Dice.cs)</code>.</p>
+<p>It needs the .NET SDK 10.0.401 or a later 10.0 one, and what NativeAOT links with: Visual Studio&rsquo;s C++ tools on Windows, clang or gcc on Linux. A project without a C# plugin needs none of it. The first build downloads .NET&rsquo;s compiler and runtime at versions pinned in <code>N2CSharpPlugin.props</code> and <code>N2CSharpMono.targets</code>, which security releases of .NET therefore have to raise. The library is about 1 MB and needs no .NET on the player&rsquo;s machine. The <a href="web-build.html#plugins-csharp">web</a> links it into the player, on NativeAOT-LLVM or, as a project setting, on Mono.</p>
+<div class="callout warning"><p class="callout-title">Limits</p><p>A C# plugin is trusted native code. It has no instruction budget and no memory limit, unlike a <a href="#lua-limits">script</a>: an endless loop hangs the game or the editor. The editor host loads it as it loads every native plugin, <a href="logging-and-editor.html#host-plugins">only with <code>--allow-plugins</code></a>, so a shared host refuses it unless its owner turns that on, for all native plugins together. .NET&rsquo;s runtime cannot be unloaded, and on the desktop it keeps a thread for finalizers, which must not call the engine: write none that do. Garbage collections run inside callbacks; how long they pause a real game was not measured.</p><p>Built for Windows and Linux on x86_64 and for the web. Android, iOS, macOS and arm64 are refused when the build is configured. A change to the code needs a new build and a restart.</p></div>
+<p class="src">Source: <code>plugins/csharp</code> (<code>Native.g.cs</code> is made from <code>n2plugin.h</code> by <code>generate-native.mjs</code>); <code>cmake/N2CSharpPlugin.cmake</code>; <code>samples/csharp-plugin</code>; tests: <a href="testing.html#csharp-plugin"><code>tests/csharp-plugin</code></a></p>
 <h3 id="native-plugins-project">In a project <span class="badge">stage 2</span></h3>
 <p>A plugin lives in the project&rsquo;s <code>plugins/&lt;name&gt;/</code> folder, and <code>project.n2proj</code> lists the ones the game uses:</p>
 <pre class="lang-json"><code>"build": {
@@ -926,6 +973,7 @@ N2_PLUGIN_ENTRY(mine)
 }</code></pre>
 <pre class="lang-text"><code>&lt;project&gt;/plugins/n2sample/
   CMakeLists.txt, sources              built by n2build for the game's package
+  n2plugin.json                        optional: the targets it is for, the files it needs beside its library
   bin/linux-x86_64/libn2sample.so      a built library: windows-x86_64/n2sample.dll, linux-arm64/..., macos-arm64/libn2sample.so,
                                        android-arm64/libn2sample.so, ... (the web and iOS use sources only)</code></pre>
 <ul>
@@ -948,7 +996,7 @@ N2_PLUGIN_ENTRY(mine)
 <p id="native-plugins-into-project">To run a project that is not packaged, or to use its plugins in the editor, each library must be in its <code>bin</code> folder. <code>n2build plugins</code> builds them there:</p>
 <pre class="lang-shell"><code>node tools/n2build/n2build.mjs plugins --project /path/to/game --allow-plugins</code></pre>
 <ul>
-<li>Every listed plugin with a <code>CMakeLists.txt</code> is built as a package builds it (<a href="#native-plugins-packaging">below</a>), in the target&rsquo;s build tree, and its library is written to <code>plugins/&lt;name&gt;/bin/&lt;system&gt;-&lt;arch&gt;/</code>, over what is there. One without sources keeps the library it brought.</li>
+<li>Every listed plugin with a <code>CMakeLists.txt</code> is built as a package builds it (<a href="#native-plugins-packaging">below</a>), in the target&rsquo;s build tree, and its library is written to <code>plugins/&lt;name&gt;/bin/&lt;system&gt;-&lt;arch&gt;/</code>, over what is there. One without sources keeps the library it brought. The <a href="#native-plugins-files">files a plugin needs</a> are put beside its library.</li>
 <li>The target is a desktop one that this machine builds: this system&rsquo;s without <code>--target</code>. <code>--config</code>, <code>--build-dir</code>, <code>--jobs</code> and <code>--dry-run</code> are as for <code>build</code>.</li>
 <li>It runs the project&rsquo;s code, so it needs <code>--allow-plugins</code> as <code>build</code> does.</li>
 <li>Close an editor host or a game that has a plugin loaded first: Windows does not let a loaded library be replaced. Nothing is written through a link that leaves the plugin&rsquo;s folder.</li>
@@ -958,16 +1006,74 @@ N2_PLUGIN_ENTRY(mine)
   -DN2_PLUGIN_INCLUDE_DIR=/path/to/engine/plugins/include \
   -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PWD/plugins/n2sample/bin/linux-x86_64"
 cmake --build build-n2sample</code></pre>
+<h3 id="native-plugins-add">Adding a plugin from elsewhere <span class="badge">issue #614</span></h3>
+<p><code>n2build plugins add</code> copies a plugin at a fixed version out of a git repository into <code>plugins/&lt;name&gt;/</code> and lists it in <code>build.plugins</code>. It needs git. It builds and runs nothing of the plugin: that still needs <code>--allow-plugins</code>.</p>
+<pre class="lang-shell"><code>node tools/n2build/n2build.mjs plugins add https://example.com/me/my-plugin.git --version 1.2 --project /path/to/game
+node tools/n2build/n2build.mjs plugins add steam --repository https://example.com/plugins.git --project /path/to/game
+node tools/n2build/n2build.mjs plugins list --project /path/to/game
+node tools/n2build/n2build.mjs plugins remove steam --project /path/to/game</code></pre>
+<ul>
+<li><strong>By a git address</strong> (<code>https</code>, <code>ssh</code>, <code>git@host:</code> or <code>file</code>): <code>--version</code> is a tag or a full commit hash, not a branch. Without it the newest commit is taken, and recorded by its hash. <code>--folder</code> names the plugin&rsquo;s folder in the repository. Its name comes from <code>name</code> in its <a href="#native-plugins-files"><code>n2plugin.json</code></a>, or from <code>--name</code>. An address with a password in it is refused, because the address is recorded in the project.</li>
+<li><strong>By its name</strong>, from a plugin repository: any git repository with an <code>n2plugins.json</code> (below), given with <code>--repository</code> or the environment variable <code>N2BUILD_PLUGIN_REPOSITORY</code>. There is no built-in one yet. <code>plugins list --available</code> shows what it has. Without <code>--version</code> its <code>latest</code> is taken.</li>
+<li><strong>The record:</strong> <code>plugins/n2plugins.lock.json</code> holds each added plugin&rsquo;s source, version, commit and the SHA-256 of every file. Commit it with the game. Adding a version again whose commit or files are no longer the recorded ones is refused.</li>
+<li><strong>Updating</strong> is adding another version. Files that the new version no longer has are deleted, and files you put into the folder yourself, such as an SDK&rsquo;s, stay. Nothing is written over when a file that came with the plugin was changed.</li>
+<li><strong>Removing</strong> works only for a plugin that was added this way. It refuses when the folder has changed files or files that did not come with the plugin; <code>--force</code> deletes those too.</li>
+<li><strong>Refused:</strong> a name that <code>build.plugins</code> would not take, a <code>plugins/&lt;name&gt;</code> folder that n2build did not add, symbolic links and submodules, more than 5,000 files or 512 MB, and a plugin whose manifest has an <code>abi</code> newer than the engine&rsquo;s <code>N2_PLUGIN_ABI</code>. The project then stays as it was.</li>
+<li>In a plugin that has a <code>CMakeLists.txt</code>, its <code>bin</code> and <code>obj</code> folders are not copied, recorded or compared: they hold what building makes.</li>
+</ul>
+<p>The manifest&rsquo;s <code>licence</code> is shown when the plugin is added. A plugin repository&rsquo;s <code>n2plugins.json</code> ties each version to a commit of that repository; a version without a full commit hash is refused:</p>
+<pre class="lang-json"><code>{
+  "format": 1,
+  "plugins": {
+    "steam": {
+      "folder": "plugins/steam",
+      "latest": "1.1",
+      "versions": { "1.0": "&lt;commit hash&gt;", "1.1": "&lt;commit hash&gt;" },
+      "platforms": ["windows", "linux", "macos"],
+      "licence": "MIT",
+      "description": "Achievements and cloud saves"
+    }
+  }
+}</code></pre>
+<p>Read a plugin before you build it. It is native code: it runs with your full rights when it is built and with every copy of the game. The record shows that a plugin did not change, not that it is safe.</p>
+<p class="src">Source: <code>tools/n2build/lib/plugin-store.mjs</code>, <code>pluginStore</code> in <code>tools/n2build/n2build.mjs</code>; tests: <code>tools/n2build/plugin-store.test.mjs</code></p>
 <h3 id="native-plugins-packaging">Building and packaging <span class="badge">stage 2</span></h3>
 <p><code>n2build build</code> for <code>windows</code>, <code>linux</code> or <code>macos</code> (<a href="build-targets.html">Build targets</a>) takes each listed plugin before it compiles the engine, and puts its library beside the packaged executable (the other targets: <a href="#native-plugins-cmake">below</a>):</p>
 <ul>
 <li><strong>With a <code>CMakeLists.txt</code></strong>, the plugin is built with its own CMake build, in the target&rsquo;s build tree (<code>n2plugins/&lt;name&gt;</code>). What is in its <code>bin</code> folder is then not used. The build gets the target&rsquo;s <code>CMAKE_*</code> options (compiler, configuration, architectures) and toolchain file, <code>N2_PLUGIN_INCLUDE_DIR</code> (the folder holding <code>n2plugin.h</code>) and an output folder. The <code>CMakeLists.txt</code> must make a library named after the plugin (<code>add_library(&lt;name&gt; MODULE ...)</code>) and leave the output folder alone.</li>
 <li><strong>Without one</strong>, the prebuilt library <code>plugins/&lt;name&gt;/bin/&lt;system&gt;-&lt;arch&gt;/</code> of the target is taken.</li>
-<li><strong>The package</strong> holds the library beside the executable and, in <code>n2player-files.txt</code>, the list of its player files (the executable, the runtime files shipped and the plugins&rsquo; libraries); a package without plugins has no such file. Only that one library per plugin is copied: link what it depends on into it. The <code>plugins</code> folder is never part of the game&rsquo;s files.</li>
+<li><strong>The package</strong> holds the library beside the executable and, in <code>n2player-files.txt</code>, the list of its player files (the executable, the runtime files shipped and the plugins&rsquo; libraries); a package without plugins has no such file. Of a plugin only that library is copied, and the <a href="#native-plugins-files">files it names</a>. The <code>plugins</code> folder is never part of the game&rsquo;s files.</li>
 <li><strong>The build fails</strong> when a listed plugin has no folder, has neither a <code>CMakeLists.txt</code> nor a library for the target, does not build, makes no library of that name, or would be packaged under the name of another file of the package (compared without case, for example <code>OpenAL32.dll</code>); and when the target takes no plugins (a <a href="private-targets.html#plugins">private target</a> without <a href="build-targets.html#descriptors"><code>package.plugins</code></a>).</li>
 <li><strong>Windows runtime:</strong> plugins are built with the release runtime linked in, as the player is (<code>CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded</code>; a debug package builds them <code>RelWithDebInfo</code>). A library that imports a debug runtime DLL (<code>ucrtbased.dll</code>, <code>vcruntime140d.dll</code>, ...) loads in a player you run yourself but is not packaged. A debug runtime linked statically (<code>/MTd</code>) imports none and is not detected. A library that uses the DLL runtime (<code>/MD</code>: it imports <code>vcruntime140.dll</code>, <code>msvcp140.dll</code>, ...) is packaged with a warning: those DLLs are not in the package, so the player&rsquo;s machine needs the Visual C++ redistributable.</li>
 </ul>
 <div class="callout warning"><p class="callout-title">Building runs the project&rsquo;s code</p><p>A plugin&rsquo;s <code>CMakeLists.txt</code> can run any command on the machine that builds it, and its library runs with the game&rsquo;s full rights. Build only projects you trust. So <code>n2build build</code> and <code>n2build run</code> refuse a project that lists plugins unless given <code>--allow-plugins</code>, and the editor passes it only after asking you whether you trust the project.</p></div>
+<h3 id="native-plugins-files">Files a plugin needs beside its library: <code>n2plugin.json</code> <span class="badge">issue #613</span></h3>
+<p>A plugin that wraps an SDK often needs the SDK&rsquo;s own library beside the game. There are two ways to say so, and a plugin can use both. A plugin that uses neither is packaged as before.</p>
+<p><strong>Its build copies them</strong> into the folder <code>N2_PLUGIN_RUNTIME_DIR</code>, which n2build makes for each desktop build. This suits an SDK that is not in the project: the <code>CMakeLists.txt</code> finds it where the developer says, by an environment variable for example, and copies its library from there.</p>
+<pre class="lang-cmake"><code>if(N2_PLUGIN_RUNTIME_DIR)
+    add_custom_command(TARGET mine POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$ENV{VENDOR_SDK}/bin/vendor64.dll" "${N2_PLUGIN_RUNTIME_DIR}")
+endif()</code></pre>
+<p><strong>Its manifest lists them</strong>, by their paths in the plugin&rsquo;s folder, for each platform. This is the way for a prebuilt plugin, and on Android.</p>
+<pre class="lang-json"><code>{
+  "platforms": ["windows", "linux"],
+  "runtimeFiles": {
+    "windows-x86_64": ["redist/vendor64.dll"],
+    "linux-x86_64": ["redist/libvendor.so"]
+  }
+}</code></pre>
+<ul>
+<li><strong><code>runtimeFiles</code>:</strong> the keys are the names of the <code>bin</code> folders: <code>windows</code>, <code>linux</code> and <code>macos</code> with <code>-x86_64</code> or <code>-arm64</code>, and <code>android-arm64</code>, <code>-arm</code>, <code>-x86_64</code> and <code>-x86</code>. At most 64 files each.</li>
+<li><strong><code>platforms</code>:</strong> the targets the plugin is for: <code>windows</code>, <code>linux</code>, <code>macos</code>, <code>web</code>, <code>android</code>, <code>ios</code>, or a private target&rsquo;s name. Every other target is built without the plugin, and the build says so. There the player still finds the name in the project&rsquo;s list and logs that it is not loaded, and <code>Plugins.Get</code> gives nil, which a script can check. Without the key the plugin is for every target.</li>
+<li><strong>Where they go:</strong> beside the executable, and into the package&rsquo;s <code>n2player-files.txt</code>. <code>n2build plugins</code> puts them beside the plugin&rsquo;s library in <code>bin/&lt;system&gt;-&lt;arch&gt;/</code>, for the editor and an unpackaged project; it does this for a prebuilt plugin too.</li>
+<li><strong>How the library finds them:</strong> Windows looks in the folder of the library that needs them. A library that n2build builds for Linux or macOS does the same (<code>$ORIGIN</code>, <code>@loader_path</code>); link a prebuilt one with <code>-Wl,-rpath,'$ORIGIN'</code> or <code>-Wl,-rpath,@loader_path</code>. On macOS the SDK&rsquo;s library must also be named <code>@rpath/...</code> (<code>otool -D</code> shows its name).</li>
+<li><strong>Refused, with the plugin&rsquo;s name:</strong> a listed file that is missing, a path or link that leaves the plugin&rsquo;s folder, a name that another file of the package or another plugin has, a <a href="#native-plugins-reserved-names">reserved name</a>, and a Windows library that needs the debug runtime.</li>
+<li><strong>Android:</strong> each file is packaged for its ABI, and must be called <code>lib&lt;something&gt;.so</code>. Do not list a library that the plugin&rsquo;s <code>CMakeLists.txt</code> links as an <code>IMPORTED</code> target: Gradle packages that one itself.</li>
+<li><strong>The web and iOS</strong> link a plugin into the player, so nothing can lie beside it: <code>runtimeFiles</code> has no key for them. Link a static library there, or leave the plugin out with <code>platforms</code>.</li>
+</ul>
+<p>Check an SDK&rsquo;s licence before you put its files into a public repository. Many allow shipping them with a game and nothing more.</p>
+<p class="src">Source: <code>tools/n2build/lib/plugins.mjs</code> &mdash; <code>readPluginManifest</code>, <code>supportedPlugins</code>, <code>buildPlugins</code>; <code>cmake/N2EnginePlugins.cmake</code> &mdash; <code>_n2_leave_out_plugins</code>; tests: <code>tools/n2build/n2build.test.mjs</code>, <code>scripts/native-plugin-package-check.mjs</code> with <code>tests/plugins/n2vendored</code></p>
+
 <h3 id="native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS <span class="badge">stage 5</span></h3>
 <p>For <code>android</code>, <code>web</code> and <code>ios</code>, a plugin with sources is compiled by the build of the player itself: <code>cmake/N2EnginePlugins.cmake</code> adds <code>plugins/&lt;name&gt;/</code> to the engine&rsquo;s CMake tree (<code>add_subdirectory</code>). Android gets a <a href="android.html#plugins">shared library per ABI</a>, or takes a prebuilt one; the <a href="web-build.html#plugins">web</a> and <a href="apple.html#plugins">iOS</a> players have the plugin linked in, from its sources only. One <code>CMakeLists.txt</code> serves these builds and the desktop&rsquo;s when it is written like this:</p>
 <pre class="lang-cmake"><code>cmake_minimum_required(VERSION 3.25)
@@ -1103,11 +1209,13 @@ end
 <tr><td><code>OnCollisionEnter2D/Stay2D/Exit2D</code>, <code>OnTriggerEnter2D/Stay2D/Exit2D</code> <span class="badge">PR #314</span></td><td><code>Collision2D</code>, <code>Trigger2D</code></td><td>After the 2D step of each fixed step (see <a href="physics2d.html#lua">2D physics</a>)</td></tr>
 <tr><td><code>OnJointBreak2D</code> <span class="badge">issue #445</span></td><td>The <code>Joint2D</code> that broke</td><td>After the 2D step in which a <code>Joint2D</code> on the object passed its break force or torque, after that step's collision and trigger events; the joint is already ended, and the component disables itself after the call (see <a href="physics2d.html#joints">2D joints</a>). A tick callback for the rollback lint.</td></tr>
 <tr><td><code>OnMouseEnter</code>, <code>OnMouseOver</code>, <code>OnMouseExit</code>, <code>OnMouseDown</code>, <code>OnMouseDrag</code>, <code>OnMouseUp</code>, <code>OnMouseUpAsButton</code> <span class="badge">PR #48</span></td><td></td><td>Once per frame, after the fixed steps and before <code>OnUpdate</code>, on the object under the cursor or the one holding the left button. The object needs a collider, 3D or <span class="badge">issue #445</span> 2D. Disabled components still get them; inactive objects don't. See <a href="input.html#picking">Picking</a>. Use <code>Input.GetMousePosition()</code> for the cursor.</td></tr>
+<tr><td><code>OnAnimationEvent</code> <span class="badge">PR #600</span></td><td>The event's name</td><td>After <code>OnUpdate</code> and before <code>OnLateUpdate</code>, when a clip of an <code>Animator</code> on the object passed one of its <a href="animation.html#events">events</a></td></tr>
 <tr><td><code>OnSelect</code>, <code>OnDeselect</code>, <code>OnSubmit</code>, <code>OnCancel</code> <span class="badge">issue #445</span></td><td></td><td>On the UI's selected object, as it is selected or deselected and when submit (<code>Enter</code>, <code>Space</code>, gamepad South) or cancel (<code>Escape</code>, East) is pressed; before <code>OnUpdate</code>, or during the <code>UI.SetSelected</code>, <code>UI.Submit</code> or <code>UI.Cancel</code> call that causes them. See <a href="ui.html#navigation">Navigation</a>.</td></tr>
 <tr><td><code>OnUpdate</code></td><td></td><td>Once per frame, after the fixed steps</td></tr>
 <tr><td><code>OnLateUpdate</code></td><td></td><td>Once per frame, after <code>OnUpdate</code> and coroutines</td></tr>
 <tr><td><code>OnEnable</code> / <code>OnDisable</code></td><td></td><td>When the GameObject's effective active state changes (<code>GameObject:SetActive</code> on it or an ancestor), only for components whose own enable flag is on</td></tr>
 <tr><td><code>OnDestroy</code></td><td></td><td>For an object in a scene: once, during teardown (destroy, <code>RemoveComponent</code>, scene switch), preceded by <code>OnDisable</code> if the component was enabled in an active hierarchy. Objects outside a scene get neither. An instance replaced by <code>SetScript</code> or a reload gets the same pair once the component is attached (see <a href="#replacing">Replacing a script instance</a>).</td></tr>
+<tr><td><code>OnApplicationFocus</code> <span class="badge">issue #609</span></td><td><code>focused</code> (boolean)</td><td>When the game lost or got back the player's input (<a href="platform.html#focus">the focus</a>), on active components of the loaded scene: before <code>OnFixedUpdate</code> and <code>OnUpdate</code> of that frame, or at once where the frames stop</td></tr>
 <tr><td><code>OnApplicationQuit</code></td><td></td><td>When the run ends, on active components of the loaded scene (<code>Scene::OnApplicationQuit</code>), before teardown <span class="badge">PR #37</span></td></tr>
 </tbody>
 </table>
@@ -1135,6 +1243,12 @@ end
 <p class="callout-title">Guarantee <span class="badge">PR #37</span></p>
 <p>A script method named <code>OnApplicationQuit</code> is called once when the run ends, like a C++ component's; <code>LuaComponent</code> used not to forward it. Test: <code>LuaLifetimeTest.OnApplicationQuitReachesScripts</code>.</p>
 </div>
+
+<h3 id="callback-cost">What a callback costs <span class="badge">issue #604</span></h3>
+<p>The engine looks the method up again for each call, so a script may replace it at any time, on itself (<code>self.OnUpdate = ...</code>) or on its class. The lookup reads the instance and the tables that <code>__index</code> names, up to 16 of them, without running anything. Only a class whose <code>__index</code> is a function, or a longer chain, takes the slower way through a protected call. A callback that the script does not have is never looked up per frame: which ones it has is read once, when the script is set or reloaded, so a per-frame callback added later is not called.</p>
+<p>Measured with a small program around the engine&rsquo;s own runtime (GCC, one desktop machine), an empty <code>OnUpdate</code> took about 0.23 &micro;s, and 0.43 &micro;s before the plain lookup. Arming the <a href="#lua-limits">instruction budget</a> is about 0.01 &micro;s of it. For 10,000 scripts that is 2 to 3 ms a frame for each callback. For many simple things use <a href="entities.html#lua-systems">entity systems</a>, which call Lua once for a whole chunk.</p>
+<p><code>LuaCallbackBenchTest</code> times an empty <code>OnUpdate</code> of 100, 1,000 and 10,000 components in CI: <code>callback</code>, <code>index-function</code> (the slower way), <code>no-callback</code>, and for comparison <code>budget-only</code> and <code>bare-pcall</code>. The <code>Physics bench numbers</code> steps print the table; nothing judges the times. It is skipped unless the filter names it. In CI&rsquo;s run of 2026-12-24, 10,000 callbacks took 1.7 ms on arm64 Linux, 2.5 ms on x86_64 Linux (GCC) and in the web build under Node, and 2.6 ms on Windows; the slower way took 4.3 to 8.5 ms. An earlier arm64 run took twice as long, so compare the cases of one run and not two runs.</p>
+<p class="src">Source: <code>engine/src/scripting/LuaComponent.cpp</code> &mdash; <code>PushPlainMethod</code>, <code>LuaComponent::CallLuaMethod</code>, <code>CacheLifecycleMethods</code>; tests: <code>LuaCallbackTest</code></p>
 
 <h2 id="errors">Errors and how they are reported</h2>
 <p>Every call into a script is a protected call. A Lua error is logged and never propagates into the engine loop. The component keeps running, and the same callback is called again next frame.</p>
@@ -1467,7 +1581,7 @@ BindComponentType&lt;Physics::Rigidbody&gt;(lua, "Rigidbody",
 </tbody>
 </table>
 </div>
-<p>The names accepted by <code>AddComponent</code>/<code>GetComponent</code> are <code>Rigidbody</code>, <code>BoxCollider</code>, <code>SphereCollider</code>, <code>CapsuleCollider</code>, <code>CharacterController</code> <span class="badge">PR #223</span>, <code>CubeRenderer</code>, <code>SphereRenderer</code>, <code>QuadRenderer</code> and <code>MeshRenderer</code> <span class="badge">PR #65</span>, <code>TextRenderer</code> <span class="badge">PR #49</span>, <code>Light</code> <span class="badge">PR #86</span>, <code>ParticleSystem</code> <span class="badge">PR #125</span>, <code>LineRenderer</code>, <code>TrailRenderer</code> and <code>MeshRenderer2D</code> <span class="badge">issue #445</span> (<a href="meshes.html#lines">lines, trails and 2D meshes</a>; the global <code>Mesh</code> table, <code>Mesh.Create</code> and <code>Mesh.Triangulate</code>, builds meshes, see <a href="meshes.html#script-meshes">Meshes from Lua</a>), <code>Crowd</code> <span class="badge">issue #563</span> (<a href="entities.html#crowd">thousands of sprites as entities</a>), <code>SoftBody</code> <span class="badge">PR #143</span>, <code>SoftBody2D</code> <span class="badge">issue #445</span> (<a href="physics2d.html#soft-bodies">2D soft bodies</a>), <code>AudioSource</code>, <code>AudioListener</code>, <code>LuaComponent</code>, and <code>RectTransform</code>, <code>Canvas</code> and <code>Image</code> <span class="badge">PR #50</span>, <code>CanvasScaler</code> <span class="badge">issue #445</span>, and <code>UIText</code> <span class="badge">PR #53</span>, and <code>Button</code> <span class="badge">PR #54</span> (<code>Bindings::GetScriptableComponentNames()</code>).</p>
+<p>The names accepted by <code>AddComponent</code>/<code>GetComponent</code> are <code>Rigidbody</code>, <code>BoxCollider</code>, <code>SphereCollider</code>, <code>CapsuleCollider</code>, <code>CharacterController</code> <span class="badge">PR #223</span>, <code>CubeRenderer</code>, <code>SphereRenderer</code>, <code>QuadRenderer</code> and <code>MeshRenderer</code> <span class="badge">PR #65</span>, <code>TextRenderer</code> <span class="badge">PR #49</span>, <code>Light</code> <span class="badge">PR #86</span>, <code>ParticleSystem</code> <span class="badge">PR #125</span>, <code>LineRenderer</code>, <code>TrailRenderer</code> and <code>MeshRenderer2D</code> <span class="badge">issue #445</span> (<a href="meshes.html#lines">lines, trails and 2D meshes</a>; the global <code>Mesh</code> table, <code>Mesh.Create</code> and <code>Mesh.Triangulate</code>, builds meshes, see <a href="meshes.html#script-meshes">Meshes from Lua</a>), <code>Crowd</code> <span class="badge">issue #563</span> (<a href="entities.html#crowd">thousands of sprites as entities</a>), <code>Animator</code> <span class="badge">PR #596</span> (<a href="animation.html#lua">a model's animations</a>), <code>SpriteAnimation</code> <span class="badge">PR #599</span> (<a href="tweens.html#sprites">sprite sheets</a>), <code>SoftBody</code> <span class="badge">PR #143</span>, <code>SoftBody2D</code> <span class="badge">issue #445</span> (<a href="physics2d.html#soft-bodies">2D soft bodies</a>), <code>AudioSource</code>, <code>AudioListener</code>, <code>LuaComponent</code>, and <code>RectTransform</code>, <code>Canvas</code> and <code>Image</code> <span class="badge">PR #50</span>, <code>CanvasScaler</code> <span class="badge">issue #445</span>, and <code>UIText</code> <span class="badge">PR #53</span>, and <code>Button</code> <span class="badge">PR #54</span> (<code>Bindings::GetScriptableComponentNames()</code>).</p>
 <p class="src">Source: <code>engine/src/scripting/bindings/LuaCoreBindings.cpp</code> — <code>RefOrNil</code>, <code>RefList</code>, <code>RequireRef</code>, <code>BindCore</code>; <code>engine/src/scripting/bindings/LuaComponentBindings.cpp</code> — <code>ComponentTable</code>, <code>AddComponentByName</code>, <code>GetComponentByName</code>; tests: <code>LuaHandleTest.ChildrenAreListedInSiblingOrder</code>, <code>LuaHandleTest.GetChildrenIsASnapshot</code>, <code>LuaHandleTest.BadArgumentsAreCleanErrors</code>, <code>LuaHandleTest.DestroyGameObjectIsFalseForAnAlreadyDestroyedObject</code>, <code>LuaSceneTest.AddComponentReturnsTypedComponent</code>, <code>LuaSceneTest.GetComponentReturnsSameComponentOrNil</code>, <code>LuaSceneTest.EveryScriptableComponentCanBeAdded</code></p>
 
 <h3 id="lua-character-controller">CharacterController <span class="badge">PR #223</span></h3>
@@ -1691,8 +1805,11 @@ self.gameObject:SetLayer(Layers.NameToLayer("Player"))
 <tr><td><code>Physics</code>, <code>RaycastHit</code> <span class="badge">PR #48</span></td><td>table / table shape</td><td><code>Raycast</code>, <code>RaycastAll</code>; the fields of a hit</td><td><code>LuaPhysicsBindings.cpp</code></td></tr>
 <tr><td><code>Event</code>, <code>WindowResizeEvent</code>, <code>GameObjectEvent</code></td><td>raw</td><td><code>Subscribe</code>/<code>Unsubscribe</code> (no global "Events" table)</td><td><code>LuaEventsBindings.cpp</code></td></tr>
 <tr><td><code>WaitForSecondsRealtime</code> <span class="badge">issue #445</span></td><td>value type</td><td><code>WaitForSecondsRealtime(seconds)</code>, read-only <code>seconds</code>: yielded from a <code>StartCoroutine</code> function, waits in unscaled time (<a href="coroutines.html#lua">Coroutines: Lua</a>)</td><td><code>LuaScriptComponentBindings.cpp</code></td></tr>
+<tr><td><code>Tween</code> <span class="badge">PR #599</span></td><td>table and handle</td><td><code>Position</code>, <code>Rotation</code>, <code>Scale</code> and their <code>Local</code> forms, <code>Color</code>, <code>Alpha</code>, <code>Value</code>, <code>StopAll</code>, <code>Ease</code>; a tween&rsquo;s <code>Stop</code> and <code>IsRunning</code> (<a href="tweens.html">Tweens</a>)</td><td><code>LuaTweenBindings.cpp</code></td></tr>
+<tr><td><code>SpriteAnimation</code> <span class="badge">PR #599</span></td><td>component handle</td><td><code>Play</code>, <code>Stop</code>, <code>AddClip</code>, the frame and the settings (<a href="tweens.html#sprites-lua">Sprite animation</a>)</td><td><code>LuaTweenBindings.cpp</code></td></tr>
 <tr><td><code>Time</code></td><td>object with properties</td><td><code>deltaTime</code>, <code>time</code>, <code>fixedDeltaTime</code>, unscaled variants; read-only float <code>unixTime</code>: the wall clock, UTC seconds since 1970 with sub-second precision, for offline progress and timestamps (not frame-aligned, differs between machines so never for simulation code of a network session, and moves if the user changes the system clock) <span class="badge">issue #445</span>; read-only integer <code>tick</code> (the fixed ticks begun; 0 before the first, N inside tick N's <code>OnFixedUpdate</code>) <span class="badge">PR #186</span>; writable <code>timeScale</code></td><td><code>LuaTimeBindings.cpp</code></td></tr>
-<tr><td><code>Application</code></td><td>table</td><td><code>Quit</code> (a request honoured at end of frame), <code>GetPlatform</code> (<code>Windows</code>, <code>Android</code>, <code>iOS</code>, <code>macOS</code>, <code>Linux</code>, or <code>Unknown</code> on the web), <code>GetCamera</code></td><td><code>LuaApplicationBindings.cpp</code></td></tr>
+<tr><td><code>Application</code></td><td>table</td><td><code>Quit</code> (a request honoured at end of frame), <code>GetPlatform</code> (<code>Windows</code>, <code>Android</code>, <code>iOS</code>, <code>macOS</code>, <code>Linux</code>, or <code>Unknown</code> on the web), <code>GetCamera</code>, <code>IsFocused</code> (<a href="platform.html#focus">the focus</a>) <span class="badge">issue #609</span>, <code>SetMaxFrameRate</code> and <code>GetMaxFrameRate</code> (<a href="application.html#max-frame-rate">the maximum frame rate</a>) <span class="badge">issue #610</span></td><td><code>LuaApplicationBindings.cpp</code></td></tr>
+<tr><td><code>Clipboard</code> <span class="badge">issue #612</span></td><td>table</td><td><code>GetText</code>, <code>SetText</code>: <a href="#clipboard">the system's clipboard</a></td><td><code>LuaApplicationBindings.cpp</code></td></tr>
 <tr><td><code>Window</code>, <code>WindowMode</code></td><td>table / enum</td><td><code>Get</code>, <code>GetWidth/Height</code>, <code>SetTitle</code>, <code>SetMode</code>, <code>SetClearColor</code></td><td><code>LuaWindowBindings.cpp</code></td></tr>
 <tr><td><code>Graphics</code> (effects stage E1)</td><td>table</td><td><code>CanBlend()</code>: false on the software renderer, which cannot blend (see <a href="#graphics">below</a>)</td><td><code>LuaScreenBindings.cpp</code></td></tr>
 <tr><td><code>Screen</code> (effects stage E2)</td><td>table</td><td><code>SetTint</code>, <code>ClearTint</code>, <code>GetTint</code>: the <a href="#screen">screen tint</a></td><td><code>LuaScreenBindings.cpp</code></td></tr>
@@ -1735,6 +1852,32 @@ return TimeStop
 <pre class="lang-lua"><code>if Graphics.CanBlend() then
     glow:SetActive(true)
 end</code></pre>
+
+<h3 id="clipboard">The system's clipboard: <code>Clipboard</code> <span class="badge">issue #612</span></h3>
+<pre class="lang-lua"><code>-- Copy an invite code, and paste one
+Clipboard.SetText(code)
+
+local text, why = Clipboard.GetText()
+if text and text:match("^%w+$") and #text == 8 then
+    self:Join(text)
+end</code></pre>
+<ul>
+<li><code>GetText()</code> returns the text, or <code>nil</code> and the reason. <code>SetText(text)</code> returns <code>true</code>, or <code>false</code> and the reason. Neither raises an error.</li>
+<li>Text only, UTF-8, at most 1 MiB either way; <code>SetText</code> refuses a zero byte.</li>
+<li>Both work only while the game has <a href="platform.html#focus">the focus</a>: a clipboard can hold a password. What it holds comes from anywhere, so check it before use, and never run it.</li>
+<li>It is another one on every machine: keep it out of the simulation of a network game.</li>
+</ul>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Platform</th><th><code>SetText</code></th><th><code>GetText</code></th></tr></thead>
+<tbody>
+<tr><td>Windows, Linux, macOS</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Web</td><td>Shortly after a click or a key press, on a page served over HTTPS (or from localhost). The browser answers later: a refusal is a warning on its console, though <code>SetText</code> returned <code>true</code></td><td>What the player last pasted into the page (Ctrl+V), which needs no permission</td></tr>
+<tr><td>Android, iOS, no window</td><td>No</td><td>No</td></tr>
+</tbody>
+</table>
+</div>
+<p class="src">Tests: <code>tests/engine/scripting/LuaApplicationFocusTests.cpp</code></p>
 
 <h3 id="engine-api-gaps">Where the file and the bindings differ</h3>
 <ul>
@@ -1949,9 +2092,12 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <li class="outline-sub"><a href="#native-plugins-writing">Writing one</a></li>
 <li class="outline-sub"><a href="#native-components">Components</a></li>
 <li class="outline-sub"><a href="#native-cpp">Components as C++ classes</a></li>
+<li class="outline-sub"><a href="#native-csharp">Components in C#</a></li>
 <li class="outline-sub"><a href="#native-plugins-project">In a project</a></li>
 <li class="outline-sub"><a href="#native-plugins-folders">Where the player looks</a></li>
+<li class="outline-sub"><a href="#native-plugins-add">Adding a plugin from elsewhere</a></li>
 <li class="outline-sub"><a href="#native-plugins-packaging">Building and packaging</a></li>
+<li class="outline-sub"><a href="#native-plugins-files">Files a plugin needs beside its library: n2plugin.json</a></li>
 <li class="outline-sub"><a href="#native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS</a></li>
 <li class="outline-sub"><a href="#native-plugins-static">Linked into a program: names and symbols</a></li>
 <li class="outline-sub"><a href="#native-plugins-loading">Loading</a></li>
@@ -1965,7 +2111,11 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <li class="outline-sub"><a href="#releasescript">ReleaseScript</a></li>
 </ol>
 </li>
-<li><a href="#lifecycle">Lifecycle callbacks and their order</a></li>
+<li><a href="#lifecycle">Lifecycle callbacks and their order</a>
+<ol>
+<li class="outline-sub"><a href="#callback-cost">What a callback costs</a></li>
+</ol>
+</li>
 <li><a href="#errors">Errors and how they are reported</a></li>
 <li><a href="#fields">Serializable fields</a>
 <ol>
@@ -2017,6 +2167,7 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <li class="outline-sub"><a href="#engine-api-globals">Globals it documents</a></li>
 <li class="outline-sub"><a href="#screen">The screen tint: Screen (effects stage E2)</a></li>
 <li class="outline-sub"><a href="#graphics">What the renderer can do: Graphics (effects stage E1)</a></li>
+<li class="outline-sub"><a href="#clipboard">The system's clipboard: Clipboard</a></li>
 <li class="outline-sub"><a href="#engine-api-gaps">Where the file and the bindings differ</a></li>
 </ol>
 </li>

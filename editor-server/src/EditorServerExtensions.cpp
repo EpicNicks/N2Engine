@@ -163,6 +163,9 @@ namespace N2Engine::Editor
             {CommandType::BakeNavMesh, false},
             {CommandType::GetNavMesh, false},
             {CommandType::GetDecisions, false},
+            // 1.51.0: the picture of the editor view is the viewer's
+            {CommandType::GetAnimations, false},
+            {CommandType::PreviewAnimation, false},
             {CommandType::GetEntityTransform, false},
             {CommandType::GetAllEntities, false},
             {CommandType::GetLuaFields, false},

@@ -43,7 +43,9 @@
 <li><a href="text.html">Text &amp; fonts</a></li>
 <li><a href="ui.html">UI</a></li>
 <li><a href="meshes.html">Meshes, models &amp; textures</a></li>
+<li><a href="animation.html">Animation</a></li>
 <li><a href="sprite2d.html">Sprites &amp; 2D shapes</a></li>
+<li><a href="tweens.html">Tweens &amp; sprite animation</a></li>
 <li><a href="post-processing.html">Post-processing &amp; render textures</a></li>
 <li><a href="user-shaders.html">User shaders</a></li>
 <li><a href="particles.html">Particles</a></li>
@@ -164,7 +166,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <li><strong>The app:</strong> one window and one view. The engine starts when the view appears; a <code>CADisplayLink</code> runs one frame per screen refresh while the app is active. The OS owns the loop.</li>
 <li><strong>Drawing:</strong> the software renderer's frame becomes the view's layer contents (a <code>CGImage</code>, flipped to top-down rows). No GPU API is needed, so this works on the simulator and on a device alike. An app built with MoltenVK draws with the Vulkan renderer instead (<a href="#moltenvk-ios">below</a>).</li>
 <li><strong>Input:</strong> every touch goes to the Touchscreen, in pixels; the first finger is also the mouse, and a tap shorter than a frame is still a click. A hardware keyboard and game controllers are follow-ups.</li>
-<li><strong>Lifecycle:</strong> <code>Paused</code>, <code>Resumed</code>, <code>LowMemory</code> and <code>QuitRequested</code>. The display link pauses in the background.</li>
+<li><strong>Lifecycle:</strong> <code>Paused</code>, <code>Resumed</code>, <code>LowMemory</code> and <code>QuitRequested</code>. The display link pauses in the background. The game is told when it loses <a href="platform.html#focus">the focus</a>.</li>
 <li><strong>Safe area and scale:</strong> <code>Insets()</code> is the view's safe area, in pixels; <code>ContentScale()</code> is the screen's scale.</li>
 <li><strong>Files:</strong> the pack is read where it is in the app bundle (bundle files are ordinary files, so there is no copy, unlike Android). <code>user://</code> is <code>Application Support/user</code>.</li>
 <li><strong>Audio:</strong> OpenAL Soft on Core Audio, with the ambient audio session (it mixes with other apps and follows the silent switch).</li>
@@ -176,6 +178,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <p>An app may not load code of its own from elsewhere, so the iOS app has its <a href="scripting-lua.html#native-plugins">native plugins</a> (<code>build.plugins</code>) compiled from their sources and linked into it, as <a href="web-build.html#plugins">the web player</a> does. <code>n2build</code> builds such a project only with <a href="scripting-lua.html#native-plugins-packaging"><code>--allow-plugins</code></a>; <code>cmake</code> run directly asks nothing.</p>
 <ul>
 <li>Every listed plugin needs <code>plugins/&lt;name&gt;/CMakeLists.txt</code>, written to <a href="scripting-lua.html#native-plugins-cmake">the rules for a plugin that a game build adds</a>; without one the configure fails. A prebuilt library in <code>bin/</code> is not used. A framework or library the plugin needs is named in its own <code>target_link_libraries</code>.</li>
+<li>A plugin whose <a href="scripting-lua.html#native-plugins-files"><code>n2plugin.json</code></a> does not name <code>ios</code> among its <code>platforms</code> is left out <span class="badge">issue #613</span>.</li>
 <li>The app loads the linked plugins before any script runs. One that refuses to start is an error in the log, and the game goes on without it.</li>
 <li>A remote build (<a href="#remote">GitHub Actions</a>) builds the plugins on the runner from the pushed project, so a plugin&rsquo;s sources must be committed to the game&rsquo;s repository.</li>
 </ul>

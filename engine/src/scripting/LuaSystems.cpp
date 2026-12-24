@@ -98,7 +98,7 @@ namespace N2Engine::Scripting
             static const std::set<std::string, std::less<>> taken{
                 "count", "entities", "Create", "Destroy", "Set", "Remove",
                 "Position", "Rotation", "Scale", "Velocity", "Lifetime", "Tint", "Parent", "Look",
-                "Sprite", "Networked", "Body", "Steering", "Seek", "Flee"};
+                "Sprite", "Networked", "Body", "Steering", "Seek", "Flee", "BodyShape"};
             return IsName(name) && !taken.contains(name);
         }
 

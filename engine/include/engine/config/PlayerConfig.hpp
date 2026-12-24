@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <optional>
@@ -30,6 +31,8 @@ namespace N2Engine::Config
         /// "windowed", "fullscreen" or "borderless"
         std::optional<std::string> windowMode;
         std::optional<bool> vsync;
+        /// Application::SetMaxFrameRate; 0: none
+        std::optional<int> maxFrameRate;
         /// Keys this version does not know, as they were read; ToText writes them back
         nlohmann::json unknownKeys = nlohmann::json::object();
 
@@ -46,6 +49,8 @@ namespace N2Engine::Config
 
         [[nodiscard]] static bool IsRendererName(std::string_view name);
         [[nodiscard]] static bool IsWindowModeName(std::string_view name);
+        /// 0, or within FramePacer's lowest and highest
+        [[nodiscard]] static bool IsMaxFrameRate(std::uint64_t rate);
     };
 
     struct PlayerConfig::Parsed

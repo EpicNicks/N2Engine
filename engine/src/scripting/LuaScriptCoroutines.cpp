@@ -3,6 +3,7 @@
 //   coroutine.yield()      the next frame (nil, or nothing)
 //   coroutine.yield(2.5)   2.5 seconds of game time (a number >= 0; 0 is the next frame)
 //   coroutine.yield(WaitForSecondsRealtime(2.5))   2.5 seconds of unscaled time (timeScale does not stretch it)
+//   coroutine.yield(tween)   until the tween is over (docs/tweens.html), whatever ended it
 // Any other yielded value is an error that ends the coroutine. The first resume is on the first scheduler update after
 // StartCoroutine (nothing of the body runs in StartCoroutine itself), as for C++ coroutines.
 //
@@ -16,6 +17,7 @@
 #include <format>
 #include <generator>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -29,6 +31,7 @@
 #include "engine/scripting/LuaRuntime.hpp"
 #include "engine/scripting/ScriptCallback.hpp"
 #include "engine/scripting/ScriptCoroutine.hpp"
+#include "engine/tween/Tweens.hpp"
 
 namespace N2Engine::Scripting
 {
@@ -77,6 +80,7 @@ namespace N2Engine::Scripting
             bool done = true;
             float seconds = 0.0f; // the wait when not done; 0 is the next frame
             bool realtime = false; // the seconds are unscaled time (WaitForSecondsRealtime)
+            std::optional<Tweening::TweenHandle> tween; // wait for this instead
         };
 
         // One resume. Never throws, and never leaves the state half-run: the thread's status decides.
@@ -156,11 +160,15 @@ namespace N2Engine::Scripting
                     step.seconds = sol::stack::get<ScriptRealtimeWait>(thread, -results).seconds;
                     step.realtime = true;
                 }
+                else if (sol::stack::check<Tweening::TweenHandle>(thread, -results))
+                {
+                    step.tween = sol::stack::get<Tweening::TweenHandle>(thread, -results);
+                }
                 else
                 {
                     step.done = true;
                     owner->ReportCoroutineError(std::format(
-                        "coroutine.yield: expected nothing, a number of seconds or a WaitForSecondsRealtime, got a {}",
+                        "coroutine.yield: expected nothing, a number of seconds, a WaitForSecondsRealtime or a Tween, got a {}",
                         luaL_typename(thread, -results)));
                 }
             }
@@ -184,7 +192,11 @@ namespace N2Engine::Scripting
                 {
                     co_return;
                 }
-                if (step.seconds > 0.0f && step.realtime)
+                if (step.tween)
+                {
+                    co_yield Tweening::WaitForTween{*step.tween};
+                }
+                else if (step.seconds > 0.0f && step.realtime)
                 {
                     co_yield Scheduling::WaitForSecondsRealtime{step.seconds};
                 }

@@ -2,15 +2,28 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2026-12-24): animation, C# scripting and issues #603, #604, #609 to #613 merged
+
+**Merged:** engine #601 (C# plugins with NativeAOT and Mono, #603, #613, the engine side of #614), #600 (skeletal animation, tweens and sprite animation), #615 (#604, #609 to #612); frontend #125 (clip preview, f62207a9). Details: the last entries of the progress log.
+
+- **Taken: protocol 1.51.0. Next free: protocol 1.52.0, snapshot format 7, network world wire version 11.**
+- **Open pull requests:** #607 and #608 (gamepads, #606).
+
+**For the owner:**
+
+- #614: whether to create the public plugin repository, and under which name.
+- The size limits for C# web games (the sizes are in the progress log).
+- Not tried: the clipboard in a real browser, the clip preview in a real Electron window.
+
 ## Current state (2026-12-23): issue #563 (jobs, entities, native components, game AI) built and merged
 
 The owner's standing instruction for this issue (2026-12-22): build all of the plan, merge at major checkpoints when green, keep the documentation current. Every stage is built and merged. Decisions, design and stages: `orchestrator/proposals/ecs-jobs-563.md`; stage O: `orchestrator/proposals/entity-objects-563.md`. What came out: `docs/entities.html`, `docs/navigation.html`, `docs/decisions.html`.
 
 **Merged:** engine #564 to #573, #575 to #583, #585 to #587, #589, #590, #592 (issue #574), #588 (`Audio.ReleaseClip`, not part of the plan), #594 (editor manual, the bridge pin at c3fb0a4b, 53 tools) and #597 (speed-profile web limits, the NDK retry, two small fixes); frontend #121 to #124 (c3fb0a4b).
 
-- **Taken: snapshot format 6 (#576), network world wire version 10 (#585), protocol 1.48.0 (#582), 1.49.0 (#587) and 1.50.0 (#590). Next free on `master`: 7, 11 and 1.51.0, but the animation branch (`animation-simulated`) already uses 1.51.0.**
+- **Taken: snapshot format 6 (#576), network world wire version 10 (#585), protocol 1.48.0 (#582), 1.49.0 (#587) and 1.50.0 (#590). Next free on `master`: 7, 11 and 1.51.0 (1.51.0 is taken since, see above).**
 - **How it was tested:** the stack's top ran locally (Windows Release, all 16 test programs) and was merged on that, by the owner's rule; the other platforms by CI (the progress log's last entry has the details).
-- **Web size limits** (`web/budgets.json`): the dev limits are at the most the owner allowed (590 MB raw, 114 MB gzip), which left 3 to 4 % before the animation pull requests. More is a question for the owner. The size and speed limits are the measured sizes plus about 5 %; CI only warns about them, and only a push to `master` builds the speed profile.
+- **Web size limits** (`web/budgets.json`): the dev limits are 612 MB raw and 119.5 MB gzip since #600, about 3 % over its measurement. The size and speed limits are the measured sizes plus about 5 %, and only a push to `master` builds the speed profile. An exceeded limit is a warning in CI to fix later and does not block a merge (owner, 2026-12-24); raising one is still a question for the owner.
 
 **For the owner:**
 

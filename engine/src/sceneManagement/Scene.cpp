@@ -26,6 +26,9 @@
 #include "engine/rendering/RenderSettings.hpp"
 #include "engine/rendering/SpriteBatcher.hpp"
 #include "engine/Logger.hpp"
+#include "engine/Time.hpp"
+#include "engine/animation/Animator.hpp"
+#include "engine/animation/SkinnedMesh.hpp"
 #include "engine/ecs/BuiltIn.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/ecs/EntitiesSnapshot.hpp"
@@ -33,6 +36,8 @@
 #include "engine/ecs/EntityPrefab.hpp"
 #include "engine/navigation/Walkers.hpp"
 #include "engine/plugins/PluginEntities.hpp"
+#include "engine/Time.hpp"
+#include "engine/tween/Tweens.hpp"
 #ifdef N2ENGINE_SCRIPTING_ENABLED
 #include "engine/scripting/LuaSystems.hpp"
 #endif
@@ -42,7 +47,8 @@
 using namespace N2Engine;
 
 Scene::Scene(std::string name)
-    : _coroutineScheduler(std::make_unique<Scheduling::CoroutineScheduler>(this)), _walkers(std::make_unique<AI::Walkers>()),
+    : _coroutineScheduler(std::make_unique<Scheduling::CoroutineScheduler>(this)),
+      _tweens(std::make_unique<Tweening::Tweens>(*this)), _walkers(std::make_unique<AI::Walkers>()),
       sceneName(std::move(name)) {}
 
 Scene::~Scene()
@@ -111,6 +117,16 @@ std::unique_ptr<Scene> Scene::Create(const std::string &name)
     return std::unique_ptr<Scene>(new Scene{name});
 }
 
+void Scene::PoseSkinnedMeshes() const
+{
+    std::vector<IRenderable *> renderables;
+    for (const auto &rootObject : _rootGameObjects)
+    {
+        CollectRenderablesRecursive(rootObject, renderables);
+    }
+    Animation::SkinnedMesh::Pose(renderables);
+}
+
 void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, const GameObject *hidden)
 {
     if (!renderer)
@@ -127,6 +143,7 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
     {
         CollectRenderablesRecursive(rootObject, renderables, hidden);
     }
+    Animation::SkinnedMesh::Pose(renderables);
 
     struct TransparentEntry
     {
@@ -527,7 +544,9 @@ void Scene::CompactComponents() const
     _componentsHaveGaps = false;
 }
 
-void Scene::OnAllActiveComponents(const FrameCallbacks callbacks, void (Component::*const method)()) const
+template <typename... Arguments>
+void Scene::OnAllActiveComponents(const FrameCallbacks callbacks, void (Component::*const method)(Arguments...),
+                                  Arguments... arguments) const
 {
     // By index: callbacks can add components (appended, picked up this pass) or remove them
     // (nulled by DetachComponent while iterating), both of which would invalidate iterators
@@ -554,7 +573,7 @@ void Scene::OnAllActiveComponents(const FrameCallbacks callbacks, void (Componen
         }
         if (Component *c = _components[i]; c->IsActive())
         {
-            (c->*method)();
+            (c->*method)(arguments...);
         }
     }
 }
@@ -652,6 +671,11 @@ void Scene::ProcessAttachQueue()
     _attachHead = 0;
 }
 
+void Scene::AdvanceTweens() const
+{
+    _tweens->Advance(Time::GetDeltaTime());
+}
+
 void Scene::Update() const
 {
     OnAllActiveComponents(kUpdateCallback, &Component::OnUpdate);
@@ -660,11 +684,13 @@ void Scene::Update() const
 void Scene::FixedUpdate() const
 {
     _walkers->Begin(*this);
+    Animation::Animator::UpdateAll(*this, Time::GetFixedDeltaTime(), true);
     OnAllActiveComponents(kFixedUpdateCallback, &Component::OnFixedUpdate);
 }
 
 void Scene::LateUpdate() const
 {
+    Animation::Animator::UpdateAll(*this, Time::GetDeltaTime());
     OnAllActiveComponents(kLateUpdateCallback, &Component::OnLateUpdate);
 }
 
@@ -676,6 +702,11 @@ void Scene::AdvanceCoroutines() const
 void Scene::OnApplicationQuit() const
 {
     OnAllActiveComponents(kQuitCallback, &Component::OnApplicationQuit);
+}
+
+void Scene::OnApplicationFocus(const bool focused) const
+{
+    OnAllActiveComponents(kQuitCallback, &Component::OnApplicationFocus, focused);
 }
 
 void Scene::Clear()
@@ -775,6 +806,7 @@ void Scene::ClearImpl(const bool attachedOnly)
     _hasAttached = false;
     _sceneLights.clear();
     _markedForDestructionQueue = {};
+    _tweens->Clear();
     _physics2DWorld.reset(); // after every component let go of its body
     _authoredGroup.reset();
     _authoredEntities.reset();

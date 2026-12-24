@@ -8,6 +8,8 @@
 #include "engine/scripting/LuaTickStateLint.hpp"
 #include "engine/scripting/ScriptCallback.hpp"
 #include "engine/scripting/DeclarationEvaluator.hpp"
+#include "engine/GameObjectScene.hpp"
+#include "engine/animation/Animator.hpp"
 #include "engine/scripting/ScriptDeclarationCache.hpp"
 #include "engine/scripting/bindings/LuaBindings.hpp"
 #include "engine/io/ResourceLoader.hpp"
@@ -58,6 +60,50 @@ namespace N2Engine::Scripting
                 }
             }
         };
+
+        /// Pushes sol's error handler (or nil), the function `name` of a script's table and the table, for a call with
+        /// lua_pcall. True when the function was found by plain reads of the table and of the tables its __index names, as
+        /// nearly every script's is: those run no script code and make nothing, so they need no protected call and no
+        /// registry reference, which cost more than the call itself (issue #604). False leaves the lookup to the caller
+        /// (the script's own __index function, no such method, something else than a function): the stack then holds
+        /// scraps for the caller to drop. The method is looked up each time, so a script may replace it whenever it likes.
+        bool PushPlainMethod(lua_State *L, const sol::table &instance, const std::string &name)
+        {
+            constexpr int kLongestChain = 16; // of classes; a longer one goes the other way
+            if (lua_checkstack(L, LUA_MINSTACK) == 0)
+            {
+                return false;
+            }
+            lua_pushglobaltable(L);
+            lua_pushstring(L, sol::detail::default_handler_name()); // kept by the runtime, so found and not made
+            lua_rawget(L, -2);
+            lua_remove(L, -2);
+            instance.push(L);
+            lua_pushvalue(L, -1); // handler, instance, and the table to look in
+            for (int i = 0; i < kLongestChain; ++i)
+            {
+                lua_pushlstring(L, name.data(), name.size());
+                const int type = lua_rawget(L, -2);
+                if (type == LUA_TFUNCTION)
+                {
+                    lua_replace(L, -2);
+                    lua_insert(L, -2);
+                    return true;
+                }
+                if (type != LUA_TNIL || lua_getmetatable(L, -2) == 0)
+                {
+                    return false;
+                }
+                lua_pushliteral(L, "__index");
+                if (lua_rawget(L, -2) != LUA_TTABLE)
+                {
+                    return false;
+                }
+                lua_replace(L, -4); // the next table to look in; the nil and the metatable go
+                lua_pop(L, 2);
+            }
+            return false;
+        }
 
         /// The list of fields is known. That is so for a script that declares them, and for one that declares none (it
         /// returned a table and no SerializableFields table: declared is false and nothing went wrong), as long as no
@@ -256,6 +302,33 @@ namespace N2Engine::Scripting
         const std::uint64_t panicsBefore = LuaRuntime::Instance().PanicCount();
         try
         {
+            lua_State *L = _scriptInstance.lua_state();
+            const int base = lua_gettop(L);
+            if (PushPlainMethod(L, _scriptInstance, methodName))
+            {
+                const int pushed = sol::stack::multi_push_reference(L, std::forward<Args>(args)...);
+                int status = LUA_OK;
+                try
+                {
+                    status = lua_pcall(L, 1 + pushed, 0, lua_isnil(L, base + 1) ? 0 : base + 1);
+                }
+                catch (const std::exception &e)
+                {
+                    // Not an error of Lua's: reported as one, as RunSource does
+                    lua_pushstring(L, e.what());
+                    status = LUA_ERRRUN;
+                }
+                if (status != LUA_OK)
+                {
+                    const sol::protected_function_result failed(L, lua_gettop(L), 0, 1, static_cast<sol::call_status>(status));
+                    ReportScriptError(methodName, LuaRuntime::Instance().LimitAwareError(LuaRuntime::ErrorText(failed),
+                                                                                         status == LUA_ERRMEM));
+                }
+                lua_settop(L, base);
+                return;
+            }
+            lua_settop(L, base);
+
             // Reading the method can run the script's __index: do it in a protected call
             sol::protected_function func;
             if (!GuardedAccess([&] { func = _scriptInstance[methodName].get<sol::protected_function>(); }, 2))
@@ -1271,7 +1344,9 @@ namespace N2Engine::Scripting
             _hasOnTriggerStay2D = false;
             _hasOnTriggerExit2D = false;
             _hasOnJointBreak2D = false;
+            _hasOnAnimationEvent = false;
             _hasOnApplicationQuit = false;
+            _hasOnApplicationFocus = false;
             _hasOnMouseEnter = false;
             _hasOnMouseOver = false;
             _hasOnMouseExit = false;
@@ -1303,7 +1378,9 @@ namespace N2Engine::Scripting
         _hasOnTriggerStay2D = HasMethod("OnTriggerStay2D");
         _hasOnTriggerExit2D = HasMethod("OnTriggerExit2D");
         _hasOnJointBreak2D = HasMethod("OnJointBreak2D");
+        _hasOnAnimationEvent = HasMethod("OnAnimationEvent");
         _hasOnApplicationQuit = HasMethod("OnApplicationQuit");
+        _hasOnApplicationFocus = HasMethod("OnApplicationFocus");
         _hasOnMouseEnter = HasMethod("OnMouseEnter");
         _hasOnMouseOver = HasMethod("OnMouseOver");
         _hasOnMouseExit = HasMethod("OnMouseExit");
@@ -1433,6 +1510,14 @@ namespace N2Engine::Scripting
         }
     }
 
+    void LuaComponent::OnApplicationFocus(const bool focused)
+    {
+        if (_hasOnApplicationFocus && !_hasMissingScript)
+        {
+            CallLuaMethod("OnApplicationFocus", focused);
+        }
+    }
+
     // Scripts get the collision with handles in place of its raw pointers, so keeping it is safe
     void LuaComponent::OnCollisionEnter(const Physics::Collision &collision)
     {
@@ -1536,6 +1621,21 @@ namespace N2Engine::Scripting
         {
             // The joint component as its checked handle
             CallLuaMethodWithArgument("OnJointBreak2D", [&] { return Bindings::ComponentToLua(joint, _scriptInstance.lua_state()); });
+        }
+    }
+
+    void LuaComponent::OnAnimationEvent(const std::string &event)
+    {
+        if (_hasOnAnimationEvent && !_hasMissingScript)
+        {
+            // One of a simulated Animator comes in the fixed step: Time is the tick clock in a network mode
+            const auto *const animator = GetGameObject().GetComponent<Animation::Animator>();
+            std::optional<Bindings::SimCallbackScope> simScope;
+            if (animator != nullptr && animator->IsSimulated())
+            {
+                simScope.emplace();
+            }
+            CallLuaMethod("OnAnimationEvent", event);
         }
     }
 
@@ -2305,7 +2405,8 @@ namespace N2Engine::Scripting
         // The instance's metatable is the class the script returned (CreateScriptInstance); a raw read, no metamethod
         if (lua_getmetatable(state, -1) != 0 && lua_type(state, -1) == LUA_TTABLE)
         {
-            findings = LintTickState(state, -1, replicated);
+            const auto *const animator = GetGameObject().GetComponent<Animation::Animator>();
+            findings = LintTickState(state, -1, replicated, animator != nullptr && animator->IsSimulated());
         }
         lua_settop(state, base);
         return findings;

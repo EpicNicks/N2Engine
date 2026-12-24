@@ -107,6 +107,9 @@ protected:
             function Quitter:OnApplicationQuit()
                 quit_calls = quit_calls + 1
             end
+            function Quitter:OnApplicationFocus(focused)
+                last_focus = focused
+            end
             return Quitter
         )");
 
@@ -361,4 +364,17 @@ TEST_F(LuaLifetimeTest, OnApplicationQuitReachesScripts)
     _scene->OnApplicationQuit();
 
     EXPECT_EQ(Lua()["quit_calls"].get<int>(), 1);
+}
+
+TEST_F(LuaLifetimeTest, OnApplicationFocusReachesScriptsWithItsArgument)
+{
+    const auto go = GameObject::Create("Quitter");
+    go->AddComponent<LuaComponent>()->SetScript(IO::ResourcePath("res://lifetime/Quitter.lua"));
+    _scene->AddRootGameObject(go);
+    _scene->ProcessAttachQueue();
+
+    _scene->OnApplicationFocus(false);
+    EXPECT_EQ(Lua()["last_focus"].get<sol::optional<bool>>(), false);
+    _scene->OnApplicationFocus(true);
+    EXPECT_EQ(Lua()["last_focus"].get<sol::optional<bool>>(), true);
 }

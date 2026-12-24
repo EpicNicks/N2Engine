@@ -7,6 +7,7 @@
 
 #include <math/UUID.hpp>
 
+#include "engine/Application.hpp"
 #include "engine/config/PlayerConfig.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/ResourceUUID.hpp"
@@ -63,6 +64,20 @@ TEST_F(LuaPlayerConfigTest, SavesToTheUserFolderAndReadsItBack)
     EXPECT_TRUE(Check("local c = PlayerConfig.Get() return c.renderer == 'opengl' and c.vsync == false"));
     EXPECT_TRUE(fs::is_regular_file(_root / "user" / "player.json"));
     EXPECT_TRUE(Check("PlayerConfig.SetRenderer(nil) return PlayerConfig.Get().renderer == nil"));
+}
+
+TEST_F(LuaPlayerConfigTest, TheMaximumFrameRateIsSavedAndApplied)
+{
+    EXPECT_TRUE(Check("return (PlayerConfig.SetMaxFrameRate(120))"));
+    EXPECT_EQ(Application::GetInstance().GetMaxFrameRate(), 120);
+    EXPECT_TRUE(Check("return PlayerConfig.Get().maxFrameRate == 120"));
+    EXPECT_TRUE(Check("local ok, why = PlayerConfig.SetMaxFrameRate(2) return not ok and why ~= nil"));
+    EXPECT_TRUE(Check("local ok = PlayerConfig.SetMaxFrameRate(-1) return not ok"));
+    EXPECT_TRUE(Check("return PlayerConfig.Get().maxFrameRate == 120"));
+    EXPECT_TRUE(Check("PlayerConfig.SetMaxFrameRate(nil) return PlayerConfig.Get().maxFrameRate == nil"));
+    EXPECT_EQ(Application::GetInstance().GetMaxFrameRate(), 120) << "nil forgets the setting; this run keeps its own";
+    EXPECT_TRUE(Check("return (PlayerConfig.SetMaxFrameRate(0))"));
+    EXPECT_EQ(Application::GetInstance().GetMaxFrameRate(), 0);
 }
 
 TEST_F(LuaPlayerConfigTest, RefusesUnknownNames)

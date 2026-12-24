@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "engine/ecs/Entities.hpp"
+#include "engine/ecs/EntityQueries.hpp"
 #include "engine/ecs/Steering.hpp"
 
 namespace N2Engine::ECS
@@ -291,6 +292,7 @@ namespace N2Engine::ECS
         static_cast<void>(IdOf<Steering>());
         static_cast<void>(IdOf<Seek>());
         static_cast<void>(IdOf<Flee>());
+        static_cast<void>(IdOf<BodyShape>());
     }
 
     void AddBuiltInSystems(Entities &entities, SteerGuests guests)

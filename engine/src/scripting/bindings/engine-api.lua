@@ -917,7 +917,7 @@ function GameObject:Destroy() end
 ---Types: "Rigidbody", "BoxCollider", "SphereCollider", "CapsuleCollider", "CharacterController", "Joint", "Rigidbody2D", "BoxCollider2D",
 ---"CircleCollider2D", "PolygonCollider2D", "Joint2D", "CubeRenderer",
 ---"SphereRenderer", "QuadRenderer", "Sprite2D", "MeshRenderer", "TextRenderer", "ParticleSystem", "LineRenderer", "TrailRenderer", "MeshRenderer2D",
----"Crowd", "NavMeshSurface", "NavAgent", "SoftBody", "Light", "AudioSource", "AudioListener",
+---"SpriteAnimation", "Crowd", "NavMeshSurface", "NavAgent", "Animator", "SoftBody", "Light", "AudioSource", "AudioListener",
 ---"LuaComponent", "RectTransform", "Canvas", "Image", "UIText", "Button", "RectMask", "ScrollView", "Slider", "HorizontalLayoutGroup", "VerticalLayoutGroup", "GridLayoutGroup",
 ---"LayoutElement", "ContentSizeFitter". Unknown names raise an error.
 ---@param typeName string
@@ -1692,9 +1692,11 @@ function TextRenderer:SetFont(path) end
 function TextRenderer:GetBounds() end
 
 ---Runs a behaviour script: a file returning a table whose __index is itself, with optional
----OnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, collision methods and
+---OnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, OnApplicationQuit,
+---OnApplicationFocus(focused) (see Application.IsFocused), collision methods and
 ---the pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and
----OnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only), and the
+---OnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only),
+---OnAnimationEvent(name) when a clip of an Animator on the object passes an event (Animator:AddEvent), and the
 ---UI selection methods OnSelect, OnDeselect, OnSubmit and OnCancel (sent to the selected object; see UI.SetSelected).
 ---Inside those methods, self.gameObject and self.component are set.
 ---The table may declare InstructionBudget = n (instructions): each call into the component, and each resume of a
@@ -1725,7 +1727,8 @@ function LuaComponent:GetScript() end
 
 ---Runs fn(...) as a coroutine of this object, resumed once per frame by its scheduler (the first resume is on the next
 ---update, not inside this call). Inside it, coroutine.yield() waits a frame, coroutine.yield(seconds) waits that long in
----scaled time, and coroutine.yield(WaitForSecondsRealtime(seconds)) waits that long in unscaled time.
+---scaled time, coroutine.yield(WaitForSecondsRealtime(seconds)) waits that long in unscaled time, and coroutine.yield(tween)
+---waits until a Tween is over, whatever ended it.
 ---Each resume gets the instruction budget (the script class's InstructionBudget when it declares a larger one).
 ---Stops with the object. Returns nil when none started (inactive object, script switched off).
 ---@param fn function
@@ -1990,6 +1993,15 @@ function Image:SetSprite(path) end
 ---The sprite's path ("res://..." for a project asset), or nil without a sprite
 ---@return string|nil
 function Image:GetSprite() end
+---The part of the texture shown, as Sprite2D:SetRegion takes it: its lower-left corner and its size, in uv from 0 to 1 with y
+---up. Vector2(0, 0) and Vector2(1, 1) is all of it. Saved with the scene.
+---@param offset Vector2
+---@param size Vector2
+function Image:SetRegion(offset, size) end
+---@return Vector2
+function Image:GetRegionOffset() end
+---@return Vector2
+function Image:GetRegionSize() end
 
 ---Text drawn inside its object's rect, with an SDF font. Sizes are canvas pixels. Unlike Image it is not a
 ---raycast target by default, so a label lets the pointer through to what is underneath.
@@ -2661,6 +2673,8 @@ Entities = {}
 ---plain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.
 ---Steering = { speed = 3 }, with Seek = { target = Vector3(9, 0, 4) } or Seek = { entity = e }, and Flee likewise, sets its
 ---Velocity each tick, past everything that has a Body = { radius = 0.5 }.
+---BodyShape = { halfExtents = Vector3(4, 1, 0.1) } makes it a box for Near, Nearest and Raycast instead of a ball, and
+---BodyShape = { kind = 1, radius = 0.4, height = 1.8 } a capsule. offset moves it, and it turns with the Rotation.
 ---With Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at
 ---once, and is destroyed when e is gone. It is an error if e is gone already.
 ---@param components EntityComponents e.g. { Position = Vector3(0, 5, 0), Lifetime = { seconds = 3 } }
@@ -2712,7 +2726,8 @@ function Entities.First(...) end
 ---@return integer[]
 function Entities.All(...) end
 
----The entities within `radius` of a point, the nearest first: by their edge for one with a Body, else by their Position.
+---The entities within `radius` of a point, the nearest first: by their edge for one with a Body or BodyShape,
+---else by their Position.
 ---Asked about an entity's own place, that entity is among them.
 ---@param point Vector3
 ---@param radius number
@@ -2728,7 +2743,7 @@ function Entities.Near(point, radius, ...) end
 ---@return number|nil distance
 function Entities.Nearest(point, radius, ...) end
 
----The first entity with a Body on a line, how far it is and where; nil when there is none. One that the line starts in is not
+---The first entity with a Body or a BodyShape on a line, how far it is and where; nil when there is none. One that the line starts in is not
 ---met. Colliders are Physics.Raycast's.
 ---@param from Vector3
 ---@param direction Vector3 of any length
@@ -3990,6 +4005,147 @@ function TrailRenderer:SetSortingOrder(order) end
 ---@return integer
 function TrailRenderer:GetSortingOrder() end
 
+---How a tween gets from its beginning to its end. In starts slowly, Out ends slowly, InOut does both. Back and Elastic go past
+---the end on the way.
+---@alias EaseName "Linear"|"InSine"|"OutSine"|"InOutSine"|"InQuad"|"OutQuad"|"InOutQuad"|"InCubic"|"OutCubic"|"InOutCubic"|"InQuart"|"OutQuart"|"InOutQuart"|"InQuint"|"OutQuint"|"InOutQuint"|"InExpo"|"OutExpo"|"InOutExpo"|"InCirc"|"OutCirc"|"InOutCirc"|"InBack"|"OutBack"|"InOutBack"|"InElastic"|"OutElastic"|"InOutElastic"|"InBounce"|"OutBounce"|"InOutBounce"
+
+---@class TweenOptions
+---@field ease EaseName|nil the curve (default "Linear")
+---@field delay number|nil seconds before it starts to move (default 0)
+---@field loops integer|nil how many times it plays (default 1); -1: until it is stopped
+---@field yoyo boolean|nil every second play goes backwards
+---@field from any where it begins, set at once (default: where the object is when the delay is over). Not for Tween.Value
+---@field onComplete function|nil called once at the end; not when it is stopped or its object goes
+
+---A value that changes over time (docs/tweens.html). It counts scaled time from the frame after the one it was started in,
+---stands still while its object is inactive, and ends quietly when its object is destroyed or leaves the scene.
+---@class Tween
+Tween = {}
+---@param gameObject GameObject
+---@param to Vector3
+---@param duration number seconds; 0 is there in the next frame
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Position(gameObject, to, duration, options) end
+---@param gameObject GameObject
+---@param to Vector3
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.LocalPosition(gameObject, to, duration, options) end
+---The shorter way round
+---@param gameObject GameObject
+---@param to Quaternion
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Rotation(gameObject, to, duration, options) end
+---@param gameObject GameObject
+---@param to Quaternion
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.LocalRotation(gameObject, to, duration, options) end
+---@param gameObject GameObject
+---@param to Vector3
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Scale(gameObject, to, duration, options) end
+---@param gameObject GameObject
+---@param to Vector3
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.LocalScale(gameObject, to, duration, options) end
+---The colour of a Sprite2D, Image, UIText, TextRenderer, MeshRenderer2D, CubeRenderer, SphereRenderer or QuadRenderer
+---@param component Component
+---@param to Color
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Color(component, to, duration, options) end
+---The alpha of the same components; the rest of the colour stays free to change
+---@param component Component
+---@param to number
+---@param duration number
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Alpha(component, to, duration, options) end
+---Any value: setter is called with it once a frame. from and to are both numbers, or both a Vector2, Vector3, Color or
+---Quaternion. An error in setter is logged and ends the tween.
+---@generic T
+---@param gameObject GameObject the object it lives and dies with
+---@param from T
+---@param to T
+---@param duration number
+---@param setter fun(value: T)
+---@param options TweenOptions|nil
+---@return Tween
+function Tween.Value(gameObject, from, to, duration, setter, options) end
+---Stops every tween of an object, not those of its children
+---@param gameObject GameObject
+function Tween.StopAll(gameObject) end
+---The curve alone: the eased progress for a progress from 0 to 1
+---@param ease EaseName
+---@param t number
+---@return number
+function Tween.Ease(ease, t) end
+---Ends it where it is; onComplete is not called. Does nothing when it is over.
+function Tween:Stop() end
+---@return boolean true until it has completed, failed or been stopped
+function Tween:IsRunning() end
+
+---Plays the frames of a sprite sheet on the Sprite2D, or the UI Image, of its object (docs/tweens.html#sprites). Frames are
+---numbered from 0, from left to right and then from top to bottom.
+---@class SpriteAnimation : Component
+SpriteAnimation = {}
+---Plays from the first frame: a clip, or without a name the component's own frames (SetFrames). What plays already goes on.
+---Raises an error for a clip that does not exist.
+---@param clip string|nil
+function SpriteAnimation:Play(clip) end
+---Stays at the frame it is at; the next Play begins at the first one
+function SpriteAnimation:Stop() end
+---@return boolean false once one that does not loop is at its end
+function SpriteAnimation:IsPlaying() end
+---@return integer the frame it shows, counted in the whole sheet
+function SpriteAnimation:GetFrame() end
+---Goes to a frame of what it plays, or played last; one outside is cut to the nearest
+---@param frame integer counted in the whole sheet
+function SpriteAnimation:SetFrame(frame) end
+---@return string|nil the clip it plays, or played last; nil for the component's own frames
+function SpriteAnimation:GetClip() end
+---Adds a clip, or replaces the one of that name. Not saved with the scene.
+---@param name string
+---@param firstFrame integer
+---@param frameCount integer 0: to the end of the sheet
+---@param framesPerSecond number|nil default: the component's
+---@param loop boolean|nil default: the component's
+function SpriteAnimation:AddClip(name, firstFrame, frameCount, framesPerSecond, loop) end
+---@param columns integer how many frames stand side by side (1 to 1024)
+---@param rows integer
+function SpriteAnimation:SetSheet(columns, rows) end
+---@return integer columns, integer rows
+function SpriteAnimation:GetSheet() end
+---What Play() without a name plays
+---@param firstFrame integer
+---@param frameCount integer 0: to the end of the sheet
+function SpriteAnimation:SetFrames(firstFrame, frameCount) end
+---@return integer firstFrame, integer frameCount
+function SpriteAnimation:GetFrames() end
+---@param framesPerSecond number default 12; 0 stands still
+function SpriteAnimation:SetFramesPerSecond(framesPerSecond) end
+---@return number
+function SpriteAnimation:GetFramesPerSecond() end
+---@param loop boolean false: it stops at the last frame
+function SpriteAnimation:SetLoop(loop) end
+---@return boolean
+function SpriteAnimation:GetLoop() end
+---@param play boolean whether it plays its own frames as soon as its object is in the scene (default true)
+function SpriteAnimation:SetPlayOnStart(play) end
+---@return boolean
+function SpriteAnimation:GetPlayOnStart() end
+
 ---Draws a mesh as Sprite2D draws its shapes: unlit, both faces, blended, in the vertex colours times its colour, by sorting order
 ---(docs/meshes.html#mesh-renderer-2d)
 ---@class MeshRenderer2D : Component
@@ -4776,6 +4932,7 @@ PlayerConfig = {}
 ---@field renderer "auto"|"opengl"|"vulkan"|"software"|nil
 ---@field windowMode "windowed"|"fullscreen"|"borderless"|nil
 ---@field vsync boolean|nil
+---@field maxFrameRate integer|nil 0: none
 
 ---The saved settings; a key the file does not set is nil
 ---@return PlayerSettings
@@ -4798,6 +4955,12 @@ function PlayerConfig.SetWindowMode(name) end
 ---@return boolean ok
 ---@return string|nil message
 function PlayerConfig.SetVSync(enabled) end
+
+---Save the maximum frame rate (0: none; else 5 to 1000), and apply it now when a value is given
+---@param framesPerSecond integer|nil
+---@return boolean ok
+---@return string|nil message
+function PlayerConfig.SetMaxFrameRate(framesPerSecond) end
 
 ---The names SetRenderer takes in this build
 ---@return string[]
@@ -5364,6 +5527,40 @@ function Application.Quit() end
 ---@return string
 function Application.GetPlatform() end
 
+---Whether the player's input goes to the game. False while another window has it, a browser's page is left or a phone shows
+---another app; always true without a window. A script's OnApplicationFocus(focused) is called when it changes.
+---@return boolean
+function Application.IsFocused() end
+
+---Draw at most this many frames a second, for this run (5 to 1000, others are clamped; 0 or nil: no maximum). With V-sync on,
+---the lower of the two holds. The simulation doesn't change. PlayerConfig.SetMaxFrameRate also saves it for the next start.
+---@param framesPerSecond integer|nil
+function Application.SetMaxFrameRate(framesPerSecond) end
+
+---0: no maximum
+---@return integer
+function Application.GetMaxFrameRate() end
+
+-- ===== CLIPBOARD =====
+
+---The system's clipboard, text only. It works only while the game has the focus (Application.IsFocused). Not for the simulation
+---of a network game: every peer has another one.
+---@class Clipboard
+Clipboard = {}
+
+---The clipboard's text, or nil and why there is none. It can be anything: check it like a file from a stranger. At most 1 MiB.
+---In a browser it is what the player last pasted into the page (Ctrl+V); Android and iOS have none yet.
+---@return string|nil text
+---@return string|nil message
+function Clipboard.GetText() end
+
+---Puts text on the clipboard: UTF-8, at most 1 MiB, without zero bytes. A browser allows it only shortly after a click or a key.
+---Android and iOS have none yet.
+---@param text string
+---@return boolean ok
+---@return string|nil message
+function Clipboard.SetText(text) end
+
 ---Get the main camera
 ---@return Camera
 function Application.GetCamera() end
@@ -5781,6 +5978,90 @@ function Network.SetObserver(clientId, object) end
 ---@param clientId integer
 ---@return boolean
 function Network.ClearObserver(clientId) end
+
+---Plays a model's animations on the objects under its own (docs/animation.html). The root that Model.Instantiate returns has one
+---when the model has animations. Objects are moved after Update and before LateUpdate.
+---@class Animator : Component
+Animator = {}
+---@class AnimatorPlayOptions
+---@field fade number|nil seconds to go over from what it plays now (default 0)
+---@field loop boolean|nil default GetLoop()
+---@field layer integer|nil 0 to 7 (default 0): a higher layer covers those below it
+---@field fadeOut number|nil for a clip that doesn't loop: it fades out over its last so many seconds, and leaves its layer
+
+---Plays the clip with this name from its beginning. The one that is playing plays on, so it may be called every frame; one that
+---has ended starts again.
+---@param clip string
+---@param options AnimatorPlayOptions|nil
+---@return boolean found false, with a warning, when it has no such clip
+function Animator:Play(clip, options) end
+---Plays several clips as one, mixed by the number that SetBlend sets: { { "Idle", 0 }, { "Walk", 2 }, { "Run", 6 } }. At a clip's
+---number it shows alone, between two they mix, in step with each other. The numbers must rise.
+---@param clips table[] { clip name, number } each
+---@param options AnimatorPlayOptions|nil
+---@return boolean found false, with a warning, when a clip is not there or the numbers don't rise
+function Animator:PlayBlend(clips, options) end
+---@param value number
+---@param layer integer|nil default 0, also below
+function Animator:SetBlend(value, layer) end
+---@param layer integer|nil
+---@return number
+function Animator:GetBlend(layer) end
+---Stops every layer, and puts the objects back where they were before the first Play
+function Animator:Stop() end
+---Stops one layer: those below it show again
+---@param layer integer
+---@param fade number|nil seconds (default 0)
+function Animator:StopLayer(layer, fade) end
+---@param layer integer|nil
+---@return boolean false after the end of a clip that does not loop
+function Animator:IsPlaying(layer) end
+---@param layer integer|nil
+---@return string|nil name what was played last, also after its end; nil after Stop. Of a blend, the clip that shows most.
+function Animator:GetClip(layer) end
+---@return string[]
+function Animator:GetClipNames() end
+---@param layer integer|nil
+---@return number seconds the length of what was played last; 0 without one
+function Animator:GetDuration(layer) end
+---@param seconds number past the end a loop goes round, and another stands at its end
+---@param layer integer|nil
+function Animator:SetTime(seconds, layer) end
+---@param layer integer|nil
+---@return number seconds
+function Animator:GetTime(layer) end
+---The layer moves only the objects with these names and everything under them
+---@param layer integer
+---@param names string[]|nil none: every object
+function Animator:SetLayerMask(layer, names) end
+---@param layer integer
+---@param weight number 0 to 1 (default 1): how much it covers the layers below
+function Animator:SetLayerWeight(layer, weight) end
+---@param layer integer
+---@return number
+function Animator:GetLayerWeight(layer) end
+---Each time the clip passes this moment, the scripts on the object get OnAnimationEvent(name)
+---@param clip string
+---@param seconds number
+---@param name string
+function Animator:AddEvent(clip, seconds, name) end
+function Animator:ClearEvents() end
+---@param value number 0 to 100 (default 1); 0 holds the clips. A fade takes as long as before.
+function Animator:SetSpeed(value) end
+---@return number
+function Animator:GetSpeed() end
+---@return boolean simulated whether it steps in the fixed step and is part of rollback (a setting of the component)
+function Animator:IsSimulated() end
+---For the clips played from now on
+---@param value boolean default true
+function Animator:SetLoop(value) end
+---@return boolean
+function Animator:GetLoop() end
+---Whether it plays the first of its clips when the scene starts
+---@param value boolean default false
+function Animator:SetPlayOnStart(value) end
+---@return boolean
+function Animator:GetPlayOnStart() end
 
 ---On a server: a component of yours is sent with every entity that has it and `Networked`. The engine's own that say where an
 ---entity is and what it looks like are sent without this; `Velocity` and `Lifetime` never are. An error says why one cannot be.

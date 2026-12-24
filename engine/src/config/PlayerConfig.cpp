@@ -1,4 +1,5 @@
 #include "engine/config/PlayerConfig.hpp"
+#include "engine/FramePacer.hpp"
 
 #include <format>
 #include <fstream>
@@ -26,6 +27,12 @@ namespace N2Engine::Config
     bool PlayerConfig::IsWindowModeName(const std::string_view name)
     {
         return name == "windowed" || name == "fullscreen" || name == "borderless";
+    }
+
+    bool PlayerConfig::IsMaxFrameRate(const std::uint64_t rate)
+    {
+        return rate == 0 || (rate >= static_cast<std::uint64_t>(FramePacer::kLowestRate) &&
+                             rate <= static_cast<std::uint64_t>(FramePacer::kHighestRate));
     }
 
     std::expected<PlayerConfig::Parsed, std::string> PlayerConfig::Parse(const std::string_view text)
@@ -72,6 +79,19 @@ namespace N2Engine::Config
             else
             {
                 parsed.warnings.emplace_back("\"vsync\" must be true or false; it is ignored");
+            }
+            j.erase(it);
+        }
+        if (const auto it = j.find("maxFrameRate"); it != j.end())
+        {
+            if (it->is_number_unsigned() && IsMaxFrameRate(it->get<std::uint64_t>()))
+            {
+                parsed.config.maxFrameRate = it->get<int>();
+            }
+            else
+            {
+                parsed.warnings.push_back(std::format("\"maxFrameRate\" must be 0 (none) or a whole number from {} to {}; it is ignored",
+                                                      FramePacer::kLowestRate, FramePacer::kHighestRate));
             }
             j.erase(it);
         }
@@ -129,6 +149,10 @@ namespace N2Engine::Config
         if (vsync)
         {
             j["vsync"] = *vsync;
+        }
+        if (maxFrameRate)
+        {
+            j["maxFrameRate"] = *maxFrameRate;
         }
         return j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
     }

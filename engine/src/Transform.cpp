@@ -1,6 +1,10 @@
 #include "engine/Transform.hpp"
 #include <math/Matrix.hpp>
 
+#include <array>
+#include <bit>
+#include <cstdint>
+
 using namespace N2Engine;
 using namespace N2Engine::Math;
 
@@ -100,6 +104,24 @@ void Transform::SetScale(Math::Vector3 scale)
         _scale = scale;
         _matrixDirty = true;
     }
+}
+
+bool Transform::SetExactly(const Math::Vector3 &position, const Math::Quaternion &rotation, const Math::Vector3 &scale)
+{
+    const auto bits = [](const Math::Vector3 &p, const Math::Quaternion &r, const Math::Vector3 &s)
+    {
+        return std::bit_cast<std::array<std::uint32_t, 10>>(
+            std::array{p.x, p.y, p.z, r.GetW(), r.GetX(), r.GetY(), r.GetZ(), s.x, s.y, s.z});
+    };
+    if (bits(_position, _rotation, _scale) == bits(position, rotation, scale))
+    {
+        return false;
+    }
+    _position = position;
+    _rotation = rotation;
+    _scale = scale;
+    _matrixDirty = true;
+    return true;
 }
 
 void Transform::SetPositionAndRotation(Math::Vector3 position, Math::Quaternion rotation)
