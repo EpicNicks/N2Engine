@@ -2657,6 +2657,8 @@ Entities = {}
 ---@alias EntityComponents table<string, table|Vector2|Vector3|Vector4|Quaternion|Color|true> values by component name
 
 ---Look = { mesh = "res://rock.obj", material = "res://rock.mat" } draws it: "Cube", "Sphere" and "Quad" are meshes too.
+---Sprite = { texture = "res://bird.png", size = Vector2(1, 1), sortingOrder = 2 } draws a flat picture in a 2D game, or a
+---plain rectangle or circle without a texture. Its other fields: pivot, regionOffset, regionSize, flipX, flipY, additive, circle.
 ---With Parent = { entity = e, position = Vector3(0, 1, 0), rotation = ..., scale = ... } it follows e, is where that says at
 ---once, and is destroyed when e is gone. It is an error if e is gone already.
 ---@param components EntityComponents e.g. { Position = Vector3(0, 5, 0), Lifetime = { seconds = 3 } }
@@ -5231,10 +5233,11 @@ function RenderTexture:GetCaptureCount() end
 ---@field drawCalls integer Draw calls of the last finished frame, all renderables (the renderer's counters)
 ---@field triangles integer
 ---@field vertices integer
----@field sprites integer Sprite2D components drawn in the latest frame
+---@field sprites integer Sprite2D components and entities with a Sprite drawn in the latest frame
 ---@field spriteDrawCalls integer Draw calls those sprites made: one per batch, one per sprite drawn alone
 ---@field spriteBatches integer Batches of two or more sprites
 ---@field batchedSprites integer Sprites drawn inside those batches
+---@field culledSprites integer Entities with a Sprite left out because they are out of the camera's view
 ---@field meshes integer MeshRenderer components drawn
 ---@field culledMeshes integer MeshRenderer components left out because they are out of the camera's view
 ---@field meshBatches integer Groups of alike MeshRenderers drawn as instances of one mesh

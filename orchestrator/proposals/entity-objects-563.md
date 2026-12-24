@@ -114,5 +114,5 @@ values given replace the root's. The prefab needs no `EntityObject`: the call sa
 | O4 | Authored entities in lockstep and rollback |
 | O5 | `Entities.Spawn` of prefabs in Lua, C++ and plugins |
 | O6 | The editor and MCP, protocol 1.48.0 |
-| O7 | A sprite look, for 2D games |
+| O7 | `Sprite`, for 2D games: drawn through the scene's `SpriteBatcher`, sorted among the objects |
 | O8 | Replication from server to clients: its own design note first, with its wire version |

@@ -47,6 +47,21 @@ namespace N2Engine::ECS
                            {"material4", FieldKind::Asset, offsetof(Look, material4)}}};
     }
 
+    ComponentDesc Sprite::Describe()
+    {
+        return {.name = "Sprite",
+                .fields = {{"texture", FieldKind::Asset, offsetof(Sprite, texture)},
+                           {"size", FieldKind::Vector2, offsetof(Sprite, size)},
+                           {"pivot", FieldKind::Vector2, offsetof(Sprite, pivot)},
+                           {"regionOffset", FieldKind::Vector2, offsetof(Sprite, regionOffset)},
+                           {"regionSize", FieldKind::Vector2, offsetof(Sprite, regionSize)},
+                           {"sortingOrder", FieldKind::Int, offsetof(Sprite, sortingOrder)},
+                           {"flipX", FieldKind::Bool, offsetof(Sprite, flipX)},
+                           {"flipY", FieldKind::Bool, offsetof(Sprite, flipY)},
+                           {"additive", FieldKind::Bool, offsetof(Sprite, additive)},
+                           {"circle", FieldKind::Bool, offsetof(Sprite, circle)}}};
+    }
+
     ComponentDesc Parent::Describe()
     {
         return {.name = "Parent",
@@ -258,6 +273,7 @@ namespace N2Engine::ECS
         static_cast<void>(IdOf<Lifetime>());
         static_cast<void>(IdOf<Tint>());
         static_cast<void>(IdOf<Look>());
+        static_cast<void>(IdOf<Sprite>());
         static_cast<void>(IdOf<Parent>());
     }
 

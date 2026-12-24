@@ -194,11 +194,32 @@ namespace N2Engine::Rendering
                 data.indices.push_back(base + index);
             }
         }
-        if (data.indices.empty())
+        if (!data.indices.empty())
+        {
+            DrawInSlot(std::move(data), *_pendingMaterial);
+        }
+    }
+
+    void SpriteBatcher::DrawShapes(Renderer::Common::MeshData &&shapes, const Material &look, const std::uint32_t sprites)
+    {
+        Flush();
+        if (!_inPass || !_renderer || shapes.indices.empty())
         {
             return;
         }
+        SpriteBatchStats &stats = CurrentStats();
+        stats.sprites += sprites;
+        ++stats.drawCalls;
+        if (sprites > 1)
+        {
+            ++stats.batches;
+            stats.batchedSprites += sprites;
+        }
+        DrawInSlot(std::move(shapes), look);
+    }
 
+    void SpriteBatcher::DrawInSlot(Renderer::Common::MeshData &&data, const Material &look)
+    {
         if (_slotsUsed == _slots.size())
         {
             _slots.push_back(std::make_unique<Slot>());
@@ -222,7 +243,7 @@ namespace N2Engine::Rendering
             slot.material->SetAlphaMode(AlphaMode::Blend);
             slot.material->SetDoubleSided(true);
         }
-        SyncLook(*slot.material, *_pendingMaterial);
+        SyncLook(*slot.material, look);
 
         Renderer::Common::RenderState state = _state;
         state.softwareBlend = true; // as Sprite2D::RenderInQueue: sprites blend on the software renderer too

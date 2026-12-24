@@ -291,6 +291,10 @@ TEST_F(PluginEntityTest, AComponentMakesReadsAndCountsEntities)
         EXPECT_EQ(n2::FindAsset(""), n2::AssetId{});
         EXPECT_TRUE(store.Destroy(seen));
 
+        const n2::Entity flat = store.Create(n2::Position{}, n2::Sprite{.sortingOrder = 3});
+        EXPECT_EQ(store.Get<n2::Sprite>(flat)->sortingOrder, 3);
+        EXPECT_TRUE(store.Destroy(flat));
+
         // Found by what they have
         EXPECT_FALSE(store.FindFirst<n2::Tint>().has_value());
         const n2::Entity red = store.Create(n2::Position{}, n2::Tint{.r = 1.0f, .g = 0.0f});

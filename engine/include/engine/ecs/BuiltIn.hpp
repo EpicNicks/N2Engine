@@ -46,7 +46,7 @@ namespace N2Engine::ECS
         static ComponentDesc Describe();
     };
 
-    /// What a Crowd, or the drawing of a Look, multiplies the colour by for this entity. (A Crowd multiplies its size by Scale's x and y.)
+    /// What a Crowd, or the drawing of a Look or Sprite, multiplies the colour by for this entity. (A Crowd multiplies its size by Scale's x and y.)
     struct Tint
     {
         float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
@@ -73,6 +73,31 @@ namespace N2Engine::ECS
         bool operator==(const Look &) const = default;
         static ComponentDesc Describe();
     };
+
+    /**
+     * The entity is drawn as a flat picture in its x, y plane, at its Position, Rotation and Scale and in the colour of its
+     * Tint (docs/entities.html#sprite), as a Sprite2D is: blended, both faces, by `sortingOrder` and then by depth among the
+     * other sprites of the scene.
+     */
+    struct Sprite
+    {
+        struct Two
+        {
+            float x = 0.0f, y = 0.0f;
+        };
+        Math::UUID texture{}; ///< an image; none is a plain rectangle
+        Two size{1.0f, 1.0f};
+        Two pivot{0.5f, 0.5f}; ///< where the entity's position is within the size: (0, 0) is the lower left corner
+        Two regionOffset{};    ///< the part of the texture shown, in uv with v up: its lower left corner, and its size
+        Two regionSize{1.0f, 1.0f};
+        std::int32_t sortingOrder = 0; ///< lower draws first, so further back
+        bool flipX = false;            ///< around the entity's position, as Sprite2D
+        bool flipY = false;
+        bool additive = false; ///< added to what is behind it, for glows, instead of mixed by alpha
+        bool circle = false;   ///< a circle (an ellipse) of that size instead of a rectangle
+        static ComponentDesc Describe();
+    };
+    static_assert(sizeof(Sprite) == 56);
 
     /**
      * The entity follows another one: `position`, `rotation` and `scale` are relative to it, and AttachSystem writes the

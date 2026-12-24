@@ -105,7 +105,7 @@
 <!--/gen:trail-->
 <h1>Entities &amp; jobs</h1>
 <!--gen:meta-->
-<p class="page-meta">35 min read</p>
+<p class="page-meta">37 min read</p>
 <!--/gen:meta-->
 <p class="lead">A scene can hold thousands of simple things as <em>entities</em>: plain data in arrays, worked on by systems that share several threads. This page covers what they are, how systems run, what is guaranteed about the result, and the worker pool underneath. <span class="badge">issue #563</span></p>
 
@@ -122,7 +122,7 @@
 <li>An <a href="#objects"><code>EntityObject</code></a> component turns an object of a scene, and what is under it, into entities when the scene runs.</li>
 <li>A <a href="#lua-systems">Lua file</a> of the project describes a system, and components of its own. Any script can make entities.</li>
 <li>A <a href="#plugins">native plugin</a> describes components and systems of its own.</li>
-<li>Any of them can give an entity a <a href="#look"><code>Look</code></a>, a mesh and its materials, and it is drawn.</li>
+<li>Any of them can give an entity a <a href="#look"><code>Look</code></a>, a mesh and its materials, or a <a href="#sprite"><code>Sprite</code></a>, a flat picture, and it is drawn.</li>
 <li>Engine code uses the store directly, as here:</li>
 </ul>
 <pre class="lang-cpp"><code>#include "engine/ecs/BuiltIn.hpp"
@@ -213,6 +213,7 @@ crowd:SetFaceVelocity(true)</code></pre>
 <tr><td><code>Lifetime</code></td><td><code>seconds</code> left</td><td><code>LifetimeSystem</code> counts it down and destroys the entity at 0</td></tr>
 <tr><td><code>Tint</code></td><td><code>r, g, b, a</code>, white by default; its one field is the colour <code>value</code></td><td>a <code>Crowd</code> multiplies its colour by it</td></tr>
 <tr><td><code>Look</code></td><td>the <code>mesh</code> and up to four materials</td><td>drawing (<a href="#look">looks</a>)</td></tr>
+<tr><td><code>Sprite</code></td><td>a <code>texture</code>, its size and which part of it, the order</td><td>drawing (<a href="#sprite">sprites</a>)</td></tr>
 <tr><td><code>Parent</code></td><td>the <code>entity</code> it follows, and its <code>position</code>, <code>rotation</code> and <code>scale</code> relative to that</td><td><code>AttachSystem</code> (<a href="#parents">parents</a>)</td></tr>
 </tbody></table></div>
 <p class="src">Source: <code>engine/src/ecs/EntityTypes.cpp</code>, <code>engine/src/ecs/BuiltIn.cpp</code>; tests: <code>EntityTypesTest.AWrongDescriptionIsRefusedAndTheSameOneAgainIsNot</code>, <code>EntitySystemTest.BuiltInSystemsMoveAndExpire</code></p>
@@ -237,6 +238,36 @@ Entities.Set(e, "Look", { mesh = "Cube" })   -- Cube, Sphere and Quad are there 
 <p>A <code>Look</code> takes 80 bytes of an entity, also in a <a href="#rollback">rollback snapshot</a>.</p>
 <p class="src">Source: <code>engine/src/rendering/EntityLooks.cpp</code>, <code>engine/src/io/AssetIds.cpp</code>, <code>engine/src/sceneManagement/Scene.cpp</code> &mdash; <code>Scene::Render</code>; tests: <code>EntityLooksTest</code>, <code>AssetIdsTest</code>, <code>LuaSystemsTest.ALookNamesAssets</code></p>
 
+<h3 id="sprite">Sprite: a flat picture, for 2D games</h3>
+<p>An entity with a <code>Position</code> and a <code>Sprite</code> is drawn in its own x, y plane, at its <code>Rotation</code> and <code>Scale</code> and in the colour of its <code>Tint</code>, if it has those. It mixes with the scene&rsquo;s other sprites as a <a href="sprite2d.html"><code>Sprite2D</code></a> does.</p>
+<pre class="lang-lua"><code>Entities.Create({
+    Position = Vector3(2, 1, 0),
+    Sprite = { texture = "res://birds.png", size = Vector2(1, 0.5), regionSize = Vector2(0.25, 1), sortingOrder = 2 },
+})
+Entities.Create({ Position = Vector3(0, 0, 0), Sprite = { circle = true }, Tint = Color.Red })   -- a plain disc</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>texture</code></td><td>none</td><td>an image asset. Without one the shape is plain</td></tr>
+<tr><td><code>size</code></td><td>1, 1</td><td>in world units, before the <code>Scale</code></td></tr>
+<tr><td><code>pivot</code></td><td>0.5, 0.5</td><td>where the position is within the size: 0, 0 is the lower left corner</td></tr>
+<tr><td><code>regionOffset</code>, <code>regionSize</code></td><td>0, 0 and 1, 1</td><td>the part of the texture shown, from its lower left corner. A system that changes the offset plays the frames of a sheet</td></tr>
+<tr><td><code>sortingOrder</code></td><td>0</td><td>lower draws first, so further back</td></tr>
+<tr><td><code>flipX</code>, <code>flipY</code></td><td>false</td><td>turns it over around the position</td></tr>
+<tr><td><code>additive</code></td><td>false</td><td>added to what is behind it, for glows, instead of mixed by alpha</td></tr>
+<tr><td><code>circle</code></td><td>false</td><td>a circle of that size instead of a rectangle</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>The order</strong> is by <code>sortingOrder</code>, then back to front, among everything in the <a href="meshes.html">Transparent queue</a>. At one order and depth, objects come first; then the entities by texture and then by the order the store has them in. Give sprites that overlap an order of their own.</li>
+<li><strong>What comes in a row with one texture is one draw</strong>, whatever the sizes, regions, colours and orders: the scene&rsquo;s <a href="sprite2d.html#batching">sprite batching</a> draws it, up to 16,384 rectangles at a time. Put the pictures of a game in few sheets. When entities with different textures lie at many depths, as in a scene with a perspective camera, there can be nearly as many draws as entities.</li>
+<li>Those out of the camera&rsquo;s view are left out. A <code>size</code>, <code>regionOffset</code> or place that is not finite draws nothing.</li>
+<li>A texture that is missing is said once in the log, and the shape is plain.</li>
+<li>Outlines, other shapes, <code>saturation</code>, <code>flash</code>, <code>Multiply</code> and shaders of a <code>Sprite2D</code> are not there. An object can have those.</li>
+<li><code>Graphics.GetFrameStats()</code> counts these entities in <code>sprites</code>, <code>spriteDrawCalls</code>, <code>spriteBatches</code> and <code>batchedSprites</code> with the objects, and has <code>culledSprites</code>.</li>
+</ul>
+<p>A <code>Sprite</code> takes 56 bytes of an entity, also in a <a href="#rollback">rollback snapshot</a>.</p>
+<p class="src">Source: <code>engine/src/rendering/EntitySprites.cpp</code>, <code>engine/src/rendering/SpriteBatcher.cpp</code> &mdash; <code>SpriteBatcher::DrawShapes</code>, <code>engine/src/sceneManagement/Scene.cpp</code> &mdash; <code>Scene::Render</code>; tests: <code>EntitySpritesTest</code></p>
+
 <h3 id="parents">Parents: entities that follow another</h3>
 <p>An entity with a <code>Parent</code> goes where another one goes: a turret on a tank, a trail behind a comet.</p>
 <pre class="lang-lua"><code>local tank = Entities.Create({ Position = Vector3(5, 0, 0), Velocity = Vector3(2, 0, 0) })
@@ -260,6 +291,7 @@ Entities.Set(turret, "Parent", {})   -- lets go: without an entity the values ar
 <tr><td>its transform</td><td><code>Position</code>, <code>Rotation</code> and <code>Scale</code></td></tr>
 <tr><td>its parent, when that becomes an entity too</td><td><a href="#parents"><code>Parent</code></a></td></tr>
 <tr><td><code>MeshRenderer</code></td><td><a href="#look"><code>Look</code></a>: the mesh and the first four materials</td></tr>
+<tr><td><code>Sprite2D</code></td><td><a href="#sprite"><code>Sprite</code></a>, and <code>Tint</code> for its colour. A warning names what a <code>Sprite</code> does not have</td></tr>
 <tr><td><code>EntityObject</code>: <code>components</code></td><td>those components</td></tr>
 <tr><td>any other component</td><td>nothing. One warning for each kind names it and an object that had it</td></tr>
 </tbody></table></div>
@@ -569,7 +601,7 @@ plugin.AddSystem("Circle",
 <li>The options are <code>.stage</code> (<code>n2::Stage::Fixed</code> or <code>Frame</code>), <code>.order</code>, <code>.without</code> (names of components) and <code>.serial</code>.</li>
 <li>An exception is the system&rsquo;s failure. It is logged once for each message, the system&rsquo;s commands of that run are dropped, and the other systems go on.</li>
 <li>Members of an entity component are <code>bool</code>, <code>std::int32_t</code>, <code>float</code>, <code>n2::Float2</code>, <code>n2::Float3</code>, <code>n2::Float4</code>, <code>n2::Entity</code> and <code>n2::AssetId</code>. A <code>Float4</code> can be described as <code>N2_FIELD_COLOR</code> or <code>N2_FIELD_QUATERNION</code>. A type of your own of the same layout needs an <code>n2::EntityFieldTraits</code>. Describe every member: one that is not a field starts as zero.</li>
-<li>The engine&rsquo;s types are <code>n2::Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code>, <code>Lifetime</code>, <code>Tint</code>, <code>Parent</code> and <code>Look</code>. <code>EntityStore</code> has <code>FindFirst&lt;Player&gt;()</code> and <code>All&lt;Enemy&gt;()</code>, a list of handles. <code>n2::FindAsset("res://rock.obj")</code> gives the <code>n2::AssetId</code> for a <code>Look</code>, in a component&rsquo;s callbacks.</li>
+<li>The engine&rsquo;s types are <code>n2::Position</code>, <code>Rotation</code>, <code>Scale</code>, <code>Velocity</code>, <code>Lifetime</code>, <code>Tint</code>, <code>Parent</code>, <code>Look</code> and <code>Sprite</code>. <code>EntityStore</code> has <code>FindFirst&lt;Player&gt;()</code> and <code>All&lt;Enemy&gt;()</code>, a list of handles. <code>n2::FindAsset("res://rock.obj")</code> gives the <code>n2::AssetId</code> for a <code>Look</code>, in a component&rsquo;s callbacks.</li>
 <li>A name with a dot is another plugin&rsquo;s type (<code>"other.Heat"</code>). One without is the plugin&rsquo;s own, else the engine&rsquo;s. A system that names a type nobody has when a scene first gets entities is left out there, with an error in the log.</li>
 </ul>
 <p>A plugin&rsquo;s component reaches the entities of its object&rsquo;s scene in its callbacks, at once and on the main thread:</p>
@@ -609,7 +641,7 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <p class="src">Source: <code>engine/src/jobs/WorkerPool.cpp</code>; tests: <code>WorkerPoolTest</code>, <code>WorkerPoolThreadsTest</code>, <code>JobWorkersSettingTest</code></p>
 
 <h2 id="bench">The bench in CI</h2>
-<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's systems, which move them and count their time), <code>attached</code> (half of them follow another one), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>instances</code> is what a <code>Crowd</code> with a mesh does each frame before it draws, and <code>looks</code> what entities with a <code>Look</code> take, in eight looks. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
+<p><code>EntitiesBenchTest</code> (<code>tests/engine/ecs/EntitiesBenchTests.cpp</code>) times 10,000 and 100,000 entities with no worker, with one, and with the default number: <code>light</code> (the engine's systems, which move them and count their time), <code>attached</code> (half of them follow another one), <code>heavy</code> (a system with three trigonometric functions an entity), <code>create</code> and <code>destroy</code>. <code>instances</code> is what a <code>Crowd</code> with a mesh does each frame before it draws, and <code>looks</code> what entities with a <code>Look</code> take, in eight looks. <code>sprites</code> gathers those with a <code>Sprite</code> at one depth, <code>sprites_deep</code> at many depths, and <code>sprites_draw</code> makes the batches of the first. <code>LuaEntitiesBenchTest</code> adds <code>lua</code>: a movement system written in Lua, ordinary (0 workers) and with <code>parallel = true</code>. Neither judges a time. The CI step <em>Physics bench numbers</em> puts the table in the job summary.</p>
 
 <h2 id="not-yet">Not there yet</h2>
 <p>The plan and its order are in <code>orchestrator/proposals/ecs-jobs-563.md</code> (issue #563). Next for the entities of a scene: sprites, and replication.</p>
@@ -642,6 +674,7 @@ Jobs::WorkerPool::Shared().ParallelFor(values.size(), 256, [&amp;](const Jobs::J
 <li><a href="#components">Components</a>
 <ol>
 <li class="outline-sub"><a href="#look">Look: how an entity is drawn</a></li>
+<li class="outline-sub"><a href="#sprite">Sprite: a flat picture, for 2D games</a></li>
 <li class="outline-sub"><a href="#parents">Parents: entities that follow another</a></li>
 </ol>
 </li>

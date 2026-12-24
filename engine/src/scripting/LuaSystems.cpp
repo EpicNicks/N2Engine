@@ -97,7 +97,8 @@ namespace N2Engine::Scripting
             // The chunk's own names, and the engine's types
             static const std::set<std::string, std::less<>> taken{
                 "count", "entities", "Create", "Destroy", "Set", "Remove",
-                "Position", "Rotation", "Scale", "Velocity", "Lifetime", "Tint", "Parent", "Look"};
+                "Position", "Rotation", "Scale", "Velocity", "Lifetime", "Tint", "Parent", "Look",
+                "Sprite"};
             return IsName(name) && !taken.contains(name);
         }
 
