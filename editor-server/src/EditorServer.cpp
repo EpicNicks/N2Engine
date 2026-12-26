@@ -4704,6 +4704,7 @@ namespace N2Engine::Editor
         {CommandType::EndEditGroup, "EndEditGroup", EditorServer::CommandClass::Write},
         {CommandType::RestoreAutosave, "RestoreAutosave", EditorServer::CommandClass::Write},
         {CommandType::DiscardAutosave, "DiscardAutosave", EditorServer::CommandClass::Write},
+        {CommandType::FlushAutosave, "FlushAutosave", EditorServer::CommandClass::Write},
         {CommandType::WritePlaySnapshot, "WritePlaySnapshot", EditorServer::CommandClass::Write},
         {CommandType::SetPaused, "SetPaused", EditorServer::CommandClass::Write},
         {CommandType::Step, "Step", EditorServer::CommandClass::Write},
@@ -5275,6 +5276,9 @@ namespace N2Engine::Editor
             break;
         case CommandType::DiscardAutosave:
             HandleDiscardAutosave(clientSocket);
+            break;
+        case CommandType::FlushAutosave:
+            HandleFlushAutosave(clientSocket);
             break;
         default:
             ServerLog::Warn("Unknown command: " + std::to_string(commandType));
@@ -6723,6 +6727,7 @@ namespace N2Engine::Editor
         case CommandType::SetBuildSettings:
         case CommandType::RestoreAutosave:
         case CommandType::DiscardAutosave:
+        case CommandType::FlushAutosave:
         case CommandType::LoadScene:
         // E8's: they write files under assets/ or .import/
         case CommandType::SetImportSettings:
@@ -12291,6 +12296,7 @@ namespace N2Engine::Editor
         case CommandType::DeleteScene:
         case CommandType::RestoreAutosave:
         case CommandType::DiscardAutosave:
+        case CommandType::FlushAutosave:
         case CommandType::WritePlaySnapshot:
         // Prefab links: no instance inside a stage (a cycle can't be made), and the scene's own prefab commands wait
         case CommandType::CreatePrefab:
@@ -13519,6 +13525,43 @@ namespace N2Engine::Editor
         BufferWriter response;
         WriteOk(response);
         SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::HandleFlushAutosave(int clientSocket)
+    {
+        if (!_project)
+        {
+            SendNoProject(clientSocket);
+            return;
+        }
+        if (SceneManager::GetCurScene() == nullptr)
+        {
+            SendError(clientSocket, "No scene loaded");
+            return;
+        }
+        if (_sceneRevision == _savedRevision)
+        {
+            // An autosave that is there now is an earlier session's, and not what was asked about
+            BufferWriter response;
+            WriteAutosave(response, {{"exists", false}});
+            SendResponse(clientSocket, response.Release());
+            return;
+        }
+        if (_autosaveProtected)
+        {
+            SendError(clientSocket, "The unsaved changes can't be autosaved: an autosave from an earlier session is kept until "
+                                    "it is restored or discarded, or the scene is saved");
+            return;
+        }
+        // Also when the file was written before: it may have been deleted since
+        _autosavePending = true;
+        FlushAutosave(true);
+        if (_autosaveWarned)
+        {
+            SendError(clientSocket, "The autosave couldn't be written (the host's log says why)");
+            return;
+        }
+        HandleGetAutosave(clientSocket);
     }
 
     // ==================== Project and scene files ====================

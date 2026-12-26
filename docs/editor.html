@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Editor projects</h1>
 <!--gen:meta-->
-<p class="page-meta">273 min read</p>
+<p class="page-meta">274 min read</p>
 <!--/gen:meta-->
 <p class="lead">A project is a folder with a <code>project.n2proj</code> file at its root. This page covers the file, creating a project (<code>N2EditorHost --create</code>), what the editor host does when it opens one (<code>--project</code>), scenes as <code>.scene</code> files the host opens and saves, unsaved-change tracking, the hierarchy and entity commands, the component and inspector commands <span class="badge">PR #93</span>, undo, redo and autosave <span class="badge">PR #95</span>, the editor camera and render on demand <span class="badge">PR #98</span>, picking and bounds <span class="badge">PR #100</span>, play mode <span class="badge">PR #102</span>, assets (listing, text files, import settings) and the file watcher <span class="badge">PR #103</span>, the project commands, and each project's own <code>user://</code> folder. The host process, the wire format and every other command are on <a href="logging-and-editor.html">Logging, health &amp; editor</a>. Part of the editor plan <a href="https://github.com/EpicNicks/N2Engine/issues/6">#6</a>, phase E3 (<a href="https://github.com/EpicNicks/N2Engine/issues/75">#75</a>) <span class="badge">PR #90</span>.</p>
 
@@ -431,6 +431,7 @@
 <tr><td>0x95</td><td>GetAutosave</td><td>—</td><td><code>Autosave</code> {json info (<code>AutosaveInfo</code>)}</td><td>Whether the open scene has an autosave: <code>{exists}</code> and, when it does, <code>path</code> (absolute for a local client; <code>.n2/autosave/&lt;scene path&gt;</code> below the project for a remote one <span class="badge">PR #192</span>), <code>size</code> and <code>modified</code> (Unix milliseconds). <code>Error</code> without a project or a scene.</td></tr>
 <tr><td>0x96</td><td>RestoreAutosave</td><td>—</td><td><code>SceneInfo</code></td><td>Replaces the open scene's content with its autosave, as one undoable step "Restore autosave". <code>Error</code> without an autosave, or when it isn't a valid scene (kept, and nothing changes).</td></tr>
 <tr><td>0x97</td><td>DiscardAutosave</td><td>—</td><td><code>Ok</code></td><td>Deletes the open scene's autosave. Not an error when there is none.</td></tr>
+<tr><td>0x98</td><td>FlushAutosave <span class="badge">1.52.0</span></td><td>—</td><td><code>Autosave</code> {json info}</td><td>Writes the open scene's unsaved changes to its autosave now (<a href="#flush-autosave">Restarting the host</a>). <code>{exists: false}</code> when nothing is unsaved. <code>Error</code> while an earlier session's autosave is kept, or when the file can't be written.</td></tr>
 </tbody>
 </table>
 </div>
@@ -473,6 +474,7 @@
 <li>No autosave without a project, and a write that fails (a read-only folder) logs one warning, not one per edit. The same for a protected autosave that stops the host writing: one line, not one per edit <span class="badge">PR #95</span>.</li>
 <li><strong>Which scene.</strong> The autosave is a scene's JSON, so it carries the scene's name; <code>RestoreAutosave</code> refuses one of another name ("The autosave is of a scene named ...") <span class="badge">PR #95</span>, as every scene without a file shares <code>.untitled.scene</code>. The scene a snapshot restore (an undo of a destroy) builds keeps the name, UUID and file of the one it replaces; the stored copy <code>SceneManager</code> keeps of the loaded scene is replaced without a warning, since it is that scene reloaded.</li>
 <li><strong>When it is written.</strong> After the command that made it due is over, so a command that threw halfway (a script's callback while objects were purged) still has its autosave, with the scene as the command left it. A step is recorded before the purge for the same reason.</li>
+<li id="flush-autosave"><strong>Restarting the host</strong> <span class="badge">protocol 1.52.0</span>. Some things need a new host, a rebuilt <a href="logging-and-editor.html#host-plugins">native plugin</a> for one. A client keeps the open scene and its unsaved changes over that: it sends <code>FlushAutosave</code>, whose answer comes when the file is written; ends the old host by closing the connection or ending the process, <strong>not</strong> with <code>Shutdown</code>, which deletes the autosave; opens the same scene in the new host (<code>OpenScene</code>, or <code>NewScene</code> with an empty path and the same name for a scene without a file); and sends <code>RestoreAutosave</code>. The scene counts as unsaved again. The undo history does not come along: its steps are in the old host's memory. A play host refuses the command, as it does every autosave command that writes.</li>
 </ul>
 
 <div class="callout note" id="design-undo-hybrid">

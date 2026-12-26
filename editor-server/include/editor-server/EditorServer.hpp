@@ -1327,6 +1327,8 @@ namespace N2Engine::Editor
         void HandleGetAutosave(int clientSocket);
         void HandleRestoreAutosave(int clientSocket);
         void HandleDiscardAutosave(int clientSocket);
+        /// Since 1.52.0: writes the unsaved changes to the autosave now, and says so only when they are in the file
+        void HandleFlushAutosave(int clientSocket);
         void HandleSetProjectSettings(int clientSocket, const std::vector<uint8_t> &payload);
         void HandleSetStartupScene(int clientSocket, const std::vector<uint8_t> &payload);
         /// SetBuildTargets (1.29.0): merge-patches build.targets, checked by IO::BuildTargets::Validate, and saves

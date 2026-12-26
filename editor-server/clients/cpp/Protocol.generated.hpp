@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.51.0";
+inline constexpr const char *ProtocolVersion = "1.52.0";
 
 enum class CommandType : uint8_t
 {
@@ -96,6 +96,7 @@ enum class CommandType : uint8_t
     GetAutosave = 0x95,
     RestoreAutosave = 0x96,
     DiscardAutosave = 0x97,
+    FlushAutosave = 0x98,
     WritePlaySnapshot = 0xB0,
     SetPaused = 0xB1,
     Step = 0xB2,

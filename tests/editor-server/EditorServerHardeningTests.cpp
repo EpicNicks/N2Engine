@@ -312,6 +312,7 @@ TEST_F(EditorServerNoSceneTest, UndoCommandsAreErrorsWithoutASceneOrAProject)
     expectError(Execute(server, CommandType::GetAutosave), "GetAutosave", "No project");
     expectError(Execute(server, CommandType::RestoreAutosave), "RestoreAutosave", "No project");
     expectError(Execute(server, CommandType::DiscardAutosave), "DiscardAutosave", "No project");
+    expectError(Execute(server, CommandType::FlushAutosave), "FlushAutosave", "No project");
 
     // The history itself needs no scene: it is empty
     const DecodedFrame history = Execute(server, CommandType::GetHistory);

@@ -1753,6 +1753,76 @@ TEST_F(EditorHistoryProjectTest, AnAutosaveFromBeforeIsKeptUntilItIsRestoredDisc
     EXPECT_EQ(RootNames(ReadFile(AutosaveFile())), (std::vector<std::string>{"Recovered", "After"}));
 }
 
+TEST_F(EditorHistoryProjectTest, FlushAutosaveKeepsTheUnsavedChangesForTheHostThatIsStartedNext)
+{
+    auto now = std::chrono::steady_clock::time_point{} + 1h;
+    server.SetAutosaveClock([&now] { return now; });
+    server.SetAutosaveInterval(2s);
+    Open("res://scenes/Main.scene");
+    const Frame clean = Execute(server, CommandType::FlushAutosave);
+    ASSERT_EQ(clean.type, AutosaveType) << clean.Text();
+    EXPECT_FALSE(fs::exists(AutosaveFile())) << "nothing is unsaved";
+
+    Create("First");
+    Create("Second");
+    EXPECT_EQ(RootNames(ReadFile(AutosaveFile())), (std::vector<std::string>{"First"})) << "the second waits";
+    const Frame flushed = Execute(server, CommandType::FlushAutosave);
+    ASSERT_EQ(flushed.type, AutosaveType) << flushed.Text();
+    EXPECT_EQ(RootNames(ReadFile(AutosaveFile())), (std::vector<std::string>{"First", "Second"}));
+    const json before = SceneJson();
+    // Written again, though no edit waits: the file may be gone
+    fs::remove(AutosaveFile());
+    ASSERT_EQ(Execute(server, CommandType::FlushAutosave).type, AutosaveType);
+    EXPECT_TRUE(fs::is_regular_file(AutosaveFile()));
+
+    // What a restart does: another host opens the scene, which has the file's content, and restores
+    EditorServer next;
+    next.SetProject(_root, _project);
+    ASSERT_EQ(Execute(next, CommandType::OpenScene, Strings({"res://scenes/Main.scene"})).type, SceneInfoType);
+    EXPECT_NE(SceneJson(), before);
+    ASSERT_TRUE(next.IsAutosaveProtected());
+    const SceneInfoData restored = DecodeSceneInfo(Execute(next, CommandType::RestoreAutosave));
+    EXPECT_NE(restored.revision, restored.savedRevision) << "still unsaved";
+    EXPECT_EQ(SceneJson(), before);
+}
+
+TEST_F(EditorHistoryProjectTest, ASceneWithoutAFileOutlivesARestartToo)
+{
+    ASSERT_EQ(Execute(server, CommandType::NewScene, Strings({"", "Sketch"})).type, SceneInfoType);
+    Create("Drawn");
+    ASSERT_EQ(Execute(server, CommandType::FlushAutosave).type, AutosaveType);
+    const json before = SceneJson();
+
+    // The next host starts with the startup scene; the client makes an empty one of the same name, and restores into it
+    EditorServer next;
+    next.SetProject(_root, _project);
+    ASSERT_EQ(Execute(next, CommandType::OpenScene, Strings({"res://scenes/Main.scene"})).type, SceneInfoType);
+    ASSERT_EQ(Execute(next, CommandType::NewScene, Strings({"", "Sketch"})).type, SceneInfoType);
+    const Frame restored = Execute(next, CommandType::RestoreAutosave);
+    ASSERT_EQ(restored.type, SceneInfoType) << restored.Text();
+    ASSERT_TRUE(SceneManager::GetCurSceneRef().FindGameObject("Drawn") != nullptr);
+    EXPECT_EQ(SceneJson().at("rootGameObjects"), before.at("rootGameObjects"));
+}
+
+TEST_F(EditorHistoryProjectTest, FlushAutosaveSaysWhenTheChangesAreNotInTheFile)
+{
+    const std::string recovered = R"({"name":"Main","rootGameObjects":[]})";
+    WriteFile(AutosaveFile(), recovered);
+    Open("res://scenes/Main.scene");
+    const Frame clean = Execute(server, CommandType::FlushAutosave);
+    EXPECT_EQ(clean.type, AutosaveType);
+    EXPECT_NE(clean.Text().find("false"), std::string::npos) << "the file there is not this session's";
+    Create("Later");
+    ExpectError(Execute(server, CommandType::FlushAutosave), "earlier session");
+    EXPECT_EQ(ReadFile(AutosaveFile()), recovered);
+
+    ASSERT_EQ(Execute(server, CommandType::DiscardAutosave).type, OkType);
+    // Something else is where its folder should be
+    fs::remove_all(_root / ".n2" / "autosave");
+    WriteFile(_root / ".n2" / "autosave", "a file");
+    ExpectError(Execute(server, CommandType::FlushAutosave), "couldn't be written");
+}
+
 TEST_F(EditorHistoryProjectTest, DiscardingAnAutosaveRemovesItAndLetsTheHostWriteNewOnes)
 {
     WriteFile(AutosaveFile(), R"({"name":"Main","rootGameObjects":[]})");
@@ -1809,6 +1879,7 @@ TEST_F(EditorHistoryProjectTest, AutosaveCommandsNeedAProjectAndAScene)
     EXPECT_NE(noProject.Text().find("No project"), std::string::npos);
     EXPECT_EQ(Execute(bare, CommandType::RestoreAutosave).type, ErrorType);
     EXPECT_EQ(Execute(bare, CommandType::DiscardAutosave).type, ErrorType);
+    EXPECT_EQ(Execute(bare, CommandType::FlushAutosave).type, ErrorType);
     EXPECT_TRUE(bare.GetAutosaveFile().empty());
 }
 

@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.51.0";
+        public const string ProtocolVersion = "1.52.0";
     }
 
     public enum CommandType : byte
@@ -95,6 +95,7 @@ namespace N2Engine.Editor.Protocol
         GetAutosave = 0x95,
         RestoreAutosave = 0x96,
         DiscardAutosave = 0x97,
+        FlushAutosave = 0x98,
         WritePlaySnapshot = 0xB0,
         SetPaused = 0xB1,
         Step = 0xB2,

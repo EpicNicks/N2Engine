@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.51.0";
+export const PROTOCOL_VERSION = "1.52.0";
 
 // ==================== Types ====================
 
@@ -885,6 +885,7 @@ export const CommandType = {
   GetAutosave: 0x95,
   RestoreAutosave: 0x96,
   DiscardAutosave: 0x97,
+  FlushAutosave: 0x98,
   WritePlaySnapshot: 0xB0,
   SetPaused: 0xB1,
   Step: 0xB2,
@@ -1081,6 +1082,7 @@ export const CommandResponse = {
   GetAutosave: "Autosave",
   RestoreAutosave: "SceneInfo",
   DiscardAutosave: "Ok",
+  FlushAutosave: "Autosave",
   WritePlaySnapshot: "PlaySnapshot",
   SetPaused: "Ok",
   Step: "Ok",

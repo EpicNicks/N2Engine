@@ -4,6 +4,8 @@
 //   {"type":"step","id":"configure","title":"..."}            a phase starts
 //   {"type":"log","stream":"stdout"|"stderr"|"logcat","text":"..."}  a line from a tool n2build runs; logcat is the game
 //                                                             running on an Android device (docs/android.html#run)
+//   {"type":"diagnostic","plugin":"...","severity":"error"|"warning","message":"...", "file","line","column","code"}
+//                                                             what a plugin's compiler said, beside its log line
 //   {"type":"warning","text":"..."}                           something the user should know, not a failure
 //   {"type":"doctor","target":"...","ok":bool,"checks":[...]} a doctor report (also printed before a build)
 //   {"type":"targets","targets":[...]}                         the list command
@@ -62,6 +64,11 @@ export class Reporter {
   warning(text) {
     if (this.json) this.emit({ type: 'warning', text });
     else this.err(`warning: ${text}`);
+  }
+
+  /** Only for --json: the line it was read from is in the log */
+  diagnostic(plugin, diagnostic) {
+    this.emit({ type: 'diagnostic', plugin, ...diagnostic });
   }
 
   doctor(report) {

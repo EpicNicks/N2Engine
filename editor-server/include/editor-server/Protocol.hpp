@@ -11,7 +11,7 @@ namespace N2Engine::Editor
 {
     /// The version of protocol.json this server implements (ProtocolSpecTest pins the two equal). Hello compares the
     /// client's with it: the same major version is compatible, whatever the minor and patch versions.
-    inline constexpr std::string_view ProtocolVersion = "1.51.0";
+    inline constexpr std::string_view ProtocolVersion = "1.52.0";
 
     struct ProtocolVersionNumber
     {
@@ -188,6 +188,8 @@ namespace N2Engine::Editor
         GetAutosave = 0x95,
         RestoreAutosave = 0x96,
         DiscardAutosave = 0x97,
+        // Since 1.52.0: before the client restarts the host
+        FlushAutosave = 0x98,
         WritePlaySnapshot = 0xB0,
         SetPaused = 0xB1,
         Step = 0xB2,
