@@ -420,6 +420,11 @@ endif()
 # ON (desktop only): gamepads are read and rumbled through a pinned SDL built for that alone (cmake/SdlGamepads.cmake), which knows
 # PlayStation, Switch and Xbox controllers' own protocols; about 1.8 MB per binary [M]. OFF: GLFW reads them, only XInput rumbles.
 option(N2ENGINE_SDL_GAMEPADS "Read and rumble gamepads through SDL (desktop; fetched, pinned)" ON)
+# macOS: SDL enables Objective-C, in its own folder. From then on CMake takes the .m files of GLFW, a folder beside it, for
+# Objective-C too, and has no rule for them there ("CMAKE_OBJC_COMPILE_OBJECT"). So it is enabled here, above both
+if(APPLE AND NOT IOS AND N2ENGINE_SDL_GAMEPADS)
+    enable_language(OBJC)
+endif()
 
 # == Runtime shader compiler (user shaders, stage 7) ==
 # ON links a pinned glslang (cmake/Glslang.cmake) into the engine, so a .n2shader with no usable cooked payload can be compiled for Vulkan
