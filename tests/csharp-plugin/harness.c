@@ -1,5 +1,5 @@
 /* Plays the engine's part of n2plugin.h for a plugin written in C# (docs/testing.html#csharp-plugin): loads
- * tests/csharp-plugin, or has it linked in on the web, and checks that both sides agree on every struct, what is registered,
+ * tests/csharp-plugin, or has it linked in (N2_HARNESS_LINKED: the web and iOS, as their players do), and checks that both sides agree on every struct, what is registered,
  * and what the callbacks do with the fields, the world and exceptions. The engine itself is not needed.
  *
  *   harness <library>             the checks
@@ -1467,7 +1467,7 @@ static void check_plugin_state(void)
     type->free_instance(hashed.instance, type->user);
 }
 
-#ifdef __EMSCRIPTEN__
+#ifdef N2_HARNESS_LINKED
 int n2_plugin_init_n2cstest(N2_PLUGIN_ENTRY_PARAMETERS);
 #endif
 
@@ -1485,7 +1485,7 @@ int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0); /* what was said before a crash */
     n2_plugin_init_function init = NULL;
-#if defined(__EMSCRIPTEN__)
+#if defined(N2_HARNESS_LINKED)
     init = &n2_plugin_init_n2cstest;
 #elif defined(_WIN32)
     HMODULE library = argc > 1 ? LoadLibraryA(argv[1]) : NULL;
@@ -1582,7 +1582,7 @@ int main(int argc, char **argv)
     host.engine_features |= N2_FEATURE_ENTITIES;
     component_count = function_count = 0;
     error[0] = '\0';
-#if !defined(__EMSCRIPTEN__)
+#if !defined(N2_HARNESS_LINKED)
     if (refused)
     {
         /* .NET's runtime has a thread of its own by now: its code must stay where it is */
