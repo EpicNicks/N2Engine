@@ -2,12 +2,21 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2026-12-26): C# plugins on Android, iOS, macOS and arm64 desktops merged
+
+**Merged:** engine #624 (172892a7). Details: the last entry of the progress log. Nothing taken: next free are still protocol 1.53.0, snapshot format 7, network world wire version 11.
+
+- **Open: engine #625**, the macOS player's build. On `master` CMake cannot configure it since #608 (SDL). Its checks and an Apple run together with #624 are green; it waits for the owner's word.
+- **The `apple` jobs run only by hand** (Actions > Tests > Run workflow), so nothing else notices a broken macOS or iOS build. Start one after a change to CMake, a dependency or a player.
+
+**Left to do**, besides the list of 2026-12-25 below: a C# plugin on a real phone or tablet; the workflow that `n2build apple-workflow` writes does not install .NET (the docs say what to add).
+
 ## Current state (2026-12-25): C# plugins in the editor (protocol 1.52.0) merged
 
 **Merged:** engine #620 (web size limits for games with a C# plugin), #621 (typed C# classes for the rest of the C tables), #622 (compiler errors as data, building while the host runs, `FlushAutosave`; 950d3a17); frontend #126 (Build and reload, a restart that keeps the open scene; 3aea8aee, pins 950d3a17). Details: the last entry of the progress log.
 
 - **Taken: protocol 1.52.0. Next free: protocol 1.53.0, snapshot format 7, network world wire version 11.**
-- **Unfinished:** C# plugins on Android and iOS: branch `csharp-mobile`, uncommitted in the worktree `E:\Code\Projects\n2-csharp`. Do not clean up that folder.
+- ~~Unfinished: C# plugins on Android and iOS~~: merged since, see above.
 
 **Left to do:**
 
