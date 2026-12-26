@@ -2,17 +2,30 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2026-12-25): C# plugins in the editor (protocol 1.52.0) merged
+
+**Merged:** engine #620 (web size limits for games with a C# plugin), #621 (typed C# classes for the rest of the C tables), #622 (compiler errors as data, building while the host runs, `FlushAutosave`; 950d3a17); frontend #126 (Build and reload, a restart that keeps the open scene; 3aea8aee, pins 950d3a17). Details: the last entry of the progress log.
+
+- **Taken: protocol 1.52.0. Next free: protocol 1.53.0, snapshot format 7, network world wire version 11.**
+- **Unfinished:** C# plugins on Android and iOS: branch `csharp-mobile`, uncommitted in the worktree `E:\Code\Projects\n2-csharp`. Do not clean up that folder.
+
+**Left to do:**
+
+- The editor manual does not describe frontend #126 yet: `docs/editor/scripting.html` (Native plugins: Build and reload, Ctrl/Cmd+Shift+B, the list of compiler messages) and `docs/editor/get-started.html` (Restart host keeps unsaved changes, but not the undo history).
+- Not tried in a real Electron window: Build and reload, and the restarts that keep the scene.
+- #614: browsing and adding plugins from the editor. #606: the checks on real controllers (its code is merged, #607 and #608).
+
 ## Current state (2026-12-24): animation, C# scripting and issues #603, #604, #609 to #613 merged
 
 **Merged:** engine #601 (C# plugins with NativeAOT and Mono, #603, #613, the engine side of #614), #600 (skeletal animation, tweens and sprite animation), #615 (#604, #609 to #612); frontend #125 (clip preview, f62207a9). Details: the last entries of the progress log.
 
-- **Taken: protocol 1.51.0. Next free: protocol 1.52.0, snapshot format 7, network world wire version 11.**
-- **Open pull requests:** #607 and #608 (gamepads, #606).
+- **Taken: protocol 1.51.0. Next free then: protocol 1.52.0 (taken since, see above), snapshot format 7, network world wire version 11.**
+- **Open pull requests then:** #607 and #608 (gamepads, #606), merged since.
 
 **For the owner:**
 
 - The plugin repository exists: EpicNicks/N2Engine-Plugins, with `steamworks` as its first plugin, and `n2build plugins add NAME` looks there by default. Left of #614: browsing and adding from the editor ("later" in the issue).
-- The size limits for C# web games (the sizes are in the progress log).
+- ~~The size limits for C# web games~~: set by #620.
 - Not tried: the clipboard in a real browser, the clip preview in a real Electron window.
 
 ## Current state (2026-12-23): issue #563 (jobs, entities, native components, game AI) built and merged

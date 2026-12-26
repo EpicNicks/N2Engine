@@ -212,9 +212,11 @@ function(n2_add_csharp_plugin name project_file)
     if(web AND backend STREQUAL "mono")
         list(APPEND binding "${N2_CSHARP_DIR}/N2CSharpMono.targets" "${N2_CSHARP_DIR}/MonoEntry.c" "${N2_CSHARP_DIR}/../include/n2plugin.h")
     endif()
+    # MSBuild takes environment variables as properties: Xcode sets TARGETNAME to the name of the target whose script runs, which
+    # would be the name of the library
     add_custom_command(
         OUTPUT "${library}" ${runtime} ${javascript}
-        COMMAND "${CMAKE_COMMAND}" -E env DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 ${environment}
+        COMMAND "${CMAKE_COMMAND}" -E env --unset=TARGETNAME DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 ${environment}
             "${N2_DOTNET}" publish "${project_file}" -c "$<IF:$<CONFIG:Debug>,Debug,Release>" -r ${rid} -o "${publish}"
             "-p:N2CSharpDir=${N2_CSHARP_DIR}" "-p:BaseIntermediateOutputPath=${work}/obj/" "-p:BaseOutputPath=${work}/bin/"
             -p:Platform=AnyCPU # a Visual Studio environment has a Platform of its own
