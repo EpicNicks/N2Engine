@@ -1,6 +1,16 @@
 {
   "build": {
     "plugins": ["n2samplecs"],
+    "targets": {
+      "android": {
+        "abis": ["x86_64"],
+        "appId": "com.n2engine.csharpplugin",
+        "renderer": "vulkan"
+      },
+      "ios": {
+        "appId": "com.n2engine.csharpplugin"
+      }
+    },
     "web": {
       "csharp": "nativeaot"
     }

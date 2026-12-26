@@ -1,5 +1,5 @@
 -- A native plugin written in C# in a game (docs/scripting-lua.html#native-csharp): the sample, samples/csharp-plugin, which CI
--- copies to plugins/n2samplecs before it builds this project for the web (.github/workflows/tests.yml). Fails the start when
+-- copies to plugins/n2samplecs before it builds this project for the web, Android and iOS (.github/workflows). Fails the start when
 -- the plugin is missing; scripts/Reporter.lua and scripts/Flock.lua then wait for its components and its
 -- entity system to do their work.
 

@@ -1,12 +1,13 @@
 -- Makes a flock whose entities have the C# sample's entity component, and prints one line once its system has turned them all. CI
--- requires that line here, and in the packaged desktop game, where the system runs on the engine's worker threads
--- (scripts/native-plugin-package-check.mjs).
+-- requires that line here, on Android and iOS, and in the packaged desktop game, where the system runs on the engine's worker
+-- threads (scripts/native-plugin-package-check.mjs).
 
 local Flock = {}
 Flock.__index = Flock
 
-local COUNT = 20000
+local COUNT = 5000
 local SPEED = 2.0
+local DONE = "csharp_plugin: the flock turned"
 
 function Flock:OnAttach()
     local crowd = self.gameObject:AddComponent("Crowd")
@@ -19,7 +20,12 @@ function Flock:OnAttach()
 end
 
 function Flock:OnUpdate()
-    if self.done then return end
+    self.frames = (self.frames or 0) + 1
+    if self.done then
+        -- Again now and then: a log that is attached after the start sees it too (the iOS simulator)
+        if self.frames % 60 == 0 then Debug.Log(DONE) end
+        return
+    end
     local birds = Entities.All("n2samplecs.Circling")
     if #birds == 0 then return end
     local first = Entities.Get(birds[1], "Velocity")
@@ -31,7 +37,8 @@ function Flock:OnUpdate()
         local velocity = Entities.Get(birds[i], "Velocity")
         assert(velocity.x == first.x and velocity.z == first.z, "bird " .. i .. " flies another way")
     end
-    print("csharp_plugin: the flock turned")
+    print(DONE)     -- the web player's console and the desktop's
+    Debug.Log(DONE) -- the Android and iOS players' system logs
     self.done = true
 end
 

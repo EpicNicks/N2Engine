@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>iOS and macOS</h1>
 <!--gen:meta-->
-<p class="page-meta">14 min read</p>
+<p class="page-meta">15 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>ios</code> target builds a game into an app for the iOS simulator; the <code>macos</code> target builds the desktop player for Apple-silicon Macs. On a Mac, n2build builds both with Xcode and CMake. Anywhere else, it builds them in GitHub Actions, on a macOS runner, and downloads the result (decision D7: no Mac is needed). This is stage 10 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #345</span>.</p>
 
@@ -182,6 +182,15 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <li>The app loads the linked plugins before any script runs. One that refuses to start is an error in the log, and the game goes on without it.</li>
 <li>A remote build (<a href="#remote">GitHub Actions</a>) builds the plugins on the runner from the pushed project, so a plugin&rsquo;s sources must be committed to the game&rsquo;s repository.</li>
 </ul>
+<h3 id="plugins-csharp">Plugins written in C#</h3>
+<p>A <a href="scripting-lua.html#native-csharp">plugin in C#</a> works on iOS and macOS. NativeAOT compiles it on the Mac that builds, which needs the .NET SDK; no .NET workload is needed.</p>
+<ul>
+<li><strong>iOS:</strong> the plugin is a static library, linked into the app together with .NET&rsquo;s runtime. An app can hold one plugin written in C#: a second one stops the configure, because each brings the whole runtime. The simulator (arm64 and x86_64) and devices (arm64) have libraries of their own.</li>
+<li><strong>macOS:</strong> a library beside the player, as on the other desktops, for one architecture per build.</li>
+<li><strong>A remote build</strong> does not install .NET: the workflow that <code>n2build apple-workflow</code> writes has no step for it. Add <code>actions/setup-dotnet</code> with <code>dotnet-version: 10.0.401</code> before the build step of the game&rsquo;s workflow file.</li>
+</ul>
+<p>An app on a real iPhone or iPad was not tried.</p>
+<p class="src">Source: <code>cmake/N2CSharpPlugin.cmake</code>; <code>plugins/csharp/N2CSharpPlugin.props</code> — <code>N2CollectAppleLibraries</code></p>
 <p class="src">Source: <code>cmake/N2EnginePlugins.cmake</code> — <code>n2_link_project_plugins</code>; <code>players/ios/CMakeLists.txt</code>; <code>players/ios/src/IosMain.mm</code></p>
 
 <h2 id="macos">macOS</h2>
@@ -257,6 +266,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <li><strong>macOS:</strong> builds lua_project's package (Debug) and runs it for 60 frames with <code>--headless</code>, then 60 frames with <code>--renderer vulkan</code> in a window on MoltenVK, loaded from beside the player. The runner is a virtual machine: its paravirtual GPU runs MoltenVK, but it has no OpenGL context. The OpenGL window on a Mac is checklist item 5.</li>
 <li><strong>iOS:</strong> builds the simulator app (Debug), checks its bundle (the pack and the bundle identifier), and runs it in the simulator. The run must log a first frame (with the renderer) and a frame rate; when one of those lines is missing (a slow simulator start can let the first-frame line go by before the log stream attaches), the run is tried once more, and a failing run is not retried.</li>
 <li><strong>iOS with plugins</strong> (the leg without MoltenVK): builds <code>tests/projects/two_plugins</code>, with the sample plugin copied in as <code>plugins/n2sample</code>, runs it in the simulator and requires the line with both plugins&rsquo; answers and the line saying that the sample&rsquo;s <code>n2sample.Mover</code> moved its object and lifted the child it found through the <a href="scripting-lua.html#native-world">world table</a>; the game logs both again every 60 frames.</li>
+<li><strong>C#:</strong> the macOS leg builds and runs the <a href="testing.html#csharp-plugin">tests of the C# binding</a>. The same iOS leg then builds <code>tests/projects/csharp_plugin</code> with the <a href="#plugins-csharp">C# sample</a> linked in, runs it in the simulator and requires the lines that its components and its entity system did their work.</li>
 </ul>
 <p>The <code>Apple measurements</code> workflow is separate and on demand (<a href="#measured">above</a>).</p>
 <div class="callout note">
@@ -300,7 +310,11 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <li><a href="#remote">Building in GitHub Actions</a></li>
 <li><a href="#settings">Project settings</a></li>
 <li><a href="#player">The iOS player</a></li>
-<li><a href="#plugins">Native plugins on iOS</a></li>
+<li><a href="#plugins">Native plugins on iOS</a>
+<ol>
+<li class="outline-sub"><a href="#plugins-csharp">Plugins written in C#</a></li>
+</ol>
+</li>
 <li><a href="#macos">macOS</a>
 <ol>
 <li class="outline-sub"><a href="#moltenvk">The Vulkan renderer on MoltenVK</a></li>
