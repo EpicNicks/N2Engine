@@ -27,4 +27,6 @@ cmake --build build-sample-plugin-cs --config Release
 
 In a game, copy this folder to the project's `plugins/n2samplecs/`, and list it in `project.n2proj`:
 `"build": { "plugins": ["n2samplecs"] }`. The rest is as for the C sample ([`samples/native-plugin`](../native-plugin/README.md)).
-A web game can hold one plugin written in C#.
+A web or iOS game can hold one plugin written in C#. For Android and iOS see
+[`docs/android.html#plugins-csharp`](../../docs/android.html#plugins-csharp) and
+[`docs/apple.html#plugins-csharp`](../../docs/apple.html#plugins-csharp).

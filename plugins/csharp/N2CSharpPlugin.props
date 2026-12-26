@@ -9,7 +9,7 @@
     </Project>
 
   It compiles the binding into the plugin and sets up the publish that cmake/N2CSharpPlugin.cmake runs: NativeAOT for the
-  desktop, and for the web (browser-wasm) the backend named by N2CSharpWebBackend.
+  desktop, Android (linux-bionic) and iOS, and for the web (browser-wasm) the backend named by N2CSharpWebBackend.
 -->
 <Project>
   <PropertyGroup>
@@ -38,10 +38,20 @@
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != 'browser-wasm'">
     <PublishAot>true</PublishAot>
     <NativeLib>Shared</NativeLib>
-    <!-- .NET's runtime and compiler for the desktop, whatever patch of the SDK is installed. Raise it with their security
+    <!-- .NET's runtime and compiler, whatever patch of the SDK is installed. Raise it with their security
          releases: https://dotnet.microsoft.com/download/dotnet/10.0 -->
     <N2DotNetVersion>10.0.16</N2DotNetVersion>
     <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
+  </PropertyGroup>
+  <!-- Android and iOS, without .NET's workloads for them: https://github.com/dotnet/runtime/blob/main/src/coreclr/nativeaot/docs/android-bionic.md
+       and https://learn.microsoft.com/dotnet/core/deploying/native-aot/ios-like-platforms -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('linux-bionic')) or $(RuntimeIdentifier.StartsWith('ios'))">
+    <PublishAotUsingRuntimePack>true</PublishAotUsingRuntimePack>
+    <!-- .NET refuses to compile for another system than its own without this. The NDK links for Android on each of them -->
+    <DisableUnsupportedError>true</DisableUnsupportedError>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('ios'))">
+    <NativeLib>Static</NativeLib>
   </PropertyGroup>
   <Target Name="N2PinDotNet" BeforeTargets="ProcessFrameworkReferences" Condition="'$(N2DotNetVersion)' != ''">
     <ItemGroup>
@@ -91,6 +101,27 @@
   <!-- The publish of this package copies the .js and .wasm of a program, which a static library does not have, and fails -->
   <Target Name="N2NoProgram" BeforeTargets="CopyNativeBinary" Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(N2CSharpWebBackend)' == 'nativeaot'">
     <Touch Files="$(NativeOutputPath)$(TargetName).js;$(NativeOutputPath)$(TargetName).wasm" AlwaysCreate="true" />
+  </Target>
+
+  <!-- iOS: as below for the web. libstdc++compat.a stays out here too -->
+  <Target Name="N2CollectAppleLibraries" AfterTargets="CopyNativeBinary" Condition="$(RuntimeIdentifier.StartsWith('ios'))">
+    <ItemGroup>
+      <!-- The list in cmake/N2CSharpPlugin.cmake is the same -->
+      <N2AppleLibrary Include="$(IlcSdkPath)libbootstrapperdll.o" />
+      <N2AppleLibrary Include="$(IlcSdkPath)libRuntime.WorkstationGC.a" />
+      <N2AppleLibrary Include="$(IlcSdkPath)libRuntime.VxsortDisabled.a" Condition="$(RuntimeIdentifier.EndsWith('-x64'))" />
+      <N2AppleLibrary Include="$(IlcSdkPath)libeventpipe-disabled.a" />
+      <N2AppleLibrary Include="$(IlcSdkPath)libstandalonegc-disabled.a" />
+      <N2AppleLibrary Include="$(IlcSdkPath)libaotminipal.a" />
+      <N2AppleLibrary Include="$(IlcFrameworkNativePath)libSystem.Native.a" />
+      <N2AppleLibrary Include="$(IlcFrameworkNativePath)libSystem.IO.Compression.Native.a" />
+      <N2AppleLibrary Include="$(IlcFrameworkNativePath)libbrotlienc.a" />
+      <N2AppleLibrary Include="$(IlcFrameworkNativePath)libbrotlidec.a" />
+      <N2AppleLibrary Include="$(IlcFrameworkNativePath)libbrotlicommon.a" />
+      <N2AppleLibrary Include="$(IlcFrameworkNativePath)libSystem.Net.Security.Native.a" />
+      <N2AppleLibrary Include="$(IlcFrameworkNativePath)libSystem.Security.Cryptography.Native.Apple.a" />
+    </ItemGroup>
+    <Copy SourceFiles="@(N2AppleLibrary)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
   </Target>
 
   <!-- The runtime's libraries beside the plugin's, so that CMake knows their paths without knowing NuGet's. Its

@@ -1206,6 +1206,38 @@ jobs:
           cp -r tests/projects/android_scene_load "$RUNNER_TEMP/lua_project_vk"
           node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/lua_project_vk" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/SceneLoad"
 
+      # Plugins written in C# (docs/android.html#plugins-csharp). First the binding's own tests, built for every ABI .NET has a
+      # compiler for; the emulator runs the x86_64 ones below, and nothing runs the others. Then a game with the C# sample, in
+      # the same build tree as the two above
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.401
+
+      - name: The C# plugin binding, for Android
+        timeout-minutes: 15
+        run: |
+          ndk="$(node -e 'console.log(require("./targets/android/target.json").pins["android-ndk"])')"
+          configure() {
+            cmake -S tests/csharp-plugin -B "$RUNNER_TEMP/csharp-test-$1" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$1" -DANDROID_PLATFORM=26
+          }
+          for abi in x86_64 arm64-v8a armeabi-v7a; do
+            configure "$abi"
+            cmake --build "$RUNNER_TEMP/csharp-test-$abi"
+          done
+          # The one ABI without a compiler is refused by name
+          if configure x86 > x86.txt 2>&1; then echo "::error::A C# plugin was configured for x86"; exit 1; fi
+          tr -s ' \n' ' ' < x86.txt | grep -qF ".NET has no compiler for the Android ABI x86."
+
+      - name: n2build build (android, debug APK, a C# plugin)
+        run: |
+          rm -rf "$RUNNER_TEMP/lua_project_vk"
+          cp -r tests/projects/csharp_plugin "$RUNNER_TEMP/lua_project_vk"
+          mkdir -p "$RUNNER_TEMP/lua_project_vk/plugins"
+          cp -r samples/csharp-plugin "$RUNNER_TEMP/lua_project_vk/plugins/n2samplecs"
+          node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/lua_project_vk" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/CSharpPlugin" --allow-plugins
+          unzip -lv "$RUNNER_TEMP/package/CSharpPlugin/"*.apk | grep " lib/x86_64/libn2samplecs.so$"
+
       # Stage 9: a release build signed with a signing profile, made here with a throwaway keystore. The password goes to
       # keytool and to n2build only through environment variables (keytool's -storepass:env), never a command line; the
       # profile in n2build.json names the variable, not the password. The build must give a signed APK and an AAB, and the
@@ -1217,14 +1249,16 @@ jobs:
 
       # The signed game is the one with native plugins (#480; docs/android.html#plugins), for two ABIs:
       # tests/projects/two_plugins with the sample plugin copied in as plugins/n2sample, both built from their sources for
-      # each ABI, and a third that comes only as prebuilt libraries in its bin/ (the sample again, compiled here with the
-      # NDK's clang under another name). All three must be in the APK and the AAB, and the app must extract them
+      # each ABI, the sample written in C#, and one that comes only as prebuilt libraries in its bin/ (the sample again,
+      # compiled here with the NDK's clang under another name). All four must be in the APK and the AAB, and the app must
+      # extract them
       - name: The project with native plugins
         run: |
           set -euo pipefail
           project="$RUNNER_TEMP/two_plugins"
           cp -r tests/projects/two_plugins "$project"
           cp -r samples/native-plugin "$project/plugins/n2sample"
+          cp -r samples/csharp-plugin "$project/plugins/n2samplecs"
           ndk="$(node -e 'console.log(require("./targets/android/target.json").pins["android-ndk"])')"
           clang="$ANDROID_HOME/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           for pair in "android-x86_64 x86_64-linux-android26" "android-arm64 aarch64-linux-android26"; do
@@ -1235,12 +1269,12 @@ jobs:
           done
           node -e '
             const fs = require("fs"); const file = process.argv[1]; const p = JSON.parse(fs.readFileSync(file, "utf8"));
-            p.build.plugins.push("n2prebuilt");
+            p.build.plugins.push("n2prebuilt", "n2samplecs");
             p.build.targets.android.abis = ["x86_64", "arm64-v8a"];
             fs.writeFileSync(file, JSON.stringify(p, null, 2));
           ' "$project/project.n2proj"
 
-      - name: n2build build (android, release, signed with the profile, three native plugins)
+      - name: n2build build (android, release, signed with the profile, four native plugins)
         run: |
           set -euo pipefail
           keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storetype PKCS12 -alias upload -keyalg RSA -keysize 2048 -validity 2 \
@@ -1265,7 +1299,7 @@ jobs:
           unzip -l "$pkg/two_plugins.aab" > plugins-aab.txt
           grep "\.so$" plugins-apk.txt plugins-aab.txt
           for abi in x86_64 arm64-v8a; do
-            for name in n2sample n2-second n2prebuilt; do
+            for name in n2sample n2-second n2prebuilt n2samplecs; do
               grep -q " lib/$abi/lib$name.so$" plugins-apk.txt || { echo "::error::The APK has no lib/$abi/lib$name.so"; exit 1; }
               grep -q " base/lib/$abi/lib$name.so$" plugins-aab.txt || { echo "::error::The AAB has no base/lib/$abi/lib$name.so"; exit 1; }
             done
@@ -1313,6 +1347,10 @@ jobs:
             bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/TwoPlugins" 90 "two_plugins: n2sample.Mover moved its object and lifted Marker to y=2.0"
             adb logcat -d | grep -F "two_plugins: n2sample.sum=250.0 n2-second.sum=55"
             adb logcat -d | grep -F "Native plugin n2prebuilt 1.0 loaded"
+            adb logcat -d | grep -F "Native plugin n2samplecs 1.0 loaded"
+            bash scripts/csharp-harness-android.sh "$RUNNER_TEMP/csharp-test-x86_64"
+            bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/CSharpPlugin" 90 "csharp_plugin: the follower arrived and the die rolled"
+            adb logcat -d | grep -F "csharp_plugin: the flock turned"
 
   # The Metal spike (build targets stage 13; orchestrator/proposals/metal-spike.md): the engine's Vulkan renderer and its
   # test suite on MoltenVK, on a macOS runner. A spike measures, it does not gate: no step fails the job, and the result
@@ -1404,7 +1442,8 @@ jobs:
     # skipped except on a manual run (Actions > Tests > Run workflow) until the queue pressure is dealt with
     if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.docs_only != 'true'
     runs-on: macos-15
-    timeout-minutes: 90
+    # The iOS leg with plugins builds three apps: 90 minutes on a slow runner
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -1550,6 +1589,47 @@ jobs:
               exit 0
             fi
             echo "::warning::attempt $attempt: the simulator log lacks the plugins' line or the Mover's"
+          done
+          exit 1
+
+      # Plugins written in C# (docs/apple.html#plugins-csharp). macOS: the binding's own tests (docs/testing.html#csharp-plugin).
+      # iOS: a game with the C# sample, linked into the app with .NET's runtime by Xcode. It logs its two lines again every 60
+      # frames; tried once more as above
+      - uses: actions/setup-dotnet@v6
+        if: ${{ !matrix.moltenvk }}
+        with:
+          dotnet-version: 10.0.401
+
+      - name: The C# plugin binding (macOS)
+        if: matrix.target == 'macos'
+        timeout-minutes: 15
+        run: |
+          cmake -S tests/csharp-plugin -B "$RUNNER_TEMP/csharp-test" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
+          cmake --build "$RUNNER_TEMP/csharp-test"
+          ctest --test-dir "$RUNNER_TEMP/csharp-test" --output-on-failure
+
+      - name: Build and run a game with a C# plugin in the simulator
+        if: matrix.target == 'ios' && !matrix.moltenvk
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/csharp_plugin"
+          cp -r tests/projects/csharp_plugin "$project"
+          mkdir -p "$project/plugins"
+          cp -r samples/csharp-plugin "$project/plugins/n2samplecs"
+          node tools/n2build/n2build.mjs build --target ios --project "$project" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/CSharpPlugin" --allow-plugins
+          for attempt in 1 2; do
+            started=$SECONDS
+            node tools/n2build/n2build.mjs run --target ios --project "$project" --config debug --out "$RUNNER_TEMP/package/CSharpPlugin" --no-build --seconds 60 --allow-plugins | tee csharp-run.txt
+            if [ $(( SECONDS - started )) -lt 55 ]; then
+              echo "::error::attempt $attempt: the app ended after $(( SECONDS - started )) s, before its 60 seconds: it exited early (a crash?), not retried"
+              exit 1
+            fi
+            if grep -q "csharp_plugin: the follower arrived and the die rolled" csharp-run.txt &&
+              grep -q "csharp_plugin: the flock turned" csharp-run.txt; then
+              echo "the C# components and the entity system did their work (attempt $attempt)"
+              exit 0
+            fi
+            echo "::warning::attempt $attempt: the simulator log lacks a line of the C# plugin's game"
           done
           exit 1
 

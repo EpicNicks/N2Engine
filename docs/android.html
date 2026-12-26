@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Android</h1>
 <!--gen:meta-->
-<p class="page-meta">17 min read</p>
+<p class="page-meta">18 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>android</code> target builds a game into an APK: the engine and the game's module list compiled with the NDK into <code>libn2game.so</code>, the game's pack in the APK's assets, and a small <code>GameActivity</code> around them. n2build drives Gradle; the editor's Build Settings panel drives n2build. This is stage 8 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #343</span>.</p>
 
@@ -266,6 +266,14 @@ The software renderer needs neither: its present finds the current window each f
 <li><strong>Names:</strong> a plugin cannot be called <code>n2game</code>, <code>openal</code>, <code>c</code>, <code>m</code>, <code>dl</code>, <code>log</code>, <code>android</code> or <code>z</code> (compared without case): a library of that name is the app&rsquo;s or the system&rsquo;s.</li>
 <li><strong>Another app running the player</strong> packages plugins in its own APK, with <code>useLegacyPackaging</code>; with the libraries left inside the APK, the player finds none and says so in the log.</li>
 </ul>
+<h3 id="plugins-csharp">Plugins written in C#</h3>
+<p>A <a href="scripting-lua.html#native-csharp">plugin in C#</a> is built from source like the others, with the .NET SDK on the machine that builds and nothing of .NET on the phone: NativeAOT compiles it once per ABI for the C library alone (.NET&rsquo;s <code>linux-bionic</code>), so it needs neither .NET for Android nor Java. It is an ordinary <code>lib&lt;name&gt;.so</code> in the package.</p>
+<ul>
+<li><strong>ABIs:</strong> <code>arm64-v8a</code>, <code>armeabi-v7a</code> and <code>x86_64</code>. .NET has no compiler for <code>x86</code>: with it among <code>build.targets.android.abis</code> the build stops and says so.</li>
+<li><strong>How it gets into the package:</strong> Gradle packages the library of a target that CMake links. So CMake links an empty one, and .NET&rsquo;s takes its place.</li>
+<li><strong>Not supported by .NET itself:</strong> Microsoft calls these builds experimental. On a real phone nothing of it was tried.</li>
+</ul>
+<p class="src">Source: <code>cmake/N2CSharpPlugin.cmake</code>, <code>plugins/csharp/N2CSharpPlugin.props</code>, <code>plugins/csharp/AndroidLibrary.c</code></p>
 <p class="src">Source: <code>cmake/N2EnginePlugins.cmake</code> — <code>n2_add_project_plugin_libraries</code>; <code>players/android/native/src/AndroidPlayer.cpp</code> — <code>NativeLibraryDir</code>; <code>players/android/app/build.gradle</code>; <code>tools/n2build/lib/android.mjs</code></p>
 
 <h2 id="limits">What is not there yet</h2>
@@ -277,7 +285,8 @@ The software renderer needs neither: its present finds the current window each f
 
 <h2 id="ci">CI</h2>
 <p>The <code>android</code> job in <code>.github/workflows/tests.yml</code> builds <code>lua_project</code> into a debug APK through n2build, for the emulator's ABI only (<code>x86_64</code>). It installs the pinned NDK first, and tries that up to three times, since the download is sometimes corrupt. It checks that the APK holds the pack and the native libraries. It then installs the APK on an API 30 emulator with no GPU, where <code>scripts/android-emulator-smoke.sh</code> passes when the game logs its first frame and a frame-rate line, is still running, and has started its audio: the log must say <code>AudioSystem initialized</code>, so OpenAL Soft opened an output. The emulator runs with <code>-noaudio</code>, so this shows that OpenAL Soft loads and opens a device on Android, not that sound is heard (checklist item 10). The job also builds <code>tests/projects/android_scene_load</code>, a project of two scenes, in the Vulkan game's build tree: its first scene loads the second by name, and the smoke script waits for the line the second scene's script logs, so scene registration is checked on the device. The project also allows a set of orientations the activity has to follow itself, so that path runs there (turning the device does not). The emulator's processor has AVX, which Android does not guarantee an <code>x86_64</code> app, so the job also fails when a build compiles any file with AVX.</p>
-<p id="ci-release">The job&rsquo;s signed release build is <code>tests/projects/two_plugins</code> for <code>x86_64</code> and <code>arm64-v8a</code>, with three <a href="#plugins">native plugins</a>: the sample (<code>samples/native-plugin</code>) and a C++ one built from source, and one given only as prebuilt libraries (compiled in the job with the NDK&rsquo;s clang). It is signed with a profile made in the job from a throwaway keystore, and the password must appear in none of n2build&rsquo;s output. The APK and the AAB must hold all three libraries for both ABIs, the pack none of them, and the manifest must extract them. On the emulator the game, which starts from its <code>startupScene</code>, must log that the sample&rsquo;s <code>n2sample.Mover</code> component moved its object and lifted the child it found through the <a href="scripting-lua.html#native-world">world table</a>, and the answers of both source-built plugins, and the log must show that the prebuilt one loaded. Nothing runs the <code>arm64-v8a</code> libraries.</p>
+<p id="ci-release">The job&rsquo;s signed release build is <code>tests/projects/two_plugins</code> for <code>x86_64</code> and <code>arm64-v8a</code>, with four <a href="#plugins">native plugins</a>: the sample (<code>samples/native-plugin</code>), a C++ one and the <a href="#plugins-csharp">C#</a> sample built from source, and one given only as prebuilt libraries (compiled in the job with the NDK&rsquo;s clang). It is signed with a profile made in the job from a throwaway keystore, and the password must appear in none of n2build&rsquo;s output. The APK and the AAB must hold all four libraries for both ABIs, the pack none of them, and the manifest must extract them. On the emulator the game, which starts from its <code>startupScene</code>, must log that the sample&rsquo;s <code>n2sample.Mover</code> component moved its object and lifted the child it found through the <a href="scripting-lua.html#native-world">world table</a>, and the answers of the C and C++ plugins, and the log must show that the prebuilt one and the C# one loaded. Nothing runs the <code>arm64-v8a</code> libraries.</p>
+<p id="ci-csharp">For <a href="#plugins-csharp">C#</a> the job also builds the <a href="testing.html#csharp-plugin">binding&rsquo;s own tests</a> for the three ABIs, requires that <code>x86</code> is refused, and runs the <code>x86_64</code> ones on the emulator without an app (<code>scripts/csharp-harness-android.sh</code>). Then it builds <code>tests/projects/csharp_plugin</code> with the C# sample into a debug APK, whose game must log that the plugin&rsquo;s components and its entity system did their work.</p>
 
 <h2 id="checklist">Device checklist</h2>
 <p>CI runs the game only on an emulator. Check these on a real phone before a release, and record the results in the PR or the release notes.</p>
@@ -333,7 +342,11 @@ The software renderer needs neither: its present finds the current window each f
 </ol>
 </li>
 <li><a href="#vulkan">The Vulkan renderer</a></li>
-<li><a href="#plugins">Native plugins</a></li>
+<li><a href="#plugins">Native plugins</a>
+<ol>
+<li class="outline-sub"><a href="#plugins-csharp">Plugins written in C#</a></li>
+</ol>
+</li>
 <li><a href="#limits">What is not there yet</a></li>
 <li><a href="#ci">CI</a></li>
 <li><a href="#checklist">Device checklist</a></li>
