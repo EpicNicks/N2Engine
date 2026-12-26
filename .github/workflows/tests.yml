@@ -2693,6 +2693,9 @@ jobs:
             echo "[CSHARP-SIZE] $line"
             echo "    $line" >> "$GITHUB_STEP_SUMMARY"
           done
+          # Monitored, not blocking, as the other budgets: C# games have limits of their own, one set per backend
+          code=0; node scripts/web-budget-check.mjs build-web-plugins/web-package size-csharp-nativeaot || code=$?
+          if [ "$code" = 1 ]; then echo "::warning::web size budget exceeded (C# on NativeAOT): see the table above"; else [ "$code" = 0 ]; fi
 
       # The same with the other backend, "build": {"web": {"csharp": "mono"}}. Its packages come from nuget.org
       - name: Build and run the project with its C# plugin on Mono
@@ -2714,6 +2717,8 @@ jobs:
           line="build-web-plugins, mono: index.wasm raw $(wc -c < "$w") gzip $(gzip -9 -c "$w" | wc -c) brotli $(wc -c < "$w.br"); index.js raw $(wc -c < "$j") brotli $(wc -c < "$j.br")"
           echo "[CSHARP-SIZE] $line"
           echo "    $line" >> "$GITHUB_STEP_SUMMARY"
+          code=0; node scripts/web-budget-check.mjs build-web-plugins/web-package size-csharp-mono || code=$?
+          if [ "$code" = 1 ]; then echo "::warning::web size budget exceeded (C# on Mono): see the table above"; else [ "$code" = 0 ]; fi
 
       - name: Build and check the web package (speed profile)
         if: matrix.profile == 'speed'
