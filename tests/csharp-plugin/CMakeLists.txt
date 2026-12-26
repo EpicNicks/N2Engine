@@ -5,7 +5,7 @@
 #   ctest --test-dir build-csharp-test --build-config Release --output-on-failure
 # With emcmake the plugin is linked into the harness, which node runs. -DN2_CSHARP_WEB_BACKEND=mono tests the other web backend.
 # Android: configure with the NDK's toolchain file, then scripts/csharp-harness-android.sh runs it on a device or emulator. iOS:
-# -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator, and ctest runs it in the simulator that is booted.
+# -G Ninja -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator, and ctest runs it in the simulator that is booted.
 cmake_minimum_required(VERSION 3.25)
 project(n2cstest_tests LANGUAGES C)
 enable_testing()
