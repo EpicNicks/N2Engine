@@ -1591,6 +1591,47 @@ jobs:
           done
           exit 1
 
+      # Plugins written in C# (docs/apple.html#plugins-csharp). macOS: the binding's own tests (docs/testing.html#csharp-plugin).
+      # iOS: a game with the C# sample, linked into the app with .NET's runtime by Xcode. It logs its two lines again every 60
+      # frames; tried once more as above
+      - uses: actions/setup-dotnet@v6
+        if: ${{ !matrix.moltenvk }}
+        with:
+          dotnet-version: 10.0.401
+
+      - name: The C# plugin binding (macOS)
+        if: matrix.target == 'macos'
+        timeout-minutes: 15
+        run: |
+          cmake -S tests/csharp-plugin -B "$RUNNER_TEMP/csharp-test" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
+          cmake --build "$RUNNER_TEMP/csharp-test"
+          ctest --test-dir "$RUNNER_TEMP/csharp-test" --output-on-failure
+
+      - name: Build and run a game with a C# plugin in the simulator
+        if: matrix.target == 'ios' && !matrix.moltenvk
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/csharp_plugin"
+          cp -r tests/projects/csharp_plugin "$project"
+          mkdir -p "$project/plugins"
+          cp -r samples/csharp-plugin "$project/plugins/n2samplecs"
+          node tools/n2build/n2build.mjs build --target ios --project "$project" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/CSharpPlugin" --allow-plugins
+          for attempt in 1 2; do
+            started=$SECONDS
+            node tools/n2build/n2build.mjs run --target ios --project "$project" --config debug --out "$RUNNER_TEMP/package/CSharpPlugin" --no-build --seconds 60 --allow-plugins | tee csharp-run.txt
+            if [ $(( SECONDS - started )) -lt 55 ]; then
+              echo "::error::attempt $attempt: the app ended after $(( SECONDS - started )) s, before its 60 seconds: it exited early (a crash?), not retried"
+              exit 1
+            fi
+            if grep -q "csharp_plugin: the follower arrived and the die rolled" csharp-run.txt &&
+              grep -q "csharp_plugin: the flock turned" csharp-run.txt; then
+              echo "the C# components and the entity system did their work (attempt $attempt)"
+              exit 0
+            fi
+            echo "::warning::attempt $attempt: the simulator log lacks a line of the C# plugin's game"
+          done
+          exit 1
+
       # When the run fails: the app's crash report, if the simulator wrote one, and the simulator's log for the app
       - name: The iOS app's crash report and log (on failure)
         if: failure() && matrix.target == 'ios'
