@@ -1,5 +1,5 @@
-// A sample native plugin in C# (docs/scripting-lua.html#native-csharp): two component types written as classes, and a function
-// for Lua. samples/native-plugin-cpp has the same two components in C++.
+// A sample native plugin in C# (docs/scripting-lua.html#native-csharp): two component types written as classes, an
+// entity component with its system, and a function for Lua. samples/native-plugin-cpp has the same in C++.
 using N2Sample;
 
 namespace N2;
@@ -13,6 +13,8 @@ static partial class PluginMain
     {
         plugin.Add<Follower>();
         plugin.Add<Dice>();
+        plugin.AddEntityComponent<Circling>();
+        plugin.AddSystem(Circling.Circle);
         // Plugins.Get("n2samplecs").sum(Buffer.New("f32", 100))
         plugin.AddFunction("sum", static arguments =>
         {
