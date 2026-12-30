@@ -411,6 +411,33 @@ TEST_F(PluginHostFunctionTest, ACallbackEndsWithItsScriptAndIsLetGo)
     EXPECT_EQ(PluginEvents::SubscriberCount(), 0u);
 }
 
+TEST_F(PluginHostFunctionTest, ACallbackOutlivesTheCoroutineItWasMadeIn)
+{
+    EXPECT_EQ(RunLua(R"(
+        got = ''
+        local talker = Plugins.Get('talker')
+        coroutine.wrap(function() id = talker:On('closed', function(data) got = got .. data end) end)()
+        waiting = coroutine.create(function()
+            talker:On('closed', function(data) got = got .. '+' end)
+            local kept = 'kept'
+            coroutine.yield()
+            return kept
+        end)
+        coroutine.resume(waiting)
+        collectgarbage()
+        collectgarbage()
+        return ''
+    )"), "");
+    Post("closed", "a");
+    PluginEvents::Deliver();
+    EXPECT_EQ(RunLua(R"(
+        if got ~= 'a+' then return got end
+        local _, kept = coroutine.resume(waiting)
+        if kept ~= 'kept' then return 'the waiting coroutine' end
+        return Plugins.Get('talker'):Off(id) and '' or 'Off'
+    )"), "");
+}
+
 // ----- the frame -----
 
 TEST_F(PluginHostFunctionTest, AFrameDeliversOnceTheSceneHasAttachedEvenWithTheClockStopped)

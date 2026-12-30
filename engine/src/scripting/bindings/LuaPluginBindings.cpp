@@ -364,6 +364,17 @@ namespace N2Engine::Scripting::Bindings
             {
                 luaL_unref(L, LUA_REGISTRYINDEX, place);
             }
+            // sol keeps the state it makes a function with. A coroutine's ends before the subscription does, so it is the
+            // main one's: the function goes there
+            lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+            lua_State *main = lua_tothread(L, -1);
+            lua_pop(L, 1);
+            if (lua_checkstack(main, LUA_MINSTACK) == 0)
+            {
+                return luaL_error(L, "On: out of memory");
+            }
+            lua_pushvalue(L, 3);
+            lua_xmove(L, main, 1); // nothing when L is the main one
             std::uint64_t id = 0;
             bool made = false;
             // Nothing may be thrown through Lua's C code, and no Lua error may skip a destructor here
@@ -372,7 +383,7 @@ namespace N2Engine::Scripting::Bindings
                 const std::string name(text, length);
                 // What the callback subscribes or starts belongs to the same script
                 const std::shared_ptr<const bool> owner = ScriptLifetimeScope::Current();
-                const auto function = std::make_shared<sol::protected_function>(L, 3);
+                const auto function = std::make_shared<sol::protected_function>(main, -1);
                 const auto ended = std::make_shared<bool>(false);
                 id = Plugins::PluginEvents::Subscribe(
                     plugin, name,
@@ -388,6 +399,7 @@ namespace N2Engine::Scripting::Bindings
             catch (...)
             {
             }
+            lua_pop(main, 1);
             if (!made)
             {
                 return luaL_error(L, "On: out of memory");

@@ -2007,6 +2007,22 @@ test('build: a plugin\'s missing setting fails before anything is built, n2build
   assert.ok(alone.warnings.some((text) => /needs the setting appId/.test(text)), alone.warnings.join('\n'));
 });
 
+test('a private web target gives its plugins its own settings only in a pack', async () => {
+  const targets = tmp('n2build-webs-');
+  fs.mkdirSync(path.join(targets, 'my-web'));
+  const web = JSON.parse(fs.readFileSync(path.join(ENGINE_ROOT, 'targets', 'web', 'target.json'), 'utf8'));
+  fs.writeFileSync(path.join(targets, 'my-web', 'target.json'), JSON.stringify({ ...web, name: 'my-web' }));
+  const error = async (build, target, pack) => {
+    const { reporter, lines } = capture();
+    await main(['build', '--target', target, '--targets-dir', targets, '--pack', pack, '--project', makeProject({ name: 'G', build }), '--dry-run', '--json'],
+      { ctx: fakeProbe({ files: [], env: { HOME: tmp('n2build-home-') }, commands: {}, platform: process.platform }), reporter });
+    return lines.at(-1).error ?? '';
+  };
+  const build = { pluginSettings: { a: { k: 'v' } } };
+  assert.match(await error(build, 'my-web', 'folder'), /would not get the settings of my-web/);
+  for (const args of [[build, 'my-web', 'zip'], [build, 'web', 'folder'], [{}, 'my-web', 'folder']]) assert.doesNotMatch(await error(...args), /would not get/);
+});
+
 test('a plugin that is not for the target is left out, with a message', async () => {
   const only = (...platforms) => JSON.stringify({ platforms });
   const projectDir = pluginProject(['desk', 'all', 'nowhere'], {

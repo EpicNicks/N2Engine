@@ -53,7 +53,7 @@ import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/pro
 import { PACK_EXTENSION, checkProjectModules, cookPack, findSevenZip } from './lib/cook.mjs';
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
 import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, readPluginManifest, requirePluginPlatform, supportedPlugins } from './lib/plugins.mjs';
-import { pluginSettingValues } from './lib/plugin-settings.mjs';
+import { pluginSettingValues, setsPluginValues } from './lib/plugin-settings.mjs';
 import { addPlugin, availablePlugins, listPlugins, removePlugin } from './lib/plugin-store.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
 import { findTool } from '../n2shader/lib/tools.mjs';
@@ -328,6 +328,10 @@ async function build(descriptor, options, ctx, reporter) {
   }
   if (descriptor.package.kind === 'android') {
     return buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, ready: report.ok });
+  }
+  // A web package of the folder holds project.n2proj as it is, so the game would read the settings of 'web'
+  if (descriptor.package.kind === 'web' && packFormat === 'folder' && descriptor.name !== 'web' && setsPluginValues(project.project.build)) {
+    throw new BuildError(`The game's plugins would not get the settings of ${descriptor.name}: build with --pack zip, stored or 7z`);
   }
   if (descriptor.package.kind === 'ios' && packFormat === 'folder') throw new BuildError('An iOS app holds the game as one pack: build with --pack zip, stored or 7z');
   // iOS: the pack and the app's identity are configure options (players/ios/CMakeLists.txt)
