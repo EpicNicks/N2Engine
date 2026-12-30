@@ -213,7 +213,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <ul>
 <li><strong>iOS:</strong> the plugin is a static library, linked into the app together with .NET&rsquo;s runtime. An app can hold one plugin written in C#: a second one stops the configure, because each brings the whole runtime. The simulator (arm64 and x86_64) and devices (arm64) have libraries of their own.</li>
 <li><strong>macOS:</strong> a library beside the player, as on the other desktops, for one architecture per build.</li>
-<li><strong>A remote build</strong> does not install .NET: the workflow that <code>n2build apple-workflow</code> writes has no step for it. Add <code>actions/setup-dotnet</code> with <code>dotnet-version: 10.0.401</code> before the build step of the game&rsquo;s workflow file.</li>
+<li><strong>A remote build</strong> installs .NET when the game&rsquo;s repository has a <code>.csproj</code>, in the version of the engine it builds with (<code>plugins/csharp/global.json</code>). A workflow file written before this step existed lacks it: run <code>n2build apple-workflow</code> again.</li>
 </ul>
 <p>An app on a real iPhone or iPad was not tried.</p>
 <p class="src">Source: <code>cmake/N2CSharpPlugin.cmake</code>; <code>plugins/csharp/N2CSharpPlugin.props</code> — <code>N2CollectAppleLibraries</code></p>
