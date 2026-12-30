@@ -112,6 +112,8 @@ test('two plugins may bring the same framework, not two of one name', () => {
   const one = { frameworks: [{ path: 'Ads.xcframework', from: 'x' }] };
   assert.deepEqual(plan(dir, { a: one, b: one }).frameworks.map(({ plugins }) => plugins), [['a', 'b']]);
   assert.throws(() => plan(dir, { a: one, c: one }), /plugins 'a' and 'c' bring different frameworks called Ads\.framework/);
+  const sound = project(under('a', xcframework('OpenALSoft', machO(6))));
+  assert.throws(() => plan(sound, { a: { frameworks: [{ path: 'OpenALSoft.xcframework', from: 'x' }] } }), /which is the engine's own/);
 });
 
 test('dynamic or static is read from the library, of a file for several architectures too', () => {

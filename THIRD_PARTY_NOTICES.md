@@ -70,7 +70,8 @@ Builds with the option off (the default) contain no FreeType code and don't need
 N2Engine uses OpenAL Soft 1.24.0 as an unmodified, dynamically linked library. CMake fetches it from
 <https://github.com/kcat/openal-soft> at the tag `1.24.0` (root `CMakeLists.txt`, no patch step) and
 builds it as a shared library (the CMake build sets no static type; on Linux `deploy/Dockerfile`
-copies `libopenal.so*` next to the host; the Windows DLL name is to be confirmed), so it can be replaced by another build of OpenAL Soft. The
+copies `libopenal.so*` next to the host; the Windows DLL name is to be confirmed), so it can be replaced by another build of OpenAL Soft. In an iOS app it is
+`Frameworks/OpenALSoft.framework`; an app with another one there has to be signed again. The
 corresponding source is at <https://github.com/kcat/openal-soft/tree/1.24.0>; its licence is `COPYING`
 in that source tree. OpenAL Soft's source tree also bundles third-party code under its own licences;
 see that repository. The build does not set a static library type for OpenAL Soft; changing it to a
