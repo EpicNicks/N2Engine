@@ -232,6 +232,36 @@ and Objective-C stays in its `CMakeLists.txt`, as now. A subagent disagreed with
 - The host runs its own n2build with fixed arguments and passes no address. It checks the lock's source before an update.
   Not beside a build.
 
+## Design: gamepads on phones (issue #606)
+
+Found first: the iOS player reads no gamepad at all, and the Android player has one gamepad that is always "there", shared by
+every device. Android's right stick and triggers can't have worked: GameActivity reports only the X and Y axes until the others
+are asked for (`GameActivityPointerAxes_enableAxis`), and nothing asks. A D-pad that is a hat axis (most pads) is not read either.
+
+- **`Input::DeviceGamepads`** (engine, no platform code, tested by `engine_tests`): which gamepad of the system holds which
+  slot, with its state, name and identity. A gamepad takes the lowest free slot and keeps it until it goes; one that goes
+  leaves nothing pressed. Both players use it.
+- **Rumble** goes through the platform's `InputDevice` (`SetGamepadRumble(id, low, high)`, false by default): on Android and
+  iOS `Rumble`'s output asks the window's device, so the gamepad that shakes is the one the slot is read from. Never the phone
+  itself. When the app is paused every rumble stops, on every platform: nothing would stop a timed one while no frames run.
+- **Android:** `InputDevice` through JNI from the game's thread, with framework classes only (no Java of ours, so an app that
+  embeds the player has it too). Gamepads are looked up at the start, once a second and when an unknown device sends an event;
+  a virtual device is none. The vendor id gives the type, else the name. Events go to their device's slot; D-pad key codes
+  count as a gamepad's only when a gamepad sent them. Sticks X/Y and Z/RZ, triggers LTRIGGER/RTRIGGER or BRAKE/GAS, the hat as
+  the D-pad. Rumble: from Android 12 the pad's `VibratorManager` (two motors: the first is the heavy one, as SDL takes it; one
+  motor: the stronger of the two values), before that its `Vibrator`; a repeating waveform until it is stopped.
+- **iOS:** `GCController` (GameController.framework): connect and disconnect notifications, state read once a frame from
+  `extendedGamepad`; one without it (the Siri Remote) is none. The type comes from `productCategory`. Rumble through
+  `GCDeviceHaptics` and Core Haptics: an engine for each handle, else one for the default place. Both frameworks are Apple's.
+- **Connected and disconnected:** the documented way to poll stays (`Input.GetConnectedGamepads`); no new event.
+- **Not checked by CI:** any real gamepad. The combined checklist has the steps. Android's part is checked with a gamepad that
+  the emulator's `hid` command makes up.
+- **Review:** a subagent agreed, with thirteen findings, all adopted. The ones that change behaviour: a fingerprint sensor that
+  says it is a gamepad gets no slot; the Switch Pro Controller's trigger keys are read; iOS's Nintendo buttons are turned
+  back to their places; before Android 12 a rumble is on or off; held buttons are let go when the app is paused; a rumble
+  without a duration ends then and does not come back; the arrow keys of a remote control or keyboard are no longer a
+  gamepad's D-pad on Android.
+
 ## Design decisions made during the work
 
 - **A setting's targets are its `platforms`** (the design above first said `targets`): the word the manifest already uses for

@@ -10,6 +10,7 @@
 #include "engine/audio/AudioSystem.hpp"
 #include "engine/config/PlayerConfig.hpp"
 #include "engine/input/InputSystem.hpp"
+#include "engine/input/Rumble.hpp"
 #include "platform/DesktopGlfwHost.hpp"
 #include "engine/input/ActionMap.hpp"
 #include "engine/input/InputBinding.hpp"
@@ -79,6 +80,10 @@ void Window::ConnectLifecycle()
             Audio::AudioSystem::Instance().SetOutputPaused(event == Platform::LifecycleEvent::Paused);
             // Now rather than in the next frame: a paused phone runs none
             Application::GetInstance().UpdateFocus();
+            if (event == Platform::LifecycleEvent::Paused)
+            {
+                Input::Rumble::StopAll(); // without frames nothing would end a timed one; last, as a script may start one
+            }
         }
     });
 }

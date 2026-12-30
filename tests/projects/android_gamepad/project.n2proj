@@ -1,0 +1,19 @@
+{
+  "build": {
+    "targets": {
+      "android": {
+        "abis": ["x86_64"],
+        "appId": "com.n2engine.gamepad",
+        "orientations": ["landscape"],
+        "renderer": "vulkan"
+      }
+    }
+  },
+  "engineVersion": "1.0.0",
+  "formatVersion": 1,
+  "name": "android_gamepad",
+  "projectId": "3f0b7a94-62de-4c1b-8f35-d9a1c4e07b56",
+  "scenes": ["res://scenes/Gamepad.scene"],
+  "settings": {},
+  "startupScene": "res://scenes/Gamepad.scene"
+}

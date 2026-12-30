@@ -11,34 +11,40 @@
 #include <engine/input/TouchMouse.hpp>
 #include <engine/platform/PlatformHost.hpp>
 
+#include "AndroidGamepads.hpp"
+
 struct android_app;
 
 namespace N2Engine::Android
 {
     /**
-     * The Android input device (build targets stage 8; docs/android.html): keys and gamepad buttons from GameActivity's key
-     * events, gamepad sticks and triggers from its motion events, all in engine codes. Touches go to the Touchscreen
+     * The Android input device (build targets stage 8; docs/android.html): keys from GameActivity's key events and
+     * gamepads from both its key and its motion events (AndroidGamepads), all in engine codes. Touches go to the Touchscreen
      * directly (Input::Touchscreen), the first finger also moving the mouse as on the web (Input::TouchMouse). Back is
      * Escape. A key or the mouse pressed and released between two frames reads as held for one (sticky input).
      */
     class AndroidInputDevice final : public Input::InputDevice
     {
     public:
+        explicit AndroidInputDevice(JavaVM *vm) : _gamepads(vm) {}
+
         bool IsKeyDown(Input::Key key) const override;
         bool IsMouseButtonDown(Input::MouseButton button) const override;
         std::optional<Math::Vector2> CursorPosition() const override;
-        bool GetGamepadState(int id, Input::GamepadState &state) const override;
-        bool IsJoystickPresent(int id) const override { return id == 0 && _gamepadSeen; }
-        bool IsGamepad(int id) const override { return IsJoystickPresent(id); }
-        std::string GamepadName(int id) const override { return IsJoystickPresent(id) ? "Android gamepad" : ""; }
+        void UpdateGamepads() override { _gamepads.ScanNowAndThen(); }
+        bool GetGamepadState(const int id, Input::GamepadState &state) const override { return _gamepads.Slots().GetState(id, state); }
+        bool IsJoystickPresent(const int id) const override { return _gamepads.Slots().IsPresent(id); }
+        bool IsGamepad(const int id) const override { return IsJoystickPresent(id); }
+        std::string GamepadName(const int id) const override { return _gamepads.Slots().Name(id); }
+        Input::GamepadIdentity GetGamepadIdentity(const int id) const override { return _gamepads.Slots().Identity(id); }
+        bool SetGamepadRumble(const int id, const float low, const float high) override { return _gamepads.Rumble(id, low, high); }
         void SetStickyInput(bool) override {} // always on (EndFrame)
         void SetScrollHandler(std::function<void(Math::Vector2)>) override {}
         void SetTextHandler(std::function<void(unsigned int)> handler) override { _text = std::move(handler); }
 
-        /// An Android key code went down or up (AKEYCODE_*); false when the engine has no use for it
-        bool OnKey(int androidKeyCode, bool down, unsigned int unicode);
-        /// A gamepad's axes (AMOTION_EVENT_AXIS_*), from a joystick motion event
-        void OnGamepadAxes(float leftX, float leftY, float rightX, float rightY, float leftTrigger, float rightTrigger);
+        /// An Android key code went down or up (AKEYCODE_*) on a device; false when the engine has no use for it
+        bool OnKey(int device, int androidKeyCode, bool down, unsigned int unicode);
+        AndroidGamepads &Gamepads() { return _gamepads; }
         /// The mouse the touches drive (positions in pixels)
         Input::TouchMouse &Pointer() { return _pointer; }
         /// A frame has read the keys and the mouse
@@ -48,8 +54,7 @@ namespace N2Engine::Android
         static constexpr std::size_t KeyCount = static_cast<std::size_t>(Input::Key::Menu) + 1;
         std::bitset<KeyCount> _keys;
         std::bitset<KeyCount> _pressed; // gone down since the last EndFrame
-        Input::GamepadState _gamepad;
-        bool _gamepadSeen = false;
+        AndroidGamepads _gamepads;
         Input::TouchMouse _pointer;
         std::function<void(unsigned int)> _text;
     };
@@ -95,7 +100,7 @@ namespace N2Engine::Android
         void OnWindowChanged();
         void OnLifecycle(Platform::LifecycleEvent event);
         /// The window gained or lost the focus (a dialog, another app beside this one); the frames go on
-        void OnWindowFocus(const bool focused) { _windowFocused = focused; }
+        void OnWindowFocus(bool focused);
         void RequestClose() { _closeRequested = true; }
         AndroidInputDevice &InputDevice() { return _input; }
         [[nodiscard]] bool HasWindow() const;

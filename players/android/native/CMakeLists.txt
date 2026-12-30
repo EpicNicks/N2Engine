@@ -15,6 +15,7 @@ endif()
 add_library(n2androidplayer STATIC
     src/AndroidPlayer.cpp
     src/AndroidHost.cpp
+    src/AndroidGamepads.cpp
 )
 target_include_directories(n2androidplayer PUBLIC src)
 target_link_libraries(n2androidplayer

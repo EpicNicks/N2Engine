@@ -474,7 +474,7 @@ namespace
         Application::GetInstance().EndRun();
         return;
     }
-    if (g_state.host != nullptr) g_state.host->InputDevice().Pointer().EndFrame();
+    if (g_state.host != nullptr) g_state.host->InputDevice().EndFrame();
     CountFrame();
 }
 

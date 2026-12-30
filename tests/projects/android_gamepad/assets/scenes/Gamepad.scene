@@ -1,0 +1,29 @@
+{
+  "name": "Gamepad",
+  "rootGameObjects": [
+    {
+      "uuid": "a8c2e7d4-19f6-4b3c-9d58-7e60b1f4c230",
+      "name": "Reporter",
+      "tag": "Untagged",
+      "layer": 0,
+      "isActive": true,
+      "positionable": {
+        "localPosition": { "x": 0.0, "y": 0.0, "z": 0.0 },
+        "localRotation": { "w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0 },
+        "localScale": { "x": 1.0, "y": 1.0, "z": 1.0 }
+      },
+      "components": [
+        {
+          "type": "LuaComponent",
+          "data": {
+            "uuid": "a8c2e7d4-19f6-4b3c-9d58-7e60b1f4c231",
+            "isActive": true,
+            "scriptPath": "res://scripts/ReportGamepad.lua",
+            "scriptData": {}
+          }
+        }
+      ],
+      "children": []
+    }
+  ]
+}
