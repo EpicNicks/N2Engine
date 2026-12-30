@@ -10,6 +10,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -2116,6 +2117,7 @@ namespace N2Engine::Editor
         if (_pluginStore)
         {
             _pluginStore->Finish();
+            _pluginChangesRetryAt = {};
             TakePluginChanges();
         }
         // The keyboard this server installed goes with it
@@ -14549,20 +14551,23 @@ namespace N2Engine::Editor
         {
             return;
         }
-        for (const HostPluginStore::Change &change : _pluginStore->TakeChanges())
+        std::ranges::move(_pluginStore->TakeChanges(), std::back_inserter(_pluginChangesToTake));
+        while (!_pluginChangesToTake.empty() && std::chrono::steady_clock::now() >= _pluginChangesRetryAt)
         {
-            IO::ProjectFile file = _project->file;
-            const auto listed = HostPluginStore::WithPlugin(file.unknownKeys, change);
-            if (!listed)
+            const HostPluginStore::Change &change = _pluginChangesToTake.front();
+            if (const auto listed = HostPluginStore::WithPlugin(_project->file.unknownKeys, change))
             {
-                continue;
+                IO::ProjectFile file = _project->file;
+                file.unknownKeys = *listed;
+                if (const auto saved = SaveProject(std::move(file)); !saved)
+                {
+                    ServerLog::Error(std::format("The plugin {} was {}, but the project's build.plugins still says otherwise ({}): trying again",
+                                                 change.name, change.removed ? "removed" : "added", saved.error()));
+                    _pluginChangesRetryAt = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                    return;
+                }
             }
-            file.unknownKeys = *listed;
-            if (const auto saved = SaveProject(std::move(file)); !saved)
-            {
-                ServerLog::Error(std::format("The plugin {} was {}, but the project's build.plugins still says otherwise ({}): do it again",
-                                             change.name, change.removed ? "removed" : "added", saved.error()));
-            }
+            _pluginChangesToTake.erase(_pluginChangesToTake.begin());
         }
     }
 

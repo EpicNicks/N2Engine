@@ -1682,6 +1682,9 @@ namespace N2Engine::Editor
         BuildTooling _pluginTooling;
         /// Made by the first PluginStoreStart with an open gate
         std::unique_ptr<HostPluginStore> _pluginStore;
+        /// Finished changes that are not in project.n2proj yet, and when to try again after the file could not be written
+        std::vector<HostPluginStore::Change> _pluginChangesToTake;
+        std::chrono::steady_clock::time_point _pluginChangesRetryAt{};
         /// SetBuildOwner: empty when every admin may build
         std::string _buildOwner;
         /// The runner, made by the first build command with an open gate; its build ends with the server

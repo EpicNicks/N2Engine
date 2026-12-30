@@ -116,7 +116,9 @@ The goal run for engine #627, #614, #606, #422, #149 and frontend #105, #111. Th
 - **Log:** one line for each change that was started and one for how it ended, with user, plugin, version and commit.
 - **Review:** a subagent disagreed with the first version: an interrupted change could not be repaired remotely, a failed run
   could lose a project setting, `--build-owner` with the new flag alone would have let every admin in, answers could carry
-  paths and private addresses, a version had no rule, and a slow add could not be cancelled. All six are adopted above.
+  paths and private addresses, a version had no rule, and a slow add could not be cancelled. All six are adopted above. The review of
+  the finished change found that a half-changed plugin was still built, and that two cut-offs in a row, or adding another
+  plugin in between, lost what the repair needs; all fixed, with tests.
 
 ## Design decisions made during the work
 

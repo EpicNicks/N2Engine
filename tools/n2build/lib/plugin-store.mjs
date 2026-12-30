@@ -160,14 +160,15 @@ function asidePath(projectDir) {
   return path.join(aside, crypto.randomUUID());
 }
 
-// Written before the first file of a plugin changes and deleted after the last: {name, before, after}, the two entries of the
-// record. When it is there, a change was cut off, and every file is as one of the two has it (or is missing).
+// Written before the first file of a plugin changes and deleted after the last: {name, before, attempts}, entries of the
+// record: what was there, and each version that was begun since. When it is there, a change was cut off, and every file is as
+// one of them has it (or is missing).
 const journalFile = (projectDir) => path.join(projectDir, '.n2', 'plugin-change.json');
 
 function readJournal(projectDir) {
   try {
     const journal = JSON.parse(fs.readFileSync(journalFile(projectDir), 'utf8'));
-    const entries = [journal.before, journal.after].filter((entry) => entry !== null);
+    const entries = [journal.before, ...journal.attempts].filter((entry) => entry !== null);
     return typeof journal.name === 'string' && entries.length > 0 && entries.every((entry) => Object.keys(entry.files).every(isPlainPath)) ? journal : null;
   } catch {
     return null;
@@ -185,21 +186,27 @@ function readRecord(projectDir) {
   const journal = readJournal(projectDir);
   if (!journal) return plugins;
   const files = {};
-  for (const entry of [journal.before, journal.after]) {
+  for (const entry of [journal.before, ...journal.attempts]) {
     for (const [file, hash] of Object.entries(entry?.files ?? {})) files[file] = [...(Object.hasOwn(files, file) ? files[file] : []), hash];
   }
-  return { ...plugins, [journal.name]: { ...(journal.before ?? journal.after), files, interrupted: true } };
+  return { ...plugins, [journal.name]: { ...(journal.before ?? journal.attempts[0]), files, interrupted: true } };
 }
 
-/** Before anything is written: one plugin at a time may be half changed */
-function beginChange(projectDir, name, before, after) {
-  const pending = readJournal(projectDir);
-  if (pending && pending.name !== name) {
-    throw new BuildError(`Changing plugins/${pending.name} was cut off before it was done: add that plugin again, or remove it, first`);
+/** One plugin at a time may be half changed */
+function refuseBesideInterrupted(projectDir, name) {
+  const pending = interruptedPlugin(projectDir);
+  if (pending !== undefined && pending !== name) {
+    throw new BuildError(`Changing plugins/${pending} was cut off before it was done: add that plugin again, or remove it, first`);
   }
+}
+
+/** Before anything is written. after: the version that is begun, null for a removal */
+function beginChange(projectDir, name, before, after) {
+  refuseBesideInterrupted(projectDir, name);
   emptyAside(projectDir);
-  // What was there before the first of several attempts
-  writeWhole(projectDir, journalFile(projectDir), JSON.stringify({ name, before: pending ? pending.before ?? pending.after : before, after }));
+  const { before: first, attempts } = readJournal(projectDir) ?? { before, attempts: [] };
+  const known = attempts.some((entry) => canonical(entry) === canonical(after));
+  writeWhole(projectDir, journalFile(projectDir), JSON.stringify({ name, before: first, attempts: after === null || known ? attempts : [...attempts, after] }));
 }
 
 function writeLock(projectDir, plugins) {
@@ -219,8 +226,7 @@ function hashFile(file) {
 }
 
 /** Every file below `folder` by its path with '/'; git's own, and what building makes in a plugin with sources, are left out */
-function filesOf(folder) {
-  const built = fs.existsSync(path.join(folder, 'CMakeLists.txt'));
+function filesOf(folder, built = fs.existsSync(path.join(folder, 'CMakeLists.txt'))) {
   const files = [];
   const walk = (relative) => {
     for (const entry of fs.readdirSync(path.join(folder, relative), { withFileTypes: true })) {
@@ -239,9 +245,11 @@ function differences(folder, entry) {
   const changed = Object.entries(entry.files).filter(([file, hash]) => {
     const local = path.join(folder, ...file.split('/'));
     if (entry.interrupted && !fs.existsSync(local)) return false;
+    // One version has a file where another has a folder
+    if (entry.interrupted && fs.statSync(local).isDirectory()) return !Object.keys(entry.files).some((other) => other.startsWith(`${file}/`));
     return !fs.existsSync(local) || !fs.statSync(local).isFile() || ![hash].flat().includes(hashFile(local));
   }).map(([file]) => file);
-  const added = fs.existsSync(folder) ? filesOf(folder).filter((file) => !(file in entry.files)) : [];
+  const added = fs.existsSync(folder) ? filesOf(folder, 'CMakeLists.txt' in entry.files || undefined).filter((file) => !(file in entry.files)) : [];
   return { changed, added };
 }
 
@@ -430,6 +438,7 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
       source: from.url, ...(from.folder ? { folder: from.folder } : {}), version: from.version ?? fetched.commit, commit: fetched.commit,
       files: Object.fromEntries(paths.map((file) => [file, hashFile(path.join(files, ...file.split('/')))])),
     };
+    refuseBesideInterrupted(projectDir, name);
     const target = path.join(projectDir, 'plugins', name);
     const old = Object.hasOwn(lock, name) ? lock[name] : undefined;
     let unchanged = false;
@@ -526,12 +535,16 @@ function takeAwayFolder(projectDir, folder) {
   fs.rmSync(folder, { recursive: true, force: true });
 }
 
-/** Deletes one file of a plugin, and the folders that leaves empty */
+/** Deletes one file of a plugin, and the folders that leaves empty. After a cut-off it may be gone, or another version's folder */
 function removeFile(projectDir, folder, file) {
-  takeAway(projectDir, path.join(folder, ...file.split('/')));
+  const isFolder = (full) => fs.statSync(full, { throwIfNoEntry: false })?.isDirectory() === true;
+  const target = path.join(folder, ...file.split('/'));
+  if (isFolder(target)) return;
+  if (isFolder(path.dirname(target))) takeAway(projectDir, target);
   for (let parent = path.posix.dirname(file); parent !== '.'; parent = path.posix.dirname(parent)) {
     const full = path.join(folder, ...parent.split('/'));
-    if (!fs.existsSync(full) || fs.readdirSync(full).length > 0) break;
+    if (!isFolder(full)) continue;
+    if (fs.readdirSync(full).length > 0) break;
     fs.rmdirSync(full);
   }
 }

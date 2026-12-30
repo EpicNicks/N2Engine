@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <system_error>
 #include <utility>
 
 #include "editor-server/EditorServer.hpp"
@@ -237,7 +238,18 @@ namespace N2Engine::Editor
                                         request.version.empty() ? "" : " version=" + request.version));
         }
         _process = process;
-        _worker = std::thread([this, process] { Run(process); });
+        try
+        {
+            _worker = std::thread([this, process] { Run(process); });
+        }
+        catch (const std::system_error &)
+        {
+            process->Terminate();
+            _process.reset();
+            _status = "failed";
+            _error = "The host could not start another thread";
+            return _error;
+        }
         return {};
     }
 

@@ -307,6 +307,7 @@ async function build(descriptor, options, ctx, reporter) {
   if (plugging === 'linked') checkLinkedPlugins({ projectDir, descriptor, names: pluginNames, project: project.project });
   else if (pluginNames.length && plugging !== 'android') requirePluginPlatform(descriptor, pluginNames);
   requirePluginConsent(pluginNames, options);
+  refuseInterrupted(projectDir, pluginNames);
   settingsForPlugins({ projectDir, descriptor, project, names: pluginNames, reporter });
   const physicsProblem = checkPhysics(project.modules, descriptor);
   const toolchains = checkedToolchains(descriptor, ctx);
@@ -723,6 +724,7 @@ async function plugins(descriptor, options, ctx, reporter) {
   requirePluginPlatform(descriptor, listed);
   const names = pluginsForTarget({ projectDir, descriptor, names: listed, reporter });
   requirePluginConsent(names, options);
+  refuseInterrupted(projectDir, names);
   settingsForPlugins({ projectDir, descriptor, project, names, reporter, complete: false });
   const toolchains = checkedToolchains(descriptor, ctx);
   const report = doctorReport(descriptor, toolchains, ctx.platform);
