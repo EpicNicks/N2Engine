@@ -1,5 +1,8 @@
 # Issue #149: live-host verification checklist (Electron editor and N2EditorHost)
 
+> Most of this was run by script on 2026-12-30 (comment on #149). What is left is in `hands-on-checklist-2026-12.md`. The
+> `Allocated port` line of step 2 never comes: OpenSSH refuses local port 0, and the editor no longer asks for it.
+
 For a human, on the GPU PC and (for the remote parts) a second machine you can ssh to. Everything about the host (flags, the ready
 line, error codes, roles, log lines) was checked against the code and docs on master (308f4f8b). Refreshed on 2026-11-28 for
 protocol 1.35.0 (master fdc953a7): `HostOptions.cpp`, `Authorization.cpp`, `TlsListener.cpp` and `tests/smoke/` have no change

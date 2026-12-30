@@ -2,11 +2,29 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2026-12-30): the open issues' run (#627, #614, phone gamepads; protocol 1.53.0) merged
+
+The owner's plan and decisions, the designs and their reviews: `proposals/open-issues-plan-2026-12-30.md`. What only a person can check: `proposals/hands-on-checklist-2026-12.md`.
+
+**Merged:** engine #628 (macOS configures again), #629 (editor manual for frontend #126), #630 (`n2build apple-workflow` installs .NET), #631 to #635 (#627: plugin settings, the host's functions, Android and iOS SDKs), #636 (#614 on remote hosts, `--allow-plugin-changes`), #637 (gamepads on phones: type and rumble), #638 (pictures in the editor manual); frontend #127, #128 (plugins from the editor, locally and on a host), #129 (pictures), #130 (**ssh never worked before it**: OpenSSH refuses local port 0).
+
+- **Taken: protocol 1.53.0. Next free: protocol 1.54.0, snapshot format 7, network world wire version 11.**
+- **Closed:** #627, #614, frontend #111. **Open for the owner's hands:** #606, #422, #149. Frontend #105: a web game served through ssh from a host with Emscripten has not been tried.
+- **The `apple` and `metal spike` jobs run only by hand** and wait hours for a Mac; a job cancelled with "not acquired by Runner" is a lack of machines: rerun it.
+- **Behaviour to know:** arrow keys of a keyboard or a TV remote no longer act as a gamepad's D-pad on Android; an until-stopped rumble ends when the app is paused.
+
+**Left to do:**
+
+- Lua callbacks kept from a coroutine: `LuaInputBindings` (Subscribe), `LuaUIBindings`, `LuaEventsBindings`, `LuaTweenBindings` and `LuaSystems` keep a `sol::protected_function` of the coroutine's thread, which may be collected. `sol::main_protected_function` is probably the fix. The plugin bindings do not have the fault.
+- Real ad and purchase plugins (#627 gives what they need); signing and running iOS builds on a device.
+- `HostPluginStore.cpp`: when the worker thread cannot be started, the audit log gets the start line of a plugin change but no line for how it ended (found by the last security review of #636; log it in that `catch`).
+- iOS packages carry OpenAL Soft (LGPL) without its licence text: `packageIos` in `tools/n2build/lib/apple.mjs` copies only the app.
+
 ## Current state (2026-12-26): C# plugins on Android, iOS, macOS and arm64 desktops merged
 
 **Merged:** engine #624 (172892a7). Details: the last entry of the progress log. Nothing taken: next free are still protocol 1.53.0, snapshot format 7, network world wire version 11.
 
-- **Open: engine #625**, the macOS player's build. On `master` CMake cannot configure it since #608 (SDL). Its checks and an Apple run together with #624 are green; it waits for the owner's word.
+- ~~Open: engine #625~~ (merged since as #628), the macOS player's build. On `master` CMake cannot configure it since #608 (SDL). Its checks and an Apple run together with #624 are green; it waits for the owner's word.
 - **The `apple` jobs run only by hand** (Actions > Tests > Run workflow), so nothing else notices a broken macOS or iOS build. Start one after a change to CMake, a dependency or a player.
 
 **Left to do**, besides the list of 2026-12-25 below: a C# plugin on a real phone or tablet; the workflow that `n2build apple-workflow` writes does not install .NET (the docs say what to add).

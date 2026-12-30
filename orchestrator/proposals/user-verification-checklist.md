@@ -1,5 +1,7 @@
 # Things only you can verify (as of 2026-10-15)
 
+> For #606, #422 and #149 use `hands-on-checklist-2026-12.md`: it lists only what scripts could not check.
+
 CI proves compilation, unit tests, the host smoke tests (Windows, Linux x86_64 and arm64, Docker) and PhysX linking. It cannot prove the items below. Tick them off as you get to them; tell the orchestrator and it will log them in the progress log.
 
 ## Needs a GPU (Windows PC)
