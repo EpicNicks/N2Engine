@@ -18,6 +18,7 @@ const KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 // engine/src/io/BuildTargets.cpp; a test compares them). A plugin that asked for such a key could not be set up in the editor
 export const SECRET_WORDS = ['password', 'passwd', 'passphrase', 'secret', 'token', 'privatekey', 'credential', 'apikey', 'storepass', 'keypass', 'certificatedata'];
 
+const looksSecret = (name) => SECRET_WORDS.some((word) => name.toLowerCase().replace(/[_\-. ]/g, '').includes(word));
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
@@ -31,11 +32,11 @@ export function readSettingDeclarations(settings, fail) {
   if (entries.length > MAX_PLUGIN_SETTINGS) fail(`settings: more than ${MAX_PLUGIN_SETTINGS} keys`);
   return Object.fromEntries(entries.map(([key, declared]) => {
     if (!KEY.test(key)) fail(`settings: ${JSON.stringify(key)} is no key (a letter, then letters, digits and '_', at most 64)`);
-    const folded = key.toLowerCase().replaceAll('_', '');
-    if (SECRET_WORDS.some((word) => folded.includes(word))) {
+    if (looksSecret(key)) {
       fail(`settings.${key}: a key can't be called like a secret. Its value is in the project's files and in every copy of the game, so no secret may be a setting; give a public id another name`);
     }
     if (!isObject(declared)) fail(`settings.${key} must be an object`);
+    if (Object.hasOwn(declared, 'targets')) fail(`settings.${key}.targets: the targets that need a setting are its platforms, as the plugin's own are`);
     const { description = '', platforms = null, optional = false } = declared;
     if (typeof description !== 'string') fail(`settings.${key}.description must be text`);
     if (platforms !== null && !(Array.isArray(platforms) && platforms.every((target) => typeof target === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(target)))) {
@@ -55,6 +56,7 @@ function readValues(value, where) {
     for (const [key, text] of Object.entries(keys)) {
       if (typeof text !== 'string') throw new BuildError(`${where}.${plugin}.${key} must be text, in quotes`);
       if (text.includes('\0') || Buffer.byteLength(text) > MAX_SETTING_BYTES) throw new BuildError(`${where}.${plugin}.${key} is longer than ${MAX_SETTING_BYTES} bytes or has a zero character in it`);
+      if (text.includes('-----BEGIN')) throw new BuildError(`${where}.${plugin}.${key} holds a key or a certificate. A setting is in the project's files and in every copy of the game: put no secret there`);
     }
   }
   return value;
@@ -71,6 +73,10 @@ function readValues(value, where) {
 export function pluginSettingValues({ project, target, system = target, plugins, listed }) {
   const shared = readValues(project?.build?.pluginSettings, 'build.pluginSettings');
   const own = readValues(project?.build?.targets?.[target]?.pluginSettings, `build.targets.${target}.pluginSettings`);
+  for (const name of Object.keys(own)) {
+    // The editor reads build.targets and refuses such a name there, at any depth: it would refuse every edit of the targets
+    if (looksSecret(name)) throw new BuildError(`build.targets.${target}.pluginSettings.${name}: a plugin called like a secret can't have settings under build.targets, where the editor refuses the name: set them in build.pluginSettings.${name}`);
+  }
   const warnings = [];
   for (const [values, where] of [[shared, 'build.pluginSettings'], [own, `build.targets.${target}.pluginSettings`]]) {
     for (const name of Object.keys(values)) {
@@ -78,21 +84,24 @@ export function pluginSettingValues({ project, target, system = target, plugins,
     }
   }
   const missing = [];
-  const values = {};
+  const values = Object.create(null); // a plugin may be called __proto__
   for (const { name, settings } of plugins) {
-    for (const [from, where] of [[shared, 'build.pluginSettings'], [own, `build.targets.${target}.pluginSettings`]]) {
-      for (const key of Object.keys(from[name] ?? {})) {
+    const sharedValues = Object.hasOwn(shared, name) ? shared[name] : {};
+    const ownValues = Object.hasOwn(own, name) ? own[name] : {};
+    for (const [from, where] of [[sharedValues, 'build.pluginSettings'], [ownValues, `build.targets.${target}.pluginSettings`]]) {
+      for (const key of Object.keys(from)) {
         if (Object.hasOwn(settings, key)) continue;
         const known = Object.keys(settings);
         throw new BuildError(`${where}.${name}.${key}: the plugin '${name}' has no setting of that name (${known.length ? `it has ${known.join(', ')}` : 'it declares none'}; plugins/${name}/n2plugin.json: settings)`);
       }
     }
-    values[name] = { ...shared[name], ...own[name] };
+    values[name] = { ...sharedValues, ...ownValues };
     for (const [key, { description, platforms, optional }] of Object.entries(settings)) {
       const needed = !optional && (platforms === null || platforms.includes(target) || platforms.includes(system));
       if (!needed || Object.hasOwn(values[name], key)) continue;
-      missing.push(`The plugin '${name}' needs the setting ${key}${description ? ` (${description})` : ''}: set build.targets.${target}.pluginSettings.${name}.${key} in project.n2proj, `
-        + `or build.pluginSettings.${name}.${key} for every target`);
+      const forAll = `build.pluginSettings.${name}.${key}`;
+      missing.push(`The plugin '${name}' needs the setting ${key}${description ? ` (${description})` : ''}: set `
+        + (looksSecret(name) ? `${forAll} in project.n2proj` : `build.targets.${target}.pluginSettings.${name}.${key} in project.n2proj, or ${forAll} for every target`));
     }
   }
   return { values, missing, warnings };

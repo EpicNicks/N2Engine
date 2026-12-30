@@ -164,9 +164,14 @@ const RUNTIME_PLATFORMS = [...['windows', 'linux', 'macos'].flatMap((system) => 
  * @returns {{platforms: string[]|null, runtimeFiles: Record<string, string[]>, settings: Record<string, {description: string, platforms: string[]|null, optional: boolean}>}}
  */
 export function readPluginManifest(projectDir, name) {
-  const file = path.join(projectDir, 'plugins', name, PLUGIN_MANIFEST);
+  return readManifestIn(path.join(projectDir, 'plugins', name), `plugins/${name}`);
+}
+
+/** The same for a plugin's folder that is not in a project (yet). where: how an error names it */
+export function readManifestIn(folder, where) {
+  const file = path.join(folder, PLUGIN_MANIFEST);
   if (!fs.existsSync(file)) return { platforms: null, runtimeFiles: {}, settings: {} };
-  const fail = (why) => { throw new BuildError(`plugins/${name}/${PLUGIN_MANIFEST}: ${why}`); };
+  const fail = (why) => { throw new BuildError(`${where}/${PLUGIN_MANIFEST}: ${why}`); };
   let manifest;
   try {
     manifest = JSON.parse(fs.readFileSync(file, 'utf8'));

@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { PLUGIN_MANIFEST, readPluginList } from './plugins.mjs';
+import { PLUGIN_MANIFEST, readManifestIn, readPluginList } from './plugins.mjs';
 import { BuildError } from './report.mjs';
 
 export const PLUGIN_INDEX = 'n2plugins.json';
@@ -348,6 +348,7 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     if (about.abi !== undefined && !(Number.isInteger(about.abi) && about.abi <= engineAbi)) {
       throw new BuildError(`The plugin '${name}' needs N2_PLUGIN_ABI ${about.abi}, and this engine has ${engineAbi}: update the engine, or take an older version`);
     }
+    readManifestIn(files, `The plugin '${name}': ${from.folder || '.'}`); // one that no build would take is not added
 
     const paths = filesOf(files);
     const entry = {

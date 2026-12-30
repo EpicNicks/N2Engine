@@ -1931,10 +1931,11 @@ test('a plugin\'s settings: what a manifest may declare', () => {
   for (const [settings, message] of [
     [['a'], /settings must be an object/], [null, /settings must be an object/], [{ '1a': {} }, /"1a" is no key/], [{ 'a-b': {} }, /is no key/], [{ a: 'x' }, /settings\.a must be an object/],
     [{ a: { description: 1 } }, /a\.description must be text/], [{ a: { platforms: 'ios' } }, /a\.platforms must be a list/], [{ a: { optional: 'no' } }, /a\.optional must be true or false/],
+    [{ a: { targets: ['ios'] } }, /a\.targets: .* its platforms/],
     [{ api_Key: {} }, /can't be called like a secret/], [{ clientToken: {} }, /can't be called like a secret/],
     [Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`k${i}`, {}])), /more than 64/],
   ]) assert.throws(() => read(settings), message, JSON.stringify(settings));
-  // The editor refuses the same words in build.targets, so a declared key can always be set there
+  // The editor refuses the same words in build.targets
   const engine = /words = \{([^}]*)\}/.exec(fs.readFileSync(path.join(ENGINE_ROOT, 'engine', 'src', 'io', 'BuildTargets.cpp'), 'utf8'))[1];
   assert.deepEqual([...engine.matchAll(/"([^"]+)"/g)].map((match) => match[1]), SECRET_WORDS);
 });
@@ -1943,8 +1944,19 @@ test('a plugin\'s settings: the target\'s value wins, a missing one is named, an
   const declared = { appId: { description: 'the app id', platforms: ['android', 'ios'], optional: false }, note: { description: '', platforms: null, optional: true } };
   const read = (build, target = 'android', extra = {}) => pluginSettingValues({ project: { build }, target, plugins: [{ name: 'ads', settings: declared }], listed: ['ads', 'desk'], ...extra });
   const both = { pluginSettings: { ads: { appId: 'shared', note: 'n' } }, targets: { android: { pluginSettings: { ads: { appId: 'own' } } } } };
-  assert.deepEqual(read(both), { values: { ads: { appId: 'own', note: 'n' } }, missing: [], warnings: [] });
-  assert.deepEqual(read(both, 'ios').values, { ads: { appId: 'shared', note: 'n' } });
+  assert.deepEqual(read(both), { values: { __proto__: null, ads: { appId: 'own', note: 'n' } }, missing: [], warnings: [] });
+  assert.deepEqual(read(both, 'ios').values, { __proto__: null, ads: { appId: 'shared', note: 'n' } });
+  // The editor refuses such a name in build.targets, so its settings are for every target
+  const named = (name, build) => pluginSettingValues({ project: { build }, target: 'ios', plugins: [{ name, settings: declared }], listed: [name] });
+  assert.throws(() => named('token-store', { targets: { ios: { pluginSettings: { 'token-store': { appId: 'x' } } } } }), /set them in build\.pluginSettings\.token-store/);
+  assert.match(named('token-store', {}).missing[0], /: set build\.pluginSettings\.token-store\.appId in project\.n2proj$/);
+  assert.equal(named('token-store', { pluginSettings: { 'token-store': { appId: 'x' } } }).values['token-store'].appId, 'x');
+  assert.throws(() => read({ pluginSettings: { ads: { note: '-----BEGIN PRIVATE KEY-----' } } }), /holds a key or a certificate/);
+  // Names that every object has already
+  for (const name of ['__proto__', 'constructor']) {
+    assert.equal(named(name, JSON.parse(`{"pluginSettings": {"${name}": {"appId": "x"}}}`)).values[name].appId, 'x');
+    assert.equal(named(name, {}).missing.length, 1);
+  }
   // An empty text is a value; only a key that isn't there is missing, and only on the targets that need it
   assert.deepEqual(read({ pluginSettings: { ads: { appId: '' } } }).missing, []);
   assert.match(read({}).missing[0], /'ads' needs the setting appId \(the app id\): set build\.targets\.android\.pluginSettings\.ads\.appId .*build\.pluginSettings\.ads\.appId/);

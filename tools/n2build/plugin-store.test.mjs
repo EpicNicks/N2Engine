@@ -79,6 +79,13 @@ test('adding a plugin says which settings the game gives it', async () => {
   assert.equal(added.code, 0, added.error);
   assert.ok(added.lines.includes('Setting build.pluginSettings.ads.appId (android): The app id'), added.lines.join('\n'));
   assert.ok(added.lines.includes('Setting (optional) build.pluginSettings.ads.note'));
+  // A manifest that no build would take: nothing is added
+  const dir2 = project();
+  const refused = await n2build(dir2, 'add', repository(plugin('ads', { settings: { clientToken: {} } })).url);
+  assert.equal(refused.code, 1);
+  assert.match(refused.error, /The plugin 'ads'.*n2plugin\.json: settings\.clientToken/);
+  assert.ok(!fs.existsSync(path.join(dir2, 'plugins')));
+  assert.equal(read(dir2, 'project.n2proj'), PROJECT);
 });
 
 test('the plugin list is edited in place: nothing else of project.n2proj changes', () => {
