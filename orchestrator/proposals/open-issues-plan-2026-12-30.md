@@ -94,12 +94,23 @@ The goal run for engine #627, #614, #606, #422, #149 and frontend #105, #111. Th
 
 ## Design: #614 on remote hosts
 
-- Host flag `--allow-plugin-changes`; refused on a play host and a `--read-only` host. Admin role, and `--build-owner`'s user.
-- Protocol 1.53.0: one read (`PluginStoreList`: what is official, what the project has and from where) and one change
-  (`PluginStoreChange`: add/update or remove, name, version), run in the background by the host's n2build and followed by
-  a state command, as builds are. A capability in Hello.
-- The host runs its own n2build with fixed arguments and passes no address. It checks the lock's source before an update.
-  Not beside a build.
+- **Flag** `--allow-plugin-changes`, off by default. Closed on a play host and a `--read-only` host. The admin role, and with
+  `--build-owner` that user only (which may now also be given with this flag alone). It opens nothing else: loading stays
+  `--allow-plugins`, building `--allow-builds`. The answers carry all three, so the editor can say which one is missing.
+- **Protocol 1.53.0**, two Admin commands and the capability `pluginStore`. `PluginStoreStart(action, name, version)` starts one
+  run of the host's own n2build and answers at once; `GetPluginStore()` reads how it went. Actions: `installed`, `available`,
+  `preview`, `add`, `remove`, and `cancel` (of the first three only). One run at a time.
+- **The client sends a plugin's name and version and nothing else.** No address, commit, folder or flag: `add` is only for what
+  the last `preview` of the same user showed, with that name and version, and the host itself passes n2build the commit and the
+  folder of that preview (`--expect-commit`, `--expect-folder`). A name is `[A-Za-z0-9_-]`, 64 characters, so n2build takes it
+  from the repository that the host's operator uses (`N2BUILD_PLUGIN_REPOSITORY`, else the official one).
+- **A plugin that came from elsewhere is not updated:** a new n2build option `--same-source` refuses it, checked again when it
+  is added. Removing is fine, but never with `--force`: changed files are for whoever has the machine.
+- **Not beside a build:** a change is refused while a build runs or serves, and a build or Remote Play while a change runs. A
+  change is not cut off by the end of a session, and the host waits for it when it ends (at most 30 seconds).
+- **`project.n2proj`:** the host keeps the file in memory and writes it whole. After a change it puts that one name into, or
+  takes it out of, its own list and saves, so neither a setting saved meanwhile nor the new list is lost.
+- **Log:** one line for each change that was started and one for how it ended, with user, plugin, version and commit.
 
 ## Design decisions made during the work
 
