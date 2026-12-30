@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Get started</h1>
 <!--gen:meta-->
-<p class="page-meta">4 min read</p>
+<p class="page-meta">5 min read</p>
 <!--/gen:meta-->
 <p class="lead">How to tell the editor where the engine's host program is, open or create a project, and read what the toolbar says about the host. This page is about the editor on your own machine; for a host somewhere else see <a href="remote-hosts.html">Remote hosts</a>.</p>
 
@@ -144,7 +144,7 @@
 <p>Opening a project starts one host for it. The editor gives it a new random access token each time, which exists only in the host's environment, and never on a command line or in a log. The toolbar shows the host's state: <strong>starting</strong>, <strong>connected</strong>, <strong>stopped</strong>, <strong>exited</strong> or <strong>failed</strong>.</p>
 <ul>
 <li>If the host does not say it is ready within 30 seconds (<code>readyTimeoutMs</code> in <code>settings.json</code> changes that), opening fails and shows the host's last output lines.</li>
-<li><strong>Start host</strong> launches a new one for the open project. <strong>Stop host</strong> asks it to shut down and ends it if it has not exited after 3 seconds. <strong>Restart host</strong> does both.</li>
+<li><strong>Start host</strong> launches a new one for the open project. <strong>Stop host</strong> asks it to shut down and ends it if it has not exited after 3 seconds. <strong>Restart host</strong> does both, and <a href="#restart-host">keeps the open scene</a>.</li>
 <li>A host that ends on its own is reported in the toolbar and in the console with its exit code and its last output lines.</li>
 <li>The host ends when the editor's session ends. The editor stops it when you open another project, close the project (<strong>← Projects</strong> in the toolbar, or <strong>File &gt; Close Project</strong>, which asks about unsaved changes) or reload the page.</li>
 </ul>
@@ -153,6 +153,15 @@
 <p>If the project lists native plugins, or has Lua editor extensions, the editor asks you before the host is started with permission to load them. See <a href="scripting.html#native-plugins">Native plugins</a> and <a href="scripting.html#extensions">Editor extensions</a>.</p>
 </div>
 
+<h3 id="restart-host">What a restart keeps</h3>
+<p><strong>Restart host</strong>, building the native plugins, enabling editor extensions and changing the plugin permission all start a new host for the same project. The new host opens the same scene again:</p>
+<ul>
+<li><strong>Kept:</strong> unsaved changes (they go through the scene's autosave and stay unsaved), the selection, the expanded objects and the editor camera.</li>
+<li><strong>Lost:</strong> the undo history, which was the old host's.</li>
+<li>An open prefab is closed first, which asks about its own unsaved changes.</li>
+<li><strong>Save, Discard or Cancel</strong> is asked only when the changes can't be kept: a host older than <span class="badge">1.52.0</span>, an autosave of an earlier session that you haven't decided about, or a file that can't be written.</li>
+<li>If the new host doesn't start, the next restart brings the scene back. If restoring fails, <strong>Edit &gt; Recover autosave...</strong> still has the changes.</li>
+</ul>
 <h2 id="engine-panel">The Engine panel</h2>
 <p>The Engine panel (bottom right) lists the engine's subsystems and their health from the host, for example <code>Audio Running</code> with the loopback device it uses. <strong>Refresh</strong> updates it. It also shows recent measurements from this client: frame request round trips, decoded pixel bytes per second, frames drawn, event poll round trips and the time since the last poll succeeded.</p>
 
@@ -179,7 +188,11 @@
 <li><a href="#locate-host">Tell the editor where the host is</a></li>
 <li><a href="#open-project">Open a project</a></li>
 <li><a href="#create-project">Create a project</a></li>
-<li><a href="#host-process">The host that the editor launched</a></li>
+<li><a href="#host-process">The host that the editor launched</a>
+<ol>
+<li class="outline-sub"><a href="#restart-host">What a restart keeps</a></li>
+</ol>
+</li>
 <li><a href="#engine-panel">The Engine panel</a></li>
 </ol>
 </details>

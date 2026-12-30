@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Scripting (Lua) in the editor</h1>
 <!--gen:meta-->
-<p class="page-meta">6 min read</p>
+<p class="page-meta">7 min read</p>
 <!--/gen:meta-->
 <p class="lead">Writing Lua in the editor's script editor, how a script's saved fields appear in the Inspector, and the two things a project can ask the editor to trust: Lua editor extensions and native plugins. The Lua language and the engine's API are on <a href="../scripting-lua.html">Lua scripting</a>.</p>
 
@@ -170,9 +170,19 @@
 <li>A strip under the toolbar says when a project's plugins are off, when the host is older than <span class="badge">1.37.0</span>, and which plugins a game left out and why.</li>
 <li>A <strong>remote host</strong> is not asked: the flag is on the host operator's command line.</li>
 </ul>
+<h3 id="build-plugins">Build and reload</h3>
+<p><strong>Project Settings &gt; Native plugins &gt; Build and reload</strong>, or Ctrl+Shift+B (Cmd+Shift+B on macOS), builds the listed plugins that have a <code>CMakeLists.txt</code>, in C, C++ or C#, for this computer. Then it restarts the editor's host, which loads them. It needs the same permission as loading them, a compiler and, for C#, the .NET SDK (<a href="../scripting-lua.html#native-plugins-packaging">what a plugin build needs</a>).</p>
+<ul>
+<li><strong>Compiler messages</strong> are listed in the section and in the console, errors first in the section, with the file, line and column. A click opens the file: at that line in Visual Studio Code when it is installed, otherwise in the program your system uses for it. The editor opens only source files that the last build named.</li>
+<li><strong>A failed or cancelled build</strong> restarts nothing: the version from before stays loaded.</li>
+<li><strong>While a game runs</strong>, the build is made but the host is not restarted, because that would end the game. The section offers <strong>Restart host</strong> instead. A game started after the build already has the new version.</li>
+<li><strong>Not beside another build.</strong> While Build Settings is building, the plugins are not built, and the editor says why.</li>
+<li><strong>The restart keeps the open scene</strong> and its unsaved changes, but not the undo history (<a href="get-started.html#restart-host">Restart host</a>).</li>
+<li><strong>Remote projects</strong> have no button: whoever runs the host builds the plugins there with <code>n2build plugins</code> and starts it again.</li>
+</ul>
 <div class="callout open-question">
 <p class="callout-title">Not verified</p>
-<p>The extension and plugin dialogs have been tested with stand-in dialogs, not in a real Electron window, and the Tools menu against a stand-in host.</p>
+<p>The extension and plugin dialogs have been tested with stand-in dialogs, not in a real Electron window, and the Tools menu against a stand-in host. Build and reload has been tested the same way.</p>
 </div>
 
 <div class="page-footer">
@@ -205,7 +215,11 @@
 <li class="outline-sub"><a href="#extension-trust">Trusting a project's extensions</a></li>
 </ol>
 </li>
-<li><a href="#native-plugins">Native plugins</a></li>
+<li><a href="#native-plugins">Native plugins</a>
+<ol>
+<li class="outline-sub"><a href="#build-plugins">Build and reload</a></li>
+</ol>
+</li>
 </ol>
 </details>
 </aside>
