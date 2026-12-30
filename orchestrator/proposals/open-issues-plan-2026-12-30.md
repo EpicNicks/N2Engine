@@ -154,28 +154,35 @@ typedef struct n2_platform
 ## Design: #627, Android
 
 `n2plugin.json`'s `android` part: `dependencies` (exact Maven coordinates), `libraries` (`.aar` and `.jar` files in the plugin's
-folder), `javaDirs`, `manifest`. Each is optional.
+folder), `javaDirs`, `manifest`, `namespace`. Each is optional.
 
 - **What n2build gives Gradle:** one JSON file in the build tree (`n2plugins.json`), read by the template's `settings.gradle`,
   `app/build.gradle` and a new `plugin/build.gradle`. No Gradle code is generated from a plugin's text. Without such a plugin
-  the file is not there and the template does what it did.
-- **Modules:** a plugin with Java folders or a manifest is a library module, `:n2plugin-<name>`, with its own
-  `manifestPlaceholders` (its settings, so two plugins may use one key). Gradle's merger puts the manifests together and names
-  the file that clashes. Libraries and dependencies go on the app itself (`implementation`), and on the modules only to compile
-  against (`compileOnly`): a local `.aar` can't be inside a library module, and one classpath is one list to lock.
+  the file is not there and the template does what it did. The file and the modules' folders are made anew for every build.
+- **Modules:** a plugin with Java folders or a manifest is a library module, `:n2plugin-<name>`. Gradle's merger puts the
+  manifests together and names the file that clashes. The module's namespace is `namespace`, else
+  `com.n2engine.plugin.<name>` with `_` for a `-`; two plugins with one namespace fail the build. Java folders are checked file
+  by file: nothing may lead outside the plugin, and a Kotlin file is an error, because it would be left out silently.
+- **Libraries and dependencies** go on the app (`implementation files(...)`), and on the modules only to compile against
+  (`compileOnly`): a local `.aar` can't be inside a library module.
+- **`${key}` in a manifest** is the plugin's setting, from the module's own `manifestPlaceholders`, so two plugins may use one
+  key. A manifest inside an SDK's `.aar` gets the app's: there a key that two plugins set differently is not set, and Gradle
+  names it if an SDK needs it. A setting called `applicationId`, `packageName` or `n2...` is refused for such a plugin.
 - **Exact versions:** `group:name:version`; no `+`, range, `latest.*` or `-SNAPSHOT`.
-- **The lock:** options: (a) Gradle's own dependency locking and verification; (b) a check of n2build's. Gradle's verification
-  covers everything Gradle downloads, its Android plugin and that one's per-system tools too, so a file written on Windows
-  fails on Linux, and each engine update changes it. Choice: (b). A Gradle task lists the app's runtime classpath as it was
-  resolved, with a SHA-256 for each file; what the engine itself brings at the same version is left out. n2build compares the
-  list with `plugins/n2plugins.android.lock.json` before anything is compiled. A library that is new, or has another version or
-  checksum, fails the build with its name; `--accept-dependencies` writes the new list. The first build writes the file and
-  says to commit it. One that is no longer used is only a warning. The plugin's own `.aar` and `.jar` files are in it too.
+- **The lock** is a check of n2build's and not Gradle's dependency verification. That one covers everything Gradle downloads, its
+  Android plugin and that one's per-system tools too, so a file written on Windows fails on Linux.
+  `plugins/n2plugins.android.lock.json` holds every library of the app, the engine's own included, with the SHA-256 of its
+  file: the debug and the release classpath, what the modules compile against, and the plugins' own `.aar` and `.jar` files.
+  In the same Gradle run as the build, a task that every module's `preBuild` waits for resolves and hashes them, compares, and
+  fails on any difference: a library that is new, gone, or has another version or checksum, or no lock at all. n2build names
+  each one. `--accept-dependencies` writes the list. The first acceptance trusts what the repositories give.
 - **`plugins add`** lists the dependencies and libraries.
-- **Test:** a made-up SDK, compiled in CI to an `.aar` with one activity, one `meta-data` entry and a callback on the UI
+- **Pause:** the game's sound stops with its frames when the player is paused (`ALC_SOFT_pause_device`), on Android and iOS.
+- **Test:** a made-up SDK, compiled in CI to an `.aar` with a translucent activity, a `meta-data` entry and a callback on the UI
   thread, and a small library from Maven Central that brings another. The plugin starts the activity through `get_platform`;
-  the emulator must log the setting read back from the manifest, the event after the activity closed, and that no frame ran
-  while it covered the game.
+  the emulator must log the setting read back from the manifest, the event after the activity closed, a frame count that did
+  not grow while it covered the game, and the sound's pause. Also in CI: no lock, a changed `.aar` and a changed version each
+  fail and name the library; and the signed release build and its AAB hold the SDK.
 
 ## Design: #614 on remote hosts
 
