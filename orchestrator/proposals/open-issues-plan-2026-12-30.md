@@ -7,9 +7,15 @@ The goal run for engine #627, #614, #606, #422, #149 and frontend #105, #111. Th
 
 1. The macOS player configures again (#625's fix).
 2. Editor manual for frontend #126; a .NET step in the workflow of `n2build apple-workflow`.
-3. #627: manifest parts and `pluginSettings`. 4. #627: `post_event`, settings and the platform table. 5. #627: Android.
-6. #627: iOS. 7. #614 in the editor, local projects. 8. #614 on remote hosts (protocol 1.53.0). 9. #606 on phones.
-10. Frontend #111 and #105 against their acceptance lists. 11. Automated passes for #606, #422, #149, and one checklist.
+3. #627: manifest parts and `pluginSettings`.
+4. #627: `post_event`, settings and the platform table.
+5. #627: Android.
+6. #627: iOS.
+7. #614 in the editor, local projects.
+8. #614 on remote hosts (protocol 1.53.0).
+9. #606 on phones.
+10. Frontend #111 and #105 against their acceptance lists.
+11. Automated passes for #606, #422, #149, and one checklist.
 
 ## The owner's decisions
 
