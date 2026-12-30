@@ -319,8 +319,9 @@ function describe(folder) {
 // --- the commands ---------------------------------------------------------------------------------------------------
 
 /**
- * @param options {version, folder, name, repository}
- * @returns {Promise<{name, version, commit, updatedFrom, licence, unchanged}>}
+ * @param options {version, folder, name, repository, dryRun, expectCommit}. dryRun: every check, but the project stays as it is.
+ *   expectCommit: any other commit is refused, so what is added is what someone was shown
+ * @returns {Promise<{name, version, commit, source, folder, settings, updatedFrom, licence, unchanged}>}
  */
 export async function addPlugin({ projectDir, source, options, ctx, engineAbi }) {
   const project = openProject(projectDir);
@@ -329,6 +330,9 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     const from = resolveSource({ source, options, ctx, folder });
     if (from.folder !== '' && !isPlainPath(from.folder)) throw new BuildError(`'${from.folder}' is no folder of a repository (its parts are separated by '/')`);
     const fetched = fetchCommit({ ctx, url: from.url, ref: from.ref, dir: folder('plugin') });
+    if (options.expectCommit !== undefined && options.expectCommit !== fetched.commit) {
+      throw new BuildError(`${from.url}: ${from.version ?? 'the newest commit'} is ${fetched.commit} now, not ${options.expectCommit}: nothing was added`);
+    }
     const files = fetched.checkOut(from.folder);
     const about = describe(files);
     const name = from.name ?? about.name;
@@ -348,7 +352,7 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     if (about.abi !== undefined && !(Number.isInteger(about.abi) && about.abi <= engineAbi)) {
       throw new BuildError(`The plugin '${name}' needs N2_PLUGIN_ABI ${about.abi}, and this engine has ${engineAbi}: update the engine, or take an older version`);
     }
-    readManifestIn(files, `The plugin '${name}': ${from.folder || '.'}`); // one that no build would take is not added
+    const { settings } = readManifestIn(files, `The plugin '${name}': ${from.folder || '.'}`); // one that no build would take is not added
 
     const paths = filesOf(files);
     const entry = {
@@ -374,6 +378,10 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     }
     const text = listed ? null : editedProject(project, names);
 
+    const result = { name, version: entry.version, commit: entry.commit, source: entry.source, ...(entry.folder ? { folder: entry.folder } : {}), settings, unchanged,
+      ...(old && old.version !== entry.version ? { updatedFrom: old.version } : {}), ...(typeof about.licence === 'string' ? { licence: about.licence } : {}) };
+    if (options.dryRun) return result;
+
     if (!unchanged) {
       fs.mkdirSync(target, { recursive: true });
       const inside = path.join(fs.realpathSync.native(projectDir), 'plugins', name);
@@ -387,8 +395,7 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     }
     writeLock(projectDir, { ...lock, [name]: entry });
     if (text !== null) fs.writeFileSync(project.file, text);
-    return { name, version: entry.version, commit: entry.commit, unchanged, ...(old && old.version !== entry.version ? { updatedFrom: old.version } : {}),
-      ...(typeof about.licence === 'string' ? { licence: about.licence } : {}) };
+    return result;
   });
 }
 

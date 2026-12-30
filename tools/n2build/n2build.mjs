@@ -71,7 +71,7 @@ const PLUGIN_ACTIONS = ['add', 'remove', 'list'];
 // The desktop target of each system, which n2build plugins builds for without --target
 const HOST_TARGETS = { win32: 'windows', linux: 'linux', darwin: 'macos' };
 const VALUE_OPTIONS = new Set(['--target', '--project', '--config', '--out', '--build-dir', '--archive', '--jobs', '--frames', '--port', '--targets-dir', '--pack',
-  '--signing', '--device', '--seconds', '--version', '--folder', '--name', '--repository']);
+  '--signing', '--device', '--seconds', '--version', '--folder', '--name', '--repository', '--expect-commit']);
 const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available']);
 
 export const USAGE = `Usage: n2build <command> [options]
@@ -91,6 +91,7 @@ export const USAGE = `Usage: n2build <command> [options]
   plugins add GIT-ADDRESS --project DIR [--version TAG-OR-COMMIT] [--folder F] [--name N]
          copies a plugin into the project and lists it; builds and runs nothing. NAME is one of a plugin repository
          (--repository or N2BUILD_PLUGIN_REPOSITORY; default: github.com/EpicNicks/N2Engine-Plugins)
+         With --dry-run it only says what it would add, and from which commit; --expect-commit HASH refuses another commit
   plugins remove NAME --project DIR [--force]
   plugins list --project DIR [--available [--repository URL]]
   apple-workflow --project DIR   writes .github/workflows/n2build-apple.yml into the game's repository (iOS and
@@ -152,6 +153,10 @@ export function parseArguments(argv) {
       options[key] = number;
     }
   }
+  if (options.expectCommit !== undefined && !(options.action === 'add' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(options.expectCommit))) {
+    throw new UsageError('--expect-commit is for plugins add, and needs a full commit hash');
+  }
+  if (options.dryRun && ['remove', 'list'].includes(options.action)) throw new UsageError(`plugins ${options.action} takes no --dry-run`);
   if (options.archive !== undefined && !['zip', '7z'].includes(options.archive)) throw new UsageError('--archive must be zip or 7z');
   if (options.pack !== undefined && !PACK_KINDS.includes(options.pack)) throw new UsageError(`--pack must be one of ${PACK_KINDS.join(', ')}`);
   if (command === 'cook' && options.pack === 'folder') throw new UsageError('cook makes a pack: --pack zip, stored or 7z');
@@ -765,10 +770,11 @@ async function pluginStore(options, ctx, reporter) {
   const header = fs.readFileSync(path.join(ENGINE_ROOT, 'plugins', 'include', 'n2plugin.h'), 'utf8');
   const added = await addPlugin({ projectDir, source: options.plugin, options: { ...options, repository }, ctx, engineAbi: Number(/#define N2_PLUGIN_ABI (\d+)/.exec(header)[1]) });
   reporter.log('stdout', added.unchanged ? `The plugin ${added.name} ${added.version} is in the project already`
-    : `${added.updatedFrom ? `Updated ${added.name} from ${added.updatedFrom} to` : `Added ${added.name}`} ${added.version} (commit ${added.commit}, ${added.licence ? `licence ${added.licence}` : 'no licence named'}) in plugins/${added.name}`);
-  for (const [key, { description, platforms, optional }] of Object.entries(readPluginManifest(projectDir, added.name).settings)) {
+    : `${added.updatedFrom ? `${options.dryRun ? 'Would update' : 'Updated'} ${added.name} from ${added.updatedFrom} to` : `${options.dryRun ? 'Would add' : 'Added'} ${added.name}`} ${added.version} (commit ${added.commit}, ${added.licence ? `licence ${added.licence}` : 'no licence named'}) in plugins/${added.name}`);
+  for (const [key, { description, platforms, optional }] of Object.entries(added.settings)) {
     reporter.log('stdout', `Setting ${optional ? '(optional) ' : ''}build.pluginSettings.${added.name}.${key}${platforms ? ` (${platforms.join(', ')})` : ''}${description ? `: ${description}` : ''}`);
   }
+  if (options.dryRun) return { ok: true, dryRun: true, plugin: added.name, ...added };
   reporter.log('stdout', `Nothing was built. Read plugins/${added.name} before you build it: a plugin's code runs with full rights, when it is built and with the game`);
   return { ok: true, plugin: added.name, version: added.version, commit: added.commit };
 }
