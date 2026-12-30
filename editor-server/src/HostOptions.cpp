@@ -183,6 +183,11 @@ namespace N2Engine::Editor
                 options.allowBuilds = true;
                 continue;
             }
+            if (arg == "--allow-plugin-changes")
+            {
+                options.allowPluginChanges = true;
+                continue;
+            }
             if (arg == "--build-owner")
             {
                 if (i + 1 >= args.size() || args[i + 1].starts_with("--"))
@@ -467,9 +472,9 @@ namespace N2Engine::Editor
         {
             return std::unexpected(givenStreamSetting + " needs --stream-token-env");
         }
-        if (!options.buildOwner.empty() && !options.allowBuilds)
+        if (!options.buildOwner.empty() && !options.allowBuilds && !options.allowPluginChanges)
         {
-            return std::unexpected("--build-owner needs --allow-builds: it says which user may build, on a host that builds");
+            return std::unexpected("--build-owner needs --allow-builds or --allow-plugin-changes: it says which user may do that");
         }
         if (!options.buildOwner.empty() && options.tokensFile.empty())
         {
@@ -694,7 +699,13 @@ Options:
                             never builds, and one with no --project has nothing to build. Native plugins are built
                             only when --allow-plugins is given too. Builds go to the project's own .n2/build and
                             .n2/out
-  --build-owner USER        With --allow-builds and --tokens-file: only this user may run the build commands;
+  --allow-plugin-changes    Let an admin add, update and remove the project's native plugins on this machine. They
+                            come from the official plugin repository, or the one N2BUILD_PLUGIN_REPOSITORY names
+                            here: a client sends a plugin's name and version, never an address. OFF by default and
+                            a decision of whoever starts the host. It neither builds a plugin (--allow-builds)
+                            nor loads it (--allow-plugins). A --read-only host and a play host change none
+  --build-owner USER        With --allow-builds or --allow-plugin-changes, and --tokens-file: only this user may
+                            run the build commands and change the plugins;
                             another user, an admin included, is refused them (forbidden). Without it every
                             admin may build. The host serves one session at a time, so it cannot ask the owner
                             before another user's build: this is the owner's decision, made when the host starts

@@ -299,6 +299,23 @@ test('a project setting saved while the plugin was fetched stays', async () => {
   assert.deepEqual([JSON.parse(read(dir, 'project.n2proj')).settings.gravity, JSON.parse(read(dir, 'project.n2proj')).build.plugins], [-3.5, ['ads']]);
 });
 
+test('--same-source: a plugin from another repository is not replaced, one from this repository is updated', async () => {
+  const mine = repository(plugin('ads'));
+  const theirs = repository(plugin('ads', { licence: 'other' }));
+  const dir = project();
+  assert.equal((await n2build(dir, 'add', mine.url, '--same-source')).code, 0);
+  const before = read(dir, 'plugins/n2plugins.lock.json');
+  for (const more of [['--dry-run'], []]) {
+    const refused = await n2build(dir, 'add', theirs.url, '--same-source', ...more);
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.error, /has 'ads' from .*, not from /);
+  }
+  assert.equal(read(dir, 'plugins/n2plugins.lock.json'), before);
+  commit(mine.dir, { 'src/a.c': 'int b;\n' });
+  assert.equal((await n2build(dir, 'add', mine.url, '--same-source')).code, 0);
+  assert.throws(() => parseArguments(['plugins', 'remove', 'x', '--project', dir, '--same-source']), UsageError);
+});
+
 test('an index that names another folder meanwhile: --expect-folder refuses it', async () => {
   const repo = repository(Object.fromEntries(['a', 'b'].flatMap((folder) => Object.entries(plugin('ads')).map(([file, text]) => [`${folder}/${file}`, text]))));
   const pinned = git(repo.dir, 'rev-parse', 'HEAD');
@@ -343,4 +360,135 @@ test('a file in use can be updated and removed', { skip: process.platform !== 'w
   }
   await n2build(dir, 'add', repo.url);
   assert.deepEqual(fs.readdirSync(path.join(dir, '.n2', 'plugins-in-use')), []);
+});
+
+/** Runs n2build with a disk that is full at the count-th file that is moved into place */
+async function cutOff(count, dir, ...args) {
+  const rename = fs.renameSync;
+  let left = count;
+  fs.renameSync = (from, to) => {
+    if (String(to).includes(`${path.sep}ads${path.sep}`) && --left === 0) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+    rename(from, to);
+  };
+  try {
+    return await n2build(dir, ...args);
+  } finally {
+    fs.renameSync = rename;
+  }
+}
+
+test('a change that is cut off can be repaired: by adding again, by the older version, or by removing', async () => {
+  const repo = repository(plugin('ads', {}, { 'src/b.c': 'int b;\n' }));
+  const first = git(repo.dir, 'rev-parse', 'HEAD');
+  commit(repo.dir, { 'src/a.c': 'int a2;\n', 'src/b.c': 'int b2;\n', 'src/c.c': 'int c2;\n' });
+  const second = git(repo.dir, 'rev-parse', 'HEAD');
+  const other = repository(plugin('other'));
+  const files = (dir) => ['a', 'b', 'c'].map((name) => (fs.existsSync(path.join(dir, `plugins/ads/src/${name}.c`)) ? read(dir, `plugins/ads/src/${name}.c`) : null));
+  const states = async (dir) => (await n2build(dir, 'list')).result.plugins.map(({ name, state }) => `${name} ${state}`);
+
+  // A new plugin
+  for (const repair of ['add', 'remove']) {
+    const dir = project();
+    assert.notEqual((await cutOff(2, dir, 'add', repo.url)).code, 0);
+    assert.deepEqual(await states(dir), ['ads interrupted']);
+    assert.match((await n2build(dir, 'add', other.url)).error, /plugins\/ads was cut off/);
+    assert.equal((await n2build(dir, 'add', repo.url, '--same-source', '--dry-run')).code, 0);
+    const repaired = await n2build(dir, repair, repair === 'add' ? repo.url : 'ads');
+    assert.equal(repaired.code, 0, repaired.error);
+    assert.deepEqual(await states(dir), repair === 'add' ? ['ads as-added'] : []);
+    assert.equal(fs.existsSync(path.join(dir, 'plugins', 'ads')), repair === 'add');
+    assert.equal(fs.existsSync(path.join(dir, '.n2', 'plugin-change.json')), false);
+  }
+
+  // An update, cut off twice, then finished, undone or removed; a file of the user's own and a changed one are still theirs
+  for (const repair of [second, first, 'remove']) {
+    const dir = project();
+    assert.equal((await n2build(dir, 'add', repo.url, '--version', first)).code, 0);
+    assert.notEqual((await cutOff(1, dir, 'add', repo.url)).code, 0);
+    assert.notEqual((await cutOff(4, dir, 'add', repo.url)).code, 0);
+    assert.deepEqual(await states(dir), ['ads interrupted']);
+    const half = read(dir, 'plugins/ads/src/a.c');
+    fs.writeFileSync(path.join(dir, 'plugins/ads/src/a.c'), 'int mine;\n');
+    assert.match((await n2build(dir, 'add', repo.url)).error, /was changed since it was added \(src\/a\.c\)/);
+    assert.match((await n2build(dir, 'remove', 'ads')).error, /src\/a\.c/);
+    fs.writeFileSync(path.join(dir, 'plugins/ads/src/a.c'), half);
+    const repaired = repair === 'remove' ? await n2build(dir, 'remove', 'ads') : await n2build(dir, 'add', repo.url, '--version', repair);
+    assert.equal(repaired.code, 0, repaired.error);
+    assert.deepEqual(files(dir), repair === second ? ['int a2;\n', 'int b2;\n', 'int c2;\n'] : repair === first ? ['int a;\n', 'int b;\n', null] : [null, null, null]);
+    assert.deepEqual(await states(dir), repair === 'remove' ? [] : ['ads as-added']);
+  }
+});
+
+test('--keep-project-file leaves project.n2proj to the caller', async () => {
+  const repo = repository(plugin('ads'));
+  const dir = project();
+  const before = read(dir, 'project.n2proj');
+  assert.equal((await n2build(dir, 'add', repo.url, '--keep-project-file')).code, 0);
+  assert.equal((await n2build(dir, 'add', repo.url, '--keep-project-file')).code, 0);
+  assert.equal((await n2build(dir, 'remove', 'ads', '--keep-project-file')).code, 0);
+  assert.equal(read(dir, 'project.n2proj'), before);
+  assert.throws(() => parseArguments(['plugins', 'list', '--project', dir, '--keep-project-file']), UsageError);
+});
+
+test('a refused address is shown without its password', async () => {
+  const refused = await n2build(project(), 'add', 'ads', '--repository', 'http://user:hunter2@host.example/x.git');
+  assert.match(refused.error, /http:\/\/host\.example\/x\.git/);
+  assert.doesNotMatch(refused.error, /hunter2|user:/);
+});
+
+test('cut off again and again, with other versions each time: every file is still known', async () => {
+  const repo = repository({ ...plugin('ads'), x: 'one', 'src/b.c': 'int b1;\n' });
+  const versions = [git(repo.dir, 'rev-parse', 'HEAD')];
+  // A file that becomes a folder, and back
+  fs.rmSync(path.join(repo.dir, 'x'));
+  commit(repo.dir, { 'x/y': 'two', 'src/a.c': 'int a2;\n', 'src/b.c': 'int b2;\n' });
+  versions.push(git(repo.dir, 'rev-parse', 'HEAD'));
+  commit(repo.dir, { 'x/y': 'three', 'src/a.c': 'int a3;\n', 'src/b.c': 'int b3;\n' });
+  versions.push(git(repo.dir, 'rev-parse', 'HEAD'));
+  for (const repair of [...versions, 'remove']) {
+    for (let count = 1; count <= 5; count++) {
+      const dir = project();
+      assert.equal((await n2build(dir, 'add', repo.url, '--version', versions[0])).code, 0);
+      await cutOff(count, dir, 'add', repo.url, '--version', versions[1]);
+      await cutOff(6 - count, dir, 'add', repo.url, '--version', versions[2]);
+      const repaired = repair === 'remove' ? await n2build(dir, 'remove', 'ads') : await n2build(dir, 'add', repo.url, '--version', repair);
+      assert.equal(repaired.code, 0, `${count} ${repair}: ${repaired.error}`);
+      const states = (await n2build(dir, 'list')).result.plugins.map(({ state }) => state);
+      assert.deepEqual(states, repair === 'remove' ? [] : ['as-added'], `${count} ${repair}`);
+      assert.equal(fs.existsSync(path.join(dir, '.n2', 'plugin-change.json')), false);
+    }
+  }
+});
+
+test('a half-changed plugin is not built, and adding a plugin that is there already does not hide it', async () => {
+  const repo = repository(plugin('ads'));
+  const other = repository(plugin('other'));
+  const dir = project();
+  assert.equal((await n2build(dir, 'add', other.url)).code, 0);
+  await cutOff(2, dir, 'add', repo.url, '--keep-project-file');
+  assert.match((await n2build(dir, 'add', other.url)).error, /plugins\/ads was cut off/);
+  assert.match((await n2build(dir, 'remove', 'other')).error, /plugins\/ads was cut off/);
+  assert.ok(fs.existsSync(path.join(dir, '.n2', 'plugin-change.json')));
+  const file = path.join(dir, 'project.n2proj');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), build: { plugins: ['ads', 'other'] } }));
+  for (const args of [['build', '--target', { win32: 'windows', linux: 'linux', darwin: 'macos' }[process.platform]], ['plugins']]) {
+    const results = [];
+    const reporter = { result: (result) => results.push(result), log() {}, step() {}, warning() {}, out() {}, targets() {}, doctor() {} };
+    assert.notEqual(await main([...args, '--project', dir, '--allow-plugins', '--dry-run'], { reporter }), 0);
+    assert.match(results[0].error, /plugins\/ads was cut off before it was done/);
+  }
+});
+
+test('a removal that was cut off after the CMakeLists.txt was deleted is finished, built libraries included', async () => {
+  const repo = repository(plugin('ads'));
+  const dir = project();
+  assert.equal((await n2build(dir, 'add', repo.url)).code, 0);
+  fs.mkdirSync(path.join(dir, 'plugins', 'ads', 'bin', 'linux-x86_64'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'plugins', 'ads', 'bin', 'linux-x86_64', 'libads.so'), 'built');
+  const entry = JSON.parse(read(dir, 'plugins/n2plugins.lock.json')).plugins.ads;
+  fs.writeFileSync(path.join(dir, '.n2', 'plugin-change.json'), JSON.stringify({ name: 'ads', before: entry, attempts: [] }));
+  fs.rmSync(path.join(dir, 'plugins', 'ads', 'CMakeLists.txt'));
+  const removed = await n2build(dir, 'remove', 'ads');
+  assert.equal(removed.code, 0, removed.error);
+  assert.equal(fs.existsSync(path.join(dir, 'plugins', 'ads')), false);
 });

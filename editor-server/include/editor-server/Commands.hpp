@@ -514,6 +514,24 @@ namespace N2Engine::Editor::Protocol
         }
     };
 
+    /// PluginStoreStart (since 1.53.0): a plugin's name and version, never where it comes from
+    struct PluginStoreStartCmd
+    {
+        /// "installed", "available", "preview", "add", "remove" or "cancel"
+        std::string action;
+        std::string name;
+        std::string version;
+
+        static PluginStoreStartCmd Deserialize(BufferReader &r)
+        {
+            PluginStoreStartCmd cmd;
+            cmd.action = r.ReadString();
+            cmd.name = r.ReadString();
+            cmd.version = r.ReadString();
+            return cmd;
+        }
+    };
+
     /// BuildDelete (since 1.41.0): the ids BuildFiles listed, and nothing else a client could name
     struct BuildDeleteCmd
     {
@@ -1724,6 +1742,17 @@ namespace N2Engine::Editor::Protocol
         w.WriteU32(static_cast<uint32_t>(head.Size() + data.size()));
         w.WriteBytes(head.Data());
         w.WriteBytes(data);
+    }
+
+    /// PluginStoreStart and GetPluginStore (since 1.53.0): a PluginStoreInfo object
+    inline void WritePluginStore(BufferWriter &w, const nlohmann::json &info)
+    {
+        BufferWriter payload;
+        WriteJson(payload, info);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::PluginStore));
+        w.WriteU32(static_cast<uint32_t>(payload.Size()));
+        w.WriteBytes(payload.Data());
     }
 
     /// The response of PortOpen, PortData and PortClose (since 1.43.0): a PortInfo object (a length-prefixed string), then
