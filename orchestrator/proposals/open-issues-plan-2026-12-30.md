@@ -186,32 +186,42 @@ folder), `javaDirs`, `manifest`, `namespace`. Each is optional.
 
 ## Design: #627, iOS
 
-`n2plugin.json`'s `ios` part: `plist`, `frameworks`, `systemFrameworks`, `resources`. Each is optional. Objective-C and Swift-free
-C++ code stays in the plugin's `CMakeLists.txt`, as now.
+`n2plugin.json`'s `ios` part: `infoPlist`, `frameworks`, `systemFrameworks`, `resources`. Each is optional. The plugin's own C++
+and Objective-C stays in its `CMakeLists.txt`, as now. A subagent disagreed with the first version; its ten points are in here.
 
-- **What n2build gives CMake:** one JSON file in the build tree, read with `string(JSON)` by `players/ios/CMakeLists.txt`, and
-  the merged plist part as a file. No plugin text becomes CMake code.
-- **`plist`:** an XML property list whose top level is a dictionary. n2build merges those of all plugins before CMake runs: lists
-  are joined without repeats, dictionaries are merged by the same rule, equal values are fine, and anything else set twice
-  fails the build with the key and both plugins. A key of the player's own plist is refused. `${key}` in a text is the
-  plugin's setting, by the rules of the Android manifest (not set or not declared: the build fails). For ad SDKs that is the app
-  id, `SKAdNetworkItems` and `NSUserTrackingUsageDescription`.
+- **What n2build gives CMake:** one JSON file in the build tree, read with `string(JSON)` by `players/ios/CMakeLists.txt`. No
+  plugin text becomes CMake code. Its hash is a configure option, so a change configures again, and an app of the build before
+  is then deleted, because Xcode leaves what is no longer a resource in it.
+- **`infoPlist`:** a file, an XML property list whose top level is a dictionary. n2build merges those of all plugins: lists are
+  joined without repeats, dictionaries are merged by the same rule, equal values are fine, and anything else set twice fails the
+  build with the key and both plugins. Refused: the player's own keys, those Xcode writes, those that would change how the app
+  starts (`UIApplicationSceneManifest`, `UIMainStoryboardFile`, `NSPrincipalClass`). `${key}` in a text is the plugin's setting,
+  by the rules of the Android manifest; no `$(` or `${` may be left, since Xcode expands those.
 - **`frameworks`:** `{"path": "Frameworks/DemoAds.xcframework", "from": "https://..."}`. n2build takes the one in the plugin's
   folder, else one of that file name in a folder the developer names on their machine: `frameworkFolders` in the user's
-  `n2build.json`, or `N2BUILD_FRAMEWORK_DIRS`. Without either the build fails and says where to get it (`from`). An
-  `.xcframework` gives its device or its simulator framework by the build's SDK; a `.framework` is taken as it is. A dynamic one
-  is embedded and signed with the app, a static one only linked, with `-ObjC`, since such SDKs add categories.
+  `n2build.json`, or `N2BUILD_FRAMEWORK_DIRS`. Without either the build fails and says where to get it (`from`). Of an
+  `.xcframework` the slice is chosen by its `Info.plist` (platform, variant, architecture); one with a bare `.a` is refused. The
+  plugin's sources find its headers. Two plugins may bring the same framework: it is linked once, and a different one of the
+  same name fails the build.
+- **Dynamic or static** is read from the binary. A dynamic one is embedded (run path `@executable_path/Frameworks`) and marked
+  to be signed with the app, which simulator builds are not. A static one is linked with `-ObjC`, since such SDKs add categories,
+  and with Swift's library folders; the `.bundle` folders in it go into the app. Its privacy manifest does not: a store release
+  needs it in the app's own.
 - **`systemFrameworks`:** Apple's, by name (`StoreKit`). No CocoaPods, no Swift packages.
-- **`resources`:** files or `.bundle` folders of the plugin's folder, into the app's bundle. Two of one name fail the build.
+- **`resources`:** files or `.bundle` folders of the plugin's folder, into the app's bundle. Two of one name fail the build, and
+  so does a name of the app's own (`game.n2pack`, `Info.plist`, `Assets.car`).
 - **The lock of added plugins** compares only files that came with the plugin, so a framework put into the folder is no change;
-  a test keeps it so.
-- **Pause:** any view controller presented over the game's pauses it, whatever its style: the display link asks for
+  a test keeps it so. `plugins remove` still wants `--force` before it deletes one.
+- **A remote build** (GitHub Actions) has only what is committed. A framework that git does not track fails before the build is
+  sent, unless the game's workflow sets `N2BUILD_FRAMEWORK_DIRS` itself.
+- **Pause:** any view controller presented over the game's pauses it, whatever its style: the display link goes on and asks for
   `presentedViewController` before each frame, since `viewDidDisappear` is not called for the styles that leave the game visible.
-  The game gets `Paused` and `Resumed` once each, also when the app goes to the background meanwhile. An SDK that shows its own
-  `UIWindow` instead is not noticed.
-- **Test:** made-up SDKs compiled in CI, one dynamic and one static, both as `.xcframework`. The plugin presents the SDK's view
+  "Covered" and "in the background" are two flags, and the game gets `Paused` and `Resumed` when either is set and when both are
+  clear. An SDK that shows its own `UIWindow` instead is not noticed.
+- **Test:** made-up SDKs compiled in CI, one dynamic and one static, as `.xcframework`. The plugin presents the SDK's view
   controller through `get_platform`; the simulator must log the id read back from `Info.plist`, a resource's text, the event, and
   that no frame ran while it was there. A framework that is missing fails with its `from`; one found in a named folder builds.
+  The app's run paths are checked, and that a build without the plugin leaves nothing of it.
 
 ## Design: #614 on remote hosts
 
@@ -232,5 +242,13 @@ C++ code stays in the plugin's `CMakeLists.txt`, as now.
 - **The host's functions** (the design above): a subagent disagreed with the first version (delivery in network modes, hosts
   that only edit, `struct_size` on 32-bit systems, C++ `Log` off the main thread, the owner of a callback, Android's game
   thread) and agreed with the revised one.
+- **Android SDKs** (the design above): reviewed twice. The second review still disagreed on three points, which were all taken
+  over: a `${key}` that is not set or not declared fails the build; a manifest inside an SDK sees a setting only when every
+  plugin that has the key says the same; a plugin whose name makes no Java package needs `namespace`.
+- **iOS SDKs** (the design above): a subagent disagreed with the first version, and all ten of its points were taken over. A
+  static framework's privacy manifest is not carried into the app; the docs say so.
+- **Adding plugins from the editor** (#614): a dry run, a dialog of the main process, and `--expect-commit` with
+  `--expect-folder`, so that only what was shown is added. A plugin from another address than the project's is called a
+  replacement. Both came out of the diff reviews.
 
 ## Deferred

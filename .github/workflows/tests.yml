@@ -1638,6 +1638,54 @@ jobs:
           done
           exit 1
 
+      # A plugin with two made-up SDKs compiled here (#627; docs/apple.html#plugins-sdk): a dynamic framework in the plugin's
+      # folder and a static one, with Swift in it, in a folder of this machine whose path has a space. The game shows the
+      # advertisement again and again, and logs what the plugin found; no frame may run while it is there. Then the same
+      # project without the plugin, in the same build tree: nothing of it may be left in the app
+      - name: Build and run a game with a plugin's SDKs in the simulator
+        if: matrix.target == 'ios' && !matrix.moltenvk
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/ios_sdk"
+          sdks="$RUNNER_TEMP/demo sdks"
+          package="$RUNNER_TEMP/package/IosSdk"
+          cp -r tests/projects/ios_sdk "$project"
+          build() { node tools/n2build/n2build.mjs build --target ios --project "$project" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$package" --allow-plugins; }
+          if build > refused.txt 2>&1; then echo "::error::Built without the SDKs"; exit 1; fi
+          grep -F "Get it from: scripts/ios-demo-sdks.sh" refused.txt || { tail -20 refused.txt; exit 1; }
+          bash scripts/ios-demo-sdks.sh "$project" "$sdks"
+          mkdir "$project/plugins/n2-ads/Frameworks"
+          mv "$sdks/DemoAds.xcframework" "$project/plugins/n2-ads/Frameworks/"
+          export N2BUILD_FRAMEWORK_DIRS="$sdks"
+          build
+          app="$package/ios_sdk.app"
+          find "$app" | head -60
+          test -f "$app/Frameworks/DemoAds.framework/DemoAds"
+          test ! -e "$app/Frameworks/DemoStats.framework"
+          test "$(plutil -extract DemoAdsAppId raw "$app/Info.plist")" = demo-app-1
+          test "$(plutil -extract SKAdNetworkItems.0.SKAdNetworkIdentifier raw "$app/Info.plist")" = demo.skadnetwork
+          otool -l "$app/N2Game" | grep -A2 LC_RPATH | grep " path " | tee rpaths.txt
+          grep -q "@executable_path/Frameworks" rpaths.txt
+          if grep -E "path /(Users|private|var|Applications)" rpaths.txt; then echo "::error::The app has a run path on this machine"; exit 1; fi
+          wanted="ios_sdk: the advertisement closed: demo-app-1, 0 frames while it was there, Swift stats, xx, a resource, a resource in a bundle, a resource of the static SDK"
+          found=
+          for attempt in 1 2; do
+            started=$SECONDS
+            node tools/n2build/n2build.mjs run --target ios --project "$project" --config debug --out "$package" --no-build --seconds 60 --allow-plugins | tee sdk-run.txt
+            if [ $(( SECONDS - started )) -lt 55 ]; then
+              echo "::error::attempt $attempt: the app ended after $(( SECONDS - started )) s, before its 60 seconds: it exited early (a crash?), not retried"
+              exit 1
+            fi
+            if grep "ios_sdk: the advertisement closed" sdk-run.txt | grep -vqF "$wanted"; then echo "::error::The plugin found something else than '$wanted'"; exit 1; fi
+            if grep -qF "$wanted" sdk-run.txt; then found=1; break; fi
+            echo "::warning::attempt $attempt: the simulator log lacks the plugin's line"
+          done
+          test -n "$found"
+          sed -i '' 's/"plugins": \["n2-ads"\]/"plugins": []/' "$project/project.n2proj"
+          build
+          if find "$app" | grep -iE "Demo|n2ads"; then echo "::error::The app still holds files of the plugin"; exit 1; fi
+          if grep -a -q DemoAdsAppId "$app/Info.plist"; then echo "::error::Info.plist still has the plugin's keys"; exit 1; fi
+
       # Plugins written in C# (docs/apple.html#plugins-csharp). macOS: the binding's own tests (docs/testing.html#csharp-plugin).
       # iOS: a game with the C# sample, linked into the app with .NET's runtime by Xcode. It logs its two lines again every 60
       # frames; tried once more as above

@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { readAndroidPart } from './android-sdks.mjs';
+import { readIosPart } from './ios-sdks.mjs';
 import { checkPluginFileNames, runProcess } from './build.mjs';
 import { DiagnosticReader, diagnosticText } from './diagnostics.mjs';
 import { readSettingDeclarations } from './plugin-settings.mjs';
@@ -171,7 +172,7 @@ export function readPluginManifest(projectDir, name) {
 /** The same for a plugin's folder that is not in a project (yet). where: how an error names it */
 export function readManifestIn(folder, where) {
   const file = path.join(folder, PLUGIN_MANIFEST);
-  if (!fs.existsSync(file)) return { platforms: null, runtimeFiles: {}, settings: {}, android: null };
+  if (!fs.existsSync(file)) return { platforms: null, runtimeFiles: {}, settings: {}, android: null, ios: null };
   const fail = (why) => { throw new BuildError(`${where}/${PLUGIN_MANIFEST}: ${why}`); };
   let manifest;
   try {
@@ -193,7 +194,7 @@ export function readManifestIn(folder, where) {
       fail(`runtimeFiles.${folder} must be a list of at most ${MAX_RUNTIME_FILES} paths`);
     }
   }
-  return { platforms, runtimeFiles, settings: readSettingDeclarations(manifest.settings, fail), android: readAndroidPart(manifest.android, fail) };
+  return { platforms, runtimeFiles, settings: readSettingDeclarations(manifest.settings, fail), android: readAndroidPart(manifest.android, fail), ios: readIosPart(manifest.ios, fail) };
 }
 
 /** The listed plugins whose manifests name the target (or no targets at all), and those left out, with what they are for */

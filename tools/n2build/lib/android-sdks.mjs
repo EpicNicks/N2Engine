@@ -26,7 +26,8 @@ const MAX_ENTRIES = 64;
 const COORDINATE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*:([A-Za-z0-9][A-Za-z0-9_.-]*)$/;
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const isPath = (value) => typeof value === 'string' && value !== '' && !/[\\:\0]/.test(value) && value.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+/** A path in a plugin's folder as a manifest writes it */
+export const isPluginPath = (value) => typeof value === 'string' && value !== '' && !/[\\:\0]/.test(value) && value.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
 
 /** The android part of a manifest, or null without one. fail(why) throws */
 export function readAndroidPart(value, fail) {
@@ -44,24 +45,24 @@ export function readAndroidPart(value, fail) {
       fail(`android.dependencies: ${JSON.stringify(text)} is no exact library, such as "com.example:ads:1.2.3" (no range, '+', latest or -SNAPSHOT)`);
     }
   }
-  for (const file of libraries) if (!isPath(file) || !/\.(aar|jar)$/.test(file)) fail(`android.libraries: ${JSON.stringify(file)} is no .aar or .jar file in the plugin's folder, with '/' between its parts`);
-  for (const dir of javaDirs) if (!isPath(dir)) fail(`android.javaDirs: ${JSON.stringify(dir)} is no folder in the plugin's folder, with '/' between its parts`);
-  if (manifest !== null && !isPath(manifest)) fail('android.manifest must be the path of a file in the plugin\'s folder, with \'/\' between its parts');
+  for (const file of libraries) if (!isPluginPath(file) || !/\.(aar|jar)$/.test(file)) fail(`android.libraries: ${JSON.stringify(file)} is no .aar or .jar file in the plugin's folder, with '/' between its parts`);
+  for (const dir of javaDirs) if (!isPluginPath(dir)) fail(`android.javaDirs: ${JSON.stringify(dir)} is no folder in the plugin's folder, with '/' between its parts`);
+  if (manifest !== null && !isPluginPath(manifest)) fail('android.manifest must be the path of a file in the plugin\'s folder, with \'/\' between its parts');
   if (namespace !== null && !isAppId(namespace)) fail('android.namespace must be a Java package such as com.example.ads');
   return { dependencies, libraries, javaDirs, manifest, namespace };
 }
 
 /** A path of the manifest as a real one, which must be in the plugin's folder and of the kind asked for */
-function insidePlugin({ projectDir, name, relative, key, folder = false }) {
+export function insidePlugin({ projectDir, name, relative, key, folder = false }) {
   const root = path.join(projectDir, 'plugins', name);
   const full = path.join(root, ...relative.split('/'));
   const stat = fs.statSync(full, { throwIfNoEntry: false });
   if (!(folder ? stat?.isDirectory() : stat?.isFile())) {
-    throw new BuildError(`The plugin '${name}' needs plugins/${name}/${relative}, which is not there (n2plugin.json: android.${key}). If it is part of an SDK, the plugin's README says where to get it`);
+    throw new BuildError(`The plugin '${name}' needs plugins/${name}/${relative}, which is not there (n2plugin.json: ${key}). If it is part of an SDK, the plugin's README says where to get it`);
   }
   const real = fs.realpathSync.native(full);
   if (!real.startsWith(fs.realpathSync.native(root) + path.sep)) {
-    throw new BuildError(`plugins/${name}/${relative} (n2plugin.json: android.${key}) leads outside plugins/${name}/, to ${real} (a symbolic link or junction)`);
+    throw new BuildError(`plugins/${name}/${relative} (n2plugin.json: ${key}) leads outside plugins/${name}/, to ${real} (a symbolic link or junction)`);
   }
   return full;
 }
@@ -70,7 +71,7 @@ function insidePlugin({ projectDir, name, relative, key, folder = false }) {
 function checkJavaDir({ projectDir, name, relative }) {
   for (const entry of fs.readdirSync(path.join(projectDir, 'plugins', name, ...relative.split('/')), { withFileTypes: true })) {
     const inner = `${relative}/${entry.name}`;
-    const full = insidePlugin({ projectDir, name, relative: inner, key: 'javaDirs', folder: fs.statSync(path.join(projectDir, 'plugins', name, ...inner.split('/')), { throwIfNoEntry: false })?.isDirectory() ?? false });
+    const full = insidePlugin({ projectDir, name, relative: inner, key: 'android.javaDirs', folder: fs.statSync(path.join(projectDir, 'plugins', name, ...inner.split('/')), { throwIfNoEntry: false })?.isDirectory() ?? false });
     if (fs.statSync(full).isDirectory()) checkJavaDir({ projectDir, name, relative: inner });
     else if (/\.kts?$/i.test(entry.name)) throw new BuildError(`plugins/${name}/${inner}: Kotlin is not compiled for a plugin. Write it in Java, or build it into an .aar`);
   }
@@ -101,7 +102,7 @@ export function planAndroidSdks({ projectDir, plugins, values = {} }) {
       else plan.placeholders[key] = settings[key];
     }
     for (const dependency of dependencies) if (!plan.dependencies.includes(dependency)) plan.dependencies.push(dependency);
-    const files = libraries.map((relative) => insidePlugin({ projectDir, name, relative, key: 'libraries' }));
+    const files = libraries.map((relative) => insidePlugin({ projectDir, name, relative, key: 'android.libraries' }));
     plan.libraries.push(...files);
     files.forEach((file, i) => { plan.files[`plugins/${name}/${libraries[i]}`] = hash(file); });
     if (javaDirs.length === 0 && manifest === null) continue;
@@ -113,10 +114,10 @@ export function planAndroidSdks({ projectDir, plugins, values = {} }) {
     if (other !== undefined) throw new BuildError(`The plugins '${other}' and '${name}' have the same Android namespace ${namespace}: give one another (n2plugin.json: android.namespace)`);
     namespaces.set(namespace.toLowerCase(), name);
     for (const relative of javaDirs) {
-      insidePlugin({ projectDir, name, relative, key: 'javaDirs', folder: true });
+      insidePlugin({ projectDir, name, relative, key: 'android.javaDirs', folder: true });
       checkJavaDir({ projectDir, name, relative });
     }
-    const manifestFile = manifest === null ? null : insidePlugin({ projectDir, name, relative: manifest, key: 'manifest' });
+    const manifestFile = manifest === null ? null : insidePlugin({ projectDir, name, relative: manifest, key: 'android.manifest' });
     // Gradle would take a missing one from the app's, so from another plugin
     for (const [, key] of (manifestFile ? fs.readFileSync(manifestFile, 'utf8') : '').matchAll(/\$\{([^}]*)\}/g)) {
       if (key !== 'applicationId' && !Object.hasOwn(settings, key)) {

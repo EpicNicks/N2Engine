@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>iOS and macOS</h1>
 <!--gen:meta-->
-<p class="page-meta">15 min read</p>
+<p class="page-meta">17 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>ios</code> target builds a game into an app for the iOS simulator; the <code>macos</code> target builds the desktop player for Apple-silicon Macs. On a Mac, n2build builds both with Xcode and CMake. Anywhere else, it builds them in GitHub Actions, on a macOS runner, and downloads the result (decision D7: no Mac is needed). This is stage 10 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #345</span>.</p>
 
@@ -177,11 +177,37 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <h2 id="plugins">Native plugins on iOS <span class="badge">issue #480</span></h2>
 <p>An app may not load code of its own from elsewhere, so the iOS app has its <a href="scripting-lua.html#native-plugins">native plugins</a> (<code>build.plugins</code>) compiled from their sources and linked into it, as <a href="web-build.html#plugins">the web player</a> does. <code>n2build</code> builds such a project only with <a href="scripting-lua.html#native-plugins-packaging"><code>--allow-plugins</code></a>; <code>cmake</code> run directly asks nothing.</p>
 <ul>
-<li>Every listed plugin needs <code>plugins/&lt;name&gt;/CMakeLists.txt</code>, written to <a href="scripting-lua.html#native-plugins-cmake">the rules for a plugin that a game build adds</a>; without one the configure fails. A prebuilt library in <code>bin/</code> is not used. A framework or library the plugin needs is named in its own <code>target_link_libraries</code>.</li>
+<li>Every listed plugin needs <code>plugins/&lt;name&gt;/CMakeLists.txt</code>, written to <a href="scripting-lua.html#native-plugins-cmake">the rules for a plugin that a game build adds</a>; without one the configure fails. A prebuilt library in <code>bin/</code> is not used. A library that the plugin needs is named in its own <code>target_link_libraries</code>, and a framework <a href="#plugins-sdk">in its manifest</a>.</li>
 <li>A plugin whose <a href="scripting-lua.html#native-plugins-files"><code>n2plugin.json</code></a> does not name <code>ios</code> among its <code>platforms</code> is left out <span class="badge">issue #613</span>.</li>
 <li>The app loads the linked plugins before any script runs. One that refuses to start is an error in the log, and the game goes on without it.</li>
 <li>A remote build (<a href="#remote">GitHub Actions</a>) builds the plugins on the runner from the pushed project, so a plugin&rsquo;s sources must be committed to the game&rsquo;s repository.</li>
 </ul>
+<h3 id="plugins-sdk">SDKs, Info.plist keys and resources <span class="badge">issue #627</span></h3>
+<p>An ad or store SDK is more than source code. The <code>ios</code> part of a plugin&rsquo;s <a href="scripting-lua.html#native-plugins-files"><code>n2plugin.json</code></a> names what the app needs for it. Every key is optional, and the plugin&rsquo;s own C++ and Objective-C stays in its <code>CMakeLists.txt</code>:</p>
+<pre class="lang-json"><code>"ios": {
+  "infoPlist": "ios/Info.plist",
+  "frameworks": [{ "path": "Frameworks/ExampleAds.xcframework", "from": "https://example.com/ads/download" }],
+  "systemFrameworks": ["StoreKit"],
+  "resources": ["ios/Ads.bundle"]
+}</code></pre>
+<ul>
+<li><strong><code>infoPlist</code>:</strong> a property list as XML, whose keys are added to the app&rsquo;s. Lists that several plugins have, such as <code>SKAdNetworkItems</code>, are joined without repeats, and dictionaries are merged the same way. A key that two plugins set to different values fails the build, which names both. So does one of the app&rsquo;s own (<code>players/ios/Info.plist.in</code>), one that Xcode writes, and one that would change how the app starts, such as <code>UIApplicationSceneManifest</code>.</li>
+<li><strong>The game&rsquo;s settings in it:</strong> <code>${adAppId}</code> is the plugin&rsquo;s <a href="scripting-lua.html#native-plugins-settings">setting</a> of that name. One that is not set, or that the plugin does not declare, fails the build.</li>
+<li><strong><code>frameworks</code>:</strong> an <code>.xcframework</code> or <code>.framework</code> at that path in the plugin&rsquo;s folder. Without it there, n2build looks for the same file name in <a href="#plugins-sdk-folders">your own folders for SDKs</a>. Otherwise the build fails and shows <code>from</code>, which says where to get it. The plugin&rsquo;s sources find the headers (<code>#import &lt;ExampleAds/ExampleAds.h&gt;</code>). Two plugins may bring the same framework; two different ones of one name fail the build.</li>
+<li><strong>Dynamic or static</strong> is read from the framework. A dynamic one is copied into the app&rsquo;s <code>Frameworks</code>. A static one is linked with <code>-ObjC</code>, and the <code>.bundle</code> folders in it go into the app.</li>
+<li><strong><code>systemFrameworks</code>:</strong> Apple&rsquo;s own, by name.</li>
+<li><strong><code>resources</code>:</strong> files, or <code>.bundle</code> folders, put into the app beside the game&rsquo;s pack. Two of one name fail the build.</li>
+<li><strong>A view controller over the game</strong>, such as an advertisement, pauses it when it was presented from the <a href="scripting-lua.html#native-plugins-platform">game&rsquo;s view controller</a>, whatever its style: no frame runs, the sound stops, and events wait until the game is back. An SDK that opens a <code>UIWindow</code> of its own instead does not pause the game.</li>
+</ul>
+<h4 id="plugins-sdk-folders">Where SDKs are on your machine</h4>
+<p>An SDK that may not be shared, or is too large for the game&rsquo;s repository, can stay in a folder of yours. Name it in <code>n2build.json</code>, the file of your own n2build settings that also has <a href="private-targets.html"><code>targetFolders</code></a>, or in the environment variable <code>N2BUILD_FRAMEWORK_DIRS</code> (several with <code>:</code> between them):</p>
+<pre class="lang-json"><code>{ "frameworkFolders": ["/Users/me/sdks"] }</code></pre>
+<ul>
+<li>A framework that you put into the folder of a plugin added with <a href="scripting-lua.html#native-plugins-add"><code>plugins add</code></a> does not count as a change to it. <code>plugins remove</code> still asks for <code>--force</code> before it deletes one.</li>
+<li><strong>A <a href="#remote">remote build</a></strong> has only what is committed. A framework that git does not track fails before the build is sent. The exception is a workflow file that sets <code>N2BUILD_FRAMEWORK_DIRS</code> itself, after a step of yours that fetches the SDK.</li>
+</ul>
+<p><strong>Not there:</strong> CocoaPods and Swift packages, a plugin&rsquo;s own Swift sources, and an <code>.xcframework</code> that holds a bare <code>.a</code> library. The privacy manifest of a static framework is not copied, which a release on the App Store needs to have in the app&rsquo;s own. Only the simulator was tried, with made-up SDKs.</p>
+<p class="src">Source: <code>tools/n2build/lib/ios-sdks.mjs</code>, <code>tools/n2build/lib/plist.mjs</code>; <code>players/ios/CMakeLists.txt</code>; <code>players/ios/src/IosMain.mm</code> — <code>setInactive:covered:</code>; tests: <code>tools/n2build/ios-sdks.test.mjs</code>, <code>tests/projects/ios_sdk</code> (CI builds its SDKs with <code>scripts/ios-demo-sdks.sh</code>)</p>
 <h3 id="plugins-csharp">Plugins written in C#</h3>
 <p>A <a href="scripting-lua.html#native-csharp">plugin in C#</a> works on iOS and macOS. NativeAOT compiles it on the Mac that builds, which needs the .NET SDK; no .NET workload is needed.</p>
 <ul>
@@ -312,6 +338,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <li><a href="#player">The iOS player</a></li>
 <li><a href="#plugins">Native plugins on iOS</a>
 <ol>
+<li class="outline-sub"><a href="#plugins-sdk">SDKs, Info.plist keys and resources</a></li>
 <li class="outline-sub"><a href="#plugins-csharp">Plugins written in C#</a></li>
 </ol>
 </li>

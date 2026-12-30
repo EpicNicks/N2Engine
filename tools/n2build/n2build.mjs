@@ -53,6 +53,7 @@ import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/pro
 import { PACK_EXTENSION, checkProjectModules, cookPack, findSevenZip } from './lib/cook.mjs';
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
 import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, readPluginManifest, requirePluginPlatform, supportedPlugins } from './lib/plugins.mjs';
+import { checkRemoteSdks, frameworkFolders, iosSdkArgs, planIosSdks, writeIosSdks } from './lib/ios-sdks.mjs';
 import { ANDROID_LIBRARY_LOCK, fileChanges, libraryChanges, libraryLockError, readLibraryReport, writeLibraryLock } from './lib/android-sdks.mjs';
 import { pluginSettingValues, setsPluginValues } from './lib/plugin-settings.mjs';
 import { addPlugin, availablePlugins, listPlugins, removePlugin } from './lib/plugin-store.mjs';
@@ -333,7 +334,7 @@ async function build(descriptor, options, ctx, reporter) {
     throw new BuildError("A 7z pack needs 7-Zip's command line (7z, 7za or 7zz on PATH): install 7-Zip, or build with --pack zip");
   }
   if (buildsRemotely(descriptor, ctx.platform)) {
-    return buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, ready: report.ok });
+    return buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, pluginNames, ready: report.ok });
   }
   if (descriptor.package.kind === 'android') {
     return buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, pluginValues, ready: report.ok });
@@ -353,8 +354,13 @@ async function build(descriptor, options, ctx, reporter) {
     icon: icon !== null,
   };
   let plan = planBuild(planOptions);
+  let iosSdks = null;
   if (descriptor.package.kind === 'ios') {
-    plan = planBuild({ ...planOptions, extraConfigureArgs: iosConfigureArgs({ settings: project.settings, gameName: project.name, packFile: treeForPack(plan) }) });
+    iosSdks = planIosSdks({ projectDir, plugins: iosPlugins(projectDir, pluginNames), values: pluginValues, folders: frameworkFolders(ctx.env, ctx.platform),
+      simulator: plan.options.CMAKE_OSX_SYSROOT !== 'iphoneos', architecture: plan.options.CMAKE_OSX_ARCHITECTURES || 'arm64',
+      ownPlist: path.join(ENGINE_ROOT, 'players', 'ios', 'Info.plist.in') });
+    plan = planBuild({ ...planOptions, extraConfigureArgs: [...iosConfigureArgs({ settings: project.settings, gameName: project.name, packFile: treeForPack(plan) }),
+      ...iosSdkArgs({ treeDir: plan.treeDir, sdks: iosSdks })] });
   }
   const gamePack = packFormat === 'folder' ? null : packPath({ descriptor, packageDir: plan.packageDir, treeDir: plan.treeDir });
   const plugins = planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor, names: pluginNames, config, options: plan.options, treeDir: plan.treeDir,
@@ -387,6 +393,7 @@ async function build(descriptor, options, ctx, reporter) {
       reporter.log('stdout', plugin.kind === 'build' ? `plugin ${plugin.name}: cmake ${plugin.configureArgs.join(' ')}` : `plugin ${plugin.name}: prebuilt ${plugin.library}`);
       for (const { source } of plugin.runtime) reporter.log('stdout', `plugin ${plugin.name}: beside it ${source}`);
     }
+    for (const { path: framework, dynamic } of iosSdks?.frameworks ?? []) reporter.log('stdout', `framework ${framework} (${dynamic ? 'embedded' : 'static'})`);
     if (plugging === 'linked') for (const name of pluginNames) reporter.log('stdout', `plugin ${name}: linked into the player from plugins/${name}`);
     return { ok: ready, dryRun: true, output: plan.packageDir, treeDir: plan.treeDir, ...playerResult(player),
       ...(ready ? {} : { error: 'Not ready (see the doctor report)' }) };
@@ -411,6 +418,7 @@ async function build(descriptor, options, ctx, reporter) {
     if (icon && descriptor.package.kind === 'ios') writeIosIcon(plan.treeDir, icon.image);
     if (icon && descriptor.package.kind === 'web') writeWebIcons(plan.treeDir, icon.image);
     if (!icon && descriptor.package.kind === 'ios') removeStaleIosIcon(plan.treeDir, config);
+    if (iosSdks) writeIosSdks({ treeDir: plan.treeDir, config, sdks: iosSdks });
     if (needsConfigure(plan.treeDir, plan.configureArgs)) {
       reporter.step('configure', `Configuring ${descriptor.displayName} (${config}) in ${plan.treeDir}`);
       const code = await runProcess(cmake, plan.configureArgs, { env: toolchains.env, cwd: ENGINE_ROOT, reporter });
@@ -489,7 +497,12 @@ function playerResult(player) {
  * A build in GitHub Actions (docs/apple.html#remote): the game's repository must be pushed; the workflow runs n2build on a
  * macOS runner and uploads the package, which lands in the package folder here
  */
-async function buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, ready }) {
+/** The plugins that bring something of iOS's own */
+function iosPlugins(projectDir, names) {
+  return names.map((name) => ({ name, ...readPluginManifest(projectDir, name) })).filter((plugin) => plugin.ios !== null);
+}
+
+async function buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, pluginNames, ready }) {
   const runGit = (args) => ctx.run('git', args, { env: ctx.env });
   const state = gitState(projectDir, runGit);
   const engineRef = engineRevision(ENGINE_ROOT);
@@ -504,6 +517,11 @@ async function buildRemote({ descriptor, options, ctx, reporter, projectDir, pro
     return { ok: ready, dryRun: true, remote: true, output: packageDir, ...(ready ? {} : { error: 'Not ready (see the doctor report)' }) };
   }
   checkPushed(state);
+  if (descriptor.package.kind === 'ios') {
+    const workflowFile = path.join(state.root, '.github', 'workflows', descriptor.remote.workflow);
+    checkRemoteSdks({ projectDir, plugins: iosPlugins(projectDir, pluginNames), workflow: fs.existsSync(workflowFile) ? fs.readFileSync(workflowFile, 'utf8') : '',
+      isTracked: (file) => runGit(['-C', projectDir, 'ls-files', '--', file]).stdout.trim() !== '' });
+  }
   preparePackageDir(packageDir);
   const gh = toolchains.info.gh ?? 'gh';
   const followed = await dispatchAndFollow({
