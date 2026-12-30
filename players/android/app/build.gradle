@@ -14,6 +14,9 @@ def iconResDir = project.findProperty('n2.iconResDir')?.toString()
 // project's plugins/ folder, and a folder of prebuilt libraries (<abi>/lib<name>.so) for the others
 def nativePlugins = n2('plugins', '').split(',').findAll { !it.isEmpty() }
 def pluginLibsDir = project.findProperty('n2.pluginLibsDir')?.toString()
+// What those plugins bring of Android's own (docs/android.html#plugins-sdk): SDKs, Java and manifests
+def pluginSdksFile = rootProject.file('n2plugins.json')
+def pluginSdks = pluginSdksFile.exists() ? new groovy.json.JsonSlurper().parse(pluginSdksFile) : null
 
 android {
     namespace 'com.n2engine.player'
@@ -30,7 +33,7 @@ android {
         resValue 'string', 'app_name', n2('displayName', 'N2Engine Game')
         // build.targets.android.orientations: the activity's screenOrientation, and the directions themselves for
         // AllowedOrientations (the sets Android has no screenOrientation for)
-        manifestPlaceholders = [n2Orientation: n2('orientation', 'fullUser'),
+        manifestPlaceholders = (pluginSdks?.placeholders ?: [:]) + [n2Orientation: n2('orientation', 'fullUser'),
                                 n2Orientations: n2('orientations', 'portrait,landscape-left,portrait-upside-down,landscape-right'),
                                 n2Icon: iconResDir ? '@mipmap/n2_icon' : '@android:drawable/sym_def_app_icon']
         ndk {
@@ -131,4 +134,13 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.core:core:1.13.1'
     implementation 'androidx.games:games-activity:3.0.5'
+    if (pluginSdks) {
+        pluginSdks.modules.each { implementation project(":${it.name}") }
+        pluginSdks.dependencies.each { implementation it }
+        implementation files(pluginSdks.libraries)
+    }
+}
+
+if (pluginSdks) {
+    apply from: rootProject.file('n2libraries.gradle')
 }

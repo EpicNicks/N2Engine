@@ -8,11 +8,16 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <string>
+#include <string_view>
 
 #include <n2plugin.h>
 
+#include "engine/plugins/PluginEvents.hpp"
 #include "engine/plugins/PluginRegistry.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
+#include "engine/scripting/ScriptCallback.hpp"
 #include "engine/scripting/bindings/LuaBindings.hpp"
 
 namespace N2Engine::Scripting::Bindings
@@ -335,7 +340,85 @@ namespace N2Engine::Scripting::Bindings
             return Plugins::PluginRegistry::Instance().Find(std::string_view(name, length));
         }
 
-        /// Plugins.Get(name): a new table of the plugin's functions, or nil when it is not loaded
+        /// plugin:On(event, function(data) ... end): calls the function for each event of that name the plugin posts, until
+        /// plugin:Off(id) or the script's component is gone. Upvalue: the Plugin
+        int PluginOn(lua_State *L)
+        {
+            const auto *plugin = static_cast<const Plugins::Plugin *>(lua_touserdata(L, lua_upvalueindex(1)));
+            std::size_t length = 0;
+            const char *text = luaL_checklstring(L, 2, &length);
+            luaL_checktype(L, 3, LUA_TFUNCTION);
+            if (!Plugins::PluginRegistry::IsFunctionName(std::string_view(text, length)))
+            {
+                return luaL_error(L, "On: an event's name is letters, digits and '_' (not first a digit), at most 64");
+            }
+            // Two free places in the registry, for the function and the error handler sol keeps with it: running out of
+            // memory for them is a Lua error, which must come here and not between the objects below
+            int places[2];
+            for (int &place : places)
+            {
+                lua_pushvalue(L, 3);
+                place = luaL_ref(L, LUA_REGISTRYINDEX);
+            }
+            for (const int place : places)
+            {
+                luaL_unref(L, LUA_REGISTRYINDEX, place);
+            }
+            // sol keeps the state it makes a function with. A coroutine's ends before the subscription does, so it is the
+            // main one's: the function goes there
+            lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+            lua_State *main = lua_tothread(L, -1);
+            lua_pop(L, 1);
+            if (lua_checkstack(main, LUA_MINSTACK) == 0)
+            {
+                return luaL_error(L, "On: out of memory");
+            }
+            lua_pushvalue(L, 3);
+            lua_xmove(L, main, 1); // nothing when L is the main one
+            std::uint64_t id = 0;
+            bool made = false;
+            // Nothing may be thrown through Lua's C code, and no Lua error may skip a destructor here
+            try
+            {
+                const std::string name(text, length);
+                // What the callback subscribes or starts belongs to the same script
+                const std::shared_ptr<const bool> owner = ScriptLifetimeScope::Current();
+                const auto function = std::make_shared<sol::protected_function>(main, -1);
+                const auto ended = std::make_shared<bool>(false);
+                id = Plugins::PluginEvents::Subscribe(
+                    plugin, name,
+                    [function, owner, ended, label = plugin->name + "." + name](const std::string_view data)
+                    {
+                        const ScriptLifetimeScope scope(owner);
+                        // Out of its limits, it would only be so again
+                        *ended = CallScriptFunction(*function, label, data) == ScriptCallResult::OutOfLimits;
+                    },
+                    [owner, ended] { return !*ended && (!owner || *owner); });
+                made = true;
+            }
+            catch (...)
+            {
+            }
+            lua_pop(main, 1);
+            if (!made)
+            {
+                return luaL_error(L, "On: out of memory");
+            }
+            lua_pushinteger(L, static_cast<lua_Integer>(id));
+            return 1;
+        }
+
+        /// plugin:Off(id): whether there was such a subscription
+        int PluginOff(lua_State *L)
+        {
+            const auto *plugin = static_cast<const Plugins::Plugin *>(lua_touserdata(L, lua_upvalueindex(1)));
+            const lua_Integer id = luaL_checkinteger(L, 2);
+            lua_pushboolean(L, id > 0 && Plugins::PluginEvents::Unsubscribe(plugin, static_cast<std::uint64_t>(id)));
+            return 1;
+        }
+
+        /// Plugins.Get(name): a new table of the plugin's functions, or nil when it is not loaded. On and Off are behind it,
+        /// so a function of the plugin's own with one of those names is the one a script gets
         int PluginsGet(lua_State *L)
         {
             const Plugins::Plugin *plugin = PluginArgument(L);
@@ -352,6 +435,16 @@ namespace N2Engine::Scripting::Bindings
                 lua_pushcclosure(L, &CallPluginFunction, 2);
                 lua_setfield(L, -2, function.name.c_str());
             }
+            lua_createtable(L, 0, 2);
+            lua_createtable(L, 0, 2);
+            lua_pushlightuserdata(L, const_cast<Plugins::Plugin *>(plugin));
+            lua_pushcclosure(L, &PluginOn, 1);
+            lua_setfield(L, -2, "On");
+            lua_pushlightuserdata(L, const_cast<Plugins::Plugin *>(plugin));
+            lua_pushcclosure(L, &PluginOff, 1);
+            lua_setfield(L, -2, "Off");
+            lua_setfield(L, -2, "__index");
+            lua_setmetatable(L, -2);
             return 1;
         }
 

@@ -10,12 +10,14 @@
 #include <engine/input/TouchMouse.hpp>
 #include <engine/platform/PlatformHost.hpp>
 
+#include "IosGamepads.hpp"
+
 namespace N2Engine::Ios
 {
     /**
      * The iOS input device (build targets stage 10; docs/apple.html): the first finger as the mouse, as on Android and the
      * web (Input::TouchMouse; a tap shorter than a frame is still a click). Touches go to the Touchscreen directly
-     * (IosMain.mm); a hardware keyboard and game controllers are follow-ups.
+     * (IosMain.mm); game controllers are IosGamepads. A hardware keyboard is a follow-up.
      */
     class IosInputDevice final : public Input::InputDevice
     {
@@ -26,18 +28,28 @@ namespace N2Engine::Ios
             return button == Input::MouseButton::Left && _pointer.IsDown();
         }
         std::optional<Math::Vector2> CursorPosition() const override { return _pointer.Position(); }
-        bool GetGamepadState(int, Input::GamepadState &) const override { return false; }
-        bool IsJoystickPresent(int) const override { return false; }
-        bool IsGamepad(int) const override { return false; }
-        std::string GamepadName(int) const override { return ""; }
+        void UpdateGamepads() override { _gamepads.Update(); }
+        bool GetGamepadState(const int id, Input::GamepadState &state) const override { return _gamepads.Slots().GetState(id, state); }
+        bool IsJoystickPresent(const int id) const override { return _gamepads.Slots().IsPresent(id); }
+        bool IsGamepad(const int id) const override { return IsJoystickPresent(id); }
+        std::string GamepadName(const int id) const override { return _gamepads.Slots().Name(id); }
+        Input::GamepadIdentity GetGamepadIdentity(const int id) const override { return _gamepads.Slots().Identity(id); }
+        bool SetGamepadRumble(const int id, const float low, const float high) override { return _gamepads.Rumble(id, low, high); }
         void SetStickyInput(bool) override {} // always on (TouchMouse)
         void SetScrollHandler(std::function<void(Math::Vector2)>) override {}
         void SetTextHandler(std::function<void(unsigned int)>) override {}
 
         /// The mouse the touches drive (positions in pixels)
         Input::TouchMouse &Pointer() { return _pointer; }
+        /// A frame has read the mouse and the gamepads
+        void EndFrame()
+        {
+            _pointer.EndFrame();
+            _gamepads.EndFrame();
+        }
 
     private:
+        IosGamepads _gamepads;
         Input::TouchMouse _pointer;
     };
 

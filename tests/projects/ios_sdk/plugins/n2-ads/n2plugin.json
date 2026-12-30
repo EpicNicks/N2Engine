@@ -1,0 +1,14 @@
+{
+  "name": "n2-ads",
+  "platforms": ["ios"],
+  "settings": { "appId": { "description": "The app's id at the made-up SDK" } },
+  "ios": {
+    "infoPlist": "ios/Info.plist",
+    "frameworks": [
+      { "path": "Frameworks/DemoAds.xcframework", "from": "scripts/ios-demo-sdks.sh of the engine" },
+      { "path": "Frameworks/DemoStats.xcframework", "from": "scripts/ios-demo-sdks.sh of the engine" }
+    ],
+    "systemFrameworks": ["StoreKit"],
+    "resources": ["ios/N2Ads.bundle", "ios/n2ads.txt"]
+  }
+}

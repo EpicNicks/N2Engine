@@ -17,8 +17,6 @@
 
 namespace N2Engine::Android
 {
-    using Input::GamepadAxis;
-    using Input::GamepadButton;
     using Input::Key;
 
     namespace
@@ -64,30 +62,6 @@ namespace N2Engine::Android
             default: return Key::Unknown;
             }
         }
-
-        /// An Android gamepad key code as an engine gamepad button, or nullopt
-        std::optional<GamepadButton> ButtonOf(const int code)
-        {
-            switch (code)
-            {
-            case AKEYCODE_BUTTON_A: return GamepadButton::South;
-            case AKEYCODE_BUTTON_B: return GamepadButton::East;
-            case AKEYCODE_BUTTON_X: return GamepadButton::West;
-            case AKEYCODE_BUTTON_Y: return GamepadButton::North;
-            case AKEYCODE_BUTTON_L1: return GamepadButton::LeftBumper;
-            case AKEYCODE_BUTTON_R1: return GamepadButton::RightBumper;
-            case AKEYCODE_BUTTON_SELECT: return GamepadButton::Back;
-            case AKEYCODE_BUTTON_START: return GamepadButton::Start;
-            case AKEYCODE_BUTTON_MODE: return GamepadButton::Guide;
-            case AKEYCODE_BUTTON_THUMBL: return GamepadButton::LeftThumb;
-            case AKEYCODE_BUTTON_THUMBR: return GamepadButton::RightThumb;
-            case AKEYCODE_DPAD_UP: return GamepadButton::DpadUp;
-            case AKEYCODE_DPAD_RIGHT: return GamepadButton::DpadRight;
-            case AKEYCODE_DPAD_DOWN: return GamepadButton::DpadDown;
-            case AKEYCODE_DPAD_LEFT: return GamepadButton::DpadLeft;
-            default: return std::nullopt;
-            }
-        }
     }
 
     // ---- input
@@ -108,25 +82,9 @@ namespace N2Engine::Android
         return _pointer.Position();
     }
 
-    bool AndroidInputDevice::GetGamepadState(const int id, Input::GamepadState &state) const
+    bool AndroidInputDevice::OnKey(const int device, const int androidKeyCode, const bool down, const unsigned int unicode)
     {
-        if (id != 0 || !_gamepadSeen)
-        {
-            return false;
-        }
-        state = _gamepad;
-        return true;
-    }
-
-    bool AndroidInputDevice::OnKey(const int androidKeyCode, const bool down, const unsigned int unicode)
-    {
-        bool used = false;
-        if (const auto button = ButtonOf(androidKeyCode))
-        {
-            _gamepadSeen = true;
-            _gamepad.buttons[static_cast<std::size_t>(*button)] = down;
-            used = true;
-        }
+        bool used = _gamepads.OnKey(device, androidKeyCode, down);
         if (const Key key = KeyOf(androidKeyCode); key != Key::Unknown)
         {
             _keys[static_cast<std::size_t>(key)] = down;
@@ -144,31 +102,18 @@ namespace N2Engine::Android
         return used;
     }
 
-    void AndroidInputDevice::OnGamepadAxes(const float leftX, const float leftY, const float rightX, const float rightY,
-                                           const float leftTrigger, const float rightTrigger)
-    {
-        _gamepadSeen = true;
-        _gamepad.axes[static_cast<std::size_t>(GamepadAxis::LeftX)] = leftX;
-        _gamepad.axes[static_cast<std::size_t>(GamepadAxis::LeftY)] = leftY;
-        _gamepad.axes[static_cast<std::size_t>(GamepadAxis::RightX)] = rightX;
-        _gamepad.axes[static_cast<std::size_t>(GamepadAxis::RightY)] = rightY;
-        // Android's triggers are 0..1; the engine's rest at -1 and are +1 fully pressed (GLFW's convention)
-        _gamepad.axes[static_cast<std::size_t>(GamepadAxis::LeftTrigger)] = leftTrigger * 2.0f - 1.0f;
-        _gamepad.axes[static_cast<std::size_t>(GamepadAxis::RightTrigger)] = rightTrigger * 2.0f - 1.0f;
-    }
-
     void AndroidInputDevice::EndFrame()
     {
         _pressed.reset();
         _pointer.EndFrame();
+        _gamepads.EndFrame();
     }
 
     // ---- the host
 
-    AndroidHost::AndroidHost(android_app *app, Platform::HostPaths paths) : _app(app), _paths(std::move(paths))
+    AndroidHost::AndroidHost(android_app *app, Platform::HostPaths paths) : _app(app), _paths(std::move(paths)), _input(app->activity->vm)
     {
-        // Triggers rest at -1 until a pad says otherwise
-        _input.OnGamepadAxes(0, 0, 0, 0, 0, 0);
+        _input.Gamepads().Scan();
     }
 
     bool AndroidHost::HasWindow() const
@@ -346,6 +291,15 @@ namespace N2Engine::Android
         }
     }
 
+    void AndroidHost::OnWindowFocus(const bool focused)
+    {
+        _windowFocused = focused;
+        if (!focused)
+        {
+            _input.Gamepads().ReleaseAll();
+        }
+    }
+
     void AndroidHost::OnLifecycle(const Platform::LifecycleEvent event)
     {
         if (event == Platform::LifecycleEvent::QuitRequested)
@@ -355,6 +309,14 @@ namespace N2Engine::Android
         else if (event == Platform::LifecycleEvent::Paused || event == Platform::LifecycleEvent::Resumed)
         {
             _active = event == Platform::LifecycleEvent::Resumed;
+            if (_active)
+            {
+                _input.Gamepads().Scan(); // one may have come or gone meanwhile
+            }
+            else
+            {
+                _input.Gamepads().ReleaseAll(); // the events that would let go go elsewhere now
+            }
         }
         if (_lifecycle)
         {

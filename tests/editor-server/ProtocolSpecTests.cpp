@@ -238,6 +238,7 @@ namespace
             {"EditorExtensions", ResponseType::EditorExtensions},
             {"EditorUi", ResponseType::EditorUi},
             {"ExtensionResult", ResponseType::ExtensionResult},
+            {"PluginStore", ResponseType::PluginStore},
         };
         return responses;
     }

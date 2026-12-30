@@ -28,6 +28,14 @@ static partial class PluginMain
         plugin.AddFunction("layout", Layout.Copy);
         plugin.AddFunction("half", static arguments => arguments.IsNil(0) ? default(Result) : arguments.Number(0) / 2);
         plugin.AddFunction("not", static arguments => !arguments.Bool(0));
+        plugin.AddFunction("setting", static _ =>
+        {
+            Engine.Log(string.Join(", ", new[] { "appId", "empty", "absent" }.Select(static key => Engine.Setting(key) switch { null => "not set", "" => "empty", var text => text })));
+            return default;
+        });
+        plugin.AddFunction("post", static _ => Engine.PostEvent("closed", "gr\u00fcn"));
+        plugin.AddFunction("post_full", static _ => Engine.PostEvent("full"));
+        plugin.AddFunction("platform", static _ => Engine.Platform() is { } platform ? (long)platform.kind : default(Result));
         plugin.AddFunction("later", static _ => { Later(); return default; });
     }
 }

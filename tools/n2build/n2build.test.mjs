@@ -10,13 +10,13 @@ import test from 'node:test';
 
 import {
   archivePackage, buildKey, checkPhysics, checkPluginFileNames, needsConfigure, packageDesktop, packageWeb, planBuild, preparePackageDir,
-  packPath, readProject, readTargetSettings, recordConfigure, resolveOptions, resolvePackFormat, runtimeFilesFor, safeName, writeMarker, PACKAGE_MARKER,
+  copyGameData, packPath, readProject, readTargetSettings, recordConfigure, resolveOptions, resolvePackFormat, runtimeFilesFor, safeName, writeMarker, PACKAGE_MARKER,
 } from './lib/build.mjs';
 import { loadDescriptors, readUserSettings, userSettingsFile, validateDescriptor } from './lib/descriptors.mjs';
 import { androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath, screenOrientation } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
 import { ANDROID_PLUGIN_FOLDERS, RESERVED_LIBRARY_NAMES, buildPlugins, checkLibrary, checkLinkedPlugins, debugRuntimeImports, elfMachine, importedDlls, installPlugin, planAndroidPlugins, planPlugins, pluginCmake, pluginLibraryName, pluginMode, pluginPlatform, readPluginList, readPluginManifest, supportedPlugins } from './lib/plugins.mjs';
-import { SECRET_WORDS, pluginSettingValues } from './lib/plugin-settings.mjs';
+import { SECRET_WORDS, packagedProject, pluginSettingValues } from './lib/plugin-settings.mjs';
 import {
   ANDROID_FOREGROUNDS, WEB_ICONS, androidIconDir, appliesIcon, centred, decodePng, effectiveIcon, encodeIco, encodePng,
   flattened, iconFile, iconResourcePath, iosIconCatalog, loadIcon, resized, webIconDir, writeAndroidIcon, writeIconResource,
@@ -1312,6 +1312,12 @@ test('the workflow template: dispatch inputs only, a pinned macOS runner, n2buil
   assert.equal(steps.length, 2);
   for (const step of steps) assert.ok(step.includes(' --allow-plugins'), step);
   assert.ok(!/\$\{\{\s*secrets\./.test(text), 'no secret is used by the simulator workflow');
+  // .NET for plugins in C#: the engine's own version, only for a game that has a C# project, before anything is built
+  const dotnet = text.indexOf('actions/setup-dotnet@');
+  assert.ok(dotnet > text.indexOf('path: engine }') && dotnet < text.indexOf('n2build.mjs doctor'));
+  assert.ok(text.includes("if: hashFiles('game/**/*.csproj') != ''"));
+  const pinned = /global-json-file: engine\/(\S+) \}/.exec(text)[1];
+  assert.match(JSON.parse(fs.readFileSync(path.join(ENGINE_ROOT, pinned), 'utf8')).sdk.version, /^\d+\.\d+\.\d+$/);
 });
 
 test('build --target ios --dry-run off a Mac prints the workflow it would start', async () => {
@@ -1910,10 +1916,10 @@ test('n2build plugins: builds into the project\'s bin folder, asks first, and re
 
 test('a plugin\'s manifest: the targets it is for and the files it needs', () => {
   const read = (manifest) => readPluginManifest(pluginProject([], { 'plugins/a/n2plugin.json': typeof manifest === 'string' ? manifest : JSON.stringify(manifest) }), 'a');
-  assert.deepEqual(readPluginManifest(pluginProject([]), 'a'), { platforms: null, runtimeFiles: {}, settings: {} }, 'a plugin needs none');
-  assert.deepEqual(read({ name: 'a', licence: 'MIT' }), { platforms: null, runtimeFiles: {}, settings: {} });
+  assert.deepEqual(readPluginManifest(pluginProject([]), 'a'), { platforms: null, runtimeFiles: {}, settings: {}, android: null, ios: null }, 'a plugin needs none');
+  assert.deepEqual(read({ name: 'a', licence: 'MIT' }), { platforms: null, runtimeFiles: {}, settings: {}, android: null, ios: null });
   assert.deepEqual(read({ platforms: ['windows', 'web'], runtimeFiles: { 'windows-x86_64': ['redist/v.dll'], 'android-arm': [] } }),
-    { platforms: ['windows', 'web'], runtimeFiles: { 'windows-x86_64': ['redist/v.dll'], 'android-arm': [] }, settings: {} });
+    { platforms: ['windows', 'web'], runtimeFiles: { 'windows-x86_64': ['redist/v.dll'], 'android-arm': [] }, settings: {}, android: null, ios: null });
   for (const [manifest, message] of [
     ['{', /plugins\/a\/n2plugin\.json: not valid JSON/], ['[]', /not an object/], ['null', /not an object/],
     [{ platforms: 'windows' }, /platforms must be a list/], [{ platforms: [1] }, /platforms must be a list/], [{ platforms: ['Windows'] }, /platforms must be a list/],
@@ -1938,6 +1944,24 @@ test('a plugin\'s settings: what a manifest may declare', () => {
   // The editor refuses the same words in build.targets
   const engine = /words = \{([^}]*)\}/.exec(fs.readFileSync(path.join(ENGINE_ROOT, 'engine', 'src', 'io', 'BuildTargets.cpp'), 'utf8'))[1];
   assert.deepEqual([...engine.matchAll(/"([^"]+)"/g)].map((match) => match[1]), SECRET_WORDS);
+});
+
+test('a package names its target in project.n2proj, when the game sets anything for its plugins', () => {
+  const as = (text, target = 'linux') => packagedProject(Buffer.from(text), target).toString();
+  for (const text of ['{}', '{"build": {"plugins": ["a"]}}', '{"build": {"pluginSettings": {}, "targets": {"ios": {}}}}', '{"x": -10.0}']) assert.equal(as(text), text);
+  assert.equal(as('{\n  "gravity": -10.0,\n  "build": {\n    "pluginSettings": {"a": {"k": "v"}}\n  }\n}\n', 'my-steam'),
+    '{\n  "gravity": -10.0,\n  "build": {\n    "packagedTarget": "my-steam",\n    "pluginSettings": {"a": {"k": "v"}}\n  }\n}\n');
+  assert.equal(JSON.parse(as('{"build": {"targets": {"ios": {"pluginSettings": {"a": {"k": "v"}}}}}}')).build.packagedTarget, 'linux');
+  assert.throws(() => as('{"build": {"packagedTarget": "ios"}}'), /take it out/);
+
+  // Both ways to package do it
+  const project = pluginProject([], { 'project.n2proj': '{"name": "G", "build": {"pluginSettings": {"a": {"k": "v"}}}}' });
+  const out = tmp('n2build-package-');
+  copyGameData(project, path.join(out, 'game'), 'windows');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'game', 'project.n2proj'), 'utf8')).build.packagedTarget, 'windows');
+  cookPack({ projectDir: project, outFile: path.join(out, 'g.n2pack'), format: 'stored', target: 'android', game: 'G', skipModuleCheck: true });
+  assert.ok(fs.readFileSync(path.join(out, 'g.n2pack')).includes('"packagedTarget": "android"'));
+  assert.ok(!fs.readFileSync(path.join(project, 'project.n2proj'), 'utf8').includes('packagedTarget'), 'the project itself is untouched');
 });
 
 test('a plugin\'s settings: the target\'s value wins, a missing one is named, an unknown one is refused', () => {
@@ -1987,6 +2011,22 @@ test('build: a plugin\'s missing setting fails before anything is built, n2build
   const alone = await call('plugins', {});
   assert.doesNotMatch(alone.error, /needs the setting/);
   assert.ok(alone.warnings.some((text) => /needs the setting appId/.test(text)), alone.warnings.join('\n'));
+});
+
+test('a private web target gives its plugins its own settings only in a pack', async () => {
+  const targets = tmp('n2build-webs-');
+  fs.mkdirSync(path.join(targets, 'my-web'));
+  const web = JSON.parse(fs.readFileSync(path.join(ENGINE_ROOT, 'targets', 'web', 'target.json'), 'utf8'));
+  fs.writeFileSync(path.join(targets, 'my-web', 'target.json'), JSON.stringify({ ...web, name: 'my-web' }));
+  const error = async (build, target, pack) => {
+    const { reporter, lines } = capture();
+    await main(['build', '--target', target, '--targets-dir', targets, '--pack', pack, '--project', makeProject({ name: 'G', build }), '--dry-run', '--json'],
+      { ctx: fakeProbe({ files: [], env: { HOME: tmp('n2build-home-') }, commands: {}, platform: process.platform }), reporter });
+    return lines.at(-1).error ?? '';
+  };
+  const build = { pluginSettings: { a: { k: 'v' } } };
+  assert.match(await error(build, 'my-web', 'folder'), /would not get the settings of my-web/);
+  for (const args of [[build, 'my-web', 'zip'], [build, 'web', 'folder'], [{}, 'my-web', 'folder']]) assert.doesNotMatch(await error(...args), /would not get/);
 });
 
 test('a plugin that is not for the target is left out, with a message', async () => {

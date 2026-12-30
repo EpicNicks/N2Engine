@@ -14,6 +14,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 import { findConflicts, scanProject } from '../../../scripts/project-modules.mjs';
+import { packagedProject } from './plugin-settings.mjs';
 import { BuildError } from './report.mjs';
 import { cookProjectShaders, SHADER_PACK_FOLDER } from './shaders.mjs';
 import { findOnPath } from './toolchains.mjs';
@@ -205,7 +206,10 @@ export function cookPack({ projectDir, outFile, format, target, game, sevenZip, 
   shaderTargets = ['vulkan', 'gl', 'webgpu'], stripShaderSources = false, shaderTools = null, log = () => {} }) {
   if (!PACK_FORMATS.includes(format)) throw new BuildError(`Unknown pack format '${format}' (${PACK_FORMATS.join(', ')})`);
   if (!skipModuleCheck) checkProjectModules(projectDir, target);
-  let files = packFiles(projectDir).map(({ name, file }) => ({ name, data: fs.readFileSync(file) }));
+  let files = packFiles(projectDir).map(({ name, file }) => {
+    const data = fs.readFileSync(file);
+    return { name, data: name === 'project.n2proj' ? packagedProject(data, target) : data };
+  });
   // Shaders: the cooked payloads of this target replace whatever .import/shaders/ holds on disk (the editor's cook is for the editor)
   const shaders = cookProjectShaders({ projectDir, targets: shaderTargets, strip: stripShaderSources, env, tools: shaderTools, log });
   if (shaders.count > 0) {

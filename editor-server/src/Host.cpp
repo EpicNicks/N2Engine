@@ -25,6 +25,7 @@
 #include "engine/io/ProjectFile.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/ResourceUUID.hpp"
+#include "engine/plugins/PluginEvents.hpp"
 #include "engine/rendering/RenderSettings.hpp"
 #include "engine/sceneManagement/ProjectScenes.hpp"
 #include "engine/sceneManagement/Scene.hpp"
@@ -570,8 +571,14 @@ namespace N2Engine::Editor
                 // script that can run without it checks Plugins.Get for nil. A host that edits loads them too (what they
                 // register exists in the editor) and calls none of their Lua functions: it runs no script. Only here:
                 // nothing a client sends loads one.
+                if (options.playScene.empty())
+                {
+                    Plugins::PluginEvents::Close(); // it runs no frames, so no script would ever get one
+                }
                 HostPlugins plugins = LoadHostPlugins(*project, projectDir,
-                                                      {.allowPlugins = options.allowPlugins, .readOnly = options.readOnly});
+                                                      {.allowPlugins = options.allowPlugins,
+                                                       .readOnly = options.readOnly,
+                                                       .plays = !options.playScene.empty()});
                 LogHostPlugins(plugins);
                 server.SetPlugins(std::move(plugins));
 

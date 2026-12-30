@@ -25,6 +25,7 @@
 #include "engine/input/InputValue.hpp"
 #include "engine/input/Input.hpp"
 #include <n2seed.h>
+#include "engine/plugins/PluginEvents.hpp"
 #include "engine/scripting/bindings/LuaBindings.hpp"
 #include "engine/scripting/ScriptDeclarationCache.hpp"
 
@@ -364,6 +365,7 @@ namespace N2Engine::Scripting
 
     void LuaRuntime::Destroy()
     {
+        Plugins::PluginEvents::DropSubscribers(); // they are functions of the state
         delete _instance;
         _instance = nullptr;
     }

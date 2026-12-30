@@ -134,6 +134,10 @@ jobs:
         with: { node-version: 22 }
       - name: Install CMake and Ninja
         run: brew install ninja
+      # Native plugins written in C# are compiled here (NativeAOT); a game without a C# project does not need .NET
+      - uses: actions/setup-dotnet@v4
+        if: hashFiles('game/**/*.csproj') != '' && hashFiles('engine/plugins/csharp/global.json') != ''
+        with: { global-json-file: engine/plugins/csharp/global.json }
       - name: n2build doctor
         run: node engine/tools/n2build/n2build.mjs doctor --target "\${{ inputs.target }}" --project "game/\${{ inputs.project }}"
       # --allow-plugins: this repository's own native plugins (build.plugins), where the target takes them, may be built

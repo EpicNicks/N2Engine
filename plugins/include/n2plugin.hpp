@@ -39,7 +39,7 @@
  *     what it wrote to the fields. Changes made to other members stay.
  *   - Members that are not fields are the component's own. They are in rollback snapshots only through SaveState and
  *     LoadState (docs/netcode.html#component-state).
- *   - Everything here is for the engine's main thread, and Object's functions for the time a callback runs.
+ *   - Everything here is for the engine's main thread, but for AnyThread, and Object's functions for the time a callback runs.
  *   - A plugin that is linked into a player (the web, iOS) shares one program with other plugins: keep its classes in a
  *     namespace of its own.
  *
@@ -418,6 +418,57 @@ namespace n2
             detail::host->log(detail::host->context, level, text.c_str());
         }
     }
+
+    /// What the game set for this plugin and this platform (n2_host.get_setting; docs/scripting-lua.html#native-plugins-settings);
+    /// nothing when it is not set, or when the engine is older than the function
+    inline std::optional<std::string> Setting(const char *key)
+    {
+        if (detail::host == nullptr || (detail::host->engine_features & N2_FEATURE_SETTINGS) == 0)
+        {
+            return std::nullopt;
+        }
+        const char *value = detail::host->get_setting(detail::host->context, key);
+        return value != nullptr ? std::optional<std::string>(value) : std::nullopt;
+    }
+
+    /// The app's own objects on Android and iOS (n2_platform); nothing elsewhere. Ask each time and keep nothing of it.
+    inline std::optional<n2_platform> Platform()
+    {
+        n2_platform platform;
+        std::memset(&platform, 0, sizeof(platform));
+        platform.struct_size = static_cast<std::uint32_t>(sizeof(platform));
+        if (detail::host == nullptr || (detail::host->engine_features & N2_FEATURE_PLATFORM) == 0 ||
+            detail::host->get_platform(detail::host->context, &platform) != 0)
+        {
+            return std::nullopt;
+        }
+        return platform;
+    }
+
+    /**
+     * What a plugin may do on any thread, also one of an SDK (docs/scripting-lua.html#native-plugins-events). Made by
+     * Plugin::ForAnyThread; copy it, and keep it as long as you like. It is for one plugin, where Log above goes by the
+     * plugin that is running on the engine's thread.
+     */
+    class AnyThread
+    {
+    public:
+        explicit AnyThread(const n2_host &host) noexcept : _host(&host) {}
+
+        /// Hands scripts an event: Plugins.Get(plugin):On(name, function(data) ... end). The data is copied. False when it is
+        /// refused (n2_host.post_event says when), or when the engine is older than the function.
+        bool Post(const char *name, const std::string_view data = {}) const noexcept
+        {
+            return (_host->engine_features & N2_FEATURE_POST_EVENT) != 0 && data.size() <= std::numeric_limits<std::uint32_t>::max() &&
+                   _host->post_event(_host->context, name, data.data(), static_cast<std::uint32_t>(data.size())) == 0;
+        }
+
+        /// As Log above. On an engine without N2_FEATURE_POST_EVENT, from the engine's thread only.
+        void Log(const std::int32_t level, const char *text) const noexcept { _host->log(_host->context, level, text); }
+
+    private:
+        const n2_host *_host;
+    };
 
     enum class Space : std::uint32_t
     {
@@ -2595,6 +2646,9 @@ namespace n2
 
         /// The C table, for what this header does not cover: register_function (functions Lua calls), register_state
         [[nodiscard]] const n2_host &Host() const { return _host; }
+
+        /// For the plugin's other threads: events for scripts, and the log
+        [[nodiscard]] AnyThread ForAnyThread() const noexcept { return AnyThread(_host); }
 
         /// Whether the engine offers all of these N2_FEATURE_* bits
         [[nodiscard]] bool Offers(const std::uint64_t features) const

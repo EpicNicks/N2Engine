@@ -93,6 +93,15 @@ namespace N2Engine::Input
         /// What the device at a slot says it is; all zero when it doesn't tell (GamepadIdentityAt then tries the name)
         [[nodiscard]] virtual GamepadIdentity GetGamepadIdentity(const int id) const { (void)id; return {}; }
 
+        /// Sets the two motors of the gamepad at a slot, 0..1 each, until the next call (0, 0 stops); false when it can't.
+        /// Used where the platform has no rumble output of its own (Rumble.hpp: Android and iOS). Only the gamepad ever
+        /// shakes, not the phone.
+        virtual bool SetGamepadRumble(const int id, const float lowFrequency, const float highFrequency)
+        {
+            (void)id, (void)lowFrequency, (void)highFrequency;
+            return false;
+        }
+
         /// Sticky keys and mouse buttons: a press shorter than a frame is still seen once (GLFW's sticky input modes)
         virtual void SetStickyInput(bool sticky) = 0;
         /// Called with each scroll (x, y), as it arrives; an empty function stops it

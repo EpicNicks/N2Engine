@@ -56,10 +56,42 @@ public static unsafe class Engine
     /// <summary>Whether the engine offers all of these C.N2_FEATURE_* bits</summary>
     public static bool Offers(ulong features) => (Host->engine_features & features) == features;
 
-    /// <summary>"Plugin &lt;name&gt;: &lt;text&gt;" in the engine's log. On the engine's thread only.</summary>
+    /// <summary>"Plugin &lt;name&gt;: &lt;text&gt;" in the engine's log. On any thread, from an engine with
+    /// C.N2_FEATURE_POST_EVENT on.</summary>
     public static void Log(string text) => Write(C.N2_LOG_INFO, text);
     public static void LogWarning(string text) => Write(C.N2_LOG_WARN, text);
     public static void LogError(string text) => Write(C.N2_LOG_ERROR, text);
+
+    /// <summary>What the game set for this plugin and this platform (build.pluginSettings in project.n2proj); null when it is not
+    /// set, or when the engine is older than this. On the engine's thread.</summary>
+    public static string? Setting(string key)
+    {
+        if (Host == null || !Offers(C.N2_FEATURE_SETTINGS)) return null;
+        using var text = new CText(key, stackalloc byte[CText.Small]);
+        return System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)Host->get_setting(Host->context, text.Pointer));
+    }
+
+    /// <summary>Hands scripts an event: Plugins.Get("&lt;plugin&gt;"):On(name, function(data) ... end). On any thread. False when it is
+    /// refused (over 64 KiB, too many waiting, the game is ending or not running), or when the engine is older than this.</summary>
+    public static bool PostEvent(string name, ReadOnlySpan<byte> data)
+    {
+        if (Host == null || !Offers(C.N2_FEATURE_POST_EVENT)) return false;
+        using var text = new CText(name, stackalloc byte[CText.Small]);
+        fixed (byte* bytes = data) return Host->post_event(Host->context, text.Pointer, bytes, (uint)data.Length) == 0;
+    }
+
+    /// <summary>The same with a text, which the script gets as UTF-8</summary>
+    public static bool PostEvent(string name, string data = "") => PostEvent(name, Encoding.UTF8.GetBytes(data).AsSpan());
+
+    /// <summary>The app's own objects on Android and iOS; null elsewhere. On the engine's thread. Ask each time and keep nothing of
+    /// it.</summary>
+    public static n2_platform? Platform()
+    {
+        if (Host == null || !Offers(C.N2_FEATURE_PLATFORM)) return null;
+        n2_platform platform = default;
+        platform.struct_size = (uint)sizeof(n2_platform);
+        return Host->get_platform(Host->context, &platform) == 0 ? platform : null;
+    }
 
     private static void Write(int level, string text)
     {

@@ -356,6 +356,14 @@ namespace
         }
         // The project's native plugins (build.plugins), before any script runs. Their libraries come from the app's own
         // native libraries only, never from the pack or the files folder, so a pack from elsewhere brings no code
+        Plugins::PluginRegistry::Instance().SetPlatform(n2_platform{
+            .struct_size = sizeof(n2_platform),
+            .kind = N2_PLATFORM_ANDROID,
+            .java_vm = app->activity->vm,
+            .activity = app->activity->javaGameActivity,
+            .window = nullptr,
+            .view_controller = nullptr,
+        });
         Plugins::LoadGamePlugins(*project, {.packageDirectory = NativeLibraryDir()});
         return StartGame(*project) && application.BeginRun();
     }
@@ -473,15 +481,17 @@ namespace
         {
             const GameActivityMotionEvent &event = input->motionEvents[i];
             const int action = event.action & AMOTION_EVENT_ACTION_MASK;
-            if (event.source & AINPUT_SOURCE_JOYSTICK)
+            if ((event.source & AINPUT_SOURCE_JOYSTICK) == AINPUT_SOURCE_JOYSTICK && event.pointerCount > 0)
             {
-                const auto &p = event.pointers[0];
-                device.OnGamepadAxes(GameActivityPointerAxes_getAxisValue(&p, AMOTION_EVENT_AXIS_X),
-                                     GameActivityPointerAxes_getAxisValue(&p, AMOTION_EVENT_AXIS_Y),
-                                     GameActivityPointerAxes_getAxisValue(&p, AMOTION_EVENT_AXIS_Z),
-                                     GameActivityPointerAxes_getAxisValue(&p, AMOTION_EVENT_AXIS_RZ),
-                                     GameActivityPointerAxes_getAxisValue(&p, AMOTION_EVENT_AXIS_LTRIGGER),
-                                     GameActivityPointerAxes_getAxisValue(&p, AMOTION_EVENT_AXIS_RTRIGGER));
+                const auto axis = [&event](const int32_t which) { return GameActivityPointerAxes_getAxisValue(&event.pointers[0], which); };
+                device.Gamepads().OnAxes(event.deviceId, {.leftX = axis(AMOTION_EVENT_AXIS_X),
+                                                          .leftY = axis(AMOTION_EVENT_AXIS_Y),
+                                                          .rightX = axis(AMOTION_EVENT_AXIS_Z),
+                                                          .rightY = axis(AMOTION_EVENT_AXIS_RZ),
+                                                          .leftTrigger = std::max(axis(AMOTION_EVENT_AXIS_LTRIGGER), axis(AMOTION_EVENT_AXIS_BRAKE)),
+                                                          .rightTrigger = std::max(axis(AMOTION_EVENT_AXIS_RTRIGGER), axis(AMOTION_EVENT_AXIS_GAS)),
+                                                          .hatX = axis(AMOTION_EVENT_AXIS_HAT_X),
+                                                          .hatY = axis(AMOTION_EVENT_AXIS_HAT_Y)});
                 continue;
             }
             if (action == AMOTION_EVENT_ACTION_HOVER_ENTER || action == AMOTION_EVENT_ACTION_HOVER_MOVE)
@@ -536,7 +546,7 @@ namespace
         {
             const GameActivityKeyEvent &event = input->keyEvents[i];
             const bool down = event.action == AKEY_EVENT_ACTION_DOWN;
-            device.OnKey(event.keyCode, down, static_cast<unsigned int>(event.unicodeChar));
+            device.OnKey(event.deviceId, event.keyCode, down, static_cast<unsigned int>(event.unicodeChar));
             if (down && event.keyCode == AKEYCODE_BACK)
             {
                 state.host->OnLifecycle(Platform::LifecycleEvent::BackRequested);
@@ -577,6 +587,27 @@ namespace N2Engine::Android
 {
     void RunPlayer(android_app *app, const PlayerHooks &hooks)
     {
+        // Until the end: the game's thread is a Java thread, which a native plugin's calls into Java need. Android ends a
+        // process whose thread ends attached. The activity's global reference outlives this function, but a plugin that
+        // is still loaded must not get it after that
+        struct JavaThread
+        {
+            JavaVM *vm;
+            bool attached;
+            ~JavaThread()
+            {
+                Plugins::PluginRegistry::Instance().SetPlatform(std::nullopt);
+                if (attached)
+                {
+                    vm->DetachCurrentThread();
+                }
+            }
+        };
+        JNIEnv *env = nullptr;
+        JavaVM *const vm = app->activity->vm;
+        const bool wasAttached = vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK;
+        const JavaThread javaThread{vm, !wasAttached && vm->AttachCurrentThread(&env, nullptr) == JNI_OK};
+
         PlayerState state{.hooks = hooks};
         app->userData = &state;
         app->onAppCmd = OnAppCommand;
@@ -585,6 +616,12 @@ namespace N2Engine::Android
         // and power keys: those stay the system's (KeepKeyForGame)
         android_app_set_key_event_filter(app, KeepKeyForGame);
         android_app_set_motion_event_filter(app, nullptr);
+        // GameActivity reports only X and Y until it is asked for the others: the right stick, the triggers and the D-pad
+        for (const int32_t axis : {AMOTION_EVENT_AXIS_Z, AMOTION_EVENT_AXIS_RZ, AMOTION_EVENT_AXIS_LTRIGGER, AMOTION_EVENT_AXIS_RTRIGGER,
+                                   AMOTION_EVENT_AXIS_BRAKE, AMOTION_EVENT_AXIS_GAS, AMOTION_EVENT_AXIS_HAT_X, AMOTION_EVENT_AXIS_HAT_Y})
+        {
+            GameActivityPointerAxes_enableAxis(axis);
+        }
 
         Application &application = Application::GetInstance();
         while (!app->destroyRequested)

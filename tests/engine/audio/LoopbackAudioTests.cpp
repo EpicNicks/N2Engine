@@ -248,6 +248,12 @@ TEST_F(LoopbackAudioTest, ShutdownLeavesLoopbackMode)
     EXPECT_EQ(audio.TakeStreamedAudio().frameCount, 0u);
 }
 
+TEST_F(LoopbackAudioTest, OnlyADevicesOutputIsPaused)
+{
+    EXPECT_FALSE(AudioSystem::Instance().SetOutputPaused(true)) << "a loopback device moves only when it is rendered";
+    EXPECT_FALSE(AudioSystem::Instance().SetOutputPaused(false));
+}
+
 TEST(LoopbackAudioUninitializedTest, StreamCallsAreNoOpsWithoutALoopbackDevice)
 {
     auto &audio = AudioSystem::Instance();

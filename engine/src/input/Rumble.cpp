@@ -167,12 +167,17 @@ namespace N2Engine::Input
         };
         using PlatformOutput = WebOutput;
 #else
-        class NoOutput final : public RumbleOutput
+        /// Android and iOS: the window's device, which reads the same gamepad at that slot. It has none on a desktop without SDL
+        class DeviceOutput final : public RumbleOutput
         {
         public:
-            bool Set(int, float, float) override { return false; }
+            bool Set(const int gamepad, const float low, const float high) override
+            {
+                InputDevice *device = GamepadSource::Get() == nullptr ? Application::GetInstance().GetWindow().GetInputDevice() : nullptr;
+                return device != nullptr && device->SetGamepadRumble(gamepad, std::clamp(low, 0.0f, 1.0f), std::clamp(high, 0.0f, 1.0f));
+            }
         };
-        using PlatformOutput = NoOutput;
+        using PlatformOutput = DeviceOutput;
 #endif
 
         RumbleOutput *installed = nullptr;

@@ -85,6 +85,7 @@ namespace N2Engine
         // Read from _attachHead on; entries taken or removed are null (Component::_attachSlot is the index)
         std::vector<Component*> _attachQueue;
         std::size_t _attachHead = 0;
+        bool _attachQueueProcessed = false; // see HasProcessedAttachQueue
         bool _hasAttached = false;      // something was taken from the queue since the scene began
         bool _hasEntityObjects = false; // an EntityObject joined the queue since the last ConvertEntityObjects
         std::set<std::string> _lostByEntities; // what ConvertEntityObjects warned about
@@ -285,6 +286,8 @@ namespace N2Engine
         [[nodiscard]] std::weak_ptr<const bool> GetLifetimeToken() const { return _lifetime.Get(); }
 
         void ProcessAttachQueue();
+        /// Whether ProcessAttachQueue has run to its end: the components the scene was loaded with have had their OnAttach
+        [[nodiscard]] bool HasProcessedAttachQueue() const { return _attachQueueProcessed; }
         /// Moves the scene's tweens on by the frame's scaled time. Application calls it first in a frame, so a tween's time
         /// counts from the frame after the one it was started in.
         void AdvanceTweens() const;

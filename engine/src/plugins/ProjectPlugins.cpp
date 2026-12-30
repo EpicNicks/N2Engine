@@ -87,11 +87,16 @@ namespace N2Engine::Plugins
             {
                 return plugin;
             }
+            PluginSettings settings;
+            if (sources.project != nullptr)
+            {
+                settings = ReadPluginSettings(*sources.project, name, PluginSettingsTarget(*sources.project));
+            }
             for (const LinkedPlugin &linked : sources.linked)
             {
                 if (linked.name == name)
                 {
-                    return registry.Register(linked.init, name);
+                    return registry.Register(linked.init, name, std::move(settings));
                 }
             }
             if (!PluginRegistry::LoadsLibraries() || PluginPlatformFolder().empty())
@@ -113,7 +118,7 @@ namespace N2Engine::Plugins
                 const std::filesystem::path library = std::filesystem::absolute(candidate, error);
                 if (!error && std::filesystem::is_regular_file(library, error))
                 {
-                    return registry.Load(library, name);
+                    return registry.Load(library, name, std::move(settings));
                 }
                 lookedAt(candidate);
             }
@@ -130,7 +135,7 @@ namespace N2Engine::Plugins
                     {
                         return std::unexpected(std::move(library.error()));
                     }
-                    return registry.Load(*library, name);
+                    return registry.Load(*library, name, std::move(settings));
                 }
                 lookedAt(candidate);
             }
@@ -188,6 +193,74 @@ namespace N2Engine::Plugins
             names.push_back(name);
         }
         return names;
+    }
+
+    namespace
+    {
+        /// An object's member of that name, or null
+        const nlohmann::json *Member(const nlohmann::json *object, const std::string_view name)
+        {
+            if (object == nullptr || !object->is_object())
+            {
+                return nullptr;
+            }
+            const auto found = object->find(name);
+            return found != object->end() ? &*found : nullptr;
+        }
+
+        const nlohmann::json *BuildSettings(const IO::ProjectFile &project)
+        {
+            const auto build = project.unknownKeys.find("build");
+            return build != project.unknownKeys.end() ? &*build : nullptr;
+        }
+    }
+
+    std::string PluginSettingsTarget(const IO::ProjectFile &project)
+    {
+        const nlohmann::json *packaged = Member(BuildSettings(project), "packagedTarget");
+        if (packaged != nullptr && packaged->is_string())
+        {
+            return packaged->get<std::string>();
+        }
+#if defined(N2ENGINE_PLATFORM_WEB)
+        return "web";
+#elif defined(N2ENGINE_PLATFORM_IOS)
+        return "ios";
+#elif defined(__ANDROID__)
+        return "android";
+#elif defined(_WIN32)
+        return "windows";
+#elif defined(__APPLE__)
+        return "macos";
+#else
+        return "linux";
+#endif
+    }
+
+    PluginSettings ReadPluginSettings(const IO::ProjectFile &project, const std::string_view plugin, const std::string_view target)
+    {
+        PluginSettings settings;
+        const nlohmann::json *build = BuildSettings(project);
+        const nlohmann::json *own = Member(Member(build, "targets"), target);
+        // The target's last: they win
+        for (const nlohmann::json *from : {Member(build, "pluginSettings"), Member(own, "pluginSettings")})
+        {
+            const nlohmann::json *values = Member(from, plugin);
+            if (values == nullptr || !values->is_object())
+            {
+                continue;
+            }
+            for (const auto &[key, value] : values->items())
+            {
+                if (!value.is_string() || value.get_ref<const std::string &>().find('\0') != std::string::npos)
+                {
+                    Logger::Warn(std::format("The setting '{}' of the native plugin '{}' is not text and is left out", key, plugin));
+                    continue;
+                }
+                settings.insert_or_assign(key, value.get<std::string>());
+            }
+        }
+        return settings;
     }
 
     std::string_view PluginPlatformFolder()
@@ -270,7 +343,9 @@ namespace N2Engine::Plugins
             Logger::Error(std::format("No native plugin is loaded: {}", names.error()));
             return {};
         }
-        PluginLoadReport report = LoadProjectPlugins(*names, sources);
+        PluginSources from = sources;
+        from.project = &project;
+        PluginLoadReport report = LoadProjectPlugins(*names, from);
         for (const PluginFailure &failure : report.failed)
         {
             Logger::Error(std::format("The native plugin '{}' is not loaded: {}", failure.name, failure.reason));
