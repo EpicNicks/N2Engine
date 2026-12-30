@@ -770,7 +770,7 @@ async function pluginStore(options, ctx, reporter) {
   const header = fs.readFileSync(path.join(ENGINE_ROOT, 'plugins', 'include', 'n2plugin.h'), 'utf8');
   const added = await addPlugin({ projectDir, source: options.plugin, options: { ...options, repository }, ctx, engineAbi: Number(/#define N2_PLUGIN_ABI (\d+)/.exec(header)[1]) });
   reporter.log('stdout', added.unchanged ? `The plugin ${added.name} ${added.version} is in the project already`
-    : `${added.updatedFrom ? `${options.dryRun ? 'Would update' : 'Updated'} ${added.name} from ${added.updatedFrom} to` : `${options.dryRun ? 'Would add' : 'Added'} ${added.name}`} ${added.version} (commit ${added.commit}, ${added.licence ? `licence ${added.licence}` : 'no licence named'}) in plugins/${added.name}`);
+    : `${added.updatedFrom ? `${options.dryRun ? 'Would update' : 'Updated'} ${added.name} from ${added.updatedFrom} to` : `${options.dryRun ? 'Would add' : 'Added'} ${added.name}`} ${added.version} (commit ${added.commit}, ${added.licence ? `licence ${added.licence}` : 'no licence named'}) in plugins/${added.name}${added.replaces ? `, in place of version ${added.replaces.version} from ${added.replaces.source}${added.replaces.folder ? `, folder ${added.replaces.folder}` : ''}` : ''}`);
   for (const [key, { description, platforms, optional }] of Object.entries(added.settings)) {
     reporter.log('stdout', `Setting ${optional ? '(optional) ' : ''}build.pluginSettings.${added.name}.${key}${platforms ? ` (${platforms.join(', ')})` : ''}${description ? `: ${description}` : ''}`);
   }
