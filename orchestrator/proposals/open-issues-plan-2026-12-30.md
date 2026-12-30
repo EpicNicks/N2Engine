@@ -184,6 +184,35 @@ folder), `javaDirs`, `manifest`, `namespace`. Each is optional.
   not grow while it covered the game, and the sound's pause. Also in CI: no lock, a changed `.aar` and a changed version each
   fail and name the library; and the signed release build and its AAB hold the SDK.
 
+## Design: #627, iOS
+
+`n2plugin.json`'s `ios` part: `plist`, `frameworks`, `systemFrameworks`, `resources`. Each is optional. Objective-C and Swift-free
+C++ code stays in the plugin's `CMakeLists.txt`, as now.
+
+- **What n2build gives CMake:** one JSON file in the build tree, read with `string(JSON)` by `players/ios/CMakeLists.txt`, and
+  the merged plist part as a file. No plugin text becomes CMake code.
+- **`plist`:** an XML property list whose top level is a dictionary. n2build merges those of all plugins before CMake runs: lists
+  are joined without repeats, dictionaries are merged by the same rule, equal values are fine, and anything else set twice
+  fails the build with the key and both plugins. A key of the player's own plist is refused. `${key}` in a text is the
+  plugin's setting, by the rules of the Android manifest (not set or not declared: the build fails). For ad SDKs that is the app
+  id, `SKAdNetworkItems` and `NSUserTrackingUsageDescription`.
+- **`frameworks`:** `{"path": "Frameworks/DemoAds.xcframework", "from": "https://..."}`. n2build takes the one in the plugin's
+  folder, else one of that file name in a folder the developer names on their machine: `frameworkFolders` in the user's
+  `n2build.json`, or `N2BUILD_FRAMEWORK_DIRS`. Without either the build fails and says where to get it (`from`). An
+  `.xcframework` gives its device or its simulator framework by the build's SDK; a `.framework` is taken as it is. A dynamic one
+  is embedded and signed with the app, a static one only linked, with `-ObjC`, since such SDKs add categories.
+- **`systemFrameworks`:** Apple's, by name (`StoreKit`). No CocoaPods, no Swift packages.
+- **`resources`:** files or `.bundle` folders of the plugin's folder, into the app's bundle. Two of one name fail the build.
+- **The lock of added plugins** compares only files that came with the plugin, so a framework put into the folder is no change;
+  a test keeps it so.
+- **Pause:** any view controller presented over the game's pauses it, whatever its style: the display link asks for
+  `presentedViewController` before each frame, since `viewDidDisappear` is not called for the styles that leave the game visible.
+  The game gets `Paused` and `Resumed` once each, also when the app goes to the background meanwhile. An SDK that shows its own
+  `UIWindow` instead is not noticed.
+- **Test:** made-up SDKs compiled in CI, one dynamic and one static, both as `.xcframework`. The plugin presents the SDK's view
+  controller through `get_platform`; the simulator must log the id read back from `Info.plist`, a resource's text, the event, and
+  that no frame ran while it was there. A framework that is missing fails with its `from`; one found in a named folder builds.
+
 ## Design: #614 on remote hosts
 
 - Host flag `--allow-plugin-changes`; refused on a play host and a `--read-only` host. Admin role, and `--build-owner`'s user.
