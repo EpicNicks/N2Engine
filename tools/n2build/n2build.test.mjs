@@ -1911,9 +1911,9 @@ test('n2build plugins: builds into the project\'s bin folder, asks first, and re
 test('a plugin\'s manifest: the targets it is for and the files it needs', () => {
   const read = (manifest) => readPluginManifest(pluginProject([], { 'plugins/a/n2plugin.json': typeof manifest === 'string' ? manifest : JSON.stringify(manifest) }), 'a');
   assert.deepEqual(readPluginManifest(pluginProject([]), 'a'), { platforms: null, runtimeFiles: {}, settings: {} }, 'a plugin needs none');
-  assert.deepEqual(read({ name: 'a', licence: 'MIT' }), { platforms: null, runtimeFiles: {} });
+  assert.deepEqual(read({ name: 'a', licence: 'MIT' }), { platforms: null, runtimeFiles: {}, settings: {} });
   assert.deepEqual(read({ platforms: ['windows', 'web'], runtimeFiles: { 'windows-x86_64': ['redist/v.dll'], 'android-arm': [] } }),
-    { platforms: ['windows', 'web'], runtimeFiles: { 'windows-x86_64': ['redist/v.dll'], 'android-arm': [] } });
+    { platforms: ['windows', 'web'], runtimeFiles: { 'windows-x86_64': ['redist/v.dll'], 'android-arm': [] }, settings: {} });
   for (const [manifest, message] of [
     ['{', /plugins\/a\/n2plugin\.json: not valid JSON/], ['[]', /not an object/], ['null', /not an object/],
     [{ platforms: 'windows' }, /platforms must be a list/], [{ platforms: [1] }, /platforms must be a list/], [{ platforms: ['Windows'] }, /platforms must be a list/],
