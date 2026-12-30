@@ -151,6 +151,32 @@ typedef struct n2_platform
   that uses the activity later or on another thread takes a global reference of its own, and never makes the game's
   thread wait for the UI thread: when the activity ends, the UI thread waits for the game's.
 
+## Design: #627, Android
+
+`n2plugin.json`'s `android` part: `dependencies` (exact Maven coordinates), `libraries` (`.aar` and `.jar` files in the plugin's
+folder), `javaDirs`, `manifest`. Each is optional.
+
+- **What n2build gives Gradle:** one JSON file in the build tree (`n2plugins.json`), read by the template's `settings.gradle`,
+  `app/build.gradle` and a new `plugin/build.gradle`. No Gradle code is generated from a plugin's text. Without such a plugin
+  the file is not there and the template does what it did.
+- **Modules:** a plugin with Java folders or a manifest is a library module, `:n2plugin-<name>`, with its own
+  `manifestPlaceholders` (its settings, so two plugins may use one key). Gradle's merger puts the manifests together and names
+  the file that clashes. Libraries and dependencies go on the app itself (`implementation`), and on the modules only to compile
+  against (`compileOnly`): a local `.aar` can't be inside a library module, and one classpath is one list to lock.
+- **Exact versions:** `group:name:version`; no `+`, range, `latest.*` or `-SNAPSHOT`.
+- **The lock:** options: (a) Gradle's own dependency locking and verification; (b) a check of n2build's. Gradle's verification
+  covers everything Gradle downloads, its Android plugin and that one's per-system tools too, so a file written on Windows
+  fails on Linux, and each engine update changes it. Choice: (b). A Gradle task lists the app's runtime classpath as it was
+  resolved, with a SHA-256 for each file; what the engine itself brings at the same version is left out. n2build compares the
+  list with `plugins/n2plugins.android.lock.json` before anything is compiled. A library that is new, or has another version or
+  checksum, fails the build with its name; `--accept-dependencies` writes the new list. The first build writes the file and
+  says to commit it. One that is no longer used is only a warning. The plugin's own `.aar` and `.jar` files are in it too.
+- **`plugins add`** lists the dependencies and libraries.
+- **Test:** a made-up SDK, compiled in CI to an `.aar` with one activity, one `meta-data` entry and a callback on the UI
+  thread, and a small library from Maven Central that brings another. The plugin starts the activity through `get_platform`;
+  the emulator must log the setting read back from the manifest, the event after the activity closed, and that no frame ran
+  while it covered the game.
+
 ## Design: #614 on remote hosts
 
 - Host flag `--allow-plugin-changes`; refused on a play host and a `--read-only` host. Admin role, and `--build-owner`'s user.
