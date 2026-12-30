@@ -13,11 +13,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { planAndroidSdks, readLibraryLock, writeAndroidSdks } from './android-sdks.mjs';
 import { buildKey, safeName } from './build.mjs';
 import { PACK_EXTENSION } from './cook.mjs';
 import { androidIconDir } from './icon.mjs';
 import { allowedDirections } from './orientations.mjs';
-import { planAndroidPlugins } from './plugins.mjs';
+import { planAndroidPlugins, readPluginManifest } from './plugins.mjs';
 import { BuildError } from './report.mjs';
 import { cmdSafe, commandInvocation } from './toolchains.mjs';
 
@@ -100,7 +101,7 @@ export function propertiesPath(file) {
  * Every path and argument of an Android build. info is checkToolchains' (androidSdk, androidNdk, gradle); cmakeDir is
  * the folder holding bin/cmake of a CMake 3.25 or newer (the SDK's own CMake 3.22 is too old for the engine).
  */
-export function planAndroid({ engineRoot, projectDir, descriptor, config, modules, settings, info, cmakeDir, buildRoot, outDir, gameName, signingProfile = null, strictFp = null, icon = false, pluginNames = [] }) {
+export function planAndroid({ engineRoot, projectDir, descriptor, config, modules, settings, info, cmakeDir, buildRoot, outDir, gameName, signingProfile = null, strictFp = null, icon = false, pluginNames = [], pluginValues = {}, acceptDependencies = false }) {
   if (!['debug', 'release'].includes(config)) throw new BuildError(`The android target builds debug or release, not '${config}'`);
   const android = androidSettings(settings ?? {}, gameName);
   const options = { ...descriptor.cmake.options, ...descriptor.cmake.configs[config] };
@@ -108,6 +109,8 @@ export function planAndroid({ engineRoot, projectDir, descriptor, config, module
   const plugins = planAndroidPlugins({ projectDir, names: pluginNames, abis: android.abis });
   const builtPlugins = plugins.filter((plugin) => plugin.kind === 'build').map((plugin) => plugin.name);
   const prebuiltLibraries = plugins.flatMap((plugin) => plugin.libraries);
+  const sdks = planAndroidSdks({ projectDir, values: pluginValues,
+    plugins: pluginNames.map((name) => ({ name, ...readPluginManifest(projectDir, name) })).filter(({ android: part }) => part !== null) });
   // The plugin list is part of the tree: the Android Gradle plugin knows a tree's native targets from its first configure
   const keyed = plugins.length ? { plugins: plugins.map((plugin) => `${plugin.kind}:${plugin.name}`) } : {};
   const key = buildKey({ projectDir, target: descriptor.name, config, modules, options: { ...options, abis: android.abis, vulkan: android.vulkan, strictFp, ...keyed } });
@@ -159,6 +162,7 @@ export function planAndroid({ engineRoot, projectDir, descriptor, config, module
     key, treeDir, gradleDir, assetsDir, packageDir, packFile: path.join(assetsDir, `game${PACK_EXTENSION}`),
     properties, gradleArgs, tasks, apk, aab, signed: config === 'debug' || profileSigned, signingProfile: profileSigned ? signingProfile : null,
     localProperties, appId: android.appId, plugins, pluginLibsDir, prebuiltLibraries,
+    sdks, libraryLock: sdks && readLibraryLock(projectDir), acceptDependencies,
     template: path.join(engineRoot, descriptor.package.from),
   };
 }
@@ -180,10 +184,11 @@ export function prepareGradleTree(plan) {
     // The template's own Gradle output, if someone opened it in Android Studio, is not part of it
     filter: (source) => {
       const rel = path.relative(plan.template, source).split(path.sep);
-      return !rel.includes('build') && !rel.includes('.gradle') && !rel.includes('.cxx') && rel[0] !== 'native' && rel[rel.length - 1] !== 'local.properties';
+      return !rel.includes('build') && !rel.includes('.gradle') && !rel.includes('.cxx') && rel[0] !== 'native' && rel[0] !== 'plugin' && rel[rel.length - 1] !== 'local.properties';
     },
   });
   fs.writeFileSync(path.join(plan.gradleDir, 'local.properties'), plan.localProperties);
+  writeAndroidSdks({ gradleDir: plan.gradleDir, template: plan.template, sdks: plan.sdks ?? null, lock: plan.libraryLock, accept: plan.acceptDependencies });
   fs.mkdirSync(plan.assetsDir, { recursive: true });
   // The prebuilt plugin libraries as Gradle takes them, <abi>/lib<name>.so, and nothing from an earlier build
   if (plan.pluginLibsDir) {

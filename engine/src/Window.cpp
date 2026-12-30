@@ -7,6 +7,7 @@
 #include "engine/Logger.hpp"
 #include "engine/Application.hpp"
 
+#include "engine/audio/AudioSystem.hpp"
 #include "engine/config/PlayerConfig.hpp"
 #include "engine/input/InputSystem.hpp"
 #include "platform/DesktopGlfwHost.hpp"
@@ -74,6 +75,8 @@ void Window::ConnectLifecycle()
         }
         if (event == Platform::LifecycleEvent::Paused || event == Platform::LifecycleEvent::Resumed)
         {
+            // The sound stops with the frames
+            Audio::AudioSystem::Instance().SetOutputPaused(event == Platform::LifecycleEvent::Paused);
             // Now rather than in the next frame: a paused phone runs none
             Application::GetInstance().UpdateFocus();
         }

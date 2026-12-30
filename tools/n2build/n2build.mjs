@@ -53,6 +53,7 @@ import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/pro
 import { PACK_EXTENSION, checkProjectModules, cookPack, findSevenZip } from './lib/cook.mjs';
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
 import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, readPluginManifest, requirePluginPlatform, supportedPlugins } from './lib/plugins.mjs';
+import { ANDROID_LIBRARY_LOCK, fileChanges, libraryChanges, libraryLockError, readLibraryReport, writeLibraryLock } from './lib/android-sdks.mjs';
 import { pluginSettingValues, setsPluginValues } from './lib/plugin-settings.mjs';
 import { addPlugin, availablePlugins, listPlugins, removePlugin } from './lib/plugin-store.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
@@ -72,7 +73,7 @@ const PLUGIN_ACTIONS = ['add', 'remove', 'list'];
 const HOST_TARGETS = { win32: 'windows', linux: 'linux', darwin: 'macos' };
 const VALUE_OPTIONS = new Set(['--target', '--project', '--config', '--out', '--build-dir', '--archive', '--jobs', '--frames', '--port', '--targets-dir', '--pack',
   '--signing', '--device', '--seconds', '--version', '--folder', '--name', '--repository']);
-const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available']);
+const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available', '--accept-dependencies']);
 
 export const USAGE = `Usage: n2build <command> [options]
   list                         the targets, and which build on this machine
@@ -83,6 +84,7 @@ export const USAGE = `Usage: n2build <command> [options]
          [--device SERIAL] [--seconds N]   (android: the device, and how long to follow the game's log)
          build and run take --allow-plugins for a project that lists native plugins (build.plugins): their
          code runs when they are built (CMake) and when the game runs. Give it only for projects you trust
+         and --accept-dependencies (android: write the libraries that the plugins bring into plugins/n2plugins.android.lock.json)
   cook   --target T --project DIR [--out FILE] [--pack zip|stored|7z] [--strip-shader-sources]
   plugins --project DIR [--target T] [--config debug|release] [--build-dir DIR] [--jobs N] [--dry-run]
          builds the project's native plugins into plugins/<name>/bin/<system>-<arch>/, for the editor and for running
@@ -290,7 +292,7 @@ async function build(descriptor, options, ctx, reporter) {
   if (plugging === 'linked') checkLinkedPlugins({ projectDir, descriptor, names: pluginNames, project: project.project });
   else if (pluginNames.length && plugging !== 'android') requirePluginPlatform(descriptor, pluginNames);
   requirePluginConsent(pluginNames, options);
-  settingsForPlugins({ projectDir, descriptor, project, names: pluginNames, reporter });
+  const pluginValues = settingsForPlugins({ projectDir, descriptor, project, names: pluginNames, reporter });
   const physicsProblem = checkPhysics(project.modules, descriptor);
   const toolchains = checkedToolchains(descriptor, ctx);
   const report = doctorReport(descriptor, toolchains, ctx.platform, physicsProblem);
@@ -327,7 +329,7 @@ async function build(descriptor, options, ctx, reporter) {
     return buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, ready: report.ok });
   }
   if (descriptor.package.kind === 'android') {
-    return buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, ready: report.ok });
+    return buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, pluginValues, ready: report.ok });
   }
   // A web package of the folder holds project.n2proj as it is, so the game would read the settings of 'web'
   if (descriptor.package.kind === 'web' && packFormat === 'folder' && descriptor.name !== 'web' && setsPluginValues(project.project.build)) {
@@ -515,7 +517,7 @@ async function buildRemote({ descriptor, options, ctx, reporter, projectDir, pro
  * The Android build (docs/android.html): cook the pack into the tree's assets, copy the Gradle template in, and let Gradle
  * build libn2game.so (its CMake step, with the NDK) and the APK
  */
-async function buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, ready }) {
+async function buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, pluginValues, ready }) {
   if (packFormat === 'folder') throw new BuildError('An APK holds the game as one pack: build the android target with --pack zip, stored or 7z');
   const cmake = findOnPath('cmake', toolchains.env, ctx);
   // The signing profile: named by --signing or the project, resolved from the user's n2build.json (lib/signing.mjs). A
@@ -526,7 +528,7 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
     engineRoot: ENGINE_ROOT, projectDir, descriptor, config, modules: project.modules, settings: project.settings,
     info: toolchains.info, cmakeDir: cmakeInstallDir(cmake), buildRoot: options.buildDir ? path.resolve(options.buildDir) : null,
     outDir: options.out, gameName: project.name, signingProfile: profileName, strictFp: strictFpFor(projectDir, descriptor.name, reporter),
-    icon: icon !== null, pluginNames,
+    icon: icon !== null, pluginNames, pluginValues, acceptDependencies: options.acceptDependencies === true,
   });
   const gradle = toolchains.info.gradle ?? 'gradle';
   if (options.dryRun) {
@@ -539,10 +541,15 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
       reporter.log('stdout', plugin.kind === 'build' ? `plugin ${plugin.name}: built by Gradle from plugins/${plugin.name}`
         : `plugin ${plugin.name}: prebuilt ${plugin.libraries.map((library) => library.source).join(', ')}`);
     }
+    for (const library of [...(plan.sdks?.dependencies ?? []), ...Object.keys(plan.sdks?.files ?? {})]) reporter.log('stdout', `library ${library}`);
     if (plan.aab) reporter.log('stdout', `aab: ${plan.aab}`);
     reporter.log('stdout', `signing: ${plan.signingProfile ? `the profile "${plan.signingProfile}" (read when the build runs)` : plan.signed ? 'the SDK debug key' : 'none (an unsigned APK)'}`);
     reporter.log('stdout', `package: ${plan.packageDir}`);
     return { ok: ready, dryRun: true, output: plan.packageDir, treeDir: plan.treeDir, ...(ready ? {} : { error: 'Not ready (see the doctor report)' }) };
+  }
+  if (plan.libraryLock && !plan.acceptDependencies) {
+    const changes = fileChanges(plan.libraryLock.files, plan.sdks.files);
+    if (changes.length) throw libraryLockError(changes, true);
   }
   // Read only now, when the build runs; its passwords are hidden in every line from here on, and reach Gradle only in its
   // process environment
@@ -567,6 +574,14 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
   reporter.step('compile', `Building the ${plan.aab ? 'APK and AAB' : 'APK'} with Gradle (${config}; the engine for ${plan.properties.abis})`);
   const invocation = gradleInvocation(gradle, plan.gradleArgs, ctx.platform);
   const code = await runProcess(invocation.command, invocation.args, { env: gradleEnv, cwd: plan.gradleDir, reporter, spawnOptions: invocation.options });
+  const libraries = plan.sdks && readLibraryReport(plan.gradleDir);
+  if (libraries && plan.acceptDependencies) {
+    writeLibraryLock(projectDir, { libraries, files: plan.sdks.files });
+    reporter.log('stdout', `Wrote plugins/${ANDROID_LIBRARY_LOCK} (${Object.keys(libraries).length} libraries): commit it with the game`);
+  } else if (libraries) {
+    const changes = libraryChanges(plan.libraryLock?.libraries ?? {}, libraries);
+    if (changes.length) throw libraryLockError(changes, plan.libraryLock !== null);
+  }
   if (code !== 0) throw new BuildError(`The ${descriptor.name} build failed (Gradle exit code ${code}; see the log above)`);
 
   reporter.step('package', `Packaging into ${plan.packageDir}`);

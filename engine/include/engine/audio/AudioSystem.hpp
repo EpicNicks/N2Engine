@@ -121,6 +121,11 @@ namespace N2Engine::Audio
         /// was dropped. What PlayOneShot and AudioSource::Play ask before starting a sound
         [[nodiscard]] bool RefuseWhileSuspended();
 
+        /// Stops the output where it is, or lets it go on (ALC_SOFT_pause_device): a phone's player does it while the app
+        /// or another activity covers the game, which runs no frames then. False, with nothing done, without a device output
+        /// or without the extension (the web's own OpenAL)
+        bool SetOutputPaused(bool paused);
+
         // ==================== Loopback (headless streaming) ====================
         // Main thread only, like the rest of AudioSystem. A loopback device's clock only moves when samples are
         // rendered: until then nothing plays, one-shots never finish and their sources never return to the pool.

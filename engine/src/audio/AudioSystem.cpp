@@ -523,6 +523,27 @@ namespace N2Engine::Audio
 #endif
     }
 
+    bool AudioSystem::SetOutputPaused([[maybe_unused]] const bool paused)
+    {
+#if defined(N2ENGINE_PLATFORM_WEB) && defined(N2ENGINE_WEB_WEBAUDIO)
+        return false; // no alcGetProcAddress to load it with
+#else
+        if (!_initialized || _output != AudioOutput::Device || alcIsExtensionPresent(_device, "ALC_SOFT_pause_device") != ALC_TRUE)
+        {
+            return false;
+        }
+        const auto change = reinterpret_cast<LPALCDEVICEPAUSESOFT>(
+            alcGetProcAddress(_device, paused ? "alcDevicePauseSOFT" : "alcDeviceResumeSOFT"));
+        if (change == nullptr)
+        {
+            return false;
+        }
+        change(_device); // LPALCDEVICERESUMESOFT is the same type
+        Logger::Info(paused ? "The audio output is paused" : "The audio output goes on");
+        return true;
+#endif
+    }
+
     bool AudioSystem::RefuseWhileSuspended()
     {
         if (!IsOutputSuspended())
