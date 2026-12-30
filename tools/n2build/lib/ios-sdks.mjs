@@ -60,6 +60,13 @@ export function frameworkFolders(env, platform) {
   return [...(settings.frameworkFolders ?? []), ...(env.N2BUILD_FRAMEWORK_DIRS ?? '').split(path.delimiter).filter(Boolean)].map((folder) => path.resolve(folder));
 }
 
+/** Nothing in a folder is a link: it could lead out of the plugin, and what the app holds is what the folder shows */
+function checkNoLinks(folder, where) {
+  for (const entry of fs.readdirSync(folder, { withFileTypes: true, recursive: true })) {
+    if (entry.isSymbolicLink()) throw new BuildError(`${where} has a symbolic link in it (${path.join(entry.parentPath, entry.name)}), which n2build does not follow`);
+  }
+}
+
 function findFramework({ projectDir, name, entry, folders }) {
   const own = path.join(projectDir, 'plugins', name, ...entry.path.split('/'));
   if (fs.existsSync(own)) return insidePlugin({ projectDir, name, relative: entry.path, key: 'ios.frameworks', folder: true });
@@ -133,7 +140,7 @@ function mergeKeys(into, from, plugin, owners, prefix = '') {
 function filled(value, fill) {
   if (typeof value === 'string') return fill(value);
   if (Array.isArray(value)) return value.map((entry) => filled(entry, fill));
-  return isObject(value) ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, filled(entry, fill)])) : value;
+  return isObject(value) ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [fill(key), filled(entry, fill)])) : value;
 }
 
 const hash = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -184,6 +191,7 @@ export function planIosSdks({ projectDir, plugins, values = {}, folders = [], si
     for (const entry of ios.frameworks) {
       const found = findFramework({ projectDir, name, entry, folders });
       const full = found.endsWith('.xcframework') ? chooseSlice(found, { simulator, architecture }) : found;
+      if (!fs.realpathSync.native(full).startsWith(fs.realpathSync.native(found))) throw new BuildError(`${full} leads outside ${found} (a symbolic link)`);
       const file = path.basename(full);
       const dynamic = isDynamicFramework(full);
       const stamp = hash(path.join(full, path.basename(file, '.framework')));
@@ -201,6 +209,7 @@ export function planIosSdks({ projectDir, plugins, values = {}, folders = [], si
     for (const relative of ios.resources) {
       const folder = relative.endsWith('.bundle');
       addResource(name, insidePlugin({ projectDir, name, relative, key: 'ios.resources', folder }), `plugins/${name}/n2plugin.json: ios.resources`);
+      if (folder) checkNoLinks(path.join(projectDir, 'plugins', name, ...relative.split('/')), `plugins/${name}/${relative}`);
     }
   }
   return { plist: plistInner(keys), frameworks: [...frameworks.values()], systemFrameworks: [...systemFrameworks], resources: [...resources.values()].map(({ full }) => full) };

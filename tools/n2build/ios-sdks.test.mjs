@@ -73,7 +73,7 @@ test('Info.plist keys of all plugins are merged: lists join, a contradiction nam
     'b/i.plist': plist('<key>Same</key><integer>1</integer><key>Items</key><array><dict><key>k</key><string>1</string></dict><string>y</string></array><key>D</key><dict><key>b</key><true/></dict>'),
     'c/i.plist': plist('<key>D</key><dict><key>b</key><false/></dict>'),
     'own/i.plist': plist('<key>CFBundleName</key><string>x</string>'), 'scene/i.plist': plist('<key>UIApplicationSceneManifest</key><dict/>'),
-    'pad/i.plist': plist('<key>UISupportedInterfaceOrientations~ipad</key><array/>'), 'env/i.plist': plist('<key>A</key><string>$(HOME)</string>'), 'list/i.plist': '<plist><array/></plist>',
+    'pad/i.plist': plist('<key>UISupportedInterfaceOrientations~ipad</key><array/>'), 'env/i.plist': plist('<key>A</key><string>$(HOME)</string>'), 'key/i.plist': plist('<key>K$(HOME)</key><true/>'), 'list/i.plist': '<plist><array/></plist>',
   });
   const one = { infoPlist: 'i.plist' };
   const both = merged(plan(dir, { a: { ...one, settings: { id: {} } }, b: one }, { values: { a: { id: '7' } } }));
@@ -82,7 +82,7 @@ test('Info.plist keys of all plugins are merged: lists join, a contradiction nam
   assert.throws(() => plan(dir, { a: { ...one, settings: { id: {} } } }), /the project does not set \(build\.pluginSettings\.a\.id\)/);
   assert.throws(() => plan(dir, { a: one }), /is no setting of the plugin/);
   assert.throws(() => plan(dir, { a: { ...one, settings: { id: {} } } }, { values: { a: { id: '$(HOME)' } } }), /which Xcode would replace/);
-  for (const [name, why] of [['own', /CFBundleName is the app's own/], ['scene', /UIApplicationSceneManifest is/], ['pad', /~ipad is/], ['env', /Xcode would replace/], ['list', /no dictionary/]]) {
+  for (const [name, why] of [['own', /CFBundleName is the app's own/], ['scene', /UIApplicationSceneManifest is/], ['pad', /~ipad is/], ['env', /Xcode would replace/], ['key', /Xcode would replace/], ['list', /no dictionary/]]) {
     assert.throws(() => plan(dir, { [name]: one }), why, name);
   }
 });
@@ -130,6 +130,8 @@ test('resources: one name once, and none of the app\'s own', () => {
   assert.throws(() => plan(dir, { a: { resources: ['r/x.txt'] }, b: { resources: ['X.txt'] } }), /'a' and 'b' both bring a resource X\.txt/);
   assert.throws(() => plan(dir, { b: { resources: ['game.n2pack'] } }), /a file of the app's own/);
   assert.throws(() => plan(dir, { b: { resources: ['dir'] } }), /is not there/);
+  fs.symlinkSync(root, path.join(dir, 'plugins', 'a', 'B.bundle', 'out'), 'junction');
+  assert.throws(() => plan(dir, { a: { resources: ['B.bundle'] } }), /B\.bundle has a symbolic link in it/);
 });
 
 test('another plan configures again and starts with a new app; the same one touches nothing', () => {

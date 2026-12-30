@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>iOS and macOS</h1>
 <!--gen:meta-->
-<p class="page-meta">17 min read</p>
+<p class="page-meta">18 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>ios</code> target builds a game into an app for the iOS simulator; the <code>macos</code> target builds the desktop player for Apple-silicon Macs. On a Mac, n2build builds both with Xcode and CMake. Anywhere else, it builds them in GitHub Actions, on a macOS runner, and downloads the result (decision D7: no Mac is needed). This is stage 10 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #345</span>.</p>
 
@@ -196,7 +196,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <li><strong><code>frameworks</code>:</strong> an <code>.xcframework</code> or <code>.framework</code> at that path in the plugin&rsquo;s folder. Without it there, n2build looks for the same file name in <a href="#plugins-sdk-folders">your own folders for SDKs</a>. Otherwise the build fails and shows <code>from</code>, which says where to get it. The plugin&rsquo;s sources find the headers (<code>#import &lt;ExampleAds/ExampleAds.h&gt;</code>). Two plugins may bring the same framework; two different ones of one name fail the build.</li>
 <li><strong>Dynamic or static</strong> is read from the framework. A dynamic one is copied into the app&rsquo;s <code>Frameworks</code>. A static one is linked with <code>-ObjC</code>, and the <code>.bundle</code> folders in it go into the app.</li>
 <li><strong><code>systemFrameworks</code>:</strong> Apple&rsquo;s own, by name.</li>
-<li><strong><code>resources</code>:</strong> files, or <code>.bundle</code> folders, put into the app beside the game&rsquo;s pack. Two of one name fail the build.</li>
+<li><strong><code>resources</code>:</strong> files, or <code>.bundle</code> folders, put into the app beside the game&rsquo;s pack. Two of one name fail the build, and so does a symbolic link in a <code>.bundle</code>.</li>
 <li><strong>A view controller over the game</strong>, such as an advertisement, pauses it when it was presented from the <a href="scripting-lua.html#native-plugins-platform">game&rsquo;s view controller</a>, whatever its style: no frame runs, the sound stops, and events wait until the game is back. An SDK that opens a <code>UIWindow</code> of its own instead does not pause the game.</li>
 </ul>
 <h4 id="plugins-sdk-folders">Where SDKs are on your machine</h4>
@@ -292,6 +292,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <li><strong>macOS:</strong> builds lua_project's package (Debug) and runs it for 60 frames with <code>--headless</code>, then 60 frames with <code>--renderer vulkan</code> in a window on MoltenVK, loaded from beside the player. The runner is a virtual machine: its paravirtual GPU runs MoltenVK, but it has no OpenGL context. The OpenGL window on a Mac is checklist item 5.</li>
 <li><strong>iOS:</strong> builds the simulator app (Debug), checks its bundle (the pack and the bundle identifier), and runs it in the simulator. The run must log a first frame (with the renderer) and a frame rate; when one of those lines is missing (a slow simulator start can let the first-frame line go by before the log stream attaches), the run is tried once more, and a failing run is not retried.</li>
 <li><strong>iOS with plugins</strong> (the leg without MoltenVK): builds <code>tests/projects/two_plugins</code>, with the sample plugin copied in as <code>plugins/n2sample</code>, runs it in the simulator and requires the line with both plugins&rsquo; answers and the line saying that the sample&rsquo;s <code>n2sample.Mover</code> moved its object and lifted the child it found through the <a href="scripting-lua.html#native-world">world table</a>; the game logs both again every 60 frames.</li>
+<li id="ci-sdk"><strong>A <a href="#plugins-sdk">plugin with SDKs</a></strong> <span class="badge">issue #627</span> (the same leg): <code>tests/projects/ios_sdk</code>. The build must fail while the SDKs are missing, and say where to get them. Then two made-up ones are compiled, one dynamic and one static with Swift in it, and the game shows the first one&rsquo;s advertisement in the simulator. It must log the id from <code>Info.plist</code>, the resources, and that no frame ran meanwhile. A build without the plugin in the same tree must leave nothing of it in the app.</li>
 <li><strong>C#:</strong> the macOS leg builds and runs the <a href="testing.html#csharp-plugin">tests of the C# binding</a>. The same iOS leg then builds <code>tests/projects/csharp_plugin</code> with the <a href="#plugins-csharp">C# sample</a> linked in, runs it in the simulator and requires the lines that its components and its entity system did their work.</li>
 </ul>
 <p>The <code>Apple measurements</code> workflow is separate and on demand (<a href="#measured">above</a>).</p>

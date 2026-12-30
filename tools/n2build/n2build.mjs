@@ -493,15 +493,15 @@ function playerResult(player) {
   return { player: player.hit ? 'cached' : 'compiled', ...(player.key ? { playerKey: player.key } : {}) };
 }
 
-/**
- * A build in GitHub Actions (docs/apple.html#remote): the game's repository must be pushed; the workflow runs n2build on a
- * macOS runner and uploads the package, which lands in the package folder here
- */
 /** The plugins that bring something of iOS's own */
 function iosPlugins(projectDir, names) {
   return names.map((name) => ({ name, ...readPluginManifest(projectDir, name) })).filter((plugin) => plugin.ios !== null);
 }
 
+/**
+ * A build in GitHub Actions (docs/apple.html#remote): the game's repository must be pushed; the workflow runs n2build on a
+ * macOS runner and uploads the package, which lands in the package folder here
+ */
 async function buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, pluginNames, ready }) {
   const runGit = (args) => ctx.run('git', args, { env: ctx.env });
   const state = gitState(projectDir, runGit);
