@@ -230,3 +230,30 @@ test('the command line of plugins add, remove and list', () => {
     assert.throws(() => parseArguments(['plugins', ...args]), UsageError, args.join(' '));
   }
 });
+
+test('a dry run says what would be added and leaves the project as it is; --expect-commit takes only the commit that was shown', async () => {
+  const repo = repository(plugin('ads', { settings: { appId: { description: 'The app\'s id' } } }));
+  const dir = project();
+  const shown = await n2build(dir, 'add', repo.url, '--dry-run');
+  assert.equal(shown.code, 0, shown.error);
+  const first = git(repo.dir, 'rev-parse', 'HEAD');
+  assert.deepEqual([shown.result.dryRun, shown.result.name, shown.result.commit, shown.result.source, shown.result.licence, shown.result.settings.appId.description],
+    [true, 'ads', first, repo.url, 'MIT', 'The app\'s id']);
+  assert.equal(read(dir, 'project.n2proj'), PROJECT);
+  assert.equal(fs.existsSync(path.join(dir, 'plugins')), false);
+
+  const second = commit(repo.dir, { 'src/a.c': 'int b;\n' });
+  const moved = await n2build(dir, 'add', repo.url, '--expect-commit', first);
+  assert.equal(moved.code, 1);
+  assert.ok(moved.error.includes(second) && moved.error.includes(first), moved.error);
+  assert.equal(fs.existsSync(path.join(dir, 'plugins')), false);
+  // The commit itself still can be named, however far the branch went on
+  const added = await n2build(dir, 'add', repo.url, '--version', first, '--expect-commit', first);
+  assert.equal(added.code, 0, added.error);
+  assert.equal(lock(dir).ads.commit, first);
+
+  const update = await n2build(dir, 'add', repo.url, '--version', second, '--dry-run');
+  assert.deepEqual([update.result.updatedFrom, lock(dir).ads.commit], [first, first]);
+  assert.throws(() => parseArguments(['plugins', 'add', 'x', '--project', dir, '--expect-commit', 'abc']), UsageError);
+  assert.throws(() => parseArguments(['plugins', 'remove', 'x', '--project', dir, '--dry-run']), UsageError);
+});

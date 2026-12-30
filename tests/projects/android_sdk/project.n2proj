@@ -1,0 +1,19 @@
+{
+  "build": {
+    "plugins": ["n2-ads"],
+    "pluginSettings": { "n2-ads": { "appId": "demo-app-1" } },
+    "targets": {
+      "android": {
+        "abis": ["x86_64"],
+        "appId": "com.n2engine.androidsdk"
+      }
+    }
+  },
+  "engineVersion": "1.0.0",
+  "formatVersion": 1,
+  "name": "android_sdk",
+  "projectId": "2f0b7c55-8d1e-4a63-b9c4-05e7a1d36f92",
+  "scenes": ["res://scenes/Main.scene"],
+  "settings": {},
+  "startupScene": "res://scenes/Main.scene"
+}
