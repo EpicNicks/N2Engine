@@ -257,3 +257,44 @@ test('a dry run says what would be added and leaves the project as it is; --expe
   assert.throws(() => parseArguments(['plugins', 'add', 'x', '--project', dir, '--expect-commit', 'abc']), UsageError);
   assert.throws(() => parseArguments(['plugins', 'remove', 'x', '--project', dir, '--dry-run']), UsageError);
 });
+
+test('the same plugin from another place is named as a replacement; an unlisted one is listed again', async () => {
+  const [mine, other] = [repository(plugin('ads')), repository(plugin('ads', { note: 'x' }))];
+  const dir = project();
+  await n2build(dir, 'add', mine.url);
+  const shown = await n2build(dir, 'add', other.url, '--dry-run');
+  assert.deepEqual([shown.result.replaces.source, shown.result.unchanged], [mine.url, false]);
+  assert.ok(shown.lines.some((line) => typeof line === 'string' && line.includes(`from ${mine.url}`)));
+  assert.equal((await n2build(dir, 'add', mine.url, '--dry-run')).result.replaces, undefined);
+
+  write(dir, { 'project.n2proj': PROJECT });
+  assert.equal((await n2build(dir, 'add', mine.url, '--dry-run')).result.unchanged, false);
+  await n2build(dir, 'add', mine.url);
+  assert.deepEqual(JSON.parse(read(dir, 'project.n2proj')).build.plugins, ['ads']);
+  assert.equal((await n2build(dir, 'add', mine.url, '--dry-run')).result.unchanged, true);
+});
+
+test('a project setting saved while the plugin was fetched stays', async () => {
+  const repo = repository(plugin('ads'));
+  const dir = project();
+  const probe = systemProbe();
+  let saved = false;
+  // The first program n2build starts is git: by then it has read the project
+  const ctx = new Proxy(probe, {
+    get(target, key) {
+      const value = target[key];
+      if (typeof value !== 'function') return value;
+      return (...args) => {
+        if (!saved && args.some((arg) => Array.isArray(arg) && arg.includes('fetch'))) {
+          saved = true;
+          write(dir, { 'project.n2proj': PROJECT.replace('-10.0', '-3.5') });
+        }
+        return value.apply(target, args);
+      };
+    },
+  });
+  const added = await n2buildWith(ctx, dir, 'add', repo.url);
+  assert.equal(added.code, 0, added.error);
+  assert.ok(saved);
+  assert.deepEqual([JSON.parse(read(dir, 'project.n2proj')).settings.gravity, JSON.parse(read(dir, 'project.n2proj')).build.plugins], [-3.5, ['ads']]);
+});

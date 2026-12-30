@@ -180,6 +180,14 @@ function fetchCommit({ ctx, url, ref, dir }) {
 }
 
 async function inTemporaryFolder(work) {
+  // Those of runs that were ended meanwhile (an editor's Cancel)
+  for (const entry of fs.readdirSync(os.tmpdir())) {
+    if (!/^n2build-plugin-[A-Za-z0-9]{6}$/.test(entry)) continue;
+    try {
+      const old = path.join(os.tmpdir(), entry);
+      if (fs.statSync(old).mtimeMs < Date.now() - 24 * 60 * 60 * 1000) fs.rmSync(old, { recursive: true, force: true });
+    } catch { /* another run's, or not ours to delete */ }
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'n2build-plugin-'));
   try {
     return await work((name) => {
@@ -270,7 +278,8 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     // The rules of build.plugins, and one more name in it
     const listed = project.names.find((other) => other.toLowerCase() === name.toLowerCase());
     if (listed !== undefined && listed !== name) throw new BuildError(`The project has a plugin '${listed}' already: two names must differ by more than case`);
-    const names = listed ? project.names : [...project.names, name];
+    const namesWith = (names) => (names.includes(name) ? names : [...names, name]);
+    const names = namesWith(project.names);
     try {
       readPluginList({ build: { plugins: names } });
     } catch (error) {
@@ -302,16 +311,21 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
       if (changed.length && fs.existsSync(target)) throw new BuildError(`plugins/${name} was changed since it was added (${some(changed)}): undo that, or remove the plugin first`);
       const inTheWay = added.filter((file) => file in entry.files);
       if (inTheWay.length) throw new BuildError(`plugins/${name} has files of its own that this version brings too (${some(inTheWay)}): move them away first`);
-      unchanged = sameVersion && !changed.length;
+      unchanged = sameVersion && !changed.length && listed !== undefined;
     } else if (fs.existsSync(target)) {
       throw new BuildError(`The project has a plugins/${name} folder that n2build did not add: move it away first`);
     }
-    const text = listed ? null : editedProject(project, names);
+    if (!listed) editedProject(project, names); // whether it can be edited, before anything is written
 
     const result = { name, version: entry.version, commit: entry.commit, source: entry.source, ...(entry.folder ? { folder: entry.folder } : {}), settings, libraries: [...(android?.dependencies ?? []), ...(android?.libraries ?? [])], unchanged,
-      ...(old && old.version !== entry.version ? { updatedFrom: old.version } : {}), ...(typeof about.licence === 'string' ? { licence: about.licence } : {}) };
+      ...(old && old.version !== entry.version ? { updatedFrom: old.version } : {}),
+      ...(old && (old.source !== entry.source || old.folder !== entry.folder) ? { replaces: { source: old.source, ...(old.folder ? { folder: old.folder } : {}), version: old.version } } : {}),
+      ...(typeof about.licence === 'string' ? { licence: about.licence } : {}) };
     if (options.dryRun) return result;
 
+    // Fetching can take minutes, in which an editor may have saved a project setting: that file is edited, not the one read before
+    const current = openProject(projectDir);
+    const text = current.names.includes(name) ? null : editedProject(current, namesWith(current.names));
     if (!unchanged) {
       fs.mkdirSync(target, { recursive: true });
       const inside = path.join(fs.realpathSync.native(projectDir), 'plugins', name);
@@ -324,7 +338,7 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
       }
     }
     writeLock(projectDir, { ...lock, [name]: entry });
-    if (text !== null) fs.writeFileSync(project.file, text);
+    if (text !== null) fs.writeFileSync(current.file, text);
     return result;
   });
 }
