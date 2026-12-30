@@ -170,6 +170,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <li><strong>Safe area and scale:</strong> <code>Insets()</code> is the view's safe area, in pixels; <code>ContentScale()</code> is the screen's scale.</li>
 <li><strong>Files:</strong> the pack is read where it is in the app bundle (bundle files are ordinary files, so there is no copy, unlike Android). <code>user://</code> is <code>Application Support/user</code>.</li>
 <li><strong>Audio:</strong> OpenAL Soft on Core Audio, with the ambient audio session (it mixes with other apps and follows the silent switch).</li>
+<li id="ios-libraries"><strong>Libraries:</strong> the engine is linked into the app. OpenAL Soft (LGPL) stays a library of its own, <code>Frameworks/OpenALSoft.framework</code> in the app, beside the frameworks of the plugins. The app looks for them only there. Before <span class="badge">issue #627</span> it loaded OpenAL from the build folder, so it could start only on the Mac that built it.</li>
 <li><strong>Log:</strong> the engine's log goes to stdout. The player logs <code>first frame</code> (with the renderer) and then <code>N frames, X fps</code> every five seconds.</li>
 </ul>
 <p class="src">Source: <code>players/ios/src/IosMain.mm</code>, <code>IosHost.hpp</code></p>
