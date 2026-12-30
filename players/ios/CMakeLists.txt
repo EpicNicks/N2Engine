@@ -149,20 +149,42 @@ foreach(_n2_framework _n2_dynamic IN ZIP_LISTS _n2_ios_frameworks _n2_ios_dynami
     endif()
     math(EXPR _n2_index "${_n2_index} + 1")
 endforeach()
-if(_n2_ios_embedded)
-    # The run path is the app's own folder and nothing of this machine's
-    set_target_properties(n2ios PROPERTIES
-        XCODE_EMBED_FRAMEWORKS "${_n2_ios_embedded}"
-        XCODE_EMBED_FRAMEWORKS_CODE_SIGN_ON_COPY ON
-        XCODE_EMBED_FRAMEWORKS_REMOVE_HEADERS_ON_COPY ON
-        BUILD_WITH_INSTALL_RPATH ON
-        INSTALL_RPATH "/usr/lib/swift;@executable_path/Frameworks"
+
+# ---- what the app loads from its own Frameworks folder (docs/apple.html#ios-libraries) ----
+set_target_properties(n2ios PROPERTIES
+    XCODE_EMBED_FRAMEWORKS "${_n2_ios_embedded}"
+    XCODE_EMBED_FRAMEWORKS_CODE_SIGN_ON_COPY ON
+    XCODE_EMBED_FRAMEWORKS_REMOVE_HEADERS_ON_COPY ON
+)
+# OpenAL Soft is a library of its own (LGPL), and an app can load one only as a framework it holds. It is not called like
+# Apple's OpenAL.framework. The root CMakeLists.txt calls this once it has fetched OpenAL Soft, which is after this folder
+function(n2_ios_embed_openal)
+    get_target_property(type OpenAL TYPE)
+    if(NOT type STREQUAL "SHARED_LIBRARY")
+        return()
+    endif()
+    set_property(TARGET OpenAL PROPERTY VERSION)
+    set_property(TARGET OpenAL PROPERTY SOVERSION)
+    set_target_properties(OpenAL PROPERTIES
+        OUTPUT_NAME OpenALSoft
+        FRAMEWORK TRUE
+        MACOSX_FRAMEWORK_IDENTIFIER org.openal-soft.openal
+        MACOSX_FRAMEWORK_BUNDLE_VERSION 1.24.0
+        MACOSX_FRAMEWORK_SHORT_VERSION_STRING 1.24.0
+        MACOSX_RPATH ON
+        XCODE_ATTRIBUTE_SKIP_INSTALL YES
     )
-endif()
+    get_target_property(embedded n2ios XCODE_EMBED_FRAMEWORKS)
+    if(NOT embedded)
+        set(embedded "")
+    endif()
+    list(APPEND embedded OpenAL)
+    set_target_properties(n2ios PROPERTIES XCODE_EMBED_FRAMEWORKS "${embedded}")
+endfunction()
+
+# The run path is the app's own folder and nothing of this machine's: the app has to start on another one
+set_target_properties(n2ios PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "/usr/lib/swift;@executable_path/Frameworks")
 if(_n2_ios_static)
     # Categories in a static library are linked only with -ObjC; one with Swift in it names Swift's own libraries
     target_link_options(n2ios PRIVATE "-ObjC" "-L$(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME)" "-L$(SDKROOT)/usr/lib/swift")
-    if(NOT _n2_ios_embedded)
-        set_target_properties(n2ios PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "/usr/lib/swift")
-    endif()
 endif()

@@ -550,6 +550,9 @@ FetchContent_Declare(
         GIT_TAG 1.24.0
 )
 FetchContent_MakeAvailable(OpenAL)
+if(N2ENGINE_PLATFORM_IOS)
+    n2_ios_embed_openal() # players/ios/CMakeLists.txt
+endif()
 endif()
 endif()
 
