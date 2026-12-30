@@ -20,7 +20,7 @@ namespace N2Engine::Input
         if (slot < 0)
         {
             const auto free = std::ranges::find_if(_slots, [](const auto &taken) { return !taken.has_value(); });
-            if (free == _slots.end())
+            if (free == _slots.end() || _oneWent)
             {
                 return -1;
             }
@@ -38,6 +38,7 @@ namespace N2Engine::Input
         if (const int slot = SlotOf(device); slot >= 0)
         {
             _slots[static_cast<std::size_t>(slot)].reset();
+            _oneWent = true;
         }
     }
 
@@ -108,6 +109,7 @@ namespace N2Engine::Input
 
     void DeviceGamepads::EndFrame()
     {
+        _oneWent = false;
         for (auto &slot : _slots)
         {
             if (!slot)

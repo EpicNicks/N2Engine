@@ -25,6 +25,8 @@ TEST(DeviceGamepadsTest, ASlotStaysItsGamepadsUntilThatGoes)
     EXPECT_EQ(gamepads.Name(0), "");
     EXPECT_EQ(gamepads.Identity(0), GamepadIdentity{});
     EXPECT_EQ(gamepads.SlotOf(-5), 1) << "the other one did not move";
+    EXPECT_EQ(gamepads.Connect(99, "DualSense"), -1) << "no frame has seen the slot empty";
+    gamepads.EndFrame();
     EXPECT_EQ(gamepads.Connect(99, "DualSense"), 0);
     EXPECT_EQ(gamepads.DeviceAt(0), 99);
 }
@@ -48,6 +50,7 @@ TEST(DeviceGamepadsTest, EachHasItsOwnStateAndLeavesNothingPressed)
     gamepads.Disconnect(2);
     EXPECT_FALSE(gamepads.GetState(1, state));
     gamepads.SetButton(2, GamepadButton::South, true); // too late: it has no slot
+    gamepads.EndFrame();
     gamepads.Connect(2, "b");
     gamepads.EndFrame();
     ASSERT_TRUE(gamepads.GetState(1, state));

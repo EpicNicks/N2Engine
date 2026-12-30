@@ -213,13 +213,39 @@ namespace N2Engine::Android
         return _vm != nullptr && _vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK ? env : nullptr;
     }
 
+    AndroidGamepads::~AndroidGamepads()
+    {
+        while (!_known.empty())
+        {
+            Forget(_known.begin()->first);
+        }
+    }
+
+    void AndroidGamepads::Forget(const int device)
+    {
+        _gamepads.Disconnect(device);
+        if (const auto known = _known.find(device); known != _known.end())
+        {
+            if (JNIEnv *env = Env(); env != nullptr && known->second.vibrator != nullptr)
+            {
+                env->DeleteGlobalRef(known->second.vibrator);
+            }
+            _known.erase(known);
+        }
+    }
+
     bool AndroidGamepads::Take(JNIEnv *env, const int device, const bool anyKind)
     {
         const jobject found = DeviceOf(env, device);
         if (found == nullptr)
         {
             // Gone since it sent its event, or no device at all (an event that a test makes up)
-            return anyKind && _gamepads.Connect(device, "Android gamepad") >= 0;
+            if (!anyKind || _gamepads.Connect(device, "Android gamepad") < 0)
+            {
+                return false;
+            }
+            _known[device] = {};
+            return true;
         }
         const auto sources = static_cast<std::uint32_t>(CallInt(env, found, "getSources"));
         constexpr std::uint32_t Gamepad = AINPUT_SOURCE_GAMEPAD; // every bit: a keyboard has some of them
@@ -231,7 +257,14 @@ namespace N2Engine::Android
         }
         const Input::GamepadIdentity identity{.vendor = static_cast<std::uint16_t>(CallInt(env, found, "getVendorId")),
                                               .product = static_cast<std::uint16_t>(CallInt(env, found, "getProductId"))};
-        return _gamepads.Connect(device, TextOf(env, CallObject(env, found, "getName", "()Ljava/lang/String;")), identity) >= 0;
+        if (_gamepads.Connect(device, TextOf(env, CallObject(env, found, "getName", "()Ljava/lang/String;")), identity) < 0)
+        {
+            return false;
+        }
+        Known &known = _known[device];
+        known.leftAxis = HasJoystickAxis(env, found, AMOTION_EVENT_AXIS_LTRIGGER) || HasJoystickAxis(env, found, AMOTION_EVENT_AXIS_BRAKE);
+        known.rightAxis = HasJoystickAxis(env, found, AMOTION_EVENT_AXIS_RTRIGGER) || HasJoystickAxis(env, found, AMOTION_EVENT_AXIS_GAS);
+        return true;
     }
 
     void AndroidGamepads::Scan()
@@ -252,13 +285,13 @@ namespace N2Engine::Android
             }
             devices = Ints(env, ids);
         }
-        // First the ones that went: a gamepad plugged in again is a new device, and gets its slot back
+        // First the ones that went: a gamepad plugged in again is a new device, and gets its slot back, in the next frame
         for (int slot = 0; slot < Input::MaxGamepads; ++slot)
         {
             if (const auto device = _gamepads.DeviceAt(slot); device && std::ranges::find(devices, static_cast<jint>(*device)) == devices.end())
             {
-                _gamepads.Disconnect(*device);
-                _twofold.erase(static_cast<int>(*device));
+                Forget(static_cast<int>(*device));
+                _nextScan = {};
             }
         }
         for (const jint device : devices)
@@ -313,14 +346,14 @@ namespace N2Engine::Android
             _gamepads.SetButton(device, *button, down);
             return true;
         }
-        Twofold &twofold = _twofold[device];
-        bool *key = TwofoldKey(twofold, androidKeyCode);
+        Known &known = _known[device];
+        bool *key = TwofoldKey(known.twofold, androidKeyCode);
         if (key == nullptr)
         {
             return false;
         }
         *key = down;
-        Apply(device, twofold);
+        Apply(device, known);
         return true;
     }
 
@@ -328,7 +361,7 @@ namespace N2Engine::Android
     {
         if (_gamepads.SlotOf(device) < 0)
         {
-            Scan();
+            ScanNowAndThen(); // not for every event of a joystick that is no gamepad
             if (_gamepads.SlotOf(device) < 0)
             {
                 return;
@@ -338,31 +371,36 @@ namespace N2Engine::Android
         _gamepads.SetAxis(device, GamepadAxis::LeftY, axes.leftY);
         _gamepads.SetAxis(device, GamepadAxis::RightX, axes.rightX);
         _gamepads.SetAxis(device, GamepadAxis::RightY, axes.rightY);
-        Twofold &twofold = _twofold[device];
+        Known &known = _known[device];
+        Twofold &twofold = known.twofold;
         twofold.hatX = axes.hatX;
         twofold.hatY = axes.hatY;
         twofold.leftTrigger = axes.leftTrigger;
         twofold.rightTrigger = axes.rightTrigger;
-        Apply(device, twofold);
+        Apply(device, known);
     }
 
-    void AndroidGamepads::Apply(const int device, const Twofold &twofold)
+    void AndroidGamepads::Apply(const int device, const Known &known)
     {
+        const Twofold &twofold = known.twofold;
         _gamepads.SetButton(device, GamepadButton::DpadUp, twofold.keyUp || twofold.hatY < -0.5f);
         _gamepads.SetButton(device, GamepadButton::DpadDown, twofold.keyDown || twofold.hatY > 0.5f);
         _gamepads.SetButton(device, GamepadButton::DpadLeft, twofold.keyLeft || twofold.hatX < -0.5f);
         _gamepads.SetButton(device, GamepadButton::DpadRight, twofold.keyRight || twofold.hatX > 0.5f);
         // Android's triggers are 0..1; the engine's rest at -1 and are +1 fully pressed (GLFW's convention). A key without an
         // axis is a trigger that is only on or off (the Switch Pro Controller's)
-        const auto trigger = [](const float axis, const bool key) { return (axis > 0.0f || !key ? axis : 1.0f) * 2.0f - 1.0f; };
-        _gamepads.SetAxis(device, GamepadAxis::LeftTrigger, trigger(twofold.leftTrigger, twofold.leftKey));
-        _gamepads.SetAxis(device, GamepadAxis::RightTrigger, trigger(twofold.rightTrigger, twofold.rightKey));
+        const auto trigger = [](const bool hasAxis, const float axis, const bool key) { return (hasAxis || !key ? axis : 1.0f) * 2.0f - 1.0f; };
+        _gamepads.SetAxis(device, GamepadAxis::LeftTrigger, trigger(known.leftAxis, twofold.leftTrigger, twofold.leftKey));
+        _gamepads.SetAxis(device, GamepadAxis::RightTrigger, trigger(known.rightAxis, twofold.rightTrigger, twofold.rightKey));
     }
 
     void AndroidGamepads::ReleaseAll()
     {
         _gamepads.ReleaseAll();
-        _twofold.clear();
+        for (auto &[device, known] : _known)
+        {
+            known.twofold = {};
+        }
     }
 
     bool AndroidGamepads::Rumble(const int slot, const float lowFrequency, const float highFrequency)
@@ -374,18 +412,29 @@ namespace N2Engine::Android
             return false;
         }
         const LocalFrame frame(env);
-        const jobject found = frame ? DeviceOf(env, static_cast<int>(*device)) : nullptr;
-        if (found == nullptr)
+        if (!frame)
         {
             return false;
         }
+        const bool hasManager = android_get_device_api_level() >= 31;
+        jobject &vibrator = _known[static_cast<int>(*device)].vibrator;
+        if (vibrator == nullptr)
+        {
+            const jobject found = DeviceOf(env, static_cast<int>(*device));
+            const jobject its = hasManager ? CallObject(env, found, "getVibratorManager", "()Landroid/os/VibratorManager;")
+                                           : CallObject(env, found, "getVibrator", "()Landroid/os/Vibrator;");
+            vibrator = its == nullptr ? nullptr : env->NewGlobalRef(its);
+            if (vibrator == nullptr)
+            {
+                return false;
+            }
+        }
         const bool stop = lowFrequency <= 0.0f && highFrequency <= 0.0f;
         const float strongest = std::max(lowFrequency, highFrequency);
-        if (android_get_device_api_level() < 31)
+        if (!hasManager)
         {
             // One vibrator, which is there even for a gamepad without a motor, and is only on or off
-            const jobject vibrator = CallObject(env, found, "getVibrator", "()Landroid/os/Vibrator;");
-            if (vibrator == nullptr || !CallBool(env, vibrator, "hasVibrator"))
+            if (!CallBool(env, vibrator, "hasVibrator"))
             {
                 return false;
             }
@@ -397,15 +446,14 @@ namespace N2Engine::Android
             return effect != nullptr && CallVoid(env, vibrator, "vibrate", "(Landroid/os/VibrationEffect;)V", effect);
         }
 
-        const jobject manager = CallObject(env, found, "getVibratorManager", "()Landroid/os/VibratorManager;");
-        const std::vector<jint> motors = Ints(env, CallObject(env, manager, "getVibratorIds", "()[I"));
+        const std::vector<jint> motors = Ints(env, CallObject(env, vibrator, "getVibratorIds", "()[I"));
         if (motors.empty())
         {
             return false;
         }
         if (stop)
         {
-            return CallVoid(env, manager, "cancel", "()V");
+            return CallVoid(env, vibrator, "cancel", "()V");
         }
         // Two motors: the heavy one is the first
         jobject all = CallStaticObject(env, "android/os/CombinedVibration", "startParallel", "()Landroid/os/CombinedVibration$ParallelCombination;");
@@ -428,6 +476,6 @@ namespace N2Engine::Android
             add(motors[1], highFrequency);
         }
         const jobject vibration = CallObject(env, all, "combine", "()Landroid/os/CombinedVibration;");
-        return vibration != nullptr && CallVoid(env, manager, "vibrate", "(Landroid/os/CombinedVibration;)V", vibration);
+        return vibration != nullptr && CallVoid(env, vibrator, "vibrate", "(Landroid/os/CombinedVibration;)V", vibration);
     }
 }

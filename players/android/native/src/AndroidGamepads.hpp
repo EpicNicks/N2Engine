@@ -22,6 +22,9 @@ namespace N2Engine::Android
     {
     public:
         explicit AndroidGamepads(JavaVM *vm) : _vm(vm) {}
+        ~AndroidGamepads();
+        AndroidGamepads(const AndroidGamepads &) = delete;
+        AndroidGamepads &operator=(const AndroidGamepads &) = delete;
 
         /// Lets go of the gamepads that went, then takes the new ones
         void Scan();
@@ -58,14 +61,24 @@ namespace N2Engine::Android
             bool leftKey = false, rightKey = false;
             float leftTrigger = 0, rightTrigger = 0;
         };
-        void Apply(int device, const Twofold &twofold);
+        struct Known
+        {
+            Twofold twofold;
+            /// A trigger with an axis goes by that alone: its key says pressed at the lightest touch
+            bool leftAxis = false, rightAxis = false;
+            /// Its Vibrator or VibratorManager (a global reference), kept from the first rumble on: Android stops a vibration only
+            /// for the object that started it
+            jobject vibrator = nullptr;
+        };
+        void Apply(int device, const Known &known);
+        void Forget(int device);
         /// Takes the device in; anyKind: it sent a gamepad's button, whatever it says it is
         bool Take(JNIEnv *env, int device, bool anyKind);
         [[nodiscard]] JNIEnv *Env() const;
 
         JavaVM *_vm;
         Input::DeviceGamepads _gamepads;
-        std::map<int, Twofold> _twofold;
+        std::map<int, Known> _known; // the ones that have a slot
         std::chrono::steady_clock::time_point _nextScan{};
     };
 }

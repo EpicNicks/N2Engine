@@ -18,7 +18,6 @@ function ReportGamepad:OnAttach()
     Input.LoadActionMap("Pad")
     self.gamepads = "none"
     self.done = {}
-    report("ready")
 end
 
 function ReportGamepad:Once(what, isSo)
@@ -38,6 +37,7 @@ function ReportGamepad:OnUpdate()
         self.gamepads = gamepads
         report("gamepads: " .. gamepads)
     end
+    self:Once("ready", true) -- after the first look at the gamepads
     if self.pad.South:WasStarted() then
         report("South")
         report("rumble " .. tostring(Input.SetGamepadRumble(0.5, 1, 0.2)))

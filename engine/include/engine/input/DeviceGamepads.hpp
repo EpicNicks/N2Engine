@@ -23,7 +23,8 @@ namespace N2Engine::Input
         using Device = std::int64_t;
 
         /// The gamepad is there: its slot, the one it had if it was there already (name and identity are taken anew), or -1
-        /// when every slot is taken
+        /// when every slot is taken, or one has gone since the last EndFrame: a frame sees the slot empty before another
+        /// gamepad has it (ask again after the frame)
         int Connect(Device device, std::string name, const GamepadIdentity &identity = {});
         void Disconnect(Device device);
 
@@ -59,5 +60,6 @@ namespace N2Engine::Input
         };
         [[nodiscard]] Slot *Find(Device device);
         std::array<std::optional<Slot>, MaxGamepads> _slots;
+        bool _oneWent = false; // since the last EndFrame
     };
 }

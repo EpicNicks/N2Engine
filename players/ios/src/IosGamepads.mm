@@ -214,18 +214,20 @@ namespace N2Engine::Ios
 
     IosGamepads::~IosGamepads()
     {
-        (void)(__bridge_transfer Controllers *)_controllers;
+        Controllers *known = (__bridge_transfer Controllers *)_controllers;
+        for (N2Controller *controller in known.allValues) controller.controller.extendedGamepad.valueChangedHandler = nil;
     }
 
     void IosGamepads::Update()
     {
         Controllers *known = (__bridge Controllers *)_controllers;
         NSArray<GCController *> *present = GCController.controllers;
-        // First the ones that went, so that one connected again gets its slot back
+        // First the ones that went, so that one connected again gets its slot back (in the next frame)
         for (NSNumber *number in known.allKeys)
         {
             if (![present containsObject:known[number].controller])
             {
+                known[number].controller.extendedGamepad.valueChangedHandler = nil;
                 _gamepads.Disconnect(number.longLongValue);
                 [known removeObjectForKey:number];
             }
@@ -246,6 +248,13 @@ namespace N2Engine::Ios
                 ++_nextNumber;
                 number = @(device);
                 known[number] = [[N2Controller alloc] initWithController:controller];
+                // Between two frames too, on the main thread: a short press is not missed
+                Input::DeviceGamepads *gamepads = &_gamepads;
+                controller.extendedGamepad.valueChangedHandler = ^(GCExtendedGamepad *changed, GCControllerElement *element) {
+                    (void)element;
+                    GCController *its = changed.controller;
+                    if (its != nil) gamepads->SetState(device, StateOf(its));
+                };
             }
             _gamepads.SetState(number.longLongValue, StateOf(controller));
         }

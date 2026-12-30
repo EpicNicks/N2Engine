@@ -260,7 +260,8 @@ are asked for (`GameActivityPointerAxes_enableAxis`), and nothing asks. A D-pad 
   says it is a gamepad gets no slot; the Switch Pro Controller's trigger keys are read; iOS's Nintendo buttons are turned
   back to their places; before Android 12 a rumble is on or off; held buttons are let go when the app is paused; a rumble
   without a duration ends then and does not come back; the arrow keys of a remote control or keyboard are no longer a
-  gamepad's D-pad on Android.
+  gamepad's D-pad on Android. The review of the finished change found six more points, fixed too: among them a light touch on
+  a trigger that read as a full press, and an Android rumble that could become impossible to stop.
 
 ## Design decisions made during the work
 
