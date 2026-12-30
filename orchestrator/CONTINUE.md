@@ -24,7 +24,7 @@ The owner's plan and decisions, the designs and their reviews: `proposals/open-i
 
 **Merged:** engine #624 (172892a7). Details: the last entry of the progress log. Nothing taken: next free are still protocol 1.53.0, snapshot format 7, network world wire version 11.
 
-- ~~Open: engine #625~~ (merged since as #628), the macOS player's build. On `master` CMake cannot configure it since #608 (SDL). Its checks and an Apple run together with #624 are green; it waits for the owner's word.
+- Engine #625, the macOS player's build (CMake could not configure it since #608, SDL), was merged later as #628.
 - **The `apple` jobs run only by hand** (Actions > Tests > Run workflow), so nothing else notices a broken macOS or iOS build. Start one after a change to CMake, a dependency or a player.
 
 **Left to do**, besides the list of 2026-12-25 below: a C# plugin on a real phone or tablet; the workflow that `n2build apple-workflow` writes does not install .NET (the docs say what to add).
