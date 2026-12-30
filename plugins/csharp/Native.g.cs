@@ -97,6 +97,8 @@ public static class C
     public const uint N2_SYSTEM_MAX_COMPONENTS = 64u;
     public const uint N2_PLUGIN_MAX_STATE_BYTES = (4u * 1024u * 1024u);
     public const uint N2_PLUGIN_MAX_INSTANCE_STATE_BYTES = N2_PLUGIN_MAX_STATE_BYTES;
+    public const uint N2_PLATFORM_ANDROID = 1u;
+    public const uint N2_PLATFORM_IOS = 2u;
     public const uint N2_FEATURE_WORLD = 1u;
     public const uint N2_FEATURE_EVENTS = 2u;
     public const uint N2_FEATURE_FIELDS = 4u;
@@ -106,6 +108,9 @@ public static class C
     public const uint N2_FEATURE_PHYSICS = 64u;
     public const uint N2_FEATURE_INPUT = 128u;
     public const uint N2_FEATURE_ENTITIES = 256u;
+    public const uint N2_FEATURE_SETTINGS = 512u;
+    public const uint N2_FEATURE_POST_EVENT = 1024u;
+    public const uint N2_FEATURE_PLATFORM = 2048u;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -580,6 +585,17 @@ public unsafe struct n2_state_hooks
 }
 
 [StructLayout(LayoutKind.Sequential)]
+public unsafe struct n2_platform
+{
+    public uint struct_size;
+    public uint kind;
+    public void* java_vm;
+    public void* activity;
+    public void* window;
+    public void* view_controller;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 public unsafe struct n2_host
 {
     public uint struct_size;
@@ -593,6 +609,9 @@ public unsafe struct n2_host
     public delegate* unmanaged[Cdecl]<void*, n2_entity_component*, int> register_entity_component;
     public delegate* unmanaged[Cdecl]<void*, n2_system*, int> register_system;
     public delegate* unmanaged[Cdecl]<void*, byte*, uint> find_entity_type;
+    public delegate* unmanaged[Cdecl]<void*, byte*, byte*> get_setting;
+    public delegate* unmanaged[Cdecl]<void*, byte*, void*, uint, int> post_event;
+    public delegate* unmanaged[Cdecl]<void*, n2_platform*, int> get_platform;
 }
 
 [StructLayout(LayoutKind.Sequential)]

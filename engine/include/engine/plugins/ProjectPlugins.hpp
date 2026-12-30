@@ -9,6 +9,8 @@
 
 #include <n2plugin.h>
 
+#include "engine/plugins/PluginRegistry.hpp"
+
 namespace N2Engine::IO
 {
     struct ProjectFile;
@@ -26,6 +28,20 @@ namespace N2Engine::Plugins
      * (compared without ASCII case, as the folders are on Windows) or more than MaxProjectPlugins.
      */
     [[nodiscard]] std::expected<std::vector<std::string>, std::string> ReadProjectPluginList(const IO::ProjectFile &project);
+
+    /**
+     * The target whose settings count here: what n2build wrote into a package's project ("build": {"packagedTarget":
+     * "..."}), else this system's own ("windows", "linux", "macos", "android", "ios", "web").
+     */
+    [[nodiscard]] std::string PluginSettingsTarget(const IO::ProjectFile &project);
+
+    /**
+     * What the project sets for a plugin on that target: build.targets.<target>.pluginSettings.<plugin> over
+     * build.pluginSettings.<plugin>. n2build checks them when it builds a package; here a value that is not text, or that has
+     * a zero character in it, is left out with a warning.
+     */
+    [[nodiscard]] PluginSettings ReadPluginSettings(const IO::ProjectFile &project, std::string_view plugin,
+                                                    std::string_view target);
 
     /// "<system>-<arch>" for this build ("windows-x86_64", "linux-x86_64", "linux-arm64", "macos-arm64", ...): the folder
     /// under plugins/<name>/bin/ its libraries are in. Empty where the platform loads no libraries (the web, iOS).
@@ -54,6 +70,8 @@ namespace N2Engine::Plugins
         /// A project folder: libraries are in plugins/<name>/bin/<PluginPlatformFolder()>/, and one whose real path (links
         /// and junctions followed) is not inside plugins/<name>/ is refused. Empty: not looked at.
         std::filesystem::path projectDirectory;
+        /// Whose settings the plugins read (ReadPluginSettings, for PluginSettingsTarget). Null: none are set.
+        const IO::ProjectFile *project = nullptr;
     };
 
     struct PluginFailure
@@ -79,7 +97,7 @@ namespace N2Engine::Plugins
 
     /**
      * What a player does before any of the game's scripts run: reads the project's list and loads each plugin from the
-     * sources. A list that can't be read, and each plugin that can't be loaded, is logged as an error with the reason,
+     * sources, with the project's settings. A list that can't be read, and each plugin that can't be loaded, is logged as an error with the reason,
      * and the game goes on without it (a script's Plugins.Get gives nil). A project that lists none logs nothing. Only a
      * player calls this, since it runs the native code a project names without asking: the editor host loads through
      * LoadProjectPlugins, and only when started with --allow-plugins. Main thread only.

@@ -10,13 +10,13 @@ import test from 'node:test';
 
 import {
   archivePackage, buildKey, checkPhysics, checkPluginFileNames, needsConfigure, packageDesktop, packageWeb, planBuild, preparePackageDir,
-  packPath, readProject, readTargetSettings, recordConfigure, resolveOptions, resolvePackFormat, runtimeFilesFor, safeName, writeMarker, PACKAGE_MARKER,
+  copyGameData, packPath, readProject, readTargetSettings, recordConfigure, resolveOptions, resolvePackFormat, runtimeFilesFor, safeName, writeMarker, PACKAGE_MARKER,
 } from './lib/build.mjs';
 import { loadDescriptors, readUserSettings, userSettingsFile, validateDescriptor } from './lib/descriptors.mjs';
 import { androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath, screenOrientation } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
 import { ANDROID_PLUGIN_FOLDERS, RESERVED_LIBRARY_NAMES, buildPlugins, checkLibrary, checkLinkedPlugins, debugRuntimeImports, elfMachine, importedDlls, installPlugin, planAndroidPlugins, planPlugins, pluginCmake, pluginLibraryName, pluginMode, pluginPlatform, readPluginList, readPluginManifest, supportedPlugins } from './lib/plugins.mjs';
-import { SECRET_WORDS, pluginSettingValues } from './lib/plugin-settings.mjs';
+import { SECRET_WORDS, packagedProject, pluginSettingValues } from './lib/plugin-settings.mjs';
 import {
   ANDROID_FOREGROUNDS, WEB_ICONS, androidIconDir, appliesIcon, centred, decodePng, effectiveIcon, encodeIco, encodePng,
   flattened, iconFile, iconResourcePath, iosIconCatalog, loadIcon, resized, webIconDir, writeAndroidIcon, writeIconResource,
@@ -1938,6 +1938,24 @@ test('a plugin\'s settings: what a manifest may declare', () => {
   // The editor refuses the same words in build.targets
   const engine = /words = \{([^}]*)\}/.exec(fs.readFileSync(path.join(ENGINE_ROOT, 'engine', 'src', 'io', 'BuildTargets.cpp'), 'utf8'))[1];
   assert.deepEqual([...engine.matchAll(/"([^"]+)"/g)].map((match) => match[1]), SECRET_WORDS);
+});
+
+test('a package names its target in project.n2proj, when the game sets anything for its plugins', () => {
+  const as = (text, target = 'linux') => packagedProject(Buffer.from(text), target).toString();
+  for (const text of ['{}', '{"build": {"plugins": ["a"]}}', '{"build": {"pluginSettings": {}, "targets": {"ios": {}}}}', '{"x": -10.0}']) assert.equal(as(text), text);
+  assert.equal(as('{\n  "gravity": -10.0,\n  "build": {\n    "pluginSettings": {"a": {"k": "v"}}\n  }\n}\n', 'my-steam'),
+    '{\n  "gravity": -10.0,\n  "build": {\n    "packagedTarget": "my-steam",\n    "pluginSettings": {"a": {"k": "v"}}\n  }\n}\n');
+  assert.equal(JSON.parse(as('{"build": {"targets": {"ios": {"pluginSettings": {"a": {"k": "v"}}}}}}')).build.packagedTarget, 'linux');
+  assert.throws(() => as('{"build": {"packagedTarget": "ios"}}'), /take it out/);
+
+  // Both ways to package do it
+  const project = pluginProject([], { 'project.n2proj': '{"name": "G", "build": {"pluginSettings": {"a": {"k": "v"}}}}' });
+  const out = tmp('n2build-package-');
+  copyGameData(project, path.join(out, 'game'), 'windows');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(out, 'game', 'project.n2proj'), 'utf8')).build.packagedTarget, 'windows');
+  cookPack({ projectDir: project, outFile: path.join(out, 'g.n2pack'), format: 'stored', target: 'android', game: 'G', skipModuleCheck: true });
+  assert.ok(fs.readFileSync(path.join(out, 'g.n2pack')).includes('"packagedTarget": "android"'));
+  assert.ok(!fs.readFileSync(path.join(project, 'project.n2proj'), 'utf8').includes('packagedTarget'), 'the project itself is untouched');
 });
 
 test('a plugin\'s settings: the target\'s value wins, a missing one is named, an unknown one is refused', () => {

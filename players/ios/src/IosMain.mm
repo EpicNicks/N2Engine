@@ -445,6 +445,14 @@ namespace
     }
     // The project's native plugins (build.plugins), before any script runs: linked into the app when it was built
     // (docs/scripting-lua.html#native-plugins-static)
+    Plugins::PluginRegistry::Instance().SetPlatform(n2_platform{
+        .struct_size = sizeof(n2_platform),
+        .kind = N2_PLATFORM_IOS,
+        .java_vm = nullptr,
+        .activity = nullptr,
+        .window = (__bridge void *)self.view.window,
+        .view_controller = (__bridge void *)self,
+    });
     Plugins::LoadGamePlugins(*project, {.linked = Plugins::LinkedProjectPlugins()});
     return StartGame(*project) && application.BeginRun();
 }

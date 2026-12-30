@@ -7,8 +7,9 @@
  *   - Each side frees only what it allocated. Pointers given to a function are valid during that call only; a string
  *     handed to the host is copied before the host function returns.
  *   - No C++ exception and no longjmp may leave a plugin function.
- *   - The host calls a plugin on its main thread, and the host functions are for that thread only. A plugin may use
- *     threads of its own inside a call and must have joined them before it returns.
+ *   - The host calls a plugin on its main thread, and the host functions are for that thread only, but for n2_host.log and
+ *     n2_host.post_event, which any thread may call. A plugin may use threads of its own. One that outlives the call it was
+ *     started in may call those two functions and nothing else of the host, and it must cope with the end of the process.
  *   - A library stays loaded until the process ends.
  */
 #ifndef N2PLUGIN_H
@@ -901,11 +902,28 @@ typedef struct n2_state_hooks
  * What the host offers. The pointer stays valid until the process ends. Fields are only ever appended: read one that is
  * not in ABI 1 only when struct_size covers it.
  */
+/* n2_platform.kind */
+#define N2_PLATFORM_ANDROID 1u
+#define N2_PLATFORM_IOS 2u
+
+/* The app's own objects, for an SDK that needs them (docs/scripting-lua.html#native-plugins-platform). What the platform does
+ * not have is null. */
+typedef struct n2_platform
+{
+    uint32_t struct_size;  /* set it to sizeof(n2_platform) before the call; no more than that is written */
+    uint32_t kind;         /* N2_PLATFORM_* */
+    void *java_vm;         /* Android: the JavaVM *. The game's thread is attached to it */
+    void *activity;        /* Android: the activity, a global reference (jobject) of the host's */
+    void *window;          /* iOS: the UIWindow *, not retained */
+    void *view_controller; /* iOS: the window's root UIViewController *, not retained */
+} n2_platform;
+
 typedef struct n2_host
 {
     uint32_t struct_size;
     uint32_t abi; /* the host's N2_PLUGIN_ABI */
     void *context; /* pass it back to the functions below */
+    /* Any thread */
     void (*log)(void *context, int32_t level, const char *text);
     /* Only while the entry function runs. Names are letters, digits and '_', not starting with a digit, at most 64
      * characters, each once. Returns 0, or non-zero when refused (the plugin then fails to load). */
@@ -938,6 +956,27 @@ typedef struct n2_host
     /* The type of that name, or N2_NO_ENTITY_TYPE. The engine's are there from the start, a plugin's once it has loaded. On
      * the main thread. */
     n2_entity_type (*find_entity_type)(void *context, const char *name);
+
+    /* ----- The game's settings, events and the platform (docs/scripting-lua.html#native-plugins-settings). Each has a feature
+     * bit, which is what says that it is there: do not go by struct_size, which on a 32-bit system counts padding of the
+     * older table that get_setting is now in. ----- */
+
+    /* N2_FEATURE_SETTINGS. What the game set for this plugin and the platform it runs on (build.pluginSettings in
+     * project.n2proj): UTF-8, zero-terminated, the host's and valid until the process ends. Null when it is not set, which is
+     * not the same as empty. From the entry function on; main thread. A value can differ between platforms, so nothing that
+     * a simulation's peers must agree on may depend on it. */
+    const char *(*get_setting)(void *context, const char *key);
+    /* N2_FEATURE_POST_EVENT. Any thread, also one that outlives the call it was started in. Scripts get it with
+     * Plugins.Get(plugin):On(name, function(data) ... end), on the main thread when a frame starts, in the order of the posts.
+     * `name` follows the rules of a function's name; `data` (null with a size of 0) is copied. Returns 0, or non-zero when
+     * refused, at once: over 64 KiB, 1024 events or 4 MiB of this plugin waiting already, the game ending, or an editor
+     * that is not playing. An event nobody listens to is dropped, and the game may end before one arrives: never make an
+     * event the only record of something that must not be lost, such as a purchase. */
+    int (*post_event)(void *context, const char *name, const void *data, uint32_t size);
+    /* N2_FEATURE_PLATFORM. Returns 0, or non-zero with `platform` as it was where there is nothing to tell: every platform
+     * but Android and iOS. Main thread. Ask each time and keep nothing: an Android activity can be destroyed and made again
+     * while the plugin stays loaded. */
+    int (*get_platform)(void *context, n2_platform *platform);
 } n2_host;
 
 /* n2_host.engine_features. A plugin that needs a feature refuses to load without its bit (an error from the entry
@@ -951,6 +990,9 @@ typedef struct n2_host
 #define N2_FEATURE_PHYSICS 64u /* n2_world has push_body to get_layer_mask */
 #define N2_FEATURE_INPUT 128u  /* n2_world has get_action */
 #define N2_FEATURE_ENTITIES 256u /* n2_host has register_entity_component to find_entity_type, and n2_world the entities */
+#define N2_FEATURE_SETTINGS 512u    /* n2_host has get_setting */
+#define N2_FEATURE_POST_EVENT 1024u /* n2_host has post_event, and log may be called on any thread */
+#define N2_FEATURE_PLATFORM 2048u   /* n2_host has get_platform */
 
 /* What the plugin says about itself. The host sets struct_size; the entry function fills in the rest. */
 typedef struct n2_plugin_info

@@ -2,6 +2,8 @@
 
 #include <expected>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <memory>
 #include <span>
 #include <optional>
@@ -23,6 +25,9 @@ namespace N2Engine::Plugins
         n2_function function = nullptr;
         void *user = nullptr;
     };
+
+    /// What the game set for a plugin, by key (n2_host.get_setting)
+    using PluginSettings = std::map<std::string, std::string, std::less<>>;
 
     /// A loaded plugin
     struct Plugin
@@ -64,7 +69,7 @@ namespace N2Engine::Plugins
      * The native plugins of this process (issue #480; docs/scripting-lua.html#native-plugins; the interface they are
      * written against is plugins/include/n2plugin.h). A plugin is arbitrary native code: the engine loads none by
      * itself (a player does, for the ones its project lists: LoadGamePlugins), and a caller must only pass a library it
-     * trusts. A plugin is never unloaded. Main thread only.
+     * trusts. A plugin is never unloaded. Main thread only; a plugin's own threads reach the log and PluginEvents::Post.
      */
     class PluginRegistry
     {
@@ -88,6 +93,10 @@ namespace N2Engine::Plugins
         /// reserved name (ReservedNameReason)
         [[nodiscard]] static bool IsPluginName(std::string_view name);
 
+        /// Whether text can be a function's or an event's name: letters, digits and '_', not first a digit, at most
+        /// MaxNameLength, not empty
+        [[nodiscard]] static bool IsFunctionName(std::string_view name);
+
         /**
          * Why a name made of a plugin name's characters is still refused, compared without ASCII case; empty when it is
          * not. A Windows device name (CON, PRN, AUX, NUL, COM0 to COM9, LPT0 to LPT9) is no file name on Windows, and
@@ -103,14 +112,15 @@ namespace N2Engine::Plugins
          * Loads a shared library and runs its entry function n2_plugin_init. `library` must be an absolute path of a
          * file: the system's library search path is never used for it. An error says what was wrong (a missing file or
          * entry function, another ABI, a name taken, the plugin's own refusal) and leaves nothing loaded. With an
-         * expectedName, a plugin that calls itself anything else is refused too.
+         * expectedName, a plugin that calls itself anything else is refused too. It reads `settings` from its entry function on.
          */
         std::expected<const Plugin *, std::string> Load(const std::filesystem::path &library,
-                                                        std::string_view expectedName = {});
+                                                        std::string_view expectedName = {}, PluginSettings settings = {});
 
         /// As Load for an entry function that is already in the program (a statically linked plugin)
         std::expected<const Plugin *, std::string> Register(n2_plugin_init_function init,
-                                                            std::string_view expectedName = {});
+                                                            std::string_view expectedName = {},
+                                                            PluginSettings settings = {});
 
         /// The plugin of that name, or null
         [[nodiscard]] const Plugin *Find(std::string_view name) const;
@@ -129,6 +139,10 @@ namespace N2Engine::Plugins
          */
         bool ForgetForTesting(std::string_view name);
 
+        /// What n2_host.get_platform answers from now on; nothing (every platform but Android and iOS): not available. The
+        /// player that has the objects sets it before it loads plugins, and takes it back before they go.
+        void SetPlatform(const std::optional<n2_platform> &platform) { _platform = platform; }
+
         PluginRegistry(const PluginRegistry &) = delete;
         PluginRegistry &operator=(const PluginRegistry &) = delete;
 
@@ -143,8 +157,9 @@ namespace N2Engine::Plugins
                                   const NameOf &nameOf);
 
         std::expected<const Plugin *, std::string> Start(n2_plugin_init_function init, const std::filesystem::path &path,
-                                                         std::string_view expectedName);
+                                                         std::string_view expectedName, PluginSettings settings);
 
+        std::optional<n2_platform> _platform;
         std::vector<std::unique_ptr<Record>> _records;
         /// The host tables of entries that were refused (and of plugins ForgetForTesting took out): a plugin may still hold one
         std::vector<std::unique_ptr<Record>> _refused;

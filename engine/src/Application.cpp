@@ -37,6 +37,7 @@
 #include "engine/physics/PhysicsBackendKind.hpp"
 #include "engine/physics/jolt/JoltBackend.hpp"
 #include "engine/physics/physx/PhysXBackend.hpp"
+#include "engine/plugins/PluginEvents.hpp"
 #include "engine/softbody/SoftBodyBackendSelection.hpp"
 #ifdef N2ENGINE_SCRIPTING_ENABLED
 #include "engine/scripting/LuaRuntime.hpp"
@@ -122,6 +123,7 @@ EngineHealth Application::Init(const Config::ApplicationOptions &options)
         return _health;
     }
     _initialized = true;
+    Plugins::PluginEvents::Open();
 
 #ifdef N2ENGINE_DEBUG
     Logger::InitializeDebugConsoleHelper();
@@ -824,7 +826,14 @@ void Application::Tick(const TickOptions &options)
     if (SceneManager::GetCurSceneIndex() != -1)
     {
         Scene &curScene = SceneManager::GetCurSceneRef();
-        // First, so that everything started in a frame begins to count in the next one, and what is moved is where it belongs
+        // What the native plugins said since the last frame, whatever the game's clock does. A scene that is new waits for
+        // its components' OnAttach, which is where scripts subscribe (a network mode runs it in a tick)
+        if (curScene.HasProcessedAttachQueue())
+        {
+            const Diagnostics::ScopedFrameSection eventSection(_frameStats, Diagnostics::FrameSection::Update);
+            Plugins::PluginEvents::Deliver();
+        }
+        // Before the rest, so that everything started in a frame begins to count in the next one, and what is moved is where it belongs
         // for the fixed ticks and for OnUpdate
         {
             const Diagnostics::ScopedFrameSection tweenSection(_frameStats, Diagnostics::FrameSection::Update);
@@ -992,6 +1001,8 @@ void Application::Shutdown()
     // Scenes go first, while the audio sources and physics bodies their components hold can still be
     // released (left to SceneManager's static, they'd be freed after those subsystems were gone).
     _fixedTickDriver = nullptr;
+    // A plugin's thread may still post: it is refused from here on, and no subscriber outlives the game
+    Plugins::PluginEvents::Close();
     SceneManager::UnloadScenes();
     Audio::AudioSystem::Instance().Shutdown();
     _3DphysicsBackend.reset(); // ~PhysXBackend releases the PhysX SDK, ~JoltBackend Jolt's bodies

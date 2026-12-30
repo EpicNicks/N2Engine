@@ -669,6 +669,7 @@ void Scene::ProcessAttachQueue()
     }
     _attachQueue.clear();
     _attachHead = 0;
+    _attachQueueProcessed = true;
 }
 
 void Scene::AdvanceTweens() const
@@ -804,6 +805,7 @@ void Scene::ClearImpl(const bool attachedOnly)
     _attachHead = 0;
     _hasEntityObjects = false;
     _hasAttached = false;
+    _attachQueueProcessed = false;
     _sceneLights.clear();
     _markedForDestructionQueue = {};
     _tweens->Clear();

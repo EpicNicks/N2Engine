@@ -138,18 +138,18 @@ typedef struct n2_platform
 - **A host that edits runs no frames**, so it refuses every event, without a log line.
 - **Lua:** `local id = plugin:On("closed", function(data) ... end)`, and `plugin:Off(id)`. `data` is a string, `""` when
   there is none. A plugin's own function called `On` or `Off` wins. A callback ends with the component that made it,
-  one made inside a callback included. `Application::Shutdown` and `LuaRuntime::Destroy` drop them all.
-- **Threads:** `log` and `post_event` from any thread. After `Application::Shutdown` both are refused off the main thread, and
-  the queue is empty; `Init` opens it again and notes which thread is the main one (each Android activity has its own).
-  `Shutdown` waits for a `log` that is running. The name in a log line is one that never changes while it is read. What the
-  Logger needs lives until the process ends, for the exits without a `Shutdown`.
-- **C++ and C#:** `n2::Setting`, `n2::Platform` and `plugin.AnyThread()`, a copyable object with `Post` and `Log`
+  one made inside a callback included, and is let go at the next `On` or delivery. `Application::Shutdown` and `LuaRuntime::Destroy` drop them all.
+- **Threads:** `log` and `post_event` from any thread. `Application::Shutdown` empties the
+  queue, and every post is refused until the next `Init`. `log` goes to the Logger, which has its own lock and takes nothing
+  more once its statics are about to go, also in an exit without a `Shutdown`. The name in a log line is one that never
+  changes while it is read.
+- **C++ and C#:** `n2::Setting`, `n2::Platform` and `plugin.ForAnyThread()`, a copyable object with `Post` and `Log`
   (`n2::detail::host` is only right on the engine's thread when several plugins share one program); in C# `Engine.Setting`,
   `Engine.PostEvent` and `Engine.Platform`.
 - **The activity** can be destroyed and made again while the process and the plugin live on, so a plugin asks each time.
   The player attaches its game thread to the Java machine for its whole life and clears the platform when it ends. A plugin
-  that uses the activity later or on another thread takes a global reference of its own, and never blocks Android's UI
-  thread on the game's: the UI thread waits for that one when the activity ends.
+  that uses the activity later or on another thread takes a global reference of its own, and never makes the game's
+  thread wait for the UI thread: when the activity ends, the UI thread waits for the game's.
 
 ## Design: #614 on remote hosts
 
@@ -166,5 +166,9 @@ typedef struct n2_platform
   the plugin itself. `targets` there is an error, so that a slip is not a key every target needs. Reviewed with #631.
 - **No setting may be called like a secret**, nor hold a PEM block: the editor refuses the same in `build.targets`. A plugin
   that is itself called so takes its settings from `build.pluginSettings` only. Reviewed with #631.
+
+- **The host's functions** (the design above): a subagent disagreed with the first version (delivery in network modes, hosts
+  that only edit, `struct_size` on 32-bit systems, C++ `Log` off the main thread, the owner of a callback, Android's game
+  thread) and agreed with the revised one.
 
 ## Deferred

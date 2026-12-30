@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
+#include <cstring>
 #include <exception>
 #include <format>
 #include <system_error>
@@ -11,6 +13,7 @@
 #include "engine/Logger.hpp"
 #include "engine/io/ResourcePath.hpp"
 #include "engine/plugins/PluginComponent.hpp"
+#include "engine/plugins/PluginEvents.hpp"
 #include "engine/serialization/ComponentRegistry.hpp"
 
 #if defined(N2ENGINE_PLATFORM_WEB) || defined(N2ENGINE_PLATFORM_IOS) || defined(N2ENGINE_NO_PLUGIN_LIBRARIES)
@@ -38,6 +41,13 @@ namespace N2Engine::Plugins
     {
         n2_host host{};
         Plugin plugin;
+        /// What the game set for it: complete before the entry function runs and unchanged after, as the plugin keeps
+        /// addresses in it
+        PluginSettings settings;
+        /// What a log line calls the plugin. Any thread reads it, so what it points at never changes: startingLabel, and
+        /// plugin.name once the plugin has loaded
+        std::string startingLabel;
+        std::atomic<const std::string *> label{&startingLabel};
         /// True while the entry function runs: the only time functions may be registered
         bool starting = false;
         /// The first registration the host refused (empty: none)
@@ -70,12 +80,6 @@ namespace N2Engine::Plugins
                 ++length;
             }
             return {text, length};
-        }
-
-        bool IsFunctionName(const std::string_view name)
-        {
-            return !name.empty() && name.size() <= PluginRegistry::MaxNameLength && std::ranges::all_of(name, IsNameCharacter) &&
-                   !(name.front() >= '0' && name.front() <= '9');
         }
     }
 
@@ -130,6 +134,12 @@ namespace N2Engine::Plugins
             return lower.size() == 4 && (lower.starts_with("com") || lower.starts_with("lpt")) && lower[3] >= '0' &&
                    lower[3] <= '9';
         }
+    }
+
+    bool PluginRegistry::IsFunctionName(const std::string_view name)
+    {
+        return !name.empty() && name.size() <= MaxNameLength && std::ranges::all_of(name, IsNameCharacter) &&
+               !(name.front() >= '0' && name.front() <= '9');
     }
 
     bool PluginRegistry::IsPluginName(const std::string_view name)
@@ -205,17 +215,19 @@ namespace N2Engine::Plugins
     }
 
     std::expected<const Plugin *, std::string> PluginRegistry::Register(const n2_plugin_init_function init,
-                                                                        const std::string_view expectedName)
+                                                                        const std::string_view expectedName,
+                                                                        PluginSettings settings)
     {
         if (init == nullptr)
         {
             return std::unexpected(std::string("Native plugin: no entry function"));
         }
-        return Start(init, {}, expectedName);
+        return Start(init, {}, expectedName, std::move(settings));
     }
 
     std::expected<const Plugin *, std::string> PluginRegistry::Load(const std::filesystem::path &library,
-                                                                    const std::string_view expectedName)
+                                                                    const std::string_view expectedName,
+                                                                    PluginSettings settings)
     {
         // Never throws, unlike string() for a folder the Windows code page can't spell
         const std::string shown = IO::PathToUtf8(library);
@@ -263,13 +275,14 @@ namespace N2Engine::Plugins
                 "Native plugin {}: the library does not export n2_plugin_init (write its entry with N2_PLUGIN_ENTRY, "
                 "without N2_PLUGIN_STATIC)", shown));
         }
-        auto started = Start(init, library, expectedName);
+        auto started = Start(init, library, expectedName, std::move(settings));
         if (!started)
         {
             close();
         }
         return started;
 #else
+        (void)settings;
         return std::unexpected(std::format(
             "Native plugin {}: this platform does not load plugin libraries (a plugin is linked into the program)", shown));
 #endif
@@ -328,7 +341,8 @@ namespace N2Engine::Plugins
 
     std::expected<const Plugin *, std::string> PluginRegistry::Start(const n2_plugin_init_function init,
                                                                      const std::filesystem::path &path,
-                                                                     const std::string_view expectedName)
+                                                                     const std::string_view expectedName,
+                                                                     PluginSettings settings)
     {
         auto record = std::make_unique<Record>();
         // The host table's address is the plugin's to keep, and loading a loaded library again runs its entry again and
@@ -347,24 +361,28 @@ namespace N2Engine::Plugins
             }
         } keep{record, _refused};
         record->plugin.path = path;
+        record->settings = std::move(settings);
+        record->startingLabel = expectedName.empty() ? LabelOf(record->plugin) : std::string(expectedName);
         record->starting = true;
         record->host.struct_size = static_cast<std::uint32_t>(sizeof(n2_host));
         record->host.abi = N2_PLUGIN_ABI;
         record->host.context = record.get();
         // What this engine offers beyond the first ABI 1 tables (n2plugin.h): the world table (P7a), the events (P7b),
         // other components' fields (P7c), component instance state (#546), and the engine's components, new objects,
-        // physics, input and entities (#563)
+        // physics, input and entities (#563), and the game's settings, events and the platform (#627)
         record->host.engine_features =
             N2_FEATURE_WORLD | N2_FEATURE_EVENTS | N2_FEATURE_FIELDS | N2_FEATURE_COMPONENT_STATE |
             N2_FEATURE_ENGINE_COMPONENTS | N2_FEATURE_SPAWN | N2_FEATURE_PHYSICS | N2_FEATURE_INPUT |
-            N2_FEATURE_ENTITIES;
+            N2_FEATURE_ENTITIES | N2_FEATURE_SETTINGS | N2_FEATURE_POST_EVENT | N2_FEATURE_PLATFORM;
+        // Any thread
         record->host.log = [](void *context, const std::int32_t level, const char *text)
         {
             if (context == nullptr || text == nullptr)
             {
                 return;
             }
-            const std::string line = std::format("Plugin {}: {}", LabelOf(static_cast<Record *>(context)->plugin), text);
+            const std::string line = std::format(
+                "Plugin {}: {}", *static_cast<const Record *>(context)->label.load(std::memory_order_acquire), text);
             if (level == N2_LOG_ERROR)
             {
                 Logger::Error(line);
@@ -535,6 +553,40 @@ namespace N2Engine::Plugins
                 return N2_NO_ENTITY_TYPE;
             }
         };
+        record->host.get_setting = [](void *context, const char *key) -> const char *
+        {
+            if (context == nullptr || key == nullptr)
+            {
+                return nullptr;
+            }
+            const PluginSettings &values = static_cast<const Record *>(context)->settings;
+            const auto found = values.find(std::string_view(key));
+            return found != values.end() ? found->second.c_str() : nullptr;
+        };
+        // Any thread
+        record->host.post_event = [](void *context, const char *name, const void *data, const std::uint32_t size) -> int
+        {
+            if (context == nullptr)
+            {
+                return 1;
+            }
+            const auto &source = *static_cast<const Record *>(context);
+            return PluginEvents::Post(&source.plugin, *source.label.load(std::memory_order_acquire), name, data, size) ? 0 : 1;
+        };
+        record->host.get_platform = [](void *, n2_platform *platform) -> int
+        {
+            const std::optional<n2_platform> &known = Instance()._platform;
+            // All of the first version's; a later one's fields only as far as the plugin's struct goes
+            constexpr std::size_t First = offsetof(n2_platform, view_controller) + sizeof(platform->view_controller);
+            if (platform == nullptr || platform->struct_size < First || !known)
+            {
+                return 1;
+            }
+            n2_platform answer = *known;
+            answer.struct_size = platform->struct_size;
+            std::memcpy(platform, &answer, std::min<std::size_t>(platform->struct_size, sizeof(answer)));
+            return 0;
+        };
 
         const std::string label = path.empty() ? std::string("(linked in)") : IO::PathToUtf8(path);
         n2_plugin_info info{};
@@ -631,6 +683,7 @@ namespace N2Engine::Plugins
         {
             return std::unexpected(std::format("Native plugin {} ({}): {}", info.name, label, *refused));
         }
+        record->label.store(&record->plugin.name, std::memory_order_release);
         _records.push_back(std::move(record));
         const Plugin &plugin = _records.back()->plugin;
         RegisterPluginComponents(plugin);
