@@ -68,7 +68,7 @@ The goal run for engine #627, #614, #606, #422, #149 and frontend #105, #111. Th
 
 ```json
 {
-  "settings": { "adAppId": { "description": "The AdMob app id", "targets": ["android", "ios"], "optional": false } },
+  "settings": { "adAppId": { "description": "The AdMob app id", "platforms": ["android", "ios"], "optional": false } },
   "android": {
     "dependencies": ["com.example:sdk:1.2.3"],
     "libraries": ["android/libs/sdk.aar"],
@@ -102,5 +102,10 @@ The goal run for engine #627, #614, #606, #422, #149 and frontend #105, #111. Th
   Not beside a build.
 
 ## Design decisions made during the work
+
+- **A setting's targets are its `platforms`** (the design above first said `targets`): the word the manifest already uses for
+  the plugin itself. `targets` there is an error, so that a slip is not a key every target needs. Reviewed with #631.
+- **No setting may be called like a secret**, nor hold a PEM block: the editor refuses the same in `build.targets`. A plugin
+  that is itself called so takes its settings from `build.pluginSettings` only. Reviewed with #631.
 
 ## Deferred
