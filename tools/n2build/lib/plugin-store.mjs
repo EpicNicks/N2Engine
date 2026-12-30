@@ -405,12 +405,15 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     const now = readLock(projectDir);
     if (canonical(now[name] ?? null) !== canonical(lock[name] ?? null)) throw new BuildError(`plugins/${name} was changed while this version was fetched: nothing was added`);
     if (!unchanged) {
+      emptyAside(projectDir);
       fs.mkdirSync(target, { recursive: true });
       checkInside();
-      for (const file of Object.keys(old?.files ?? {})) if (!(file in entry.files)) removeFile(target, file);
+      for (const file of Object.keys(old?.files ?? {})) if (!(file in entry.files)) removeFile(projectDir, target, file);
       for (const file of paths) {
         const to = path.join(target, ...file.split('/'));
         fs.mkdirSync(path.dirname(to), { recursive: true });
+        if (old?.files[file] === entry.files[file] && fs.existsSync(to)) continue;
+        takeAway(projectDir, to);
         fs.copyFileSync(path.join(files, ...file.split('/')), to);
       }
     }
@@ -422,9 +425,45 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
   });
 }
 
+/**
+ * Deletes a file that an editor's host or a game may have loaded. Never written over instead: on Linux that changes the code
+ * under the running process. Windows deletes no loaded library but lets it be moved: it goes into the project's .n2 folder,
+ * and the next plugins add or remove that can deletes it.
+ */
+function takeAway(projectDir, file) {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch (error) {
+    if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+    const aside = path.join(projectDir, '.n2', 'plugins-in-use');
+    fs.mkdirSync(aside, { recursive: true });
+    fs.renameSync(file, path.join(aside, crypto.randomUUID()));
+  }
+}
+
+function emptyAside(projectDir) {
+  const aside = path.join(projectDir, '.n2', 'plugins-in-use');
+  if (!fs.existsSync(aside)) return;
+  for (const file of fs.readdirSync(aside)) {
+    try {
+      fs.rmSync(path.join(aside, file), { force: true });
+    } catch { /* still loaded */ }
+  }
+}
+
+/** The whole folder of a plugin */
+function takeAwayFolder(projectDir, folder) {
+  for (const entry of fs.existsSync(folder) ? fs.readdirSync(folder, { withFileTypes: true }) : []) {
+    const full = path.join(folder, entry.name);
+    if (entry.isDirectory()) takeAwayFolder(projectDir, full);
+    else takeAway(projectDir, full);
+  }
+  fs.rmSync(folder, { recursive: true, force: true });
+}
+
 /** Deletes one file of a plugin, and the folders that leaves empty */
-function removeFile(folder, file) {
-  fs.rmSync(path.join(folder, ...file.split('/')), { force: true });
+function removeFile(projectDir, folder, file) {
+  takeAway(projectDir, path.join(folder, ...file.split('/')));
   for (let parent = path.posix.dirname(file); parent !== '.'; parent = path.posix.dirname(parent)) {
     const full = path.join(folder, ...parent.split('/'));
     if (!fs.existsSync(full) || fs.readdirSync(full).length > 0) break;
@@ -447,7 +486,8 @@ export function removePlugin({ projectDir, name, force = false }) {
   }
   const text = project.names.includes(name) ? editedProject(project, project.names.filter((other) => other !== name)) : null;
   if (text !== null) fs.writeFileSync(project.file, text);
-  fs.rmSync(folder, { recursive: true, force: true });
+  emptyAside(projectDir);
+  takeAwayFolder(projectDir, folder);
   const { [name]: gone, ...rest } = lock;
   writeLock(projectDir, rest);
   return { name, version: gone.version };
