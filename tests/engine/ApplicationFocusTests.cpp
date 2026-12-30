@@ -8,6 +8,7 @@
 #include "engine/GameObjectScene.hpp"
 #include "engine/Window.hpp"
 #include "engine/config/ApplicationOptions.hpp"
+#include "engine/input/Rumble.hpp"
 #include "engine/platform/PlatformHost.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
