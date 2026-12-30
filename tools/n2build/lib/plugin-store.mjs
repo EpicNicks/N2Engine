@@ -327,8 +327,8 @@ function describe(folder) {
 // --- the commands ---------------------------------------------------------------------------------------------------
 
 /**
- * @param options {version, folder, name, repository, dryRun, expectCommit}. dryRun: every check, but the project stays as it is.
- *   expectCommit: any other commit is refused, so what is added is what someone was shown
+ * @param options {version, folder, name, repository, dryRun, expectCommit, expectFolder}. dryRun: every check, but the project stays as it is.
+ *   expectCommit, expectFolder: any other commit, or folder of it, is refused, so what is added is what someone was shown
  * @returns {Promise<{name, version, commit, source, folder, settings, updatedFrom, licence, unchanged}>}
  */
 export async function addPlugin({ projectDir, source, options, ctx, engineAbi }) {
@@ -340,6 +340,9 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     const fetched = fetchCommit({ ctx, url: from.url, ref: from.ref, dir: folder('plugin') });
     if (options.expectCommit !== undefined && options.expectCommit !== fetched.commit) {
       throw new BuildError(`${from.url}: ${from.version ?? 'the newest commit'} is ${fetched.commit} now, not ${options.expectCommit}: nothing was added`);
+    }
+    if (options.expectFolder !== undefined && options.expectFolder !== from.folder) {
+      throw new BuildError(`${from.url}: ${source} is in ${from.folder || 'the repository itself'} now, not in ${options.expectFolder || 'the repository itself'}: nothing was added`);
     }
     const files = fetched.checkOut(from.folder);
     const about = describe(files);
@@ -391,15 +394,19 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
       ...(old && old.version !== entry.version ? { updatedFrom: old.version } : {}),
       ...(old && (old.source !== entry.source || old.folder !== entry.folder) ? { replaces: { source: old.source, ...(old.folder ? { folder: old.folder } : {}), version: old.version } } : {}),
       ...(typeof about.licence === 'string' ? { licence: about.licence } : {}) };
+    const inside = path.join(fs.realpathSync.native(projectDir), 'plugins', name);
+    const checkInside = () => {
+      if (fs.realpathSync.native(target).toLowerCase() !== inside.toLowerCase()) throw new BuildError(`${target} leads outside the project (a symbolic link or junction)`);
+    };
+    if (fs.existsSync(target)) checkInside();
     if (options.dryRun) return result;
 
-    // Fetching can take minutes, in which an editor may have saved a project setting: that file is edited, not the one read before
-    const current = openProject(projectDir);
-    const text = current.names.includes(name) ? null : editedProject(current, namesWith(current.names));
+    // Fetching can take minutes, and another n2build may have changed the project's plugins meanwhile
+    const now = readLock(projectDir);
+    if (canonical(now[name] ?? null) !== canonical(lock[name] ?? null)) throw new BuildError(`plugins/${name} was changed while this version was fetched: nothing was added`);
     if (!unchanged) {
       fs.mkdirSync(target, { recursive: true });
-      const inside = path.join(fs.realpathSync.native(projectDir), 'plugins', name);
-      if (fs.realpathSync.native(target).toLowerCase() !== inside.toLowerCase()) throw new BuildError(`${target} leads outside the project (a symbolic link or junction)`);
+      checkInside();
       for (const file of Object.keys(old?.files ?? {})) if (!(file in entry.files)) removeFile(target, file);
       for (const file of paths) {
         const to = path.join(target, ...file.split('/'));
@@ -407,8 +414,10 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
         fs.copyFileSync(path.join(files, ...file.split('/')), to);
       }
     }
-    writeLock(projectDir, { ...lock, [name]: entry });
-    if (text !== null) fs.writeFileSync(current.file, text);
+    writeLock(projectDir, { ...now, [name]: entry });
+    // An editor may have saved a project setting since the start: that file is edited, not the one read then
+    const current = openProject(projectDir);
+    if (!current.names.includes(name)) fs.writeFileSync(current.file, editedProject(current, namesWith(current.names)));
     return result;
   });
 }
