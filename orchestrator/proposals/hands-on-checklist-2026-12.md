@@ -8,8 +8,10 @@ Report per line: pass, fail or not tried, with the device, system and browser. F
 
 ## 1. Gamepads on a PC (#606), about 30 minutes
 
-Use a Windows build of a project that shows `Input.GetConnectedGamepads()` (name and type) and calls `Input.SetGamepadRumble`.
-`tests/projects/android_gamepad` does both and writes to the log; press South (the lower face button) for a rumble.
+Copy `tests/projects/android_gamepad` somewhere and replace its `assets/scripts/ReportGamepad.lua` with the script at the end of
+this file. It logs every gamepad and every button and axis of all four, and rumbles the pad that was pressed: South a short one,
+East the heavy motor, North until West is pressed. A Release player shows the log when it is started with `--console-log`. (The
+script was run in the engine with made-up pads only.)
 
 For each of an Xbox pad, a DualShock 4 or DualSense and a Switch Pro Controller, over USB and then over Bluetooth:
 
@@ -25,14 +27,16 @@ Then, with any pad:
 
 ## 2. Gamepads on phones (#606), about 20 minutes
 
-CI plugs a virtual pad into an Android emulator. No real pad and no iPhone has been tried.
+CI plugs a virtual pad into an Android emulator. No real pad and no iPhone has been tried. Use the same project; for a phone, add
+`"arm64-v8a"` to `abis` in its `project.n2proj`. The log is in `adb logcat` on Android and in Xcode's console on iOS.
 
 - [ ] Android phone, pad over Bluetooth and over USB: name, type, face buttons by position, D-pad, both sticks, both triggers from a
   light touch to fully pressed, rumble.
 - [ ] iPhone or iPad with an Xbox, PlayStation or Switch pad: the same. **On the Nintendo pad check South and East**: whether iOS
   reports its buttons by position or by letter could not be settled without one.
-- [ ] Go to the home screen while the pad rumbles: it stops, and stays off when you come back.
-- [ ] A pad without a motor: `SetGamepadRumble` returns false, and the phone itself does not vibrate.
+- [ ] Press North, then go to the home screen while the pad rumbles: it stops, and stays off when you come back.
+- [ ] A pad without a motor: `rumble false` is logged (before Android 12 it may say true), and the phone itself does not
+  vibrate.
 - [ ] Android TV or a keyboard: its arrow keys no longer act as a gamepad's D-pad. That is intended; say so if a game needs it.
 
 ## 3. Web player (#422), about 40 minutes
@@ -47,7 +51,7 @@ CI plugs a virtual pad into an Android emulator. No real pad and no iPhone has b
 - [ ] A real static host, such as GitHub Pages: it loads, compressed or not (step 5).
 - [ ] The browser's zoom and a second display with another scaling.
 - [ ] A lost graphics device while playing (Chrome: `about:gpucrash` in another tab): the picture comes back.
-- [ ] `samples/features-445`: the wave moves smoothly; a gamepad and a finger move the selection.
+- [ ] `samples/features-445`: the wave moves smoothly; a gamepad moves the selection, and a tap presses a button.
 
 ## 4. The editor and a live host (#149), about 30 minutes
 
@@ -63,7 +67,8 @@ pinned certificate, the roles, Remote Play and adding plugins on a remote host. 
 - [ ] A second computer over a real line: connect over ssh (the editor needs frontend #130 or later), then Remote Play. Note the delay
   and how the picture holds up.
 - [ ] A host with Emscripten: build a web game there and open it through the editor's ssh connection (frontend #105).
-- [ ] On Windows, who may read the TLS key file and a tokens file: the host checks this only on Linux and macOS.
+- [ ] On Windows, who may read the TLS key file and a tokens file: only on Linux and macOS does the host restrict the key it makes
+  and check the tokens file.
 - [ ] `samples/features-445` on a Mac, an iPhone or iPad and a real Android device: 14/14, and the pictures look right.
   With `ConstantPhysicalSize`, a canvas set to 1 inch measures about an inch.
 
@@ -73,3 +78,53 @@ CI builds and runs test libraries on the Android emulator and in the iOS simulat
 
 - [ ] A game with a real Android SDK (for example AdMob with its test ids) on a phone: the ad shows, `closed` arrives in Lua after it.
 - [ ] The same on an iPhone with the SDK's `.xcframework`, signed with your own account.
+
+## The gamepad script
+
+```lua
+-- Logs every gamepad with its name and type, and each button and axis of all four.
+-- South: a short rumble. East: the heavy motor. North: rumble until West.
+local Pads = {}
+Pads.__index = Pads
+local buttons = { "South", "East", "West", "North", "LeftBumper", "RightBumper", "Back", "Start", "LeftThumb", "RightThumb",
+    "DpadUp", "DpadRight", "DpadDown", "DpadLeft" }
+local axes = { "LeftX", "LeftY", "RightX", "RightY", "LeftTrigger", "RightTrigger" }
+
+function Pads:OnAttach()
+    self.pads, self.last, self.list = {}, {}, ""
+    for id = 0, 3 do
+        local actions = {}
+        for _, b in ipairs(buttons) do actions[b] = { { type = "GamepadButton", button = b, gamepadId = id } } end
+        for _, a in ipairs(axes) do actions[a] = { { type = "GamepadAxis", axis = a, gamepadId = id } } end
+        self.pads[id] = Input.CreateActionMap("Pad" .. id, actions)
+        Input.LoadActionMap("Pad" .. id)
+    end
+end
+
+function Pads:OnUpdate()
+    local list = {}
+    for _, g in ipairs(Input.GetConnectedGamepads()) do list[#list + 1] = g.id .. ": " .. g.name .. " (" .. g.type .. ")" end
+    local text = #list == 0 and "none" or table.concat(list, ", ")
+    if text ~= self.list then self.list = text; Debug.Log("gamepads: " .. text) end
+    for id = 0, 3 do
+        local pad = self.pads[id]
+        for _, b in ipairs(buttons) do
+            local key, down = id .. " " .. b, pad[b]:GetBoolValue()
+            if down ~= (self.last[key] or false) then
+                self.last[key] = down
+                Debug.Log(key .. (down and " down" or " up"))
+                if down and b == "South" then Debug.Log("rumble " .. tostring(Input.SetGamepadRumble(0.5, 1, 0.3, id))) end
+                if down and b == "East" then Input.SetGamepadRumble(1, 0, 0.5, id) end
+                if down and b == "North" then Input.SetGamepadRumble(1, 1, nil, id) end
+                if down and b == "West" then Input.StopGamepadRumble(id) end
+            end
+        end
+        for _, a in ipairs(axes) do
+            local key, value = id .. " " .. a, math.floor(pad[a]:GetFloatValue() * 10 + 0.5) / 10
+            if value ~= (self.last[key] or 0) then self.last[key] = value; Debug.Log(key .. " " .. value) end
+        end
+    end
+end
+
+return Pads
+```

@@ -18,7 +18,7 @@ The owner's plan and decisions, the designs and their reviews: `proposals/open-i
 - Lua callbacks kept from a coroutine: `LuaInputBindings` (Subscribe), `LuaUIBindings`, `LuaEventsBindings`, `LuaTweenBindings` and `LuaSystems` keep a `sol::protected_function` of the coroutine's thread, which may be collected. `sol::main_protected_function` is probably the fix. The plugin bindings do not have the fault.
 - Real ad and purchase plugins (#627 gives what they need); signing and running iOS builds on a device.
 - `HostPluginStore.cpp`: when the worker thread cannot be started, the audit log gets the start line of a plugin change but no line for how it ended (found by the last security review of #636; log it in that `catch`).
-- iOS packages carry OpenAL Soft (LGPL) without its licence text: `packageIos` in `tools/n2build/lib/apple.mjs` copies only the app.
+- Packaged games carry OpenAL Soft (LGPL) without its licence text: `packageIos` (`tools/n2build/lib/apple.mjs`) and `packageDesktop` (`lib/build.mjs`) copy no licences. Android was not looked at.
 
 ## Current state (2026-12-26): C# plugins on Android, iOS, macOS and arm64 desktops merged
 
@@ -27,7 +27,7 @@ The owner's plan and decisions, the designs and their reviews: `proposals/open-i
 - Engine #625, the macOS player's build (CMake could not configure it since #608, SDL), was merged later as #628.
 - **The `apple` jobs run only by hand** (Actions > Tests > Run workflow), so nothing else notices a broken macOS or iOS build. Start one after a change to CMake, a dependency or a player.
 
-**Left to do**, besides the list of 2026-12-25 below: a C# plugin on a real phone or tablet; the workflow that `n2build apple-workflow` writes does not install .NET (the docs say what to add).
+**Left to do**, besides the list of 2026-12-25 below: a C# plugin on a real phone or tablet.
 
 ## Current state (2026-12-25): C# plugins in the editor (protocol 1.52.0) merged
 
