@@ -109,6 +109,13 @@ export function pluginSettingValues({ project, target, system = target, plugins,
   return { values, missing, warnings };
 }
 
+/** Whether project.n2proj's build sets anything for a plugin, for any target */
+export function setsPluginValues(build) {
+  if (!isObject(build)) return false;
+  const targets = isObject(build.targets) ? Object.values(build.targets) : [];
+  return [build, ...targets].some((from) => isObject(from?.pluginSettings) && Object.keys(from.pluginSettings).length > 0);
+}
+
 /** Where a package says which target it is for. The engine reads that target's settings (Plugins::PluginSettingsTarget) */
 export const PACKAGED_TARGET = 'packagedTarget';
 
@@ -128,8 +135,7 @@ export function packagedProject(data, target) {
   }
   if (!isObject(build)) return data;
   if (Object.hasOwn(build, PACKAGED_TARGET)) throw new BuildError(`project.n2proj: build.${PACKAGED_TARGET} is what a package gets from n2build: take it out`);
-  const targets = isObject(build.targets) ? Object.values(build.targets) : [];
-  if (![build, ...targets].some((from) => isObject(from?.pluginSettings) && Object.keys(from.pluginSettings).length > 0)) return data;
+  if (!setsPluginValues(build)) return data;
   try {
     return Buffer.from(withBuildKey(text, PACKAGED_TARGET, target, 'the game would not know its target'));
   } catch (error) {

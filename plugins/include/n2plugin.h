@@ -898,10 +898,6 @@ typedef struct n2_state_hooks
     n2_state_hash_function hash;
 } n2_state_hooks;
 
-/*
- * What the host offers. The pointer stays valid until the process ends. Fields are only ever appended: read one that is
- * not in ABI 1 only when struct_size covers it.
- */
 /* n2_platform.kind */
 #define N2_PLATFORM_ANDROID 1u
 #define N2_PLATFORM_IOS 2u
@@ -918,6 +914,10 @@ typedef struct n2_platform
     void *view_controller; /* iOS: the window's root UIViewController *, not retained */
 } n2_platform;
 
+/*
+ * What the host offers. The pointer stays valid until the process ends. Fields are only ever appended: use one that is
+ * not in ABI 1 only when its feature bit is set.
+ */
 typedef struct n2_host
 {
     uint32_t struct_size;
