@@ -301,4 +301,12 @@ are asked for (`GameActivityPointerAxes_enableAxis`), and nothing asks. A D-pad 
   `--expect-folder`, so that only what was shown is added. A plugin from another address than the project's is called a
   replacement. Both came out of the diff reviews.
 
+- **OpenAL Soft in an iOS app** (found by the first full Apple run): it was loaded from the build folder. Choices: link it
+  statically (its LGPL licence makes that awkward), carry the loose library (the App Store refuses one), or a framework in the
+  app. Taken: the framework, called `OpenALSoft`, since Apple has an `OpenAL.framework`. Reviewed with #635.
+- **The editor's ssh tunnel** (frontend #130): OpenSSH refuses local port 0, so the editor picks a free port and tries three
+  times. The forward counts as up only after ssh's line that names that port and its line after the bind. Reviewed.
+
 ## Deferred
+
+Nothing. No decision came up that the answers above do not cover.
