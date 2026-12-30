@@ -4,7 +4,7 @@
       "android": {
         "abis": ["x86_64"],
         "appId": "com.n2engine.gamepad",
-        "orientations": ["landscape"],
+        "orientations": ["landscape-left"],
         "renderer": "vulkan"
       }
     }
