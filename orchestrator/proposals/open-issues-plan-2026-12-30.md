@@ -120,22 +120,36 @@ typedef struct n2_platform
   `build.targets.<packagedTarget>.pluginSettings` over `build.pluginSettings`. Without the key (the editor's Play, a player
   started on a project folder) the target is the system's: `windows`, `linux`, `macos`, `android`, `ios`, `web`. A project
   that has the key itself is an error in n2build.
+  Both ways of packaging do it (`cookPack`, `copyGameData`). `n2build build --target web --pack folder` ships the project's own
+  file, where the fallback is right.
+- **The feature bit decides, never `struct_size`:** on a 32-bit system `get_setting` lands in what was padding at the end of
+  the older table, so `struct_size` seems to cover it. The header says so, and the C++ and C# layers do it. `get_platform`
+  writes no more than the `struct_size` it was given and refuses one that is too small.
 - **The values** are copied into the plugin's record before its entry function runs, under the name the project lists.
 - **Play's warning:** the editor host reads `settings` of `plugins/<name>/n2plugin.json` and logs a warning for each
-  required key without a value on this system. The plugin still loads.
+  required key without a value on this system. The plugin still loads. The play
+  host logs it (`ServerLog::PublicWarn`, which every role sees), since it reads the project anew at each Play.
 - **Events:** one queue for all plugins, so the order is that of the posts. An event has a name (a function name's rules)
   and at most 64 KiB; a plugin has at most 1024 events and 4 MiB waiting. The first refusal is logged. `Application::Tick`
   delivers what is there when the frame starts; what a callback posts comes in the next frame.
-- **They wait for the scene:** delivery starts with the second frame of a scene, so a script that subscribes in `OnAttach`
-  misses nothing that came while the scene was loading. An event that nobody listens to is dropped.
+- **They wait for the scene:** delivery starts at the first frame after the scene has attached what it was loaded with
+  (`Scene::ProcessAttachQueue`, which a network mode runs in a tick), so a script that subscribes in `OnAttach` misses
+  nothing that came while the scene was loading. An event that nobody listens to is dropped.
+- **A host that edits runs no frames**, so it refuses every event, without a log line.
 - **Lua:** `local id = plugin:On("closed", function(data) ... end)`, and `plugin:Off(id)`. `data` is a string, `""` when
-  there is none. A plugin's own function called `On` or `Off` wins. A callback ends with the component that made it.
+  there is none. A plugin's own function called `On` or `Off` wins. A callback ends with the component that made it,
+  one made inside a callback included. `Application::Shutdown` and `LuaRuntime::Destroy` drop them all.
 - **Threads:** `log` and `post_event` from any thread. After `Application::Shutdown` both are refused off the main thread, and
-  the queue is empty; `Init` opens it again.
-- **C++ and C#:** `n2::Setting`, `n2::Platform` and `plugin.Events()`, a copyable object to post from any thread
+  the queue is empty; `Init` opens it again and notes which thread is the main one (each Android activity has its own).
+  `Shutdown` waits for a `log` that is running. The name in a log line is one that never changes while it is read. What the
+  Logger needs lives until the process ends, for the exits without a `Shutdown`.
+- **C++ and C#:** `n2::Setting`, `n2::Platform` and `plugin.AnyThread()`, a copyable object with `Post` and `Log`
   (`n2::detail::host` is only right on the engine's thread when several plugins share one program); in C# `Engine.Setting`,
   `Engine.PostEvent` and `Engine.Platform`.
 - **The activity** can be destroyed and made again while the process and the plugin live on, so a plugin asks each time.
+  The player attaches its game thread to the Java machine for its whole life and clears the platform when it ends. A plugin
+  that uses the activity later or on another thread takes a global reference of its own, and never blocks Android's UI
+  thread on the game's: the UI thread waits for that one when the activity ends.
 
 ## Design: #614 on remote hosts
 
