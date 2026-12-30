@@ -1559,6 +1559,14 @@ jobs:
             # Xcode compiled the asset catalog and named the icon
             test -f "$app/Assets.car"
             grep -q '"CFBundleIconName" => "AppIcon"' plist.txt
+            # The app has to start on another machine: what it loads is in it, and no run path leads elsewhere
+            find "$app/Frameworks"
+            test -f "$app/Frameworks/OpenALSoft.framework/OpenALSoft"
+            otool -L "$app/N2Game" | tee otool.txt
+            grep -q "@rpath/OpenALSoft.framework/OpenALSoft" otool.txt
+            otool -l "$app/N2Game" | grep -A2 LC_RPATH | grep " path " | tee rpaths.txt
+            grep -q "@executable_path/Frameworks" rpaths.txt
+            if grep -E "path /(Users|private|var|Applications)" rpaths.txt; then echo "::error::The app has a run path on this machine"; exit 1; fi
           else
             test -x "$pkg/lua_project"
             test -f "$pkg/game.n2pack"
@@ -1670,6 +1678,7 @@ jobs:
           app="$package/ios_sdk.app"
           find "$app" | head -60
           test -f "$app/Frameworks/DemoAds.framework/DemoAds"
+          test -f "$app/Frameworks/OpenALSoft.framework/OpenALSoft"
           test ! -e "$app/Frameworks/DemoStats.framework"
           test "$(plutil -extract DemoAdsAppId raw "$app/Info.plist")" = demo-app-1
           test "$(plutil -extract SKAdNetworkItems.0.SKAdNetworkIdentifier raw "$app/Info.plist")" = demo.skadnetwork
