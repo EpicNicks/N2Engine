@@ -193,6 +193,7 @@ export function planIosSdks({ projectDir, plugins, values = {}, folders = [], si
       const full = found.endsWith('.xcframework') ? chooseSlice(found, { simulator, architecture }) : found;
       if (!fs.realpathSync.native(full).startsWith(fs.realpathSync.native(found))) throw new BuildError(`${full} leads outside ${found} (a symbolic link)`);
       const file = path.basename(full);
+      if (file.toLowerCase() === 'openalsoft.framework') throw new BuildError(`The plugin '${name}' brings a framework called ${file}, which is the engine's own in the app`);
       const dynamic = isDynamicFramework(full);
       const stamp = hash(path.join(full, path.basename(file, '.framework')));
       const other = frameworks.get(file.toLowerCase());
