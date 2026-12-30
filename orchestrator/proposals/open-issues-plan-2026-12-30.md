@@ -92,6 +92,51 @@ The goal run for engine #627, #614, #606, #422, #149 and frontend #105, #111. Th
   iOS, and "not available" elsewhere.
 - A window that covers the game (another activity, a full-screen view controller) pauses it and its sound.
 
+## Design: #627, the host's functions
+
+**`n2_host`** gets three functions, each behind a feature bit:
+
+```c
+/* N2_FEATURE_SETTINGS 512u: UTF-8, zero-terminated, the host's, valid until the process ends. NULL: not set. */
+const char *(*get_setting)(void *context, const char *key);
+/* N2_FEATURE_POST_EVENT 1024u: any thread. 0, or non-zero when refused. */
+int (*post_event)(void *context, const char *name, const void *data, uint32_t size);
+/* N2_FEATURE_PLATFORM 2048u: 0, or non-zero where there is nothing to tell (every platform but Android and iOS). */
+int (*get_platform)(void *context, n2_platform *platform);
+
+typedef struct n2_platform
+{
+    uint32_t struct_size;     /* the plugin sets it */
+    uint32_t kind;            /* N2_PLATFORM_ANDROID or N2_PLATFORM_IOS */
+    void *java_vm;            /* Android: JavaVM * */
+    void *activity;           /* Android: jobject, a global reference, valid until the activity is destroyed */
+    void *window;             /* iOS: UIWindow *, not retained */
+    void *view_controller;    /* iOS: its root UIViewController *, not retained */
+} n2_platform;
+```
+
+- **Which target runs:** a package's `project.n2proj` gets `"packagedTarget": "<target>"` in `build`, put in by n2build
+  without touching the rest of the text, and only when the project has `pluginSettings`. The engine reads
+  `build.targets.<packagedTarget>.pluginSettings` over `build.pluginSettings`. Without the key (the editor's Play, a player
+  started on a project folder) the target is the system's: `windows`, `linux`, `macos`, `android`, `ios`, `web`. A project
+  that has the key itself is an error in n2build.
+- **The values** are copied into the plugin's record before its entry function runs, under the name the project lists.
+- **Play's warning:** the editor host reads `settings` of `plugins/<name>/n2plugin.json` and logs a warning for each
+  required key without a value on this system. The plugin still loads.
+- **Events:** one queue for all plugins, so the order is that of the posts. An event has a name (a function name's rules)
+  and at most 64 KiB; a plugin has at most 1024 events and 4 MiB waiting. The first refusal is logged. `Application::Tick`
+  delivers what is there when the frame starts; what a callback posts comes in the next frame.
+- **They wait for the scene:** delivery starts with the second frame of a scene, so a script that subscribes in `OnAttach`
+  misses nothing that came while the scene was loading. An event that nobody listens to is dropped.
+- **Lua:** `local id = plugin:On("closed", function(data) ... end)`, and `plugin:Off(id)`. `data` is a string, `""` when
+  there is none. A plugin's own function called `On` or `Off` wins. A callback ends with the component that made it.
+- **Threads:** `log` and `post_event` from any thread. After `Application::Shutdown` both are refused off the main thread, and
+  the queue is empty; `Init` opens it again.
+- **C++ and C#:** `n2::Setting`, `n2::Platform` and `plugin.Events()`, a copyable object to post from any thread
+  (`n2::detail::host` is only right on the engine's thread when several plugins share one program); in C# `Engine.Setting`,
+  `Engine.PostEvent` and `Engine.Platform`.
+- **The activity** can be destroyed and made again while the process and the plugin live on, so a plugin asks each time.
+
 ## Design: #614 on remote hosts
 
 - Host flag `--allow-plugin-changes`; refused on a play host and a `--read-only` host. Admin role, and `--build-owner`'s user.
