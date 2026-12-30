@@ -29,13 +29,17 @@
 #include "engine/plugins/ProjectPlugins.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
+#ifdef N2ENGINE_SCRIPTING_ENABLED
 #include "engine/scripting/LuaRuntime.hpp"
 #include "engine/scripting/ScriptCallback.hpp"
+#endif
 
 using namespace N2Engine;
 using Plugins::Plugin;
 using Plugins::PluginRegistry;
+#ifdef N2ENGINE_SCRIPTING_ENABLED
 using Scripting::LuaRuntime;
+#endif
 namespace PluginEvents = Plugins::PluginEvents;
 
 namespace
@@ -76,6 +80,7 @@ namespace
         return g_host->post_event(g_host->context, name, data.data(), static_cast<std::uint32_t>(data.size()));
     }
 
+#ifdef N2ENGINE_SCRIPTING_ENABLED
     std::string RunLua(const std::string &source)
     {
         const sol::protected_function_result result = LuaRuntime::Instance().RunChunk(source, "plugin-host-test");
@@ -85,6 +90,7 @@ namespace
         }
         return result.get<std::string>();
     }
+#endif
 
     /// The lines logged while it lives, from every thread
     class LogCapture
@@ -112,7 +118,9 @@ namespace
     protected:
         static void SetUpTestSuite()
         {
+#ifdef N2ENGINE_SCRIPTING_ENABLED
             ASSERT_TRUE(LuaRuntime::Instance().Initialize());
+#endif
             if (PluginRegistry::Instance().Find("talker") == nullptr)
             {
                 const auto loaded = PluginRegistry::Instance().Register(&Talker, "talker", {{"appId", "app-1"}, {"empty", ""}});
@@ -355,6 +363,7 @@ TEST_F(PluginHostFunctionTest, AClosedQueueRefusesSilentlyAndForgetsEverything)
     EXPECT_EQ(PluginEvents::SubscriberCount(), 0u);
 }
 
+#ifdef N2ENGINE_SCRIPTING_ENABLED
 TEST_F(PluginHostFunctionTest, AScriptSubscribesAndUnsubscribes)
 {
     EXPECT_EQ(RunLua(R"(
@@ -438,6 +447,7 @@ TEST_F(PluginHostFunctionTest, ACallbackOutlivesTheCoroutineItWasMadeIn)
         return Plugins.Get('talker'):Off(id) and '' or 'Off'
     )"), "");
 }
+#endif
 
 // ----- the frame -----
 
