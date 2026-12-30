@@ -16,3 +16,11 @@ dependencyResolutionManagement {
 }
 rootProject.name = 'N2Player'
 include ':app'
+// The native plugins with Java or a manifest of their own, from n2build (docs/android.html#plugins-sdk)
+def plugins = file('n2plugins.json')
+if (plugins.exists()) {
+    new groovy.json.JsonSlurper().parse(plugins).modules.each { plugin ->
+        include ":${plugin.name}"
+        project(":${plugin.name}").projectDir = file("plugins/${plugin.name}")
+    }
+}

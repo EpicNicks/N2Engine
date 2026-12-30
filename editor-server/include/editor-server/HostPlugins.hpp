@@ -39,6 +39,8 @@ namespace N2Engine::Editor
         bool allowPlugins = false;
         /// --read-only
         bool readOnly = false;
+        /// A play host, which runs the game's scripts
+        bool plays = false;
     };
 
     /// The first that applies of ReadOnly and NotAllowed; Open when neither does
@@ -60,6 +62,8 @@ namespace N2Engine::Editor
         /// The loader's own message, which may name host paths: for the host's log and a local client. Empty when the
         /// gate was closed (reason says it all) or the plugin loaded.
         std::string detail;
+        /// The settings the plugin needs on this system and the project does not set, as "<key>" or "<key> (<description>)"
+        std::vector<std::string> missingSettings;
     };
 
     /// What a host did about its project's plugins
@@ -67,6 +71,7 @@ namespace N2Engine::Editor
     {
         bool allowed = false;
         HostPluginGate gate = HostPluginGate::NotAllowed;
+        bool plays = false;
         /// Why build.plugins could not be read (it names the key, never a host path); plugins is then empty
         std::string listError;
         /// In the project's order
@@ -84,7 +89,8 @@ namespace N2Engine::Editor
                                               const std::filesystem::path &projectDirectory, const HostPluginMode &mode);
 
     /// Says in the host's log (Admin lines: they may name host paths) which plugins loaded, which were left out and why.
-    /// Nothing for a project that lists none.
+    /// A play host also warns of each setting that a loaded plugin needs and the project does not set, in a line every role
+    /// reads: the game runs without it. Nothing for a project that lists none.
     void LogHostPlugins(const HostPlugins &plugins);
 
     /// GetPlugins's PluginsInfo. A local client gets the loader's own message as a failed plugin's reason; every other

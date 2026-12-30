@@ -509,6 +509,18 @@ static unsafe partial class Layout
             Add("n2_state_hooks.hash", (byte*)&s.hash - at, sizeof(delegate* unmanaged[Cdecl]<void*, ulong*, byte*, uint, int>));
         }
         {
+            n2_platform s = default;
+            byte* at = (byte*)&s;
+            Aligned<n2_platform> a = default;
+            Add("n2_platform", (byte*)&a.Value - (byte*)&a, sizeof(n2_platform));
+            Add("n2_platform.struct_size", (byte*)&s.struct_size - at, sizeof(uint));
+            Add("n2_platform.kind", (byte*)&s.kind - at, sizeof(uint));
+            Add("n2_platform.java_vm", (byte*)&s.java_vm - at, sizeof(void*));
+            Add("n2_platform.activity", (byte*)&s.activity - at, sizeof(void*));
+            Add("n2_platform.window", (byte*)&s.window - at, sizeof(void*));
+            Add("n2_platform.view_controller", (byte*)&s.view_controller - at, sizeof(void*));
+        }
+        {
             n2_host s = default;
             byte* at = (byte*)&s;
             Aligned<n2_host> a = default;
@@ -524,6 +536,9 @@ static unsafe partial class Layout
             Add("n2_host.register_entity_component", (byte*)&s.register_entity_component - at, sizeof(delegate* unmanaged[Cdecl]<void*, n2_entity_component*, int>));
             Add("n2_host.register_system", (byte*)&s.register_system - at, sizeof(delegate* unmanaged[Cdecl]<void*, n2_system*, int>));
             Add("n2_host.find_entity_type", (byte*)&s.find_entity_type - at, sizeof(delegate* unmanaged[Cdecl]<void*, byte*, uint>));
+            Add("n2_host.get_setting", (byte*)&s.get_setting - at, sizeof(delegate* unmanaged[Cdecl]<void*, byte*, byte*>));
+            Add("n2_host.post_event", (byte*)&s.post_event - at, sizeof(delegate* unmanaged[Cdecl]<void*, byte*, void*, uint, int>));
+            Add("n2_host.get_platform", (byte*)&s.get_platform - at, sizeof(delegate* unmanaged[Cdecl]<void*, n2_platform*, int>));
         }
         {
             n2_plugin_info s = default;

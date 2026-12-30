@@ -52,7 +52,10 @@ import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepare
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
 import { PACK_EXTENSION, checkProjectModules, cookPack, findSevenZip } from './lib/cook.mjs';
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
-import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, requirePluginPlatform, supportedPlugins } from './lib/plugins.mjs';
+import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, readPluginManifest, requirePluginPlatform, supportedPlugins } from './lib/plugins.mjs';
+import { checkRemoteSdks, frameworkFolders, iosSdkArgs, planIosSdks, writeIosSdks } from './lib/ios-sdks.mjs';
+import { ANDROID_LIBRARY_LOCK, fileChanges, libraryChanges, libraryLockError, readLibraryReport, writeLibraryLock } from './lib/android-sdks.mjs';
+import { pluginSettingValues, setsPluginValues } from './lib/plugin-settings.mjs';
 import { addPlugin, availablePlugins, listPlugins, removePlugin } from './lib/plugin-store.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
 import { findTool } from '../n2shader/lib/tools.mjs';
@@ -70,8 +73,8 @@ const PLUGIN_ACTIONS = ['add', 'remove', 'list'];
 // The desktop target of each system, which n2build plugins builds for without --target
 const HOST_TARGETS = { win32: 'windows', linux: 'linux', darwin: 'macos' };
 const VALUE_OPTIONS = new Set(['--target', '--project', '--config', '--out', '--build-dir', '--archive', '--jobs', '--frames', '--port', '--targets-dir', '--pack',
-  '--signing', '--device', '--seconds', '--version', '--folder', '--name', '--repository']);
-const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available']);
+  '--signing', '--device', '--seconds', '--version', '--folder', '--name', '--repository', '--expect-commit', '--expect-folder']);
+const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available', '--accept-dependencies']);
 
 export const USAGE = `Usage: n2build <command> [options]
   list                         the targets, and which build on this machine
@@ -82,6 +85,7 @@ export const USAGE = `Usage: n2build <command> [options]
          [--device SERIAL] [--seconds N]   (android: the device, and how long to follow the game's log)
          build and run take --allow-plugins for a project that lists native plugins (build.plugins): their
          code runs when they are built (CMake) and when the game runs. Give it only for projects you trust
+         and --accept-dependencies (android: write the libraries that the plugins bring into plugins/n2plugins.android.lock.json)
   cook   --target T --project DIR [--out FILE] [--pack zip|stored|7z] [--strip-shader-sources]
   plugins --project DIR [--target T] [--config debug|release] [--build-dir DIR] [--jobs N] [--dry-run]
          builds the project's native plugins into plugins/<name>/bin/<system>-<arch>/, for the editor and for running
@@ -90,6 +94,8 @@ export const USAGE = `Usage: n2build <command> [options]
   plugins add GIT-ADDRESS --project DIR [--version TAG-OR-COMMIT] [--folder F] [--name N]
          copies a plugin into the project and lists it; builds and runs nothing. NAME is one of a plugin repository
          (--repository or N2BUILD_PLUGIN_REPOSITORY; default: github.com/EpicNicks/N2Engine-Plugins)
+         With --dry-run it only says what it would add, and from which commit; --expect-commit HASH and
+         --expect-folder FOLDER (empty: the whole repository) refuse another commit or folder
   plugins remove NAME --project DIR [--force]
   plugins list --project DIR [--available [--repository URL]]
   apple-workflow --project DIR   writes .github/workflows/n2build-apple.yml into the game's repository (iOS and
@@ -151,6 +157,11 @@ export function parseArguments(argv) {
       options[key] = number;
     }
   }
+  if (options.expectCommit !== undefined && !(options.action === 'add' && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(options.expectCommit))) {
+    throw new UsageError('--expect-commit is for plugins add, and needs a full commit hash');
+  }
+  if (options.expectFolder !== undefined && options.action !== 'add') throw new UsageError('--expect-folder is for plugins add');
+  if (options.dryRun && ['remove', 'list'].includes(options.action)) throw new UsageError(`plugins ${options.action} takes no --dry-run`);
   if (options.archive !== undefined && !['zip', '7z'].includes(options.archive)) throw new UsageError('--archive must be zip or 7z');
   if (options.pack !== undefined && !PACK_KINDS.includes(options.pack)) throw new UsageError(`--pack must be one of ${PACK_KINDS.join(', ')}`);
   if (command === 'cook' && options.pack === 'folder') throw new UsageError('cook makes a pack: --pack zip, stored or 7z');
@@ -183,6 +194,21 @@ function pluginsForTarget({ projectDir, descriptor, names, reporter }) {
     reporter.log('stdout', `The plugin ${name} is left out: it is for ${platforms.join(', ') || 'no target'}, not for ${descriptor.name}. Plugins.Get("${name}") gives nil there`);
   }
   return supported;
+}
+
+/**
+ * What the game sets for its plugins on the target (build.pluginSettings, build.targets.<target>.pluginSettings). A key that
+ * a plugin needs and that is not set fails a build; `complete` false only warns, for a library that is built on its own
+ */
+function settingsForPlugins({ projectDir, descriptor, project, names, reporter, complete = true }) {
+  const { values, missing, warnings } = pluginSettingValues({
+    project: project.project, target: descriptor.name, system: descriptor.package.plugins?.system, listed: pluginList(project),
+    plugins: names.map((name) => ({ name, settings: readPluginManifest(projectDir, name).settings })),
+  });
+  for (const warning of warnings) reporter.warning(warning);
+  if (missing.length && complete) throw new BuildError(missing.join('\n'));
+  for (const text of missing) reporter.warning(text);
+  return values;
 }
 
 /**
@@ -274,6 +300,7 @@ async function build(descriptor, options, ctx, reporter) {
   if (plugging === 'linked') checkLinkedPlugins({ projectDir, descriptor, names: pluginNames, project: project.project });
   else if (pluginNames.length && plugging !== 'android') requirePluginPlatform(descriptor, pluginNames);
   requirePluginConsent(pluginNames, options);
+  const pluginValues = settingsForPlugins({ projectDir, descriptor, project, names: pluginNames, reporter });
   const physicsProblem = checkPhysics(project.modules, descriptor);
   const toolchains = checkedToolchains(descriptor, ctx);
   const report = doctorReport(descriptor, toolchains, ctx.platform, physicsProblem);
@@ -307,10 +334,14 @@ async function build(descriptor, options, ctx, reporter) {
     throw new BuildError("A 7z pack needs 7-Zip's command line (7z, 7za or 7zz on PATH): install 7-Zip, or build with --pack zip");
   }
   if (buildsRemotely(descriptor, ctx.platform)) {
-    return buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, ready: report.ok });
+    return buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, pluginNames, ready: report.ok });
   }
   if (descriptor.package.kind === 'android') {
-    return buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, ready: report.ok });
+    return buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, pluginValues, ready: report.ok });
+  }
+  // A web package of the folder holds project.n2proj as it is, so the game would read the settings of 'web'
+  if (descriptor.package.kind === 'web' && packFormat === 'folder' && descriptor.name !== 'web' && setsPluginValues(project.project.build)) {
+    throw new BuildError(`The game's plugins would not get the settings of ${descriptor.name}: build with --pack zip, stored or 7z`);
   }
   if (descriptor.package.kind === 'ios' && packFormat === 'folder') throw new BuildError('An iOS app holds the game as one pack: build with --pack zip, stored or 7z');
   // iOS: the pack and the app's identity are configure options (players/ios/CMakeLists.txt)
@@ -323,8 +354,13 @@ async function build(descriptor, options, ctx, reporter) {
     icon: icon !== null,
   };
   let plan = planBuild(planOptions);
+  let iosSdks = null;
   if (descriptor.package.kind === 'ios') {
-    plan = planBuild({ ...planOptions, extraConfigureArgs: iosConfigureArgs({ settings: project.settings, gameName: project.name, packFile: treeForPack(plan) }) });
+    iosSdks = planIosSdks({ projectDir, plugins: iosPlugins(projectDir, pluginNames), values: pluginValues, folders: frameworkFolders(ctx.env, ctx.platform),
+      simulator: plan.options.CMAKE_OSX_SYSROOT !== 'iphoneos', architecture: plan.options.CMAKE_OSX_ARCHITECTURES || 'arm64',
+      ownPlist: path.join(ENGINE_ROOT, 'players', 'ios', 'Info.plist.in') });
+    plan = planBuild({ ...planOptions, extraConfigureArgs: [...iosConfigureArgs({ settings: project.settings, gameName: project.name, packFile: treeForPack(plan) }),
+      ...iosSdkArgs({ treeDir: plan.treeDir, sdks: iosSdks })] });
   }
   const gamePack = packFormat === 'folder' ? null : packPath({ descriptor, packageDir: plan.packageDir, treeDir: plan.treeDir });
   const plugins = planPlugins({ engineRoot: ENGINE_ROOT, projectDir, descriptor, names: pluginNames, config, options: plan.options, treeDir: plan.treeDir,
@@ -357,6 +393,7 @@ async function build(descriptor, options, ctx, reporter) {
       reporter.log('stdout', plugin.kind === 'build' ? `plugin ${plugin.name}: cmake ${plugin.configureArgs.join(' ')}` : `plugin ${plugin.name}: prebuilt ${plugin.library}`);
       for (const { source } of plugin.runtime) reporter.log('stdout', `plugin ${plugin.name}: beside it ${source}`);
     }
+    for (const { path: framework, dynamic } of iosSdks?.frameworks ?? []) reporter.log('stdout', `framework ${framework} (${dynamic ? 'embedded' : 'static'})`);
     if (plugging === 'linked') for (const name of pluginNames) reporter.log('stdout', `plugin ${name}: linked into the player from plugins/${name}`);
     return { ok: ready, dryRun: true, output: plan.packageDir, treeDir: plan.treeDir, ...playerResult(player),
       ...(ready ? {} : { error: 'Not ready (see the doctor report)' }) };
@@ -381,6 +418,7 @@ async function build(descriptor, options, ctx, reporter) {
     if (icon && descriptor.package.kind === 'ios') writeIosIcon(plan.treeDir, icon.image);
     if (icon && descriptor.package.kind === 'web') writeWebIcons(plan.treeDir, icon.image);
     if (!icon && descriptor.package.kind === 'ios') removeStaleIosIcon(plan.treeDir, config);
+    if (iosSdks) writeIosSdks({ treeDir: plan.treeDir, config, sdks: iosSdks });
     if (needsConfigure(plan.treeDir, plan.configureArgs)) {
       reporter.step('configure', `Configuring ${descriptor.displayName} (${config}) in ${plan.treeDir}`);
       const code = await runProcess(cmake, plan.configureArgs, { env: toolchains.env, cwd: ENGINE_ROOT, reporter });
@@ -455,11 +493,16 @@ function playerResult(player) {
   return { player: player.hit ? 'cached' : 'compiled', ...(player.key ? { playerKey: player.key } : {}) };
 }
 
+/** The plugins that bring something of iOS's own */
+function iosPlugins(projectDir, names) {
+  return names.map((name) => ({ name, ...readPluginManifest(projectDir, name) })).filter((plugin) => plugin.ios !== null);
+}
+
 /**
  * A build in GitHub Actions (docs/apple.html#remote): the game's repository must be pushed; the workflow runs n2build on a
  * macOS runner and uploads the package, which lands in the package folder here
  */
-async function buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, ready }) {
+async function buildRemote({ descriptor, options, ctx, reporter, projectDir, project, config, toolchains, pluginNames, ready }) {
   const runGit = (args) => ctx.run('git', args, { env: ctx.env });
   const state = gitState(projectDir, runGit);
   const engineRef = engineRevision(ENGINE_ROOT);
@@ -474,6 +517,11 @@ async function buildRemote({ descriptor, options, ctx, reporter, projectDir, pro
     return { ok: ready, dryRun: true, remote: true, output: packageDir, ...(ready ? {} : { error: 'Not ready (see the doctor report)' }) };
   }
   checkPushed(state);
+  if (descriptor.package.kind === 'ios') {
+    const workflowFile = path.join(state.root, '.github', 'workflows', descriptor.remote.workflow);
+    checkRemoteSdks({ projectDir, plugins: iosPlugins(projectDir, pluginNames), workflow: fs.existsSync(workflowFile) ? fs.readFileSync(workflowFile, 'utf8') : '',
+      isTracked: (file) => runGit(['-C', projectDir, 'ls-files', '--', file]).stdout.trim() !== '' });
+  }
   preparePackageDir(packageDir);
   const gh = toolchains.info.gh ?? 'gh';
   const followed = await dispatchAndFollow({
@@ -494,7 +542,7 @@ async function buildRemote({ descriptor, options, ctx, reporter, projectDir, pro
  * The Android build (docs/android.html): cook the pack into the tree's assets, copy the Gradle template in, and let Gradle
  * build libn2game.so (its CMake step, with the NDK) and the APK
  */
-async function buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, ready }) {
+async function buildAndroid({ descriptor, options, ctx, reporter, project, projectDir, config, toolchains, packFormat, sevenZip, icon, pluginNames, pluginValues, ready }) {
   if (packFormat === 'folder') throw new BuildError('An APK holds the game as one pack: build the android target with --pack zip, stored or 7z');
   const cmake = findOnPath('cmake', toolchains.env, ctx);
   // The signing profile: named by --signing or the project, resolved from the user's n2build.json (lib/signing.mjs). A
@@ -505,7 +553,7 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
     engineRoot: ENGINE_ROOT, projectDir, descriptor, config, modules: project.modules, settings: project.settings,
     info: toolchains.info, cmakeDir: cmakeInstallDir(cmake), buildRoot: options.buildDir ? path.resolve(options.buildDir) : null,
     outDir: options.out, gameName: project.name, signingProfile: profileName, strictFp: strictFpFor(projectDir, descriptor.name, reporter),
-    icon: icon !== null, pluginNames,
+    icon: icon !== null, pluginNames, pluginValues, acceptDependencies: options.acceptDependencies === true,
   });
   const gradle = toolchains.info.gradle ?? 'gradle';
   if (options.dryRun) {
@@ -518,10 +566,15 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
       reporter.log('stdout', plugin.kind === 'build' ? `plugin ${plugin.name}: built by Gradle from plugins/${plugin.name}`
         : `plugin ${plugin.name}: prebuilt ${plugin.libraries.map((library) => library.source).join(', ')}`);
     }
+    for (const library of [...(plan.sdks?.dependencies ?? []), ...Object.keys(plan.sdks?.files ?? {})]) reporter.log('stdout', `library ${library}`);
     if (plan.aab) reporter.log('stdout', `aab: ${plan.aab}`);
     reporter.log('stdout', `signing: ${plan.signingProfile ? `the profile "${plan.signingProfile}" (read when the build runs)` : plan.signed ? 'the SDK debug key' : 'none (an unsigned APK)'}`);
     reporter.log('stdout', `package: ${plan.packageDir}`);
     return { ok: ready, dryRun: true, output: plan.packageDir, treeDir: plan.treeDir, ...(ready ? {} : { error: 'Not ready (see the doctor report)' }) };
+  }
+  if (plan.libraryLock && !plan.acceptDependencies) {
+    const changes = fileChanges(plan.libraryLock.files, plan.sdks.files);
+    if (changes.length) throw libraryLockError(changes, true);
   }
   // Read only now, when the build runs; its passwords are hidden in every line from here on, and reach Gradle only in its
   // process environment
@@ -546,6 +599,15 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
   reporter.step('compile', `Building the ${plan.aab ? 'APK and AAB' : 'APK'} with Gradle (${config}; the engine for ${plan.properties.abis})`);
   const invocation = gradleInvocation(gradle, plan.gradleArgs, ctx.platform);
   const code = await runProcess(invocation.command, invocation.args, { env: gradleEnv, cwd: plan.gradleDir, reporter, spawnOptions: invocation.options });
+  const libraries = plan.sdks && readLibraryReport(plan.gradleDir);
+  if (libraries && plan.acceptDependencies) {
+    writeLibraryLock(projectDir, { libraries, files: plan.sdks.files });
+    reporter.log('stdout', `Wrote plugins/${ANDROID_LIBRARY_LOCK} (${Object.keys(libraries).length} libraries): commit it with the game`);
+  } else if (libraries) {
+    // Without a lock the plugins' own files are new too (with one they were compared before Gradle)
+    const changes = [...fileChanges(plan.libraryLock?.files ?? {}, plan.sdks.files), ...libraryChanges(plan.libraryLock?.libraries ?? {}, libraries)];
+    if (changes.length) throw libraryLockError(changes, plan.libraryLock !== null);
+  }
   if (code !== 0) throw new BuildError(`The ${descriptor.name} build failed (Gradle exit code ${code}; see the log above)`);
 
   reporter.step('package', `Packaging into ${plan.packageDir}`);
@@ -689,6 +751,7 @@ async function plugins(descriptor, options, ctx, reporter) {
   requirePluginPlatform(descriptor, listed);
   const names = pluginsForTarget({ projectDir, descriptor, names: listed, reporter });
   requirePluginConsent(names, options);
+  settingsForPlugins({ projectDir, descriptor, project, names, reporter, complete: false });
   const toolchains = checkedToolchains(descriptor, ctx);
   const report = doctorReport(descriptor, toolchains, ctx.platform);
   if (!report.ok || options.json) reporter.doctor(report);
@@ -747,7 +810,12 @@ async function pluginStore(options, ctx, reporter) {
   const header = fs.readFileSync(path.join(ENGINE_ROOT, 'plugins', 'include', 'n2plugin.h'), 'utf8');
   const added = await addPlugin({ projectDir, source: options.plugin, options: { ...options, repository }, ctx, engineAbi: Number(/#define N2_PLUGIN_ABI (\d+)/.exec(header)[1]) });
   reporter.log('stdout', added.unchanged ? `The plugin ${added.name} ${added.version} is in the project already`
-    : `${added.updatedFrom ? `Updated ${added.name} from ${added.updatedFrom} to` : `Added ${added.name}`} ${added.version} (commit ${added.commit}, ${added.licence ? `licence ${added.licence}` : 'no licence named'}) in plugins/${added.name}`);
+    : `${added.updatedFrom ? `${options.dryRun ? 'Would update' : 'Updated'} ${added.name} from ${added.updatedFrom} to` : `${options.dryRun ? 'Would add' : 'Added'} ${added.name}`} ${added.version} (commit ${added.commit}, ${added.licence ? `licence ${added.licence}` : 'no licence named'}) in plugins/${added.name}${added.replaces ? `, in place of version ${added.replaces.version} from ${added.replaces.source}${added.replaces.folder ? `, folder ${added.replaces.folder}` : ''}` : ''}`);
+  for (const [key, { description, platforms, optional }] of Object.entries(added.settings)) {
+    reporter.log('stdout', `Setting ${optional ? '(optional) ' : ''}build.pluginSettings.${added.name}.${key}${platforms ? ` (${platforms.join(', ')})` : ''}${description ? `: ${description}` : ''}`);
+  }
+  for (const library of added.libraries) reporter.log('stdout', `Brings the library ${library} (android)`);
+  if (options.dryRun) return { ok: true, dryRun: true, plugin: added.name, ...added };
   reporter.log('stdout', `Nothing was built. Read plugins/${added.name} before you build it: a plugin's code runs with full rights, when it is built and with the game`);
   return { ok: true, plugin: added.name, version: added.version, commit: added.commit };
 }

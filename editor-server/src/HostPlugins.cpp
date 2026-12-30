@@ -1,7 +1,9 @@
 #include "editor-server/HostPlugins.hpp"
 
+#include <algorithm>
 #include <exception>
 #include <format>
+#include <fstream>
 #include <span>
 #include <system_error>
 #include <utility>
@@ -48,13 +50,55 @@ namespace N2Engine::Editor
             return "the library could not be loaded or the plugin refused to start (the host's log says why)";
         }
 
-        void LoadListed(HostPlugin &plugin, const std::filesystem::path &projectDirectory)
+        /**
+         * The required keys of plugins/<name>/n2plugin.json's "settings" that the project does not set for this system. A
+         * manifest that can't be read, or is not what n2build takes, says nothing here: a build reports it
+         * (tools/n2build/lib/plugin-settings.mjs, which has the same rule for what is required).
+         */
+        std::vector<std::string> MissingSettings(const IO::ProjectFile &project, const std::filesystem::path &projectDirectory,
+                                                 const std::string &name)
+        {
+            std::vector<std::string> missing;
+            std::ifstream file(projectDirectory / "plugins" / name / "n2plugin.json", std::ios::binary);
+            const nlohmann::json manifest = file ? nlohmann::json::parse(file, nullptr, false) : nlohmann::json();
+            const auto declared = manifest.is_object() ? manifest.find("settings") : manifest.end();
+            if (!manifest.is_object() || declared == manifest.end() || !declared->is_object())
+            {
+                return missing;
+            }
+            const std::string target = Plugins::PluginSettingsTarget(project);
+            const Plugins::PluginSettings values = Plugins::ReadPluginSettings(project, name, target);
+            for (const auto &[key, setting] : declared->items())
+            {
+                if (!setting.is_object() || values.contains(key))
+                {
+                    continue;
+                }
+                const auto optional = setting.find("optional");
+                const auto platforms = setting.find("platforms");
+                const bool needed =
+                    !(optional != setting.end() && optional->is_boolean() && optional->get<bool>()) &&
+                    (platforms == setting.end() || !platforms->is_array() ||
+                     std::find(platforms->begin(), platforms->end(), nlohmann::json(target)) != platforms->end());
+                if (!needed)
+                {
+                    continue;
+                }
+                const auto description = setting.find("description");
+                const std::string about =
+                    description != setting.end() && description->is_string() ? description->get<std::string>() : std::string();
+                missing.push_back(SafeText(about.empty() ? key : std::format("{} ({})", key, about), MaxDetailBytes));
+            }
+            return missing;
+        }
+
+        void LoadListed(HostPlugin &plugin, const IO::ProjectFile &project, const std::filesystem::path &projectDirectory)
         {
             // One name at a time, so that whatever one throws (a path the system can't convert) leaves the others
             try
             {
                 const Plugins::PluginLoadReport report = Plugins::LoadProjectPlugins(
-                    std::span<const std::string>(&plugin.name, 1), {.projectDirectory = projectDirectory});
+                    std::span<const std::string>(&plugin.name, 1), {.projectDirectory = projectDirectory, .project = &project});
                 if (!report.loaded.empty())
                 {
                     plugin.loaded = true;
@@ -62,6 +106,7 @@ namespace N2Engine::Editor
                     {
                         plugin.version = SafeText(loaded->version, MaxVersionBytes);
                     }
+                    plugin.missingSettings = MissingSettings(project, projectDirectory, plugin.name);
                     return;
                 }
                 if (!report.failed.empty())
@@ -119,6 +164,7 @@ namespace N2Engine::Editor
         HostPlugins result;
         result.allowed = mode.allowPlugins;
         result.gate = DecideHostPluginGate(mode);
+        result.plays = mode.plays;
 
         auto names = Plugins::ReadProjectPluginList(project);
         if (!names)
@@ -132,7 +178,7 @@ namespace N2Engine::Editor
             plugin.name = std::move(name);
             if (result.gate == HostPluginGate::Open)
             {
-                LoadListed(plugin, projectDirectory);
+                LoadListed(plugin, project, projectDirectory);
             }
             else
             {
@@ -169,6 +215,17 @@ namespace N2Engine::Editor
             if (plugin.loaded)
             {
                 ServerLog::Info(std::format("Native plugin {} of the project is loaded (--allow-plugins)", plugin.name));
+                for (const std::string &setting : plugin.missingSettings)
+                {
+                    if (plugins.plays)
+                    {
+                        ServerLog::PublicWarn(std::format(
+                            "The native plugin '{0}' needs the setting {1}, and the project does not set it: "
+                            "build.pluginSettings.{0} in project.n2proj, or that of one target. The game runs without it, and "
+                            "a build stops there.",
+                            plugin.name, setting));
+                    }
+                }
             }
             else
             {

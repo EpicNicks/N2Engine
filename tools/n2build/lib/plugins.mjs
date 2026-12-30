@@ -18,8 +18,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { readAndroidPart } from './android-sdks.mjs';
+import { readIosPart } from './ios-sdks.mjs';
 import { checkPluginFileNames, runProcess } from './build.mjs';
 import { DiagnosticReader, diagnosticText } from './diagnostics.mjs';
+import { readSettingDeclarations } from './plugin-settings.mjs';
 import { BuildError } from './report.mjs';
 
 export const MAX_PROJECT_PLUGINS = 64;
@@ -158,14 +161,19 @@ const RUNTIME_PLATFORMS = [...['windows', 'linux', 'macos'].flatMap((system) => 
 
 /**
  * plugins/<name>/n2plugin.json, which a plugin can do without: platforms, the targets it is for (null: every one), and
- * runtimeFiles, per <system>-<arch> the files it needs beside its library, by their paths in the plugin's folder. Keys
- * n2build does not know are left alone.
- * @returns {{platforms: string[]|null, runtimeFiles: Record<string, string[]>}}
+ * runtimeFiles, per <system>-<arch> the files it needs beside its library, by their paths in the plugin's folder, and
+ * settings, the keys the game sets for it (lib/plugin-settings.mjs). Keys n2build does not know are left alone.
+ * @returns {{platforms: string[]|null, runtimeFiles: Record<string, string[]>, settings: Record<string, {description: string, platforms: string[]|null, optional: boolean}>}}
  */
 export function readPluginManifest(projectDir, name) {
-  const file = path.join(projectDir, 'plugins', name, PLUGIN_MANIFEST);
-  if (!fs.existsSync(file)) return { platforms: null, runtimeFiles: {} };
-  const fail = (why) => { throw new BuildError(`plugins/${name}/${PLUGIN_MANIFEST}: ${why}`); };
+  return readManifestIn(path.join(projectDir, 'plugins', name), `plugins/${name}`);
+}
+
+/** The same for a plugin's folder that is not in a project (yet). where: how an error names it */
+export function readManifestIn(folder, where) {
+  const file = path.join(folder, PLUGIN_MANIFEST);
+  if (!fs.existsSync(file)) return { platforms: null, runtimeFiles: {}, settings: {}, android: null, ios: null };
+  const fail = (why) => { throw new BuildError(`${where}/${PLUGIN_MANIFEST}: ${why}`); };
   let manifest;
   try {
     manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -186,7 +194,7 @@ export function readPluginManifest(projectDir, name) {
       fail(`runtimeFiles.${folder} must be a list of at most ${MAX_RUNTIME_FILES} paths`);
     }
   }
-  return { platforms, runtimeFiles };
+  return { platforms, runtimeFiles, settings: readSettingDeclarations(manifest.settings, fail), android: readAndroidPart(manifest.android, fail), ios: readIosPart(manifest.ios, fail) };
 }
 
 /** The listed plugins whose manifests name the target (or no targets at all), and those left out, with what they are for */

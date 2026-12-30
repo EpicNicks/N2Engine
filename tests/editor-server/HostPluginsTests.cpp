@@ -16,6 +16,7 @@
 #include <editor-server/HostPlugins.hpp>
 #include <editor-server/Protocol.hpp>
 #include <editor-server/Serialization.hpp>
+#include <engine/Logger.hpp>
 #include <engine/io/ProjectFile.hpp>
 #include <engine/plugins/PluginRegistry.hpp>
 #include <engine/plugins/ProjectPlugins.hpp>
@@ -183,6 +184,30 @@ TEST(HostPluginsTest, ABadListLoadsNothingAndNamesTheKey)
     const json info = HostPluginsInfo(result, false);
     EXPECT_EQ(info.at("listError").get<std::string>(), result.listError);
     EXPECT_TRUE(info.at("plugins").empty());
+}
+
+TEST(HostPluginsTest, APlayHostSaysWhichSettingsALoadedPluginMisses)
+{
+    // Only what is said is tested here; the engine's tests read the settings (PluginHostFunctionTests.cpp)
+    HostPlugins plugins;
+    plugins.gate = HostPluginGate::Open;
+    plugins.plugins.push_back({.name = "ads", .loaded = true, .version = "1", .missingSettings = {"appId (The app id)"}});
+    std::vector<std::string> lines;
+    const auto subscription = Logger::logEvent += [&lines](const std::string_view line, const Logger::LogLevel level)
+    {
+        if (level == Logger::LogLevel::Warn && Logger::CurrentSensitivity() == Logger::LogSensitivity::Public)
+        {
+            lines.emplace_back(line);
+        }
+    };
+    LogHostPlugins(plugins);
+    EXPECT_TRUE(lines.empty()) << "a host that edits says nothing";
+    plugins.plays = true;
+    LogHostPlugins(plugins);
+    Logger::logEvent -= subscription;
+    ASSERT_EQ(lines.size(), 1u);
+    EXPECT_NE(lines[0].find("'ads' needs the setting appId (The app id)"), std::string::npos) << lines[0];
+    EXPECT_NE(lines[0].find("build.pluginSettings.ads"), std::string::npos) << lines[0];
 }
 
 TEST(HostPluginsTest, AProjectThatListsNoneHasNone)

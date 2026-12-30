@@ -157,7 +157,7 @@
 <pre class="lang-shell"><code>node tools/n2build/n2build.mjs cook --target linux --project path/to/game [--out game.n2pack] [--pack zip|stored|7z] [--strip-shader-sources]</code></pre>
 <ol>
 <li>The module-list check for the target (<a href="project-modules.html#per-target">the target's own list</a>): a game that uses a module its list leaves out is refused, naming the file and line.</li>
-<li>The files a game needs: <code>project.n2proj</code>, <code>assets/</code> and <code>.import/</code>. Not <code>.n2/</code>, <code>editor/</code> (editor extensions), sources or tools.</li>
+<li>The files a game needs: <code>project.n2proj</code> (as it is, but for the target&rsquo;s name in a game that sets something for its <a href="scripting-lua.html#native-plugins-settings-read">native plugins</a>), <code>assets/</code> and <code>.import/</code>. Not <code>.n2/</code>, <code>editor/</code> (editor extensions), sources or tools.</li>
 <li>A manifest of every file's size and SHA-256, <code>n2pack-manifest.json</code> inside the pack and <code>&lt;pack&gt;.manifest.json</code> beside it.</li>
 <li><a href="#shaders">The shaders</a>: each <code>.n2shader</code> is cooked into <code>.import/shaders/&lt;uuid&gt;/</code> for the target's renderers.</li>
 <li>The pack. A zip is written by n2build itself, in name order with a fixed time, so the same project always makes the same bytes.</li>

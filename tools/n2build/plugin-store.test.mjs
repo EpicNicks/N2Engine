@@ -1,7 +1,7 @@
 // n2build plugins add, remove and list (lib/plugin-store.mjs), on real git repositories in temporary folders
 //   node --test tools/n2build/plugin-store.test.mjs
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -71,6 +71,22 @@ async function n2buildWith(ctx, dir, action, ...args) {
 
 const read = (dir, file) => fs.readFileSync(path.join(dir, ...file.split('/')), 'utf8');
 const lock = (dir) => JSON.parse(read(dir, 'plugins/n2plugins.lock.json')).plugins;
+
+test('adding a plugin says which settings the game gives it', async () => {
+  const { dir, url } = repository(plugin('ads', { settings: { appId: { description: 'The app id', platforms: ['android'] }, note: { optional: true } } }));
+  assert.ok(dir);
+  const added = await n2build(project(), 'add', url);
+  assert.equal(added.code, 0, added.error);
+  assert.ok(added.lines.includes('Setting build.pluginSettings.ads.appId (android): The app id'), added.lines.join('\n'));
+  assert.ok(added.lines.includes('Setting (optional) build.pluginSettings.ads.note'));
+  // A manifest that no build would take: nothing is added
+  const dir2 = project();
+  const refused = await n2build(dir2, 'add', repository(plugin('ads', { settings: { clientToken: {} } })).url);
+  assert.equal(refused.code, 1);
+  assert.match(refused.error, /The plugin 'ads'.*n2plugin\.json: settings\.clientToken/);
+  assert.ok(!fs.existsSync(path.join(dir2, 'plugins')));
+  assert.equal(read(dir2, 'project.n2proj'), PROJECT);
+});
 
 test('the plugin list is edited in place: nothing else of project.n2proj changes', () => {
   assert.equal(withPluginList(PROJECT, ['a']), PROJECT.replace('{\n', '{\n    "build": {\n        "plugins": ["a"]\n    },\n'));
@@ -213,4 +229,118 @@ test('the command line of plugins add, remove and list', () => {
   for (const args of [['add'], ['add', '--project', 'p'], ['remove', '--project', 'p'], ['add', 'a'], ['list'], ['update', 'a', '--project', 'p']]) {
     assert.throws(() => parseArguments(['plugins', ...args]), UsageError, args.join(' '));
   }
+});
+
+test('a dry run says what would be added and leaves the project as it is; --expect-commit takes only the commit that was shown', async () => {
+  const repo = repository(plugin('ads', { settings: { appId: { description: 'The app\'s id' } } }));
+  const dir = project();
+  const shown = await n2build(dir, 'add', repo.url, '--dry-run');
+  assert.equal(shown.code, 0, shown.error);
+  const first = git(repo.dir, 'rev-parse', 'HEAD');
+  assert.deepEqual([shown.result.dryRun, shown.result.name, shown.result.commit, shown.result.source, shown.result.licence, shown.result.settings.appId.description],
+    [true, 'ads', first, repo.url, 'MIT', 'The app\'s id']);
+  assert.equal(read(dir, 'project.n2proj'), PROJECT);
+  assert.equal(fs.existsSync(path.join(dir, 'plugins')), false);
+
+  const second = commit(repo.dir, { 'src/a.c': 'int b;\n' });
+  const moved = await n2build(dir, 'add', repo.url, '--expect-commit', first);
+  assert.equal(moved.code, 1);
+  assert.ok(moved.error.includes(second) && moved.error.includes(first), moved.error);
+  assert.equal(fs.existsSync(path.join(dir, 'plugins')), false);
+  // The commit itself still can be named, however far the branch went on
+  const added = await n2build(dir, 'add', repo.url, '--version', first, '--expect-commit', first);
+  assert.equal(added.code, 0, added.error);
+  assert.equal(lock(dir).ads.commit, first);
+
+  const update = await n2build(dir, 'add', repo.url, '--version', second, '--dry-run');
+  assert.deepEqual([update.result.updatedFrom, lock(dir).ads.commit], [first, first]);
+  assert.throws(() => parseArguments(['plugins', 'add', 'x', '--project', dir, '--expect-commit', 'abc']), UsageError);
+  assert.throws(() => parseArguments(['plugins', 'remove', 'x', '--project', dir, '--dry-run']), UsageError);
+});
+
+test('the same plugin from another place is named as a replacement; an unlisted one is listed again', async () => {
+  const [mine, other] = [repository(plugin('ads')), repository(plugin('ads', { note: 'x' }))];
+  const dir = project();
+  await n2build(dir, 'add', mine.url);
+  const shown = await n2build(dir, 'add', other.url, '--dry-run');
+  assert.deepEqual([shown.result.replaces.source, shown.result.unchanged], [mine.url, false]);
+  assert.ok(shown.lines.some((line) => typeof line === 'string' && line.includes(`from ${mine.url}`)));
+  assert.equal((await n2build(dir, 'add', mine.url, '--dry-run')).result.replaces, undefined);
+
+  write(dir, { 'project.n2proj': PROJECT });
+  assert.equal((await n2build(dir, 'add', mine.url, '--dry-run')).result.unchanged, false);
+  await n2build(dir, 'add', mine.url);
+  assert.deepEqual(JSON.parse(read(dir, 'project.n2proj')).build.plugins, ['ads']);
+  assert.equal((await n2build(dir, 'add', mine.url, '--dry-run')).result.unchanged, true);
+});
+
+test('a project setting saved while the plugin was fetched stays', async () => {
+  const repo = repository(plugin('ads'));
+  const dir = project();
+  const probe = systemProbe();
+  let saved = false;
+  // The first program n2build starts is git: by then it has read the project
+  const ctx = new Proxy(probe, {
+    get(target, key) {
+      const value = target[key];
+      if (typeof value !== 'function') return value;
+      return (...args) => {
+        if (!saved && args.some((arg) => Array.isArray(arg) && arg.includes('fetch'))) {
+          saved = true;
+          write(dir, { 'project.n2proj': PROJECT.replace('-10.0', '-3.5') });
+        }
+        return value.apply(target, args);
+      };
+    },
+  });
+  const added = await n2buildWith(ctx, dir, 'add', repo.url);
+  assert.equal(added.code, 0, added.error);
+  assert.ok(saved);
+  assert.deepEqual([JSON.parse(read(dir, 'project.n2proj')).settings.gravity, JSON.parse(read(dir, 'project.n2proj')).build.plugins], [-3.5, ['ads']]);
+});
+
+test('an index that names another folder meanwhile: --expect-folder refuses it', async () => {
+  const repo = repository(Object.fromEntries(['a', 'b'].flatMap((folder) => Object.entries(plugin('ads')).map(([file, text]) => [`${folder}/${file}`, text]))));
+  const pinned = git(repo.dir, 'rev-parse', 'HEAD');
+  const index = (folder) => commit(repo.dir, { 'n2plugins.json': { format: 1, plugins: { ads: { folder, latest: '1.0', versions: { '1.0': pinned } } } } });
+  const dir = project();
+  index('a');
+  assert.equal((await n2build(dir, 'add', 'ads', '--repository', repo.url, '--dry-run')).result.folder, 'a');
+  index('b');
+  const refused = await n2build(dir, 'add', 'ads', '--repository', repo.url, '--expect-commit', pinned, '--expect-folder', 'a');
+  assert.match(refused.error, /ads is in b now, not in a/);
+  assert.equal(fs.existsSync(path.join(dir, 'plugins')), false);
+  assert.equal((await n2build(dir, 'add', 'ads', '--repository', repo.url, '--expect-commit', pinned, '--expect-folder', 'b')).code, 0);
+  assert.equal(parseArguments(['plugins', 'add', 'x', '--project', dir, '--expect-folder=']).options.expectFolder, '');
+});
+
+// Another process has the plugin's library loaded, as an editor's host has
+test('a file in use can be updated and removed', { skip: process.platform !== 'win32' && 'only Windows keeps a file that is in use' }, async () => {
+  const library = fs.readFileSync(path.join(process.env.SystemRoot, 'System32', 'version.dll'));
+  const repo = repository({ 'n2plugin.json': { name: 'ads' }, 'bin/windows-x86_64/ads.dll': library });
+  const dir = project();
+  const first = await n2build(dir, 'add', repo.url);
+  assert.equal(first.code, 0, first.error);
+  const loaded = path.join(dir, 'plugins', 'ads', 'bin', 'windows-x86_64', 'ads.dll');
+  const child = spawn('powershell.exe', ['-NoProfile', '-Command', `Add-Type -Name K -Namespace N -MemberDefinition '[DllImport("kernel32", CharSet=CharSet.Unicode)] public static extern System.IntPtr LoadLibrary(string p);';`
+    + ` [N.K]::LoadLibrary('${loaded}') -ne 0; [Console]::In.ReadLine()`], { stdio: ['pipe', 'pipe', 'ignore'] });
+  try {
+    const said = await new Promise((resolve, reject) => { child.once('error', reject).once('exit', reject).stdout.once('data', (data) => resolve(String(data).trim())); });
+    assert.equal(said, 'True');
+    commit(repo.dir, { 'bin/windows-x86_64/ads.dll': 'new' });
+    const updated = await n2build(dir, 'add', repo.url);
+    assert.equal(updated.code, 0, updated.error);
+    assert.equal(fs.readFileSync(loaded, 'utf8'), 'new');
+    assert.equal(fs.readdirSync(path.join(dir, '.n2', 'plugins-in-use')).length, 1);
+    fs.writeFileSync(loaded, 'new');
+    const removed = await n2build(dir, 'remove', 'ads');
+    assert.equal(removed.code, 0, removed.error);
+    assert.equal(fs.existsSync(path.join(dir, 'plugins', 'ads')), false);
+  } finally {
+    const gone = child.exitCode === null ? new Promise((resolve) => { child.once('exit', resolve); }) : null;
+    child.kill();
+    await gone;
+  }
+  await n2build(dir, 'add', repo.url);
+  assert.deepEqual(fs.readdirSync(path.join(dir, '.n2', 'plugins-in-use')), []);
 });

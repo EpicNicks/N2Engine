@@ -15,7 +15,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { PLUGIN_MANIFEST, readPluginList } from './plugins.mjs';
+import { PLUGIN_MANIFEST, readManifestIn, readPluginList } from './plugins.mjs';
+import { canonical, withBuildKey } from './project-text.mjs';
 import { BuildError } from './report.mjs';
 
 export const PLUGIN_INDEX = 'n2plugins.json';
@@ -31,79 +32,8 @@ const BUILD_OUTPUT = ['bin', 'obj'];
 
 // --- the project's file ---------------------------------------------------------------------------------------------
 
-/** Where the value of `keys` is in a JSON text: {start, end}, or {inside} with the offset after the '{' that lacks the key */
-function findValue(text, keys) {
-  let at = 0;
-  const space = () => { while (/\s/.test(text[at] ?? '')) ++at; };
-  const string = () => {
-    const start = at++;
-    while (text[at] !== '"') at += text[at] === '\\' ? 2 : 1;
-    return JSON.parse(text.slice(start, ++at));
-  };
-  const skip = () => {
-    space();
-    if (text[at] === '"') string();
-    else if (text[at] === '{' || text[at] === '[') {
-      let depth = 0;
-      do {
-        if (text[at] === '"') { string(); continue; }
-        if (text[at] === '{' || text[at] === '[') ++depth;
-        if (text[at] === '}' || text[at] === ']') --depth;
-        ++at;
-      } while (depth > 0);
-    } else while (/[^\s,\]}]/.test(text[at] ?? ' ')) ++at;
-  };
-  const find = ([key, ...rest]) => {
-    space();
-    if (key === undefined) {
-      const start = at;
-      skip();
-      return { start, end: at };
-    }
-    if (text[at] !== '{') return null;
-    const inside = ++at;
-    for (;;) {
-      space();
-      if (text[at] === '}') return { inside, missing: [key, ...rest], empty: text.slice(inside, at).trim() === '' };
-      const name = string();
-      space();
-      ++at; // the colon
-      if (name === key) return find(rest);
-      skip();
-      space();
-      if (text[at] === ',') ++at;
-    }
-  };
-  return find(keys);
-}
-
 export function withPluginList(text, names) {
-  const list = `[${names.map((name) => JSON.stringify(name)).join(', ')}]`;
-  const place = findValue(text, ['build', 'plugins']);
-  if (place === null) throw new Error('build: not an object');
-  let changed;
-  if (place.start !== undefined) {
-    changed = text.slice(0, place.start) + list + text.slice(place.end);
-  } else {
-    const newline = text.includes('\r\n') ? '\r\n' : '\n';
-    const unit = /\n([ \t]+)"/.exec(text)?.[1] ?? '  ';
-    // The key goes first in its object, as deep as that object's own keys are
-    const depth = place.missing.length === 2 ? 1 : 2;
-    const value = place.missing.length === 2 ? `{${newline}${unit.repeat(2)}"plugins": ${list}${newline}${unit}}` : list;
-    changed = `${text.slice(0, place.inside)}${newline}${unit.repeat(depth)}${JSON.stringify(place.missing[0])}: ${value}`
-      + (place.empty ? `${newline}${unit.repeat(depth - 1)}${text.slice(text.indexOf('}', place.inside))}` : `,${text.slice(place.inside)}`);
-  }
-  // Every other key as it was, or nothing is written
-  const wanted = JSON.parse(text);
-  wanted.build = { ...wanted.build, plugins: names };
-  if (canonical(JSON.parse(changed)) !== canonical(wanted)) throw new Error('its "build" could not be edited: add the plugin to build.plugins by hand');
-  return changed;
-}
-
-function canonical(value) {
-  if (Array.isArray(value)) return `[${value.map(canonical).join()}]`;
-  if (value !== null && typeof value === 'object') return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join()}}`;
-  return JSON.stringify(value);
+  return withBuildKey(text, 'plugins', names, 'add the plugin to build.plugins by hand');
 }
 
 function openProject(projectDir) {
@@ -250,6 +180,14 @@ function fetchCommit({ ctx, url, ref, dir }) {
 }
 
 async function inTemporaryFolder(work) {
+  // Those of runs that were ended meanwhile (an editor's Cancel)
+  for (const entry of fs.readdirSync(os.tmpdir())) {
+    if (!/^n2build-plugin-[A-Za-z0-9]{6}$/.test(entry)) continue;
+    try {
+      const old = path.join(os.tmpdir(), entry);
+      if (fs.statSync(old).mtimeMs < Date.now() - 24 * 60 * 60 * 1000) fs.rmSync(old, { recursive: true, force: true });
+    } catch { /* another run's, or not ours to delete */ }
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'n2build-plugin-'));
   try {
     return await work((name) => {
@@ -319,8 +257,9 @@ function describe(folder) {
 // --- the commands ---------------------------------------------------------------------------------------------------
 
 /**
- * @param options {version, folder, name, repository}
- * @returns {Promise<{name, version, commit, updatedFrom, licence, unchanged}>}
+ * @param options {version, folder, name, repository, dryRun, expectCommit, expectFolder}. dryRun: every check, but the project stays as it is.
+ *   expectCommit, expectFolder: any other commit, or folder of it, is refused, so what is added is what someone was shown
+ * @returns {Promise<{name, version, commit, source, folder, settings, libraries, updatedFrom, replaces, licence, unchanged}>}
  */
 export async function addPlugin({ projectDir, source, options, ctx, engineAbi }) {
   const project = openProject(projectDir);
@@ -329,6 +268,12 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     const from = resolveSource({ source, options, ctx, folder });
     if (from.folder !== '' && !isPlainPath(from.folder)) throw new BuildError(`'${from.folder}' is no folder of a repository (its parts are separated by '/')`);
     const fetched = fetchCommit({ ctx, url: from.url, ref: from.ref, dir: folder('plugin') });
+    if (options.expectCommit !== undefined && options.expectCommit !== fetched.commit) {
+      throw new BuildError(`${from.url}: ${from.version ?? 'the newest commit'} is ${fetched.commit} now, not ${options.expectCommit}: nothing was added`);
+    }
+    if (options.expectFolder !== undefined && options.expectFolder !== from.folder) {
+      throw new BuildError(`${from.url}: ${source} is in ${from.folder || 'the repository itself'} now, not in ${options.expectFolder || 'the repository itself'}: nothing was added`);
+    }
     const files = fetched.checkOut(from.folder);
     const about = describe(files);
     const name = from.name ?? about.name;
@@ -336,7 +281,8 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     // The rules of build.plugins, and one more name in it
     const listed = project.names.find((other) => other.toLowerCase() === name.toLowerCase());
     if (listed !== undefined && listed !== name) throw new BuildError(`The project has a plugin '${listed}' already: two names must differ by more than case`);
-    const names = listed ? project.names : [...project.names, name];
+    const namesWith = (names) => (names.includes(name) ? names : [...names, name]);
+    const names = namesWith(project.names);
     try {
       readPluginList({ build: { plugins: names } });
     } catch (error) {
@@ -348,6 +294,7 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     if (about.abi !== undefined && !(Number.isInteger(about.abi) && about.abi <= engineAbi)) {
       throw new BuildError(`The plugin '${name}' needs N2_PLUGIN_ABI ${about.abi}, and this engine has ${engineAbi}: update the engine, or take an older version`);
     }
+    const { settings, android } = readManifestIn(files, `The plugin '${name}': ${from.folder || '.'}`); // one that no build would take is not added
 
     const paths = filesOf(files);
     const entry = {
@@ -367,33 +314,86 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
       if (changed.length && fs.existsSync(target)) throw new BuildError(`plugins/${name} was changed since it was added (${some(changed)}): undo that, or remove the plugin first`);
       const inTheWay = added.filter((file) => file in entry.files);
       if (inTheWay.length) throw new BuildError(`plugins/${name} has files of its own that this version brings too (${some(inTheWay)}): move them away first`);
-      unchanged = sameVersion && !changed.length;
+      unchanged = sameVersion && !changed.length && listed !== undefined;
     } else if (fs.existsSync(target)) {
       throw new BuildError(`The project has a plugins/${name} folder that n2build did not add: move it away first`);
     }
-    const text = listed ? null : editedProject(project, names);
+    if (!listed) editedProject(project, names); // whether it can be edited, before anything is written
 
-    if (!unchanged) {
-      fs.mkdirSync(target, { recursive: true });
-      const inside = path.join(fs.realpathSync.native(projectDir), 'plugins', name);
+    const result = { name, version: entry.version, commit: entry.commit, source: entry.source, ...(entry.folder ? { folder: entry.folder } : {}), settings, libraries: [...(android?.dependencies ?? []), ...(android?.libraries ?? [])], unchanged,
+      ...(old && old.version !== entry.version ? { updatedFrom: old.version } : {}),
+      ...(old && (old.source !== entry.source || old.folder !== entry.folder) ? { replaces: { source: old.source, ...(old.folder ? { folder: old.folder } : {}), version: old.version } } : {}),
+      ...(typeof about.licence === 'string' ? { licence: about.licence } : {}) };
+    const inside = path.join(fs.realpathSync.native(projectDir), 'plugins', name);
+    const checkInside = () => {
       if (fs.realpathSync.native(target).toLowerCase() !== inside.toLowerCase()) throw new BuildError(`${target} leads outside the project (a symbolic link or junction)`);
-      for (const file of Object.keys(old?.files ?? {})) if (!(file in entry.files)) removeFile(target, file);
+    };
+    if (fs.existsSync(target)) checkInside();
+    if (options.dryRun) return result;
+
+    // Fetching can take minutes, and another n2build may have changed the project's plugins meanwhile
+    const now = readLock(projectDir);
+    if (canonical(now[name] ?? null) !== canonical(lock[name] ?? null)) throw new BuildError(`plugins/${name} was changed while this version was fetched: nothing was added`);
+    if (!unchanged) {
+      emptyAside(projectDir);
+      fs.mkdirSync(target, { recursive: true });
+      checkInside();
+      for (const file of Object.keys(old?.files ?? {})) if (!(file in entry.files)) removeFile(projectDir, target, file);
       for (const file of paths) {
         const to = path.join(target, ...file.split('/'));
         fs.mkdirSync(path.dirname(to), { recursive: true });
+        if (old?.files[file] === entry.files[file] && fs.existsSync(to)) continue;
+        takeAway(projectDir, to);
         fs.copyFileSync(path.join(files, ...file.split('/')), to);
       }
     }
-    writeLock(projectDir, { ...lock, [name]: entry });
-    if (text !== null) fs.writeFileSync(project.file, text);
-    return { name, version: entry.version, commit: entry.commit, unchanged, ...(old && old.version !== entry.version ? { updatedFrom: old.version } : {}),
-      ...(typeof about.licence === 'string' ? { licence: about.licence } : {}) };
+    writeLock(projectDir, { ...now, [name]: entry });
+    // An editor may have saved a project setting since the start: that file is edited, not the one read then
+    const current = openProject(projectDir);
+    if (!current.names.includes(name)) fs.writeFileSync(current.file, editedProject(current, namesWith(current.names)));
+    return result;
   });
 }
 
+/**
+ * Deletes a file that an editor's host or a game may have loaded. Never written over instead: on Linux that changes the code
+ * under the running process. Windows deletes no loaded library but lets it be moved: it goes into the project's .n2 folder,
+ * and the next plugins add or remove that can deletes it.
+ */
+function takeAway(projectDir, file) {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch (error) {
+    if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+    const aside = path.join(projectDir, '.n2', 'plugins-in-use');
+    fs.mkdirSync(aside, { recursive: true });
+    fs.renameSync(file, path.join(aside, crypto.randomUUID()));
+  }
+}
+
+function emptyAside(projectDir) {
+  const aside = path.join(projectDir, '.n2', 'plugins-in-use');
+  if (!fs.existsSync(aside)) return;
+  for (const file of fs.readdirSync(aside)) {
+    try {
+      fs.rmSync(path.join(aside, file), { force: true });
+    } catch { /* still loaded */ }
+  }
+}
+
+/** The whole folder of a plugin */
+function takeAwayFolder(projectDir, folder) {
+  for (const entry of fs.existsSync(folder) ? fs.readdirSync(folder, { withFileTypes: true }) : []) {
+    const full = path.join(folder, entry.name);
+    if (entry.isDirectory()) takeAwayFolder(projectDir, full);
+    else takeAway(projectDir, full);
+  }
+  fs.rmSync(folder, { recursive: true, force: true });
+}
+
 /** Deletes one file of a plugin, and the folders that leaves empty */
-function removeFile(folder, file) {
-  fs.rmSync(path.join(folder, ...file.split('/')), { force: true });
+function removeFile(projectDir, folder, file) {
+  takeAway(projectDir, path.join(folder, ...file.split('/')));
   for (let parent = path.posix.dirname(file); parent !== '.'; parent = path.posix.dirname(parent)) {
     const full = path.join(folder, ...parent.split('/'));
     if (!fs.existsSync(full) || fs.readdirSync(full).length > 0) break;
@@ -416,7 +416,8 @@ export function removePlugin({ projectDir, name, force = false }) {
   }
   const text = project.names.includes(name) ? editedProject(project, project.names.filter((other) => other !== name)) : null;
   if (text !== null) fs.writeFileSync(project.file, text);
-  fs.rmSync(folder, { recursive: true, force: true });
+  emptyAside(projectDir);
+  takeAwayFolder(projectDir, folder);
   const { [name]: gone, ...rest } = lock;
   writeLock(projectDir, rest);
   return { name, version: gone.version };

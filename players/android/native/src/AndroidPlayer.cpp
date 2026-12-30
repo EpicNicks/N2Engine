@@ -356,6 +356,14 @@ namespace
         }
         // The project's native plugins (build.plugins), before any script runs. Their libraries come from the app's own
         // native libraries only, never from the pack or the files folder, so a pack from elsewhere brings no code
+        Plugins::PluginRegistry::Instance().SetPlatform(n2_platform{
+            .struct_size = sizeof(n2_platform),
+            .kind = N2_PLATFORM_ANDROID,
+            .java_vm = app->activity->vm,
+            .activity = app->activity->javaGameActivity,
+            .window = nullptr,
+            .view_controller = nullptr,
+        });
         Plugins::LoadGamePlugins(*project, {.packageDirectory = NativeLibraryDir()});
         return StartGame(*project) && application.BeginRun();
     }
@@ -577,6 +585,27 @@ namespace N2Engine::Android
 {
     void RunPlayer(android_app *app, const PlayerHooks &hooks)
     {
+        // Until the end: the game's thread is a Java thread, which a native plugin's calls into Java need. Android ends a
+        // process whose thread ends attached. The activity's global reference outlives this function, but a plugin that
+        // is still loaded must not get it after that
+        struct JavaThread
+        {
+            JavaVM *vm;
+            bool attached;
+            ~JavaThread()
+            {
+                Plugins::PluginRegistry::Instance().SetPlatform(std::nullopt);
+                if (attached)
+                {
+                    vm->DetachCurrentThread();
+                }
+            }
+        };
+        JNIEnv *env = nullptr;
+        JavaVM *const vm = app->activity->vm;
+        const bool wasAttached = vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) == JNI_OK;
+        const JavaThread javaThread{vm, !wasAttached && vm->AttachCurrentThread(&env, nullptr) == JNI_OK};
+
         PlayerState state{.hooks = hooks};
         app->userData = &state;
         app->onAppCmd = OnAppCommand;

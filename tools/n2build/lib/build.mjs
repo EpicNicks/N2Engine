@@ -13,6 +13,7 @@ import { readModuleList } from '../../../scripts/project-modules.mjs';
 import { PACK_EXTENSION, cookPack } from './cook.mjs';
 import { PACK_KINDS } from './descriptors.mjs';
 import { iconResourcePath, iosIconCatalog, webIconDir } from './icon.mjs';
+import { packagedProject } from './plugin-settings.mjs';
 import { BuildError } from './report.mjs';
 
 export const PACKAGE_MARKER = '.n2build-package.json';
@@ -259,9 +260,9 @@ function copyInto(from, to) {
 }
 
 /** The game's data beside the player: project.n2proj, assets/ and, when it has one, .import/ (the stored asset UUIDs) */
-export function copyGameData(projectDir, gameDir) {
+export function copyGameData(projectDir, gameDir, target) {
   fs.mkdirSync(gameDir, { recursive: true });
-  copyInto(path.join(projectDir, 'project.n2proj'), path.join(gameDir, 'project.n2proj'));
+  fs.writeFileSync(path.join(gameDir, 'project.n2proj'), packagedProject(fs.readFileSync(path.join(projectDir, 'project.n2proj')), target));
   copyInto(path.join(projectDir, 'assets'), path.join(gameDir, 'assets'));
   if (fs.existsSync(path.join(projectDir, '.import'))) copyInto(path.join(projectDir, '.import'), path.join(gameDir, '.import'));
 }
@@ -342,7 +343,7 @@ export function packageDesktop({ treeDir, binDir: playerDir, descriptor, project
       game: gameName, sevenZip: pack.sevenZip, env: pack.env, skipModuleCheck: pack.skipModuleCheck,
       shaderTargets: pack.shaderTargets, stripShaderSources: pack.stripShaderSources, log: pack.log });
   } else {
-    copyGameData(projectDir, path.join(packageDir, 'game'));
+    copyGameData(projectDir, path.join(packageDir, 'game'), descriptor.name);
   }
   return executable;
 }

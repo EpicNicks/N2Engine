@@ -160,8 +160,10 @@ export function readUserSettings(file) {
     throw new BuildError(`${file}: not valid JSON (${error.message})`);
   }
   if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) throw new BuildError(`${file}: not a JSON object`);
-  if (settings.targetFolders !== undefined && (!Array.isArray(settings.targetFolders) || settings.targetFolders.some((f) => typeof f !== 'string'))) {
-    throw new BuildError(`${file}: targetFolders must be a list of folder paths`);
+  for (const key of ['targetFolders', 'frameworkFolders']) {
+    if (settings[key] !== undefined && (!Array.isArray(settings[key]) || settings[key].some((f) => typeof f !== 'string'))) {
+      throw new BuildError(`${file}: ${key} must be a list of folder paths`);
+    }
   }
   return settings;
 }

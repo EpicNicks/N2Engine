@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Lua scripting</h1>
 <!--gen:meta-->
-<p class="page-meta">199 min read</p>
+<p class="page-meta">207 min read</p>
 <!--/gen:meta-->
 <p class="lead">N2Engine embeds Lua 5.4 through sol2. One process-wide <code>LuaRuntime</code> owns a single Lua state with the engine bindings; <code>LuaComponent</code> runs a behaviour script on a GameObject. This page covers the runtime, the script shape and lifecycle, serializable fields, the checked handles scripts receive instead of raw engine pointers, subscriptions, and the <code>engine-api.lua</code> annotation file.</p>
 
@@ -642,7 +642,7 @@ end</code></pre>
 <ul>
 <li><code>Buffer.New(type, count)</code>: a zero-filled flat array of <code>"f32"</code>, <code>"f64"</code>, <code>"i32"</code> or <code>"u8"</code>, at most 1 GiB. It is one Lua userdata, so it counts against the state&rsquo;s memory cap (256&nbsp;MiB by default) and is collected like any value.</li>
 <li><code>b:Get(i)</code>, <code>b:Set(i, v)</code> (1-based; outside the buffer is a Lua error), <code>#b</code>, <code>b:Fill(v)</code>, <code>b:FromTable(t)</code> (exactly <code>#b</code> numbers), <code>b:ToTable()</code>, <code>b:Type()</code>. An <code>i32</code> or <code>u8</code> takes only a whole number in its range; an <code>f32</code> rounds, and a value past its range becomes an infinity.</li>
-<li><code>Plugins.Get(name)</code>: a new table of the plugin&rsquo;s functions, or nil. <code>Plugins.IsLoaded(name)</code>.</li>
+<li><code>Plugins.Get(name)</code>: a new table of the plugin&rsquo;s functions, or nil. <code>Plugins.IsLoaded(name)</code>. The table also has <code>On</code> and <code>Off</code>, for the plugin&rsquo;s <a href="#native-plugins-events">events</a>.</li>
 <li>A plugin function takes at most 16 arguments, each nil, a boolean, a number (integer or float, as Lua holds it) or a <code>Buffer</code>, which it reads and writes in place: nothing is copied. It returns nil, a boolean or a number. Another argument type, or the plugin&rsquo;s own failure, is a Lua error naming <code>plugin.function</code>.</li>
 </ul>
 <h3 id="native-plugins-writing">Writing one</h3>
@@ -666,7 +666,7 @@ N2_PLUGIN_ENTRY(mine)
 <li><code>N2_PLUGIN_ENTRY(name)</code> exports <code>n2_plugin_init</code> from a shared library; with <code>N2_PLUGIN_STATIC</code> defined it is <code>n2_plugin_init_name</code>, for a plugin <a href="#native-plugins-static">linked into a program</a>. Write the plugin&rsquo;s name there, with <code>_</code> for each <code>-</code>.</li>
 <li>Names: a plugin&rsquo;s is letters, digits, <code>-</code> and <code>_</code>; a function&rsquo;s letters, digits and <code>_</code>, not first a digit; both at most 64. The version (optional) is printable ASCII of at most 64 characters, read no further than that; any other version refuses the load <span class="badge">issue #480</span>. Functions and <a href="#native-components">components</a> are registered only while the entry function runs; at most 1024 functions.</li>
 <li id="native-plugins-reserved-names"><strong>Reserved plugin names</strong> <span class="badge">issue #480</span>. A plugin&rsquo;s name is its library&rsquo;s file name (<code>&lt;name&gt;.dll</code>, <code>lib&lt;name&gt;.so</code>), so two kinds of name are refused, compared without case, wherever a plugin name is checked (a project&rsquo;s <code>build.plugins</code>, the loader, the name a plugin gives itself, <code>n2build</code> and the CMake build of a player), with an error that says which: a <strong>Windows device name</strong> (<code>CON</code>, <code>PRN</code>, <code>AUX</code>, <code>NUL</code>, <code>COM0</code> to <code>COM9</code>, <code>LPT0</code> to <code>LPT9</code>), which no file can be called on Windows; and the name of a <strong>system or engine library</strong> that the plugin&rsquo;s library would shadow beside a packaged game&rsquo;s executable: Windows system and runtime libraries (<code>kernel32</code>, <code>user32</code>, <code>ntdll</code>, <code>msvcrt</code>, <code>vcruntime140</code>, <code>ucrtbase</code>, <code>version</code>, <code>winmm</code>, <code>dbghelp</code>, ...), graphics and input (<code>dxgi</code>, <code>d3d11</code>, <code>d3d12</code>, <code>opengl32</code>, <code>vulkan-1</code>, <code>xinput1_3</code>, <code>xinput1_4</code>, <code>dinput8</code>, ...), the C runtime on Linux (<code>c</code>, <code>m</code>, <code>dl</code>, <code>pthread</code>, and <code>libc</code>, <code>libm</code>, <code>libdl</code>, <code>libpthread</code>) and what a player ships with (<code>OpenAL32</code>, <code>PhysX_64</code>, ...). The whole list is <code>PluginRegistry::ReservedLibraryNames</code>; <code>tools/n2build/lib/plugins.mjs</code> and <code>cmake/N2EnginePlugins.cmake</code> hold copies of it, which a test of <code>n2build</code> compares.</li>
-<li>The rules of the boundary are in the header: each side frees what it allocated, pointers live for the call, no C++ exception or <code>longjmp</code> leaves a function, the host calls on its main thread.</li>
+<li>The rules of the boundary are in the header: each side frees what it allocated, pointers live for the call, no C++ exception or <code>longjmp</code> leaves a function, the host calls on its main thread. Threads of a plugin&rsquo;s own may call only the log and <a href="#native-plugins-events"><code>post_event</code></a>.</li>
 <li>The host log function writes <code>Plugin &lt;name&gt;: &lt;text&gt;</code> at info, warning or error level.</li>
 <li>A plugin that keeps simulation state registers save, load and hash callbacks (<code>register_state</code>) for <a href="netcode.html#plugin-state">deterministic and rollback netcode</a>, which describes their rules and limits.</li>
 </ul>
@@ -976,7 +976,7 @@ n2_add_csharp_plugin(mine mine.csproj)</code></pre>
 }</code></pre>
 <pre class="lang-text"><code>&lt;project&gt;/plugins/n2sample/
   CMakeLists.txt, sources              built by n2build for the game's package
-  n2plugin.json                        optional: the targets it is for, the files it needs beside its library
+  n2plugin.json                        optional: the targets it is for, the files it needs beside its library, the settings the game gives it, its Android SDKs
   bin/linux-x86_64/libn2sample.so      a built library: windows-x86_64/n2sample.dll, linux-arm64/..., macos-arm64/libn2sample.so,
                                        android-arm64/libn2sample.so, ... (the web and iOS use sources only)</code></pre>
 <ul>
@@ -1020,7 +1020,9 @@ node tools/n2build/n2build.mjs plugins remove steamworks --project /path/to/game
 <li><strong>By a git address</strong> (<code>https</code>, <code>ssh</code>, <code>git@host:</code> or <code>file</code>): <code>--version</code> is a tag or a full commit hash, not a branch. Without it the newest commit is taken, and recorded by its hash. <code>--folder</code> names the plugin&rsquo;s folder in the repository. Its name comes from <code>name</code> in its <a href="#native-plugins-files"><code>n2plugin.json</code></a>, or from <code>--name</code>. An address with a password in it is refused, because the address is recorded in the project.</li>
 <li><strong>By its name</strong>, from a plugin repository. That is <a href="https://github.com/EpicNicks/N2Engine-Plugins">N2Engine-Plugins</a>, unless <code>--repository</code> or the environment variable <code>N2BUILD_PLUGIN_REPOSITORY</code> names another: any git repository with an <code>n2plugins.json</code> (below). <code>plugins list --available</code> shows what it has. Without <code>--version</code> its <code>latest</code> is taken.</li>
 <li><strong>The record:</strong> <code>plugins/n2plugins.lock.json</code> holds each added plugin&rsquo;s source, version, commit and the SHA-256 of every file. Commit it with the game. Adding a version again whose commit or files are no longer the recorded ones is refused.</li>
+<li><strong>Looking first:</strong> <code>--dry-run</code> makes every check and prints the version, the commit, the licence, the settings and the Android libraries it brings, and what the plugin would take the place of if the project has one of that name from another address; the project stays as it is. Adding with <code>--expect-commit</code> and that hash, and with <code>--expect-folder</code> and the folder, then refuses any other, so what is added is what you looked at.</li>
 <li><strong>Updating</strong> is adding another version. Files that the new version no longer has are deleted, and files you put into the folder yourself, such as an SDK&rsquo;s, stay. Nothing is written over when a file that came with the plugin was changed.</li>
+<li><strong>While an editor or a game runs:</strong> it keeps the library it has loaded until it is started again. On Windows such a file is moved into the project&rsquo;s <code>.n2/plugins-in-use</code>, which the next <code>plugins add</code> or <code>remove</code> empties.</li>
 <li><strong>Removing</strong> works only for a plugin that was added this way. It refuses when the folder has changed files or files that did not come with the plugin; <code>--force</code> deletes those too.</li>
 <li><strong>Refused:</strong> a name that <code>build.plugins</code> would not take, a <code>plugins/&lt;name&gt;</code> folder that n2build did not add, symbolic links and submodules, more than 5,000 files or 512 MB, and a plugin whose manifest has an <code>abi</code> newer than the engine&rsquo;s <code>N2_PLUGIN_ABI</code>. The project then stays as it was.</li>
 <li>In a plugin that has a <code>CMakeLists.txt</code>, its <code>bin</code> and <code>obj</code> folders are not copied, recorded or compared: they hold what building makes.</li>
@@ -1073,10 +1075,84 @@ endif()</code></pre>
 <li><strong>How the library finds them:</strong> Windows looks in the folder of the library that needs them. A library that n2build builds for Linux or macOS does the same (<code>$ORIGIN</code>, <code>@loader_path</code>); link a prebuilt one with <code>-Wl,-rpath,'$ORIGIN'</code> or <code>-Wl,-rpath,@loader_path</code>. On macOS the SDK&rsquo;s library must also be named <code>@rpath/...</code> (<code>otool -D</code> shows its name).</li>
 <li><strong>Refused, with the plugin&rsquo;s name:</strong> a listed file that is missing, a path or link that leaves the plugin&rsquo;s folder, a name that another file of the package or another plugin has, a <a href="#native-plugins-reserved-names">reserved name</a>, and a Windows library that needs the debug runtime.</li>
 <li><strong>Android:</strong> each file is packaged for its ABI, and must be called <code>lib&lt;something&gt;.so</code>. Do not list a library that the plugin&rsquo;s <code>CMakeLists.txt</code> links as an <code>IMPORTED</code> target: Gradle packages that one itself.</li>
-<li><strong>The web and iOS</strong> link a plugin into the player, so nothing can lie beside it: <code>runtimeFiles</code> has no key for them. Link a static library there, or leave the plugin out with <code>platforms</code>.</li>
+<li><strong>More for Android:</strong> SDKs from Maven or as <code>.aar</code> files, Java and a manifest are the manifest&rsquo;s <code>android</code> part (<a href="android.html#plugins-sdk">Android</a>).</li>
+<li><strong>More for iOS:</strong> frameworks, keys of the app&rsquo;s <code>Info.plist</code> and resources are the manifest&rsquo;s <code>ios</code> part (<a href="apple.html#plugins-sdk">iOS</a>).</li>
+<li><strong>The web and iOS</strong> link a plugin into the player, so nothing can lie beside it: <code>runtimeFiles</code> has no key for them. Link a static library there, name a framework in the <code>ios</code> part, or leave the plugin out with <code>platforms</code>.</li>
 </ul>
 <p>Check an SDK&rsquo;s licence before you put its files into a public repository. Many allow shipping them with a game and nothing more.</p>
 <p class="src">Source: <code>tools/n2build/lib/plugins.mjs</code> &mdash; <code>readPluginManifest</code>, <code>supportedPlugins</code>, <code>buildPlugins</code>; <code>cmake/N2EnginePlugins.cmake</code> &mdash; <code>_n2_leave_out_plugins</code>; tests: <code>tools/n2build/n2build.test.mjs</code>, <code>scripts/native-plugin-package-check.mjs</code> with <code>tests/plugins/n2vendored</code></p>
+
+<h3 id="native-plugins-settings">Settings that belong to the game <span class="badge">issue #627</span></h3>
+<p>Some values a plugin needs are the game&rsquo;s own, such as the application id of an ad SDK. The plugin declares the key in its <code>n2plugin.json</code>, and the game sets the value in <code>project.n2proj</code>.</p>
+<pre class="lang-json"><code>"settings": {
+  "adAppId": { "description": "The app's id in the ad network", "platforms": ["android", "ios"] },
+  "testDevice": { "optional": true }
+}</code></pre>
+<pre class="lang-json"><code>"build": {
+  "plugins": ["ads"],
+  "pluginSettings": { "ads": { "testDevice": "abc" } },
+  "targets": {
+    "android": { "pluginSettings": { "ads": { "adAppId": "app-1" } } },
+    "ios": { "pluginSettings": { "ads": { "adAppId": "app-2" } } }
+  }
+}</code></pre>
+<ul>
+<li><strong>For one target or for all:</strong> <code>build.targets.&lt;target&gt;.pluginSettings.&lt;plugin&gt;.&lt;key&gt;</code> counts for that target, <code>build.pluginSettings.&lt;plugin&gt;.&lt;key&gt;</code> for every one. With both, the target&rsquo;s value wins.</li>
+<li><strong>A missing value fails the build</strong> before anything compiles, with the plugin, the key, its <code>description</code> and where to set it. Not for a key that is <code>optional</code>, nor on a target outside its <code>platforms</code> (without that list, every target needs it). An empty text is a value. <code>n2build plugins</code>, which builds the libraries alone, only warns.</li>
+<li><strong>A key the plugin does not declare</strong> fails the build too, since it is probably misspelt. Settings for a plugin that <code>build.plugins</code> does not list are a warning.</li>
+<li><strong>Values are text</strong>, at most 4096 bytes each; a plugin declares at most 64 keys. A key is a letter, then letters, digits and <code>_</code>, at most 64 characters.</li>
+<li><strong>No secrets.</strong> The values are in the project&rsquo;s files and in every copy of the game. A declared key that is called like a secret (<code>apiKey</code>, <code>clientToken</code>; <a href="build-targets.html#design-no-secrets">the same words</a> the editor refuses) is an error in the manifest, and a value with a PEM block fails the build. For the same reason a plugin that is itself called so (<code>token-store</code>) takes its settings from <code>build.pluginSettings</code> only.</li>
+</ul>
+<p class="src">Source: <code>tools/n2build/lib/plugin-settings.mjs</code>; tests: <code>tools/n2build/n2build.test.mjs</code></p>
+
+<h4 id="native-plugins-settings-read">Reading them in the game</h4>
+<p><code>host-&gt;get_setting(host-&gt;context, "adAppId")</code> gives the plugin its own value, already the one for the target the game runs on, or null when the game sets none (which an empty text is not). It works from the entry function on, on the main thread, and the text stays where it is until the process ends. <code>n2::Setting("adAppId")</code> in C++ gives a <code>std::optional&lt;std::string&gt;</code>, <code>Engine.Setting("adAppId")</code> in C# a <code>string?</code>. A plugin can&rsquo;t read another&rsquo;s settings, nor change its own.</p>
+<ul>
+<li><strong>Which target it is.</strong> n2build adds <code>"packagedTarget"</code> to <code>build</code> in the package&rsquo;s copy of <code>project.n2proj</code>, when the project has any <code>pluginSettings</code>. Without it (the editor, a player started on a project folder, a web package made with <code>--pack folder</code>) the target is the system&rsquo;s: <code>windows</code>, <code>linux</code>, <code>macos</code>, <code>android</code>, <code>ios</code> or <code>web</code>. So a private web target of a project with <code>pluginSettings</code> takes no <code>--pack folder</code>.</li>
+<li><strong>Play in the editor is no build:</strong> a setting that is missing for the editor&rsquo;s system is a warning in the console that names the plugin and the key, and the plugin loads.</li>
+<li><strong>They may differ between platforms,</strong> so nothing that the peers of a network game must agree on may depend on one: not the <a href="netcode.html#plugin-state">simulation state</a>, nor what a deterministic tick does.</li>
+<li>At run time a value that is not text is left out with a warning.</li>
+</ul>
+<h3 id="native-plugins-events">Events: what a plugin tells a script <span class="badge">issue #627</span></h3>
+<p>An SDK answers later, and often on a thread of its own. The plugin hands the answer on with <code>post_event</code>, which any thread may call:</p>
+<pre class="lang-cpp"><code>/* on the SDK's thread */
+host-&gt;post_event(host-&gt;context, "closed", "reward", 6);     /* 0, or not when it is refused */</code></pre>
+<pre class="lang-lua"><code>local ads = Plugins.Get("ads")
+if ads then
+    local id = ads:On("closed", function(data)
+        if data == "reward" then self.lives = self.lives + 1 end
+    end)
+    -- ads:Off(id) ends it before the component does
+end</code></pre>
+<ul>
+<li><strong>When.</strong> Scripts get events on the main thread when a frame starts, in the order they were posted, all plugins together. One that a callback posts comes with the next frame. They arrive while the game&rsquo;s clock is stopped (<code>Time.timeScale = 0</code>). While another app covers the game it runs no frames, and the events wait. So they do while an advertisement covers it: another activity on Android, a view controller presented over the game&rsquo;s on iOS.</li>
+<li><strong>A new scene comes first.</strong> Nothing is delivered until the scene has attached the components it was loaded with, so a script that subscribes in <code>OnAttach</code> gets what was posted while the scene was loading. An event that nobody listens to by then is dropped.</li>
+<li><strong>The callback</strong> gets the event&rsquo;s bytes as a string, <code>""</code> when there are none. It ends with the component whose script asked for it. An error in it is logged; one that runs out of its instructions or memory is called no more. A function that the plugin itself registered as <code>On</code> or <code>Off</code> takes that name&rsquo;s place.</li>
+<li><strong>Refused, at once and without waiting:</strong> a name that is no function name, more than 64&nbsp;KiB of data, or when 1024 events or 4&nbsp;MiB of the plugin wait already. The first refusal of a plugin is logged. An editor that is not playing refuses every event, and so does a game that is ending.</li>
+<li><strong>Not a record.</strong> The game can be closed before an event arrives. Never make one the only trace of something that must not be lost: a store plugin also needs a function that says what the player owns, which the game asks when it starts.</li>
+<li><strong>Not part of a rollback.</strong> Events are outside the simulation, like input: in a <a href="netcode.html">network game</a> a callback must not change the simulated state on one peer.</li>
+<li><strong>Threads.</strong> <code>post_event</code> and <code>log</code> are the only functions of the host for other threads, and such a thread may outlive the call that started it. It must cope with the end of the process: the library stays loaded, and a late <code>post_event</code> is refused.</li>
+</ul>
+<p>C++: <code>plugin.ForAnyThread()</code> gives an <code>n2::AnyThread</code>, an object to copy and keep, with <code>Post(name, data)</code> and <code>Log(level, text)</code> (<code>n2::Log</code> is for the engine&rsquo;s thread, since plugins linked into one program share it). C#: <code>Engine.PostEvent(name, data)</code> and <code>Engine.Log</code>, on any thread.</p>
+<p class="src">Source: <code>engine/src/plugins/PluginEvents.cpp</code>; tests: <code>tests/engine/plugins/PluginHostFunctionTests.cpp</code></p>
+<h3 id="native-plugins-platform">The platform&rsquo;s own objects <span class="badge">issue #627</span></h3>
+<p>An SDK needs the app&rsquo;s activity or view controller. <code>host-&gt;get_platform</code> fills in an <code>n2_platform</code> (<code>n2::Platform()</code>, <code>Engine.Platform()</code>), and answers &ldquo;not available&rdquo; on every platform but these two:</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th><code>kind</code></th><th>What is set</th></tr></thead>
+<tbody>
+<tr><td><code>N2_PLATFORM_ANDROID</code></td><td><code>java_vm</code> (<code>JavaVM *</code>) and <code>activity</code> (the player&rsquo;s <code>N2Activity</code>, a global reference of the host&rsquo;s)</td></tr>
+<tr><td><code>N2_PLATFORM_IOS</code></td><td><code>window</code> (<code>UIWindow *</code>) and <code>view_controller</code> (its root <code>UIViewController *</code>), not retained</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>Ask each time, on the main thread.</strong> Android can end the activity and make another while the process and the plugin live on; the entry function does not run again. For work that goes on after the call, or on another thread, take a <code>NewGlobalRef</code> of your own.</li>
+<li><strong>Threads on Android.</strong> The game runs on a thread of its own, which is attached to the Java machine, and not on Android&rsquo;s UI thread. Start what an SDK wants there with <code>Activity.runOnUiThread</code>. Never make the game&rsquo;s thread wait for the UI thread: when the activity ends, the UI thread waits for the game&rsquo;s. A thread that you make must attach itself before it calls Java, and detach before it ends.</li>
+<li><strong>Your own Java classes.</strong> <code>FindClass</code> on the game&rsquo;s thread, or on one you attached, sees only Android&rsquo;s classes. Ask the activity&rsquo;s class loader: <code>activity.getClassLoader().loadClass("com.example.Mine")</code>. A library is opened with <code>dlopen</code>, so <code>JNI_OnLoad</code> is not called: bind native methods with <code>RegisterNatives</code>.</li>
+<li><strong>On iOS</strong> the game runs on the main thread, where UIKit wants to be called. What you present over <code>view_controller</code> pauses the game until it is gone.</li>
+</ul>
+<p><strong>Ask the feature bit, never <code>struct_size</code>,</strong> whether an engine has these functions: <code>N2_FEATURE_SETTINGS</code>, <code>N2_FEATURE_POST_EVENT</code> (which also means that <code>log</code> takes any thread) and <code>N2_FEATURE_PLATFORM</code>. On a 32-bit system the first of them lies in what was padding at the end of the older table. The C++ and C# layers ask it for you.</p>
 
 <h3 id="native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS <span class="badge">stage 5</span></h3>
 <p>For <code>android</code>, <code>web</code> and <code>ios</code>, a plugin with sources is compiled by the build of the player itself: <code>cmake/N2EnginePlugins.cmake</code> adds <code>plugins/&lt;name&gt;/</code> to the engine&rsquo;s CMake tree (<code>add_subdirectory</code>). Android gets a <a href="android.html#plugins">shared library per ABI</a>, or takes a prebuilt one; the <a href="web-build.html#plugins">web</a> and <a href="apple.html#plugins">iOS</a> players have the plugin linked in, from its sources only. One <code>CMakeLists.txt</code> serves these builds and the desktop&rsquo;s when it is written like this:</p>
@@ -2102,6 +2178,9 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <li class="outline-sub"><a href="#native-plugins-add">Adding a plugin from elsewhere</a></li>
 <li class="outline-sub"><a href="#native-plugins-packaging">Building and packaging</a></li>
 <li class="outline-sub"><a href="#native-plugins-files">Files a plugin needs beside its library: n2plugin.json</a></li>
+<li class="outline-sub"><a href="#native-plugins-settings">Settings that belong to the game</a></li>
+<li class="outline-sub"><a href="#native-plugins-events">Events: what a plugin tells a script</a></li>
+<li class="outline-sub"><a href="#native-plugins-platform">The platform&rsquo;s own objects</a></li>
 <li class="outline-sub"><a href="#native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS</a></li>
 <li class="outline-sub"><a href="#native-plugins-static">Linked into a program: names and symbols</a></li>
 <li class="outline-sub"><a href="#native-plugins-loading">Loading</a></li>

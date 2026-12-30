@@ -5047,8 +5047,25 @@ Plugins = {}
 ---A new table of the plugin's functions, or nil when it is not loaded. Each takes nil, booleans, numbers and Buffers
 ---(at most 16) and returns nil, a boolean or a number; a failure is a Lua error
 ---@param name string
----@return table<string, function>|nil
+---@return NativePlugin|nil
 function Plugins.Get(name) end
+
+---What Plugins.Get gives: the plugin's functions, and its events
+---@class NativePlugin
+---@field [string] function
+NativePlugin = {}
+
+---Calls the function for every event of that name the plugin posts, when a frame starts, with the event's data ("" when
+---it has none). Ends with the component whose script asked for it
+---@param event string
+---@param callback fun(data: string)
+---@return integer id for Off
+function NativePlugin:On(event, callback) end
+
+---Ends a subscription; false when there is none of that id
+---@param id integer
+---@return boolean
+function NativePlugin:Off(id) end
 
 ---@param name string
 ---@return boolean
