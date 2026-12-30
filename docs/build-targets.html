@@ -313,6 +313,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <tr><td><code>icon</code></td><td>A <code>res://</code> path to a <code>.png</code> inside the assets folder: this target's <a href="#icon">icon</a>, over the project's <code>build.icon</code></td></tr>
 <tr><td><code>modules</code></td><td>The engine modules for this target, over <code>build.modules</code>: the same keys and values (<a href="project-modules.html">Project modules</a>)</td></tr>
 <tr><td><code>signing</code></td><td><code>{"profile": "&lt;name&gt;"}</code> only: the name of a signing profile kept in the user's own <code>n2build.json</code>, 1 to 64 letters, digits, <code>.</code>, <code>_</code> or <code>-</code></td></tr>
+<tr><td><code>pluginSettings</code></td><td>What the game sets for its <a href="scripting-lua.html#native-plugins-settings">native plugins</a> on this target, over <code>build.pluginSettings</code>: <code>{"&lt;plugin&gt;": {"&lt;key&gt;": "text"}}</code>. n2build checks it; the editor keeps it as it is</td></tr>
 </tbody>
 </table>
 </div>

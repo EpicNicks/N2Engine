@@ -52,7 +52,8 @@ import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepare
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
 import { PACK_EXTENSION, checkProjectModules, cookPack, findSevenZip } from './lib/cook.mjs';
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
-import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, requirePluginPlatform, supportedPlugins } from './lib/plugins.mjs';
+import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, readPluginManifest, requirePluginPlatform, supportedPlugins } from './lib/plugins.mjs';
+import { pluginSettingValues } from './lib/plugin-settings.mjs';
 import { addPlugin, availablePlugins, listPlugins, removePlugin } from './lib/plugin-store.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
 import { findTool } from '../n2shader/lib/tools.mjs';
@@ -186,6 +187,21 @@ function pluginsForTarget({ projectDir, descriptor, names, reporter }) {
 }
 
 /**
+ * What the game sets for its plugins on the target (build.pluginSettings, build.targets.<target>.pluginSettings). A key that
+ * a plugin needs and that is not set fails a build; `complete` false only warns, for a library that is built on its own
+ */
+function settingsForPlugins({ projectDir, descriptor, project, names, reporter, complete = true }) {
+  const { values, missing, warnings } = pluginSettingValues({
+    project: project.project, target: descriptor.name, system: descriptor.package.plugins?.system, listed: pluginList(project),
+    plugins: names.map((name) => ({ name, settings: readPluginManifest(projectDir, name).settings })),
+  });
+  for (const warning of warnings) reporter.warning(warning);
+  if (missing.length && complete) throw new BuildError(missing.join('\n'));
+  for (const text of missing) reporter.warning(text);
+  return values;
+}
+
+/**
  * A project that lists native plugins is built and run only with --allow-plugins: a plugin's CMakeLists.txt runs commands
  * when it is built and its library runs in the game, both with the user's rights. A dry run runs nothing, so it needs none
  */
@@ -274,6 +290,7 @@ async function build(descriptor, options, ctx, reporter) {
   if (plugging === 'linked') checkLinkedPlugins({ projectDir, descriptor, names: pluginNames, project: project.project });
   else if (pluginNames.length && plugging !== 'android') requirePluginPlatform(descriptor, pluginNames);
   requirePluginConsent(pluginNames, options);
+  settingsForPlugins({ projectDir, descriptor, project, names: pluginNames, reporter });
   const physicsProblem = checkPhysics(project.modules, descriptor);
   const toolchains = checkedToolchains(descriptor, ctx);
   const report = doctorReport(descriptor, toolchains, ctx.platform, physicsProblem);
@@ -689,6 +706,7 @@ async function plugins(descriptor, options, ctx, reporter) {
   requirePluginPlatform(descriptor, listed);
   const names = pluginsForTarget({ projectDir, descriptor, names: listed, reporter });
   requirePluginConsent(names, options);
+  settingsForPlugins({ projectDir, descriptor, project, names, reporter, complete: false });
   const toolchains = checkedToolchains(descriptor, ctx);
   const report = doctorReport(descriptor, toolchains, ctx.platform);
   if (!report.ok || options.json) reporter.doctor(report);
@@ -748,6 +766,9 @@ async function pluginStore(options, ctx, reporter) {
   const added = await addPlugin({ projectDir, source: options.plugin, options: { ...options, repository }, ctx, engineAbi: Number(/#define N2_PLUGIN_ABI (\d+)/.exec(header)[1]) });
   reporter.log('stdout', added.unchanged ? `The plugin ${added.name} ${added.version} is in the project already`
     : `${added.updatedFrom ? `Updated ${added.name} from ${added.updatedFrom} to` : `Added ${added.name}`} ${added.version} (commit ${added.commit}, ${added.licence ? `licence ${added.licence}` : 'no licence named'}) in plugins/${added.name}`);
+  for (const [key, { description, platforms, optional }] of Object.entries(readPluginManifest(projectDir, added.name).settings)) {
+    reporter.log('stdout', `Setting ${optional ? '(optional) ' : ''}build.pluginSettings.${added.name}.${key}${platforms ? ` (${platforms.join(', ')})` : ''}${description ? `: ${description}` : ''}`);
+  }
   reporter.log('stdout', `Nothing was built. Read plugins/${added.name} before you build it: a plugin's code runs with full rights, when it is built and with the game`);
   return { ok: true, plugin: added.name, version: added.version, commit: added.commit };
 }

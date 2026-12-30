@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Lua scripting</h1>
 <!--gen:meta-->
-<p class="page-meta">199 min read</p>
+<p class="page-meta">201 min read</p>
 <!--/gen:meta-->
 <p class="lead">N2Engine embeds Lua 5.4 through sol2. One process-wide <code>LuaRuntime</code> owns a single Lua state with the engine bindings; <code>LuaComponent</code> runs a behaviour script on a GameObject. This page covers the runtime, the script shape and lifecycle, serializable fields, the checked handles scripts receive instead of raw engine pointers, subscriptions, and the <code>engine-api.lua</code> annotation file.</p>
 
@@ -976,7 +976,7 @@ n2_add_csharp_plugin(mine mine.csproj)</code></pre>
 }</code></pre>
 <pre class="lang-text"><code>&lt;project&gt;/plugins/n2sample/
   CMakeLists.txt, sources              built by n2build for the game's package
-  n2plugin.json                        optional: the targets it is for, the files it needs beside its library
+  n2plugin.json                        optional: the targets it is for, the files it needs beside its library, the settings the game gives it
   bin/linux-x86_64/libn2sample.so      a built library: windows-x86_64/n2sample.dll, linux-arm64/..., macos-arm64/libn2sample.so,
                                        android-arm64/libn2sample.so, ... (the web and iOS use sources only)</code></pre>
 <ul>
@@ -1077,6 +1077,29 @@ endif()</code></pre>
 </ul>
 <p>Check an SDK&rsquo;s licence before you put its files into a public repository. Many allow shipping them with a game and nothing more.</p>
 <p class="src">Source: <code>tools/n2build/lib/plugins.mjs</code> &mdash; <code>readPluginManifest</code>, <code>supportedPlugins</code>, <code>buildPlugins</code>; <code>cmake/N2EnginePlugins.cmake</code> &mdash; <code>_n2_leave_out_plugins</code>; tests: <code>tools/n2build/n2build.test.mjs</code>, <code>scripts/native-plugin-package-check.mjs</code> with <code>tests/plugins/n2vendored</code></p>
+
+<h3 id="native-plugins-settings">Settings that belong to the game <span class="badge">issue #627</span></h3>
+<p>Some values a plugin needs are the game&rsquo;s own, such as the application id of an ad SDK. The plugin declares the key in its <code>n2plugin.json</code>, and the game sets the value in <code>project.n2proj</code>.</p>
+<pre class="lang-json"><code>"settings": {
+  "adAppId": { "description": "The app's id in the ad network", "platforms": ["android", "ios"] },
+  "testDevice": { "optional": true }
+}</code></pre>
+<pre class="lang-json"><code>"build": {
+  "plugins": ["ads"],
+  "pluginSettings": { "ads": { "testDevice": "abc" } },
+  "targets": {
+    "android": { "pluginSettings": { "ads": { "adAppId": "app-1" } } },
+    "ios": { "pluginSettings": { "ads": { "adAppId": "app-2" } } }
+  }
+}</code></pre>
+<ul>
+<li><strong>For one target or for all:</strong> <code>build.targets.&lt;target&gt;.pluginSettings.&lt;plugin&gt;.&lt;key&gt;</code> counts for that target, <code>build.pluginSettings.&lt;plugin&gt;.&lt;key&gt;</code> for every one. With both, the target&rsquo;s value wins.</li>
+<li><strong>A missing value fails the build</strong> before anything compiles, with the plugin, the key, its <code>description</code> and where to set it. Not for a key that is <code>optional</code>, nor on a target outside its <code>platforms</code> (without that list, every target needs it). An empty text is a value. <code>n2build plugins</code>, which builds the libraries alone, only warns.</li>
+<li><strong>A key the plugin does not declare</strong> fails the build too, since it is probably misspelt. Settings for a plugin that <code>build.plugins</code> does not list are a warning.</li>
+<li><strong>Values are text</strong>, at most 4096 bytes each; a plugin declares at most 64 keys. A key is a letter, then letters, digits and <code>_</code>, at most 64 characters.</li>
+<li><strong>No secrets.</strong> The values are in the project&rsquo;s files and in every copy of the game. A declared key that is called like a secret (<code>apiKey</code>, <code>clientToken</code>; <a href="build-targets.html#design-no-secrets">the same words</a> the editor refuses) is an error in the manifest.</li>
+</ul>
+<p class="src">Source: <code>tools/n2build/lib/plugin-settings.mjs</code>; tests: <code>tools/n2build/n2build.test.mjs</code></p>
 
 <h3 id="native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS <span class="badge">stage 5</span></h3>
 <p>For <code>android</code>, <code>web</code> and <code>ios</code>, a plugin with sources is compiled by the build of the player itself: <code>cmake/N2EnginePlugins.cmake</code> adds <code>plugins/&lt;name&gt;/</code> to the engine&rsquo;s CMake tree (<code>add_subdirectory</code>). Android gets a <a href="android.html#plugins">shared library per ABI</a>, or takes a prebuilt one; the <a href="web-build.html#plugins">web</a> and <a href="apple.html#plugins">iOS</a> players have the plugin linked in, from its sources only. One <code>CMakeLists.txt</code> serves these builds and the desktop&rsquo;s when it is written like this:</p>
@@ -2102,6 +2125,7 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <li class="outline-sub"><a href="#native-plugins-add">Adding a plugin from elsewhere</a></li>
 <li class="outline-sub"><a href="#native-plugins-packaging">Building and packaging</a></li>
 <li class="outline-sub"><a href="#native-plugins-files">Files a plugin needs beside its library: n2plugin.json</a></li>
+<li class="outline-sub"><a href="#native-plugins-settings">Settings that belong to the game</a></li>
 <li class="outline-sub"><a href="#native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS</a></li>
 <li class="outline-sub"><a href="#native-plugins-static">Linked into a program: names and symbols</a></li>
 <li class="outline-sub"><a href="#native-plugins-loading">Loading</a></li>

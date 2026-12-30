@@ -72,6 +72,15 @@ async function n2buildWith(ctx, dir, action, ...args) {
 const read = (dir, file) => fs.readFileSync(path.join(dir, ...file.split('/')), 'utf8');
 const lock = (dir) => JSON.parse(read(dir, 'plugins/n2plugins.lock.json')).plugins;
 
+test('adding a plugin says which settings the game gives it', async () => {
+  const { dir, url } = repository(plugin('ads', { settings: { appId: { description: 'The app id', platforms: ['android'] }, note: { optional: true } } }));
+  assert.ok(dir);
+  const added = await n2build(project(), 'add', url);
+  assert.equal(added.code, 0, added.error);
+  assert.ok(added.lines.includes('Setting build.pluginSettings.ads.appId (android): The app id'), added.lines.join('\n'));
+  assert.ok(added.lines.includes('Setting (optional) build.pluginSettings.ads.note'));
+});
+
 test('the plugin list is edited in place: nothing else of project.n2proj changes', () => {
   assert.equal(withPluginList(PROJECT, ['a']), PROJECT.replace('{\n', '{\n    "build": {\n        "plugins": ["a"]\n    },\n'));
   assert.equal(withPluginList('{}', ['a']), '{\n  "build": {\n    "plugins": ["a"]\n  }\n}');
