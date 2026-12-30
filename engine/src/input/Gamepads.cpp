@@ -199,6 +199,7 @@ namespace N2Engine::Input
                 {
                     changed = true;
                     slot = {};
+                    Rumble::Stop(id); // not the next one's
                     if (Last() == id)
                     {
                         Last().reset();

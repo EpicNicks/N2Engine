@@ -17,7 +17,8 @@ namespace N2Engine::Input
      *    (XInputSlots).
      *  - Web: the Gamepad API's vibrationActuator ("dual-rumble") on navigator.getGamepads()[i], where the browser
      *    has it.
-     *  - Elsewhere: none (Set returns false). Android, iOS, and Linux and macOS without SDL.
+     *  - Android and iOS: the window's device (InputDevice::SetGamepadRumble), to the gamepad the slot is read from.
+     *  - Linux and macOS without SDL: none (Set returns false).
      */
     class RumbleOutput
     {

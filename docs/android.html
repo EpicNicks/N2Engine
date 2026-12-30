@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Android</h1>
 <!--gen:meta-->
-<p class="page-meta">21 min read</p>
+<p class="page-meta">22 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>android</code> target builds a game into an APK: the engine and the game's module list compiled with the NDK into <code>libn2game.so</code>, the game's pack in the APK's assets, and a small <code>GameActivity</code> around them. n2build drives Gradle; the editor's Build Settings panel drives n2build. This is stage 8 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #343</span>.</p>
 
@@ -215,7 +215,7 @@ node tools/n2build/n2build.mjs build  --target android --project path/to/game [-
 <li><strong>Start:</strong> the project's <code>startupScene</code> (a <code>.scene</code> file) when it names one, else <code>assets/scene.lua</code> in an empty scene named after the game. With a startup scene, the project's other <code>scenes</code> are registered first (<code>RegisterSceneFile</code>), so <code>SceneManager.LoadScene</code> reaches them by name, as in <a href="build-targets.html#player">the desktop player</a>.</li>
 <li><strong>Drawing:</strong> the software renderer draws each frame, and the backend copies it into the window's buffer (<code>ANativeWindow_lock</code>), so no EGL context is needed. The window can go away (the app goes to the background, or the screen turns off) and come back: the engine gets <code>SurfaceLost</code> and <code>SurfaceRecreated</code>, and frames are dropped while there is no window.</li>
 <li><strong>Lifecycle:</strong> <code>Paused</code>, <code>Resumed</code>, <code>LowMemory</code> and <code>QuitRequested</code> reach the engine as lifecycle events. The loop blocks while the app is paused, and the sound stops with it (<code>AudioSystem::SetOutputPaused</code>). The game is told when it loses <a href="platform.html#focus">the focus</a>.</li>
-<li><strong>Input:</strong> touches go to the Touchscreen (the first finger also moves the mouse, as on the web; a mouse or stylus hovering moves it without pressing). Keys and gamepad buttons arrive in engine codes; sticks and triggers come from joystick motion events. Back is Escape and also raises <code>BackRequested</code>. The volume, mute, media, headset, camera and power keys stay with the system (the player's GameActivity key filter hands them back), so the volume buttons work while a game runs; the game never sees them. A tap or key pressed and released between two frames reads as held for one, so it is not lost at a low frame rate.</li>
+<li><strong>Input:</strong> touches go to the Touchscreen (the first finger also moves the mouse, as on the web; a mouse or stylus hovering moves it without pressing). Keys arrive in engine codes; <a href="#gamepads">gamepads</a> are below. Back is Escape and also raises <code>BackRequested</code>. The volume, mute, media, headset, camera and power keys stay with the system (the player's GameActivity key filter hands them back), so the volume buttons work while a game runs; the game never sees them. A tap or key pressed and released between two frames reads as held for one, so it is not lost at a low frame rate.</li>
 <li><strong>Screen DPI:</strong> <code>ScreenDpi()</code> is the configuration&rsquo;s density bucket (<code>AConfiguration_getDensity</code>), which <code>ConstantPhysicalSize</code> canvases use (<a href="ui.html#scaler-physical">how exact</a>).</li>
 <li><strong>Safe area:</strong> <code>Insets()</code> combines the system bars and the display cutout. The activity is immersive: the bars hide until the player swipes them in.</li>
 <li><strong>Files:</strong> the game's pack is copied out of the APK into the app's files folder the first time the game starts, because an APK asset cannot be read at random positions. It is copied again when the APK's pack differs from the copy: a different size, or a different index at the pack's end, where a zip lists every file's CRC. The APK stores the pack uncompressed, so this check is a cheap seek. The pack is mounted where the game's folder would be. <code>user://</code> is the project's own folder under <code>files/user</code> (<a href="editor.html#user-data">per-project <code>user://</code></a>).</li>
@@ -305,11 +305,23 @@ The software renderer needs neither: its present finds the current window each f
 <p class="src">Source: <code>cmake/N2CSharpPlugin.cmake</code>, <code>plugins/csharp/N2CSharpPlugin.props</code>, <code>plugins/csharp/AndroidLibrary.c</code></p>
 <p class="src">Source: <code>cmake/N2EnginePlugins.cmake</code> — <code>n2_add_project_plugin_libraries</code>; <code>players/android/native/src/AndroidPlayer.cpp</code> — <code>NativeLibraryDir</code>; <code>players/android/app/build.gradle</code>; <code>tools/n2build/lib/android.mjs</code></p>
 
+<h2 id="gamepads">Gamepads <span class="badge">issue #606</span></h2>
+<p>Each gamepad has a slot, a name and a <a href="input.html#gamepad-type">type</a>, as on the desktop, and <a href="input.html#rumble">rumble</a> goes to the gamepad whose slot is named, never to the phone.</p>
+<ul>
+<li><strong>What counts as one:</strong> a device that isn&rsquo;t virtual, says it is a gamepad, and has a joystick&rsquo;s axes. Some phones&rsquo; fingerprint sensors say they are gamepads too; they get no slot. Any other device gets one when it first sends a gamepad&rsquo;s button.</li>
+<li><strong>Coming and going:</strong> the player looks once a second, when the game comes back to the foreground, and when a device it doesn&rsquo;t know sends an event. A gamepad takes the lowest free slot and keeps it. When the app is paused or loses the focus, everything held is let go.</li>
+<li><strong>Buttons</strong> go by where they are, as on the desktop. A press between two frames reads as held for one. The D-pad is read from keys and from a hat axis, the triggers from <code>LTRIGGER</code>/<code>RTRIGGER</code>, <code>BRAKE</code>/<code>GAS</code> or, for a Switch Pro Controller, from its two keys (fully pressed or not at all). A trigger that has an axis goes by that alone.</li>
+<li><strong>A remote control&rsquo;s or keyboard&rsquo;s arrow keys</strong> are arrow keys only. Before issue #606 they were also the D-pad of a gamepad that was always there.</li>
+<li><strong>Rumble</strong> from Android 12 on sets the gamepad&rsquo;s two motors; one with a single motor gets the stronger of the two values. Before Android 12 a gamepad&rsquo;s rumble is on or off, whatever the strength, and <code>SetGamepadRumble</code> can return <code>true</code> for one that has no motor.</li>
+<li><strong>In an app that embeds the player</strong> the same works without Java code of its own; for rumble its manifest needs the <code>VIBRATE</code> permission, which the player&rsquo;s own app has.</li>
+</ul>
+<p>Checked on CI&rsquo;s emulator with a gamepad that Android&rsquo;s <code>hid</code> command makes up (<code>scripts/android-gamepad-check.sh</code>): name, type, buttons, hat, stick, trigger, and that it goes. Not checked: a real gamepad, and rumble.</p>
+<p class="src">Source: <code>players/android/native/src/AndroidGamepads.cpp</code>, <code>engine/src/input/DeviceGamepads.cpp</code>; tests: <code>DeviceGamepadsTest.*</code>, <code>tests/projects/android_gamepad</code></p>
+
 <h2 id="limits">What is not there yet</h2>
 <ul>
 <li><strong>Rendering:</strong> the software renderer, or Vulkan where the device has it (<a href="#vulkan">above</a>). A Vulkan start-up failure after the loader said yes is not retried with the software renderer.</li>
 <li><strong>Audio:</strong> OpenAL Soft plays through its OpenSL ES backend. AAudio through Oboe is a follow-up.</li>
-<li><strong>Rumble:</strong> does nothing yet. The manifest asks for <code>VIBRATE</code>, so adding it later does not change the APK's permissions.</li>
 </ul>
 
 <h2 id="ci">CI</h2>
@@ -326,7 +338,7 @@ The software renderer needs neither: its present finds the current window each f
 <tr><td>1</td><td>Installs and starts</td><td><code>adb install -r &lt;Game&gt;.apk</code>, then start it from the launcher; the first scene appears</td></tr>
 <tr><td>2</td><td>Frame rate</td><td><code>adb logcat -s N2Engine</code>: the player logs <code>N frames, X fps</code> every five seconds. Record the phone, its Android version and the rate.</td></tr>
 <tr><td>3</td><td>Touch</td><td>Taps, drags and two fingers at once reach the game; touch controls respond</td></tr>
-<tr><td>4</td><td>Gamepad</td><td>A Bluetooth gamepad: buttons, both sticks and the triggers</td></tr>
+<tr><td>4</td><td>Gamepad</td><td>A Bluetooth gamepad: buttons, D-pad, both sticks and the triggers; its type; rumble; unplugged and connected again it has its slot back</td></tr>
 <tr><td>5</td><td>Back</td><td>The back gesture or button reaches the game as Escape (a pause menu, say) and does not kill the app</td></tr>
 <tr><td>6</td><td>Background and back</td><td>Home, then return: the game resumes where it was, with no black screen</td></tr>
 <tr><td>7</td><td>Screen off and on</td><td>The window is lost and recreated; the game draws again</td></tr>
@@ -378,6 +390,7 @@ The software renderer needs neither: its present finds the current window each f
 <li class="outline-sub"><a href="#plugins-csharp">Plugins written in C#</a></li>
 </ol>
 </li>
+<li><a href="#gamepads">Gamepads</a></li>
 <li><a href="#limits">What is not there yet</a></li>
 <li><a href="#ci">CI</a></li>
 <li><a href="#checklist">Device checklist</a></li>

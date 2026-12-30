@@ -84,6 +84,8 @@ list(APPEND _n2_ios_resources ${_n2_ios_plugin_resources})
 add_executable(n2ios MACOSX_BUNDLE
     src/IosMain.mm
     src/IosHost.hpp
+    src/IosGamepads.mm
+    src/IosGamepads.hpp
     ${_n2_ios_resources}
 )
 if(_n2_ios_resources)
@@ -98,6 +100,8 @@ target_link_libraries(n2ios PRIVATE
     "-framework QuartzCore"
     "-framework CoreGraphics"
     "-framework AVFoundation"
+    "-framework GameController"
+    "-framework CoreHaptics"
     "-framework Foundation"
 )
 set_target_properties(n2ios PROPERTIES

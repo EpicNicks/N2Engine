@@ -8,6 +8,7 @@
 #include "engine/GameObjectScene.hpp"
 #include "engine/Window.hpp"
 #include "engine/config/ApplicationOptions.hpp"
+#include "engine/input/Rumble.hpp"
 #include "engine/platform/PlatformHost.hpp"
 #include "engine/sceneManagement/Scene.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
@@ -108,6 +109,29 @@ TEST_F(ApplicationFocusTest, APausedAppHearsOfItWithoutAFrame)
     Report(true);
     EXPECT_TRUE(Platform::PostLifecycleEvent(host, Platform::LifecycleEvent::Resumed));
     EXPECT_EQ(g_calls, (std::vector<std::string>{"lost", "gained"}));
+}
+
+TEST_F(ApplicationFocusTest, APausedAppStopsEveryRumble)
+{
+    struct Output final : Input::RumbleOutput
+    {
+        bool Set(int, const float low, const float high) override
+        {
+            on = low > 0.0f || high > 0.0f;
+            return true;
+        }
+        bool on = false;
+    } output;
+    Input::RumbleOutput *const previous = Input::Rumble::SetOutput(&output);
+    EXPECT_TRUE(Input::Rumble::Start(0, 1.0f, 1.0f, 0.5));
+    EXPECT_TRUE(output.on);
+    Platform::IPlatformHost &host = *Application::GetInstance().GetWindow().GetPlatformHost();
+    EXPECT_TRUE(Platform::PostLifecycleEvent(host, Platform::LifecycleEvent::Paused));
+    EXPECT_FALSE(output.on) << "no frame comes to end a timed one";
+    EXPECT_FALSE(Input::Rumble::IsActive(0));
+    EXPECT_TRUE(Platform::PostLifecycleEvent(host, Platform::LifecycleEvent::Resumed));
+    EXPECT_FALSE(output.on);
+    Input::Rumble::SetOutput(previous);
 }
 
 TEST_F(ApplicationFocusTest, AnInactiveObjectIsNotTold)
