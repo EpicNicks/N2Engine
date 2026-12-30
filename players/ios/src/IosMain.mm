@@ -303,6 +303,8 @@ namespace
 @implementation N2ViewController
 {
     CADisplayLink *_displayLink;
+    BOOL _inactive; // in the background
+    BOOL _covered;  // under a view controller that a plugin shows
 }
 
 - (void)loadView
@@ -445,6 +447,14 @@ namespace
     }
     // The project's native plugins (build.plugins), before any script runs: linked into the app when it was built
     // (docs/scripting-lua.html#native-plugins-static)
+    Plugins::PluginRegistry::Instance().SetPlatform(n2_platform{
+        .struct_size = sizeof(n2_platform),
+        .kind = N2_PLATFORM_IOS,
+        .java_vm = nullptr,
+        .activity = nullptr,
+        .window = (__bridge void *)self.view.window,
+        .view_controller = (__bridge void *)self,
+    });
     Plugins::LoadGamePlugins(*project, {.linked = Plugins::LinkedProjectPlugins()});
     return StartGame(*project) && application.BeginRun();
 }
@@ -452,6 +462,9 @@ namespace
 - (void)frame:(CADisplayLink *)link
 {
     if (!g_state.engineStarted || g_state.ended) return;
+    // What a plugin's SDK shows over the game, whatever its style: viewDidDisappear isn't called for all of them
+    [self setCovered:self.presentedViewController != nil];
+    if (_covered) return;
     if (!Application::GetInstance().IsFrameDue()) return; // over the game's maximum frame rate
     if (!Application::GetInstance().RunFrame())
     {
@@ -465,14 +478,33 @@ namespace
     CountFrame();
 }
 
-- (void)setPaused:(BOOL)paused
+/// In the background: no frame is asked for
+- (void)setInactive:(BOOL)inactive
 {
-    _displayLink.paused = paused;
-    if (!paused)
+    _displayLink.paused = inactive;
+    [self setInactive:inactive covered:_covered];
+}
+
+/// Under another view controller: the display link goes on, to see when that is gone
+- (void)setCovered:(BOOL)covered
+{
+    [self setInactive:_inactive covered:covered];
+}
+
+/// The game hears of it when the first of the two begins and when the last has ended
+- (void)setInactive:(BOOL)inactive covered:(BOOL)covered
+{
+    const BOOL was = _inactive || _covered;
+    const BOOL is = inactive || covered;
+    _inactive = inactive;
+    _covered = covered;
+    if (was == is) return;
+    if (!is)
     {
-        g_state.lastReport = std::chrono::steady_clock::now(); // the time in the background is not frame time
+        g_state.lastReport = std::chrono::steady_clock::now(); // the time without frames is not frame time
         g_state.framesAtLastReport = g_state.frames;
     }
+    if (g_state.host != nullptr) g_state.host->OnLifecycle(is ? Platform::LifecycleEvent::Paused : Platform::LifecycleEvent::Resumed);
 }
 @end
 
@@ -509,14 +541,12 @@ namespace
 
 - (void)applicationWillResignActive:(UIApplication *)application
 {
-    [[self controller] setPaused:YES];
-    if (g_state.host != nullptr) g_state.host->OnLifecycle(Platform::LifecycleEvent::Paused);
+    [[self controller] setInactive:YES];
 }
 
 - (void)applicationDidBecomeActive:(UIApplication *)application
 {
-    [[self controller] setPaused:NO];
-    if (g_state.host != nullptr) g_state.host->OnLifecycle(Platform::LifecycleEvent::Resumed);
+    [[self controller] setInactive:NO];
 }
 
 - (void)applicationDidReceiveMemoryWarning:(UIApplication *)application

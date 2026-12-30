@@ -1,0 +1,40 @@
+// A native plugin's Java and manifest as a library module of the app (docs/android.html#plugins-sdk). n2build copies this
+// file for each such plugin and describes the plugin in n2plugins.json.
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.library'
+}
+
+def plugin = new JsonSlurper().parse(rootProject.file('n2plugins.json')).modules.find { it.name == project.name }
+
+android {
+    namespace plugin.namespace
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 26
+        // The plugin's settings, as ${key} in its manifest
+        manifestPlaceholders = plugin.placeholders
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = plugin.javaDirs
+            manifest.srcFile(plugin.manifest ?: 'AndroidManifest.xml')
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // The app packages them (app/build.gradle)
+    plugin.dependencies.each { compileOnly it }
+    compileOnly files(plugin.libraries)
+}
+
+apply from: rootProject.file('n2libraries.gradle')

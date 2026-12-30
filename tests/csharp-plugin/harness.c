@@ -82,7 +82,7 @@ static struct
     char name[65];
     n2_function function;
     void *user;
-} functions[8];
+} functions[16];
 static int function_count = 0;
 
 static char last_log[512];
@@ -94,6 +94,41 @@ static void host_log(void *context, int32_t level, const char *text)
     last_level = level;
     snprintf(last_log, sizeof(last_log), "%s", text);
     printf("log %d: %s\n", (int)level, text);
+}
+
+/* The game's settings for the plugin, its events and the platform */
+static char last_event[64];
+static uint32_t last_event_size;
+
+static const char *host_get_setting(void *context, const char *key)
+{
+    (void)context;
+    return strcmp(key, "appId") == 0 ? "gr\xC3\xBCn" : strcmp(key, "empty") == 0 ? "" : NULL;
+}
+
+static int host_post_event(void *context, const char *name, const void *data, uint32_t size)
+{
+    (void)context;
+    if (strcmp(name, "full") == 0)
+    {
+        return 1;
+    }
+    snprintf(last_event, sizeof(last_event), "%s=%.*s", name, (int)size, size != 0 ? (const char *)data : "");
+    last_event_size = size;
+    return 0;
+}
+
+static int platform_known;
+static int host_get_platform(void *context, n2_platform *platform)
+{
+    (void)context;
+    if (!platform_known || platform->struct_size != sizeof(n2_platform))
+    {
+        return 1;
+    }
+    platform->kind = N2_PLATFORM_ANDROID;
+    platform->activity = &platform_known;
+    return 0;
 }
 
 static int host_register_function(void *context, const char *name, n2_function function, void *user)
@@ -941,6 +976,21 @@ static void check_functions(void)
     CHECK(call_function("not", NULL, 0, &result, error) != 0);
 }
 
+static void check_host_functions(void)
+{
+    n2_value result;
+    char error[N2_PLUGIN_ERROR_CAPACITY];
+    CHECK(call_function("setting", NULL, 0, &result, error) == 0);
+    CHECK_TEXT(last_log, "gr\xC3\xBCn, empty, not set");
+    CHECK(call_function("post", NULL, 0, &result, error) == 0 && result.as.boolean == 1);
+    CHECK_TEXT(last_event, "closed=gr\xC3\xBCn");
+    CHECK(last_event_size == 5);
+    CHECK(call_function("post_full", NULL, 0, &result, error) == 0 && result.as.boolean == 0);
+    CHECK(call_function("platform", NULL, 0, &result, error) == 0 && result.type == N2_TYPE_NIL);
+    platform_known = 1;
+    CHECK(call_function("platform", NULL, 0, &result, error) == 0 && result.as.integer == N2_PLATFORM_ANDROID);
+}
+
 static void check_description(void)
 {
     const component *type = find_component("Everything");
@@ -1556,9 +1606,12 @@ int main(int argc, char **argv)
     host.register_entity_component = &host_register_entity_component;
     host.register_system = &host_register_system;
     host.find_entity_type = &host_find_entity_type;
+    host.get_setting = &host_get_setting;
+    host.post_event = &host_post_event;
+    host.get_platform = &host_get_platform;
     host.engine_features = N2_FEATURE_WORLD | N2_FEATURE_EVENTS | N2_FEATURE_FIELDS | N2_FEATURE_COMPONENT_STATE |
                            N2_FEATURE_ENGINE_COMPONENTS | N2_FEATURE_SPAWN | N2_FEATURE_PHYSICS | N2_FEATURE_INPUT |
-                           N2_FEATURE_ENTITIES;
+                           N2_FEATURE_ENTITIES | N2_FEATURE_SETTINGS | N2_FEATURE_POST_EVENT | N2_FEATURE_PLATFORM;
     n2_plugin_info info;
     memset(&info, 0, sizeof(info));
     info.struct_size = sizeof(info);
@@ -1613,6 +1666,17 @@ int main(int argc, char **argv)
 
     check_layout();
     check_functions();
+    check_host_functions();
+    /* An older engine: its table may have anything in the place of these functions */
+    host.engine_features &= ~(uint64_t)(N2_FEATURE_SETTINGS | N2_FEATURE_POST_EVENT | N2_FEATURE_PLATFORM);
+    host.get_setting = NULL;
+    host.post_event = NULL;
+    host.get_platform = NULL;
+    n2_value answer;
+    CHECK(call_function("setting", NULL, 0, &answer, error) == 0);
+    CHECK_TEXT(last_log, "not set, not set, not set");
+    CHECK(call_function("post", NULL, 0, &answer, error) == 0 && answer.as.boolean == 0);
+    CHECK(call_function("platform", NULL, 0, &answer, error) == 0 && answer.type == N2_TYPE_NIL);
     check_description();
     check_fields();
     check_exceptions();

@@ -1,0 +1,12 @@
+{
+  "name": "n2-ads",
+  "platforms": ["android"],
+  "settings": { "appId": { "description": "The app's id at the made-up SDK" } },
+  "android": {
+    "libraries": ["libs/demosdk.aar"],
+    "dependencies": ["com.squareup.okio:okio-jvm:3.9.0"],
+    "javaDirs": ["java"],
+    "manifest": "AndroidManifest.xml",
+    "namespace": "com.example.n2ads"
+  }
+}

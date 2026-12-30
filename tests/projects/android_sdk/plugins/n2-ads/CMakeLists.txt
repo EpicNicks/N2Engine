@@ -1,0 +1,10 @@
+# The android_sdk test project's plugin: C++ and Java around a made-up SDK (docs/android.html#plugins-sdk)
+cmake_minimum_required(VERSION 3.25)
+project(n2-ads LANGUAGES CXX)
+
+if(NOT DEFINED N2_PLUGIN_LIBRARY_TYPE)
+    set(N2_PLUGIN_LIBRARY_TYPE MODULE)
+endif()
+add_library(n2-ads ${N2_PLUGIN_LIBRARY_TYPE} src/ads.cpp)
+target_include_directories(n2-ads PRIVATE "${N2_PLUGIN_INCLUDE_DIR}")
+set_target_properties(n2-ads PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_VISIBILITY_PRESET hidden)

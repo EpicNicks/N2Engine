@@ -41,6 +41,23 @@ Logger::LogEventHandler Logger::logEvent;
 std::atomic<bool> Logger::broadcastUnbroadcastLogs = false;
 std::queue<Logger::QueuedLog> Logger::_logQueue;
 
+namespace
+{
+    // Guarded by LogMutex. Set when the statics above are about to go: a thread that still runs then (a native plugin's,
+    // in a program that ends without Application::Shutdown) logs nothing instead of using them.
+    bool g_loggerEnded = false;
+
+    // Defined after them in this file, so destroyed before them
+    struct EndOfLogger
+    {
+        ~EndOfLogger()
+        {
+            std::lock_guard lock(LogMutex());
+            g_loggerEnded = true;
+        }
+    } g_endOfLogger;
+}
+
 size_t Logger::LogEventHandler::operator+=(const std::function<void(std::string_view, LogLevel)> &func)
 {
     std::lock_guard lock(LogMutex());
@@ -57,6 +74,10 @@ void Logger::LogEventHandler::operator()(const std::string_view message, const L
                                          const LogSensitivity sensitivity)
 {
     std::lock_guard lock(LogMutex());
+    if (g_loggerEnded)
+    {
+        return;
+    }
     // A subscriber that logs re-enters here: its own line carries its own tag, and the outer one is restored after
     struct Restore
     {
@@ -82,6 +103,10 @@ void Logger::Log(std::string_view log, LogLevel level, const LogSensitivity sens
 {
     // Held across the backlog check and the delivery: another thread's log waits for this one to finish
     std::lock_guard lock(LogMutex());
+    if (g_loggerEnded)
+    {
+        return;
+    }
     if (broadcastUnbroadcastLogs && logEvent.GetSubscriberCount() == 0)
     {
         _logQueue.push({std::string(log), level, sensitivity});

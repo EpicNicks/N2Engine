@@ -1,0 +1,16 @@
+{
+  "build": {
+    "plugins": ["n2-ads"],
+    "pluginSettings": { "n2-ads": { "appId": "demo-app-1" } },
+    "targets": {
+      "ios": { "appId": "com.n2engine.iossdk" }
+    }
+  },
+  "engineVersion": "1.0.0",
+  "formatVersion": 1,
+  "name": "ios_sdk",
+  "projectId": "b85f3a61-27c4-4e9d-a0f8-6d13c7e2549b",
+  "scenes": ["res://scenes/Main.scene"],
+  "settings": {},
+  "startupScene": "res://scenes/Main.scene"
+}

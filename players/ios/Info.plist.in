@@ -19,5 +19,6 @@
     <key>UISupportedInterfaceOrientations</key><array>@N2_IOS_ORIENTATIONS@</array>
     <key>UISupportedInterfaceOrientations~ipad</key><array>@N2_IOS_ORIENTATIONS@</array>
     <key>UIApplicationSupportsIndirectInputEvents</key><true/>
+    @N2_IOS_PLUGIN_KEYS@
 </dict>
 </plist>

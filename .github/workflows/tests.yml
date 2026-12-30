@@ -851,7 +851,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-14 g++-14 cmake ninja-build libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev xvfb xauth libgl1-mesa-dri
 
       - name: n2build unit tests
-        run: node --test tools/n2build/n2build.test.mjs tools/n2build/diagnostics.test.mjs tools/n2build/plugin-store.test.mjs tools/n2build/shaders.test.mjs tools/n2build/player-cache.test.mjs
+        run: node --test tools/n2build/n2build.test.mjs tools/n2build/diagnostics.test.mjs tools/n2build/plugin-store.test.mjs tools/n2build/android-sdks.test.mjs tools/n2build/shaders.test.mjs tools/n2build/player-cache.test.mjs
 
       # The user-shader cook tool (stage 1 of orchestrator/proposals/user-shaders.md): no glslang, Tint or naga on this leg, so
       # the stages that need them are skipped; the "wgsl (Tint, naga)" job runs them all
@@ -1310,6 +1310,49 @@ jobs:
           "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$pkg/two_plugins.apk" > manifest.txt
           grep "extractNativeLibs" manifest.txt | grep -Eq "=(true|\(type 0x12\)0xffffffff)" || { grep -n "extractNativeLibs" manifest.txt; echo "::error::The app with plugins does not extract its native libraries"; exit 1; }
 
+      # A plugin with a made-up SDK (docs/android.html#plugins-sdk): an .aar compiled here, a library from Maven Central that
+      # brings another, Java and a manifest. Its libraries are locked: no lock, another file and another version each fail
+      # and say which library, before anything is compiled
+      - name: n2build build (android, a plugin with an SDK)
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/android_sdk"
+          cp -r tests/projects/android_sdk "$project"
+          bash scripts/android-demo-sdk.sh "$project"
+          build() { node tools/n2build/n2build.mjs build --target android --project "$project" --build-dir "$RUNNER_TEMP/n2build" --allow-plugins "$@"; }
+          refused() {
+            if build --config debug > refused.txt 2>&1; then cat refused.txt; echo "::error::Built, though $1"; exit 1; fi
+            grep -F "$2" refused.txt || { tail -60 refused.txt; echo "::error::The build did not say '$2' ($1)"; exit 1; }
+            if grep -q "Task :app:buildCMake" refused.txt; then echo "::error::It compiled first ($1)"; exit 1; fi
+          }
+          refused "there is no lock" "com.squareup.okio:okio-jvm:3.9.0 is new"
+          grep -F "plugins/n2-ads/libs/demosdk.aar is new" refused.txt
+          build --config debug --accept-dependencies --out "$RUNNER_TEMP/package/AndroidSdk"
+          lock="$project/plugins/n2plugins.android.lock.json"
+          grep -q '"org.jetbrains.kotlin:kotlin-stdlib:' "$lock"
+          cp "$lock" lock.json
+          sed -i -E '/"okio-jvm-3.9.0.jar"/s/"[0-9a-f]{64}"/"'"$(printf '0%.0s' $(seq 64))"'"/' "$lock"
+          refused "the lock has another checksum" "com.squareup.okio:okio-jvm:3.9.0 has another checksum"
+          sed 's/okio-jvm:3.9.0"/okio-jvm:3.8.0"/' lock.json > "$lock"
+          refused "the lock has another version" "com.squareup.okio:okio-jvm is now 3.9.0, not 3.8.0"
+          cp lock.json "$lock"
+          cp "$project/plugins/n2-ads/libs/demosdk.aar" demosdk.aar
+          printf 'x' >> "$project/plugins/n2-ads/libs/demosdk.aar"
+          refused "the .aar was changed" "plugins/n2-ads/libs/demosdk.aar has another checksum"
+          cp demosdk.aar "$project/plugins/n2-ads/libs/demosdk.aar"
+          # The accepted list is the release build's too. Signed, so there is an AAB
+          build --config release --signing ci --out "$RUNNER_TEMP/package/AndroidSdkRelease"
+          pkg="$RUNNER_TEMP/package/AndroidSdkRelease"
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$pkg/android_sdk.apk" > sdk-manifest.txt
+          grep -q "com.example.demosdk.AdActivity" sdk-manifest.txt
+          grep -q "demo-app-1" sdk-manifest.txt
+          mkdir aab && unzip -q "$pkg/android_sdk.aab" -d aab
+          grep -q "demo-app-1" aab/base/manifest/AndroidManifest.xml
+          grep -q "Lcom/example/demosdk/DemoAds;" aab/base/dex/*.dex
+          grep -q "Lokio/Buffer;" aab/base/dex/*.dex
+          rm -rf aab
+
       # Android guarantees an x86_64 app SSE4.2, not AVX: a build with AVX dies as its library loads on an emulator or
       # device without it. This runner's emulator has AVX, so only the compiler's flags can show it
       - name: No AVX in the x86_64 builds
@@ -1348,6 +1391,9 @@ jobs:
             adb logcat -d | grep -F "two_plugins: n2sample.sum=250.0 n2-second.sum=55"
             adb logcat -d | grep -F "Native plugin n2prebuilt 1.0 loaded"
             adb logcat -d | grep -F "Native plugin n2samplecs 1.0 loaded"
+            bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/AndroidSdk" 90 "android_sdk: the advertisement closed: demo-app-1, 0 frames while it was there"
+            adb logcat -d | grep -F "The audio output is paused"
+            adb logcat -d | grep -F "The audio output goes on"
             bash scripts/csharp-harness-android.sh "$RUNNER_TEMP/csharp-test-x86_64"
             bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/CSharpPlugin" 90 "csharp_plugin: the follower arrived and the die rolled"
             adb logcat -d | grep -F "csharp_plugin: the flock turned"
@@ -1591,6 +1637,54 @@ jobs:
             echo "::warning::attempt $attempt: the simulator log lacks the plugins' line or the Mover's"
           done
           exit 1
+
+      # A plugin with two made-up SDKs compiled here (#627; docs/apple.html#plugins-sdk): a dynamic framework in the plugin's
+      # folder and a static one, with Swift in it, in a folder of this machine whose path has a space. The game shows the
+      # advertisement again and again, and logs what the plugin found; no frame may run while it is there. Then the same
+      # project without the plugin, in the same build tree: nothing of it may be left in the app
+      - name: Build and run a game with a plugin's SDKs in the simulator
+        if: matrix.target == 'ios' && !matrix.moltenvk
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/ios_sdk"
+          sdks="$RUNNER_TEMP/demo sdks"
+          package="$RUNNER_TEMP/package/IosSdk"
+          cp -r tests/projects/ios_sdk "$project"
+          build() { node tools/n2build/n2build.mjs build --target ios --project "$project" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$package" --allow-plugins; }
+          if build > refused.txt 2>&1; then echo "::error::Built without the SDKs"; exit 1; fi
+          grep -F "Get it from: scripts/ios-demo-sdks.sh" refused.txt || { tail -20 refused.txt; exit 1; }
+          bash scripts/ios-demo-sdks.sh "$project" "$sdks"
+          mkdir "$project/plugins/n2-ads/Frameworks"
+          mv "$sdks/DemoAds.xcframework" "$project/plugins/n2-ads/Frameworks/"
+          export N2BUILD_FRAMEWORK_DIRS="$sdks"
+          build
+          app="$package/ios_sdk.app"
+          find "$app" | head -60
+          test -f "$app/Frameworks/DemoAds.framework/DemoAds"
+          test ! -e "$app/Frameworks/DemoStats.framework"
+          test "$(plutil -extract DemoAdsAppId raw "$app/Info.plist")" = demo-app-1
+          test "$(plutil -extract SKAdNetworkItems.0.SKAdNetworkIdentifier raw "$app/Info.plist")" = demo.skadnetwork
+          otool -l "$app/N2Game" | grep -A2 LC_RPATH | grep " path " | tee rpaths.txt
+          grep -q "@executable_path/Frameworks" rpaths.txt
+          if grep -E "path /(Users|private|var|Applications)" rpaths.txt; then echo "::error::The app has a run path on this machine"; exit 1; fi
+          wanted="ios_sdk: the advertisement closed: demo-app-1, 0 frames while it was there, Swift stats, xx, a resource, a resource in a bundle, a resource of the static SDK"
+          found=
+          for attempt in 1 2; do
+            started=$SECONDS
+            node tools/n2build/n2build.mjs run --target ios --project "$project" --config debug --out "$package" --no-build --seconds 60 --allow-plugins | tee sdk-run.txt
+            if [ $(( SECONDS - started )) -lt 55 ]; then
+              echo "::error::attempt $attempt: the app ended after $(( SECONDS - started )) s, before its 60 seconds: it exited early (a crash?), not retried"
+              exit 1
+            fi
+            if grep "ios_sdk: the advertisement closed" sdk-run.txt | grep -vqF "$wanted"; then echo "::error::The plugin found something else than '$wanted'"; exit 1; fi
+            if grep -qF "$wanted" sdk-run.txt; then found=1; break; fi
+            echo "::warning::attempt $attempt: the simulator log lacks the plugin's line"
+          done
+          test -n "$found"
+          sed -i '' 's/"plugins": \["n2-ads"\]/"plugins": []/' "$project/project.n2proj"
+          build
+          if find "$app" | grep -iE "Demo|n2ads"; then echo "::error::The app still holds files of the plugin"; exit 1; fi
+          if grep -a -q DemoAdsAppId "$app/Info.plist"; then echo "::error::Info.plist still has the plugin's keys"; exit 1; fi
 
       # Plugins written in C# (docs/apple.html#plugins-csharp). macOS: the binding's own tests (docs/testing.html#csharp-plugin).
       # iOS: a game with the C# sample, linked into the app with .NET's runtime by Xcode. It logs its two lines again every 60

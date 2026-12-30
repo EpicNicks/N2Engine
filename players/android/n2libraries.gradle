@@ -1,0 +1,53 @@
+// The libraries of the game's native plugins, checked before anything is compiled (docs/android.html#plugins-lock). Applied by
+// the app and by each plugin's module when n2build wrote n2plugins.json: each project lists what it compiles against and
+// packages, with a checksum per file, and one task compares all of it with the game's lock file.
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+def isApp = project.path == ':app'
+def names = isApp ? ['debugCompileClasspath', 'releaseCompileClasspath', 'debugRuntimeClasspath', 'releaseRuntimeClasspath']
+                  : ['debugCompileClasspath', 'releaseCompileClasspath']
+
+def list = tasks.register('n2ListLibraries') {
+    // What a repository gives can change without a change here
+    outputs.upToDateWhen { false }
+    doLast {
+        def found = new TreeMap()
+        names.each { name ->
+            configurations.getByName(name).incoming.artifactView {
+                componentFilter { it instanceof ModuleComponentIdentifier }
+            }.artifacts.artifacts.each { artifact ->
+                def digest = MessageDigest.getInstance('SHA-256')
+                artifact.file.eachByte(65536) { buffer, length -> digest.update(buffer, 0, length) }
+                def id = artifact.id.componentIdentifier
+                found.computeIfAbsent("${id.group}:${id.module}:${id.version}".toString(), { new TreeMap() })
+                     .put(artifact.file.name, digest.digest().encodeHex().toString())
+            }
+        }
+        project.ext.n2Libraries = found
+    }
+}
+
+if (isApp) {
+    rootProject.tasks.register('n2CheckLibraries') {
+        outputs.upToDateWhen { false }
+        doLast {
+            def all = new TreeMap()
+            rootProject.subprojects.each { other ->
+                other.ext.n2Libraries.each { library, files -> all.computeIfAbsent(library, { new TreeMap() }).putAll(files) }
+            }
+            rootProject.file('n2libraries.json').text = JsonOutput.prettyPrint(JsonOutput.toJson(all))
+            def plan = new JsonSlurper().parse(rootProject.file('n2plugins.json'))
+            // n2build says which (tools/n2build/lib/android-sdks.mjs)
+            if (!plan.accept && new JsonSlurper().parseText(JsonOutput.toJson(all)) != plan.lock) {
+                throw new GradleException('The libraries are not those of the game\'s plugins/n2plugins.android.lock.json')
+            }
+        }
+    }
+}
+rootProject.tasks.matching { it.name == 'n2CheckLibraries' }.configureEach { dependsOn list }
+tasks.matching { it.name == 'preBuild' || it.name.startsWith('configureCMake') || it.name.startsWith('buildCMake') }.configureEach {
+    dependsOn rootProject.tasks.matching { it.name == 'n2CheckLibraries' }
+}

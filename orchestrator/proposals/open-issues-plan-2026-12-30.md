@@ -92,6 +92,137 @@ The goal run for engine #627, #614, #606, #422, #149 and frontend #105, #111. Th
   iOS, and "not available" elsewhere.
 - A window that covers the game (another activity, a full-screen view controller) pauses it and its sound.
 
+## Design: #627, the host's functions
+
+**`n2_host`** gets three functions, each behind a feature bit:
+
+```c
+/* N2_FEATURE_SETTINGS 512u: UTF-8, zero-terminated, the host's, valid until the process ends. NULL: not set. */
+const char *(*get_setting)(void *context, const char *key);
+/* N2_FEATURE_POST_EVENT 1024u: any thread. 0, or non-zero when refused. */
+int (*post_event)(void *context, const char *name, const void *data, uint32_t size);
+/* N2_FEATURE_PLATFORM 2048u: 0, or non-zero where there is nothing to tell (every platform but Android and iOS). */
+int (*get_platform)(void *context, n2_platform *platform);
+
+typedef struct n2_platform
+{
+    uint32_t struct_size;     /* the plugin sets it */
+    uint32_t kind;            /* N2_PLATFORM_ANDROID or N2_PLATFORM_IOS */
+    void *java_vm;            /* Android: JavaVM * */
+    void *activity;           /* Android: jobject, a global reference, valid until the activity is destroyed */
+    void *window;             /* iOS: UIWindow *, not retained */
+    void *view_controller;    /* iOS: its root UIViewController *, not retained */
+} n2_platform;
+```
+
+- **Which target runs:** a package's `project.n2proj` gets `"packagedTarget": "<target>"` in `build`, put in by n2build
+  without touching the rest of the text, and only when the project has `pluginSettings`. The engine reads
+  `build.targets.<packagedTarget>.pluginSettings` over `build.pluginSettings`. Without the key (the editor's Play, a player
+  started on a project folder) the target is the system's: `windows`, `linux`, `macos`, `android`, `ios`, `web`. A project
+  that has the key itself is an error in n2build.
+  Both ways of packaging do it (`cookPack`, `copyGameData`). `n2build build --target web --pack folder` ships the project's own
+  file, where the fallback is right.
+- **The feature bit decides, never `struct_size`:** on a 32-bit system `get_setting` lands in what was padding at the end of
+  the older table, so `struct_size` seems to cover it. The header says so, and the C++ and C# layers do it. `get_platform`
+  writes no more than the `struct_size` it was given and refuses one that is too small.
+- **The values** are copied into the plugin's record before its entry function runs, under the name the project lists.
+- **Play's warning:** the editor host reads `settings` of `plugins/<name>/n2plugin.json` and logs a warning for each
+  required key without a value on this system. The plugin still loads. The play
+  host logs it (`ServerLog::PublicWarn`, which every role sees), since it reads the project anew at each Play.
+- **Events:** one queue for all plugins, so the order is that of the posts. An event has a name (a function name's rules)
+  and at most 64 KiB; a plugin has at most 1024 events and 4 MiB waiting. The first refusal is logged. `Application::Tick`
+  delivers what is there when the frame starts; what a callback posts comes in the next frame.
+- **They wait for the scene:** delivery starts at the first frame after the scene has attached what it was loaded with
+  (`Scene::ProcessAttachQueue`, which a network mode runs in a tick), so a script that subscribes in `OnAttach` misses
+  nothing that came while the scene was loading. An event that nobody listens to is dropped.
+- **A host that edits runs no frames**, so it refuses every event, without a log line.
+- **Lua:** `local id = plugin:On("closed", function(data) ... end)`, and `plugin:Off(id)`. `data` is a string, `""` when
+  there is none. A plugin's own function called `On` or `Off` wins. A callback ends with the component that made it,
+  one made inside a callback included, and is let go at the next `On` or delivery. `Application::Shutdown` and `LuaRuntime::Destroy` drop them all.
+- **Threads:** `log` and `post_event` from any thread. `Application::Shutdown` empties the
+  queue, and every post is refused until the next `Init`. `log` goes to the Logger, which has its own lock and takes nothing
+  more once its statics are about to go, also in an exit without a `Shutdown`. The name in a log line is one that never
+  changes while it is read.
+- **C++ and C#:** `n2::Setting`, `n2::Platform` and `plugin.ForAnyThread()`, a copyable object with `Post` and `Log`
+  (`n2::detail::host` is only right on the engine's thread when several plugins share one program); in C# `Engine.Setting`,
+  `Engine.PostEvent` and `Engine.Platform`.
+- **The activity** can be destroyed and made again while the process and the plugin live on, so a plugin asks each time.
+  The player attaches its game thread to the Java machine for its whole life and clears the platform when it ends. A plugin
+  that uses the activity later or on another thread takes a global reference of its own, and never makes the game's
+  thread wait for the UI thread: when the activity ends, the UI thread waits for the game's.
+
+## Design: #627, Android
+
+`n2plugin.json`'s `android` part: `dependencies` (exact Maven coordinates), `libraries` (`.aar` and `.jar` files in the plugin's
+folder), `javaDirs`, `manifest`, `namespace`. Each is optional.
+
+- **What n2build gives Gradle:** one JSON file in the build tree (`n2plugins.json`), read by the template's `settings.gradle`,
+  `app/build.gradle` and a new `plugin/build.gradle`. No Gradle code is generated from a plugin's text. Without such a plugin
+  the file is not there and the template does what it did. The file and the modules' folders are made anew for every build.
+- **Modules:** a plugin with Java folders or a manifest is a library module, `:n2plugin-<name>`. Gradle's merger puts the
+  manifests together and names the file that clashes. The module's namespace is `namespace`, else
+  `com.n2engine.plugin.<name>` with `_` for a `-`; two plugins with one namespace fail the build. Java folders are checked file
+  by file: nothing may lead outside the plugin, and a Kotlin file is an error, because it would be left out silently.
+- **Libraries and dependencies** go on the app (`implementation files(...)`), and on the modules only to compile against
+  (`compileOnly`): a local `.aar` can't be inside a library module.
+- **`${key}` in a manifest** is the plugin's setting, from the module's own `manifestPlaceholders`, so two plugins may use one
+  key. A manifest inside an SDK's `.aar` gets the app's: there a key that two plugins set differently is not set, and Gradle
+  names it if an SDK needs it. A setting called `applicationId`, `packageName` or `n2...` is refused for such a plugin.
+- **Exact versions:** `group:name:version`; no `+`, range, `latest.*` or `-SNAPSHOT`.
+- **The lock** is a check of n2build's and not Gradle's dependency verification. That one covers everything Gradle downloads, its
+  Android plugin and that one's per-system tools too, so a file written on Windows fails on Linux.
+  `plugins/n2plugins.android.lock.json` holds every library of the app, the engine's own included, with the SHA-256 of its
+  file: the debug and the release classpath, what the modules compile against, and the plugins' own `.aar` and `.jar` files.
+  In the same Gradle run as the build, a task that every module's `preBuild` waits for resolves and hashes them, compares, and
+  fails on any difference: a library that is new, gone, or has another version or checksum, or no lock at all. n2build names
+  each one. `--accept-dependencies` writes the list. The first acceptance trusts what the repositories give.
+- **`plugins add`** lists the dependencies and libraries.
+- **Pause:** the game's sound stops with its frames when the player is paused (`ALC_SOFT_pause_device`), on Android and iOS.
+- **Test:** a made-up SDK, compiled in CI to an `.aar` with a translucent activity, a `meta-data` entry and a callback on the UI
+  thread, and a small library from Maven Central that brings another. The plugin starts the activity through `get_platform`;
+  the emulator must log the setting read back from the manifest, the event after the activity closed, a frame count that did
+  not grow while it covered the game, and the sound's pause. Also in CI: no lock, a changed `.aar` and a changed version each
+  fail and name the library; and the signed release build and its AAB hold the SDK.
+
+## Design: #627, iOS
+
+`n2plugin.json`'s `ios` part: `infoPlist`, `frameworks`, `systemFrameworks`, `resources`. Each is optional. The plugin's own C++
+and Objective-C stays in its `CMakeLists.txt`, as now. A subagent disagreed with the first version; its ten points are in here.
+
+- **What n2build gives CMake:** one JSON file in the build tree, read with `string(JSON)` by `players/ios/CMakeLists.txt`. No
+  plugin text becomes CMake code. Its hash is a configure option, so a change configures again, and an app of the build before
+  is then deleted, because Xcode leaves what is no longer a resource in it.
+- **`infoPlist`:** a file, an XML property list whose top level is a dictionary. n2build merges those of all plugins: lists are
+  joined without repeats, dictionaries are merged by the same rule, equal values are fine, and anything else set twice fails the
+  build with the key and both plugins. Refused: the player's own keys, those Xcode writes, those that would change how the app
+  starts (`UIApplicationSceneManifest`, `UIMainStoryboardFile`, `NSPrincipalClass`). `${key}` in a text is the plugin's setting,
+  by the rules of the Android manifest; no `$(` or `${` may be left, since Xcode expands those.
+- **`frameworks`:** `{"path": "Frameworks/DemoAds.xcframework", "from": "https://..."}`. n2build takes the one in the plugin's
+  folder, else one of that file name in a folder the developer names on their machine: `frameworkFolders` in the user's
+  `n2build.json`, or `N2BUILD_FRAMEWORK_DIRS`. Without either the build fails and says where to get it (`from`). Of an
+  `.xcframework` the slice is chosen by its `Info.plist` (platform, variant, architecture); one with a bare `.a` is refused. The
+  plugin's sources find its headers. Two plugins may bring the same framework: it is linked once, and a different one of the
+  same name fails the build.
+- **Dynamic or static** is read from the binary. A dynamic one is embedded (run path `@executable_path/Frameworks`) and marked
+  to be signed with the app, which simulator builds are not. A static one is linked with `-ObjC`, since such SDKs add categories,
+  and with Swift's library folders; the `.bundle` folders in it go into the app. Its privacy manifest does not: a store release
+  needs it in the app's own.
+- **`systemFrameworks`:** Apple's, by name (`StoreKit`). No CocoaPods, no Swift packages.
+- **`resources`:** files or `.bundle` folders of the plugin's folder, into the app's bundle. Two of one name fail the build, and
+  so does a name of the app's own (`game.n2pack`, `Info.plist`, `Assets.car`).
+- **The lock of added plugins** compares only files that came with the plugin, so a framework put into the folder is no change;
+  a test keeps it so. `plugins remove` still wants `--force` before it deletes one.
+- **A remote build** (GitHub Actions) has only what is committed. A framework that git does not track fails before the build is
+  sent, unless the game's workflow sets `N2BUILD_FRAMEWORK_DIRS` itself.
+- **Pause:** any view controller presented over the game's pauses it, whatever its style: the display link goes on and asks for
+  `presentedViewController` before each frame, since `viewDidDisappear` is not called for the styles that leave the game visible.
+  "Covered" and "in the background" are two flags, and the game gets `Paused` and `Resumed` when either is set and when both are
+  clear. An SDK that shows its own `UIWindow` instead is not noticed.
+- **Test:** made-up SDKs compiled in CI, one dynamic and one static, as `.xcframework`. The plugin presents the SDK's view
+  controller through `get_platform`; the simulator must log the id read back from `Info.plist`, a resource's text, the event, and
+  that no frame ran while it was there. A framework that is missing fails with its `from`; one found in a named folder builds.
+  The app's run paths are checked, and that a build without the plugin leaves nothing of it.
+
 ## Design: #614 on remote hosts
 
 - **Flag** `--allow-plugin-changes`, off by default. Closed on a play host and a `--read-only` host. The admin role, and with
@@ -126,5 +257,17 @@ The goal run for engine #627, #614, #606, #422, #149 and frontend #105, #111. Th
   the plugin itself. `targets` there is an error, so that a slip is not a key every target needs. Reviewed with #631.
 - **No setting may be called like a secret**, nor hold a PEM block: the editor refuses the same in `build.targets`. A plugin
   that is itself called so takes its settings from `build.pluginSettings` only. Reviewed with #631.
+
+- **The host's functions** (the design above): a subagent disagreed with the first version (delivery in network modes, hosts
+  that only edit, `struct_size` on 32-bit systems, C++ `Log` off the main thread, the owner of a callback, Android's game
+  thread) and agreed with the revised one.
+- **Android SDKs** (the design above): reviewed twice. The second review still disagreed on three points, which were all taken
+  over: a `${key}` that is not set or not declared fails the build; a manifest inside an SDK sees a setting only when every
+  plugin that has the key says the same; a plugin whose name makes no Java package needs `namespace`.
+- **iOS SDKs** (the design above): a subagent disagreed with the first version, and all ten of its points were taken over. A
+  static framework's privacy manifest is not carried into the app; the docs say so.
+- **Adding plugins from the editor** (#614): a dry run, a dialog of the main process, and `--expect-commit` with
+  `--expect-folder`, so that only what was shown is added. A plugin from another address than the project's is called a
+  replacement. Both came out of the diff reviews.
 
 ## Deferred
