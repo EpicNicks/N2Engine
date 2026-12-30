@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>Scripting (Lua) in the editor</h1>
 <!--gen:meta-->
-<p class="page-meta">7 min read</p>
+<p class="page-meta">8 min read</p>
 <!--/gen:meta-->
 <p class="lead">Writing Lua in the editor's script editor, how a script's saved fields appear in the Inspector, and the two things a project can ask the editor to trust: Lua editor extensions and native plugins. The Lua language and the engine's API are on <a href="../scripting-lua.html">Lua scripting</a>.</p>
 
@@ -170,6 +170,18 @@
 <li>A strip under the toolbar says when a project's plugins are off, when the host is older than <span class="badge">1.37.0</span>, and which plugins a game left out and why.</li>
 <li>A <strong>remote host</strong> is not asked: the flag is on the host operator's command line.</li>
 </ul>
+<h3 id="add-plugins">Add, update and remove</h3>
+<figure class="shot">
+<a href="../assets/editor/native-plugins.png"><img src="../assets/editor/native-plugins.png" width="1440" height="1200" loading="lazy" alt="Project Settings with Native plugins selected: the plugins of the project, a button that shows the N2Engine plugin list, and fields for a git address and a version."></a>
+<figcaption>The Native plugins section of Project Settings (right). Editor with engine protocol 1.52.0, December 2026.</figcaption>
+</figure>
+<p><strong>Project Settings &gt; Native plugins</strong> lists the project's plugins and changes them with <code>n2build</code> (<a href="../scripting-lua.html#native-plugins-add">the same from a terminal</a>).</p>
+<ul>
+<li><strong>Show the N2Engine plugin list</strong> fetches the official list. For a local project you can also give any git address, with a tag or a commit, and the folder when the repository holds more than one plugin.</li>
+<li><strong>Before anything is added</strong>, a dialog shows where the plugin comes from, the exact commit, its licence and the settings it asks for. Adding copies the files into <code>plugins/</code> and lists the plugin in the project. It builds and runs nothing: that is <a href="#build-plugins">Build and reload</a>.</li>
+<li><strong>Local projects:</strong> the editor's host is started again after a change, so stop a running game first. The list has changed, so the question above is asked again.</li>
+<li><strong>Remote projects</strong> need an admin's token, a host at <span class="badge">1.53.0</span> and its operator's <a href="../logging-and-editor.html#host-plugin-changes"><code>--allow-plugin-changes</code></a>. The host takes only plugins of its own official list, and starts using a change when it is next started.</li>
+</ul>
 <h3 id="build-plugins">Build and reload</h3>
 <p><strong>Project Settings &gt; Native plugins &gt; Build and reload</strong>, or Ctrl+Shift+B (Cmd+Shift+B on macOS), builds the listed plugins that have a <code>CMakeLists.txt</code>, in C, C++ or C#, for this computer. Then it restarts the editor's host, which loads them. It needs the same permission as loading them, a compiler and, for C#, the .NET SDK (<a href="../scripting-lua.html#native-plugins-packaging">what a plugin build needs</a>).</p>
 <ul>
@@ -217,6 +229,7 @@
 </li>
 <li><a href="#native-plugins">Native plugins</a>
 <ol>
+<li class="outline-sub"><a href="#add-plugins">Add, update and remove</a></li>
 <li class="outline-sub"><a href="#build-plugins">Build and reload</a></li>
 </ol>
 </li>

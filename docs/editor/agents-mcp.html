@@ -129,6 +129,10 @@ node dist/n2-mcp.mjs --electron [--project &lt;projectPath&gt;] [--user-data &lt
 
 <h2 id="electron">Working beside an agent: --electron</h2>
 <p>Use this when you have the editor open on the project and want the agent to work in it at the same time. The editor's host keeps one session, yours; the agent reaches it through the editor.</p>
+<figure class="shot">
+<a href="../assets/editor/agent.png"><img src="../assets/editor/agent.png" width="1440" height="900" loading="lazy" alt="The editor with the AI agent switch ticked in the toolbar, an object named Placed by the agent in the Hierarchy, and the History panel whose last step reads AI: n2_create_entity #1."></a>
+<figcaption>The switch in the toolbar, and an agent&rsquo;s step in the History panel (bottom). Editor with engine protocol 1.52.0, December 2026.</figcaption>
+</figure>
 <ul>
 <li><strong>Turn it on</strong> with the <strong>AI agent</strong> switch in the toolbar ("Allow AI agent for this project"). It is off by default, remembered for each project (in a file in the editor's user data folder, outside every project, so no project and no agent can write it), and disabled with the reason as its tooltip when it cannot work.</li>
 <li><strong>A narrower agent than you.</strong> It gets an allowlist of commands: reads, the editor view, scene edits, edit groups, undo and redo, and the files the tools write. It does not reach the host's token or address, shutdown, play, Lua editor extensions or prefab files.</li>
