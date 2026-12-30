@@ -114,8 +114,8 @@
 <p class="lead">Editing a project on another machine: over an SSH tunnel the editor opens itself, or at a direct TLS address. Also: tokens, the roles a host can give you, read-only hosts, and what happens when two people want the same host.</p>
 
 <div class="callout warning">
-<p class="callout-title">Little tested against a real server</p>
-<p>Remote mode has been run against stand-in servers in unit tests, but not yet against a real SSH server or a real cloud host. Even the <code>Allocated port N for local forward</code> line that ssh prints, which the editor waits for, is taken from OpenSSH's source and not observed. Expect rough edges.</p>
+<p class="callout-title">Not tried over a slow line</p>
+<p>The SSH tunnel, the TLS address, the roles and Remote Play were run in December 2026 with the real editor against real servers, all on one machine. A host in a cloud, and what a slow line does to the picture, have not been tried.</p>
 </div>
 
 <h2 id="what-differs">What is different from a local project</h2>

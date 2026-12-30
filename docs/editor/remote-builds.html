@@ -114,6 +114,10 @@
 <p class="lead">Building the project on the remote host's own machine, getting the archive back, managing the host's build files, who may start a build, and playing the built web game from your own browser. For connecting to a host see <a href="remote-hosts.html">Remote hosts</a>.</p>
 
 <h2 id="requirements">What a host needs</h2>
+<figure class="shot">
+<a href="../assets/editor/remote-build.png"><img src="../assets/editor/remote-build.png" width="1440" height="1200" loading="lazy" alt="The editor connected to a remote host: Build Settings at the right lists the build files on the host and has the archive choice and the Build button."></a>
+<figcaption>Build Settings of a project on a remote host (right). Editor with engine protocol 1.52.0, December 2026.</figcaption>
+</figure>
 <p>A remote host builds only when whoever started it gave it <code>--allow-builds</code> and your token is an admin's (<span class="badge">1.38.0</span>, the <code>remoteBuild</code> capability). When it cannot, the panel shows the host's own reason (not allowed, read-only, no project, no Node or <code>n2build</code>) in place of the Build button. A host without the capability shows the targets and settings but no Build button: builds then run only on the machine that has the project.</p>
 <ul>
 <li>The host runs <code>n2build</code> on its own machine, for the project it opened. The target list and Doctor come from the host's machine.</li>
