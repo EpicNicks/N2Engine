@@ -1,7 +1,7 @@
 // n2build plugins add, remove and list (lib/plugin-store.mjs), on real git repositories in temporary folders
 //   node --test tools/n2build/plugin-store.test.mjs
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -312,4 +312,35 @@ test('an index that names another folder meanwhile: --expect-folder refuses it',
   assert.equal(fs.existsSync(path.join(dir, 'plugins')), false);
   assert.equal((await n2build(dir, 'add', 'ads', '--repository', repo.url, '--expect-commit', pinned, '--expect-folder', 'b')).code, 0);
   assert.equal(parseArguments(['plugins', 'add', 'x', '--project', dir, '--expect-folder=']).options.expectFolder, '');
+});
+
+// Another process has the plugin's library loaded, as an editor's host has
+test('a file in use can be updated and removed', { skip: process.platform !== 'win32' && 'only Windows keeps a file that is in use' }, async () => {
+  const library = fs.readFileSync(path.join(process.env.SystemRoot, 'System32', 'version.dll'));
+  const repo = repository({ 'n2plugin.json': { name: 'ads' }, 'bin/windows-x86_64/ads.dll': library });
+  const dir = project();
+  const first = await n2build(dir, 'add', repo.url);
+  assert.equal(first.code, 0, first.error);
+  const loaded = path.join(dir, 'plugins', 'ads', 'bin', 'windows-x86_64', 'ads.dll');
+  const child = spawn('powershell.exe', ['-NoProfile', '-Command', `Add-Type -Name K -Namespace N -MemberDefinition '[DllImport("kernel32", CharSet=CharSet.Unicode)] public static extern System.IntPtr LoadLibrary(string p);';`
+    + ` [N.K]::LoadLibrary('${loaded}') -ne 0; [Console]::In.ReadLine()`], { stdio: ['pipe', 'pipe', 'ignore'] });
+  try {
+    const said = await new Promise((resolve, reject) => { child.once('error', reject).once('exit', reject).stdout.once('data', (data) => resolve(String(data).trim())); });
+    assert.equal(said, 'True');
+    commit(repo.dir, { 'bin/windows-x86_64/ads.dll': 'new' });
+    const updated = await n2build(dir, 'add', repo.url);
+    assert.equal(updated.code, 0, updated.error);
+    assert.equal(fs.readFileSync(loaded, 'utf8'), 'new');
+    assert.equal(fs.readdirSync(path.join(dir, '.n2', 'plugins-in-use')).length, 1);
+    fs.writeFileSync(loaded, 'new');
+    const removed = await n2build(dir, 'remove', 'ads');
+    assert.equal(removed.code, 0, removed.error);
+    assert.equal(fs.existsSync(path.join(dir, 'plugins', 'ads')), false);
+  } finally {
+    const gone = child.exitCode === null ? new Promise((resolve) => { child.once('exit', resolve); }) : null;
+    child.kill();
+    await gone;
+  }
+  await n2build(dir, 'add', repo.url);
+  assert.deepEqual(fs.readdirSync(path.join(dir, '.n2', 'plugins-in-use')), []);
 });
