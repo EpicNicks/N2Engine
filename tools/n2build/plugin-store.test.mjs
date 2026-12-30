@@ -298,3 +298,18 @@ test('a project setting saved while the plugin was fetched stays', async () => {
   assert.ok(saved);
   assert.deepEqual([JSON.parse(read(dir, 'project.n2proj')).settings.gravity, JSON.parse(read(dir, 'project.n2proj')).build.plugins], [-3.5, ['ads']]);
 });
+
+test('an index that names another folder meanwhile: --expect-folder refuses it', async () => {
+  const repo = repository(Object.fromEntries(['a', 'b'].flatMap((folder) => Object.entries(plugin('ads')).map(([file, text]) => [`${folder}/${file}`, text]))));
+  const pinned = git(repo.dir, 'rev-parse', 'HEAD');
+  const index = (folder) => commit(repo.dir, { 'n2plugins.json': { format: 1, plugins: { ads: { folder, latest: '1.0', versions: { '1.0': pinned } } } } });
+  const dir = project();
+  index('a');
+  assert.equal((await n2build(dir, 'add', 'ads', '--repository', repo.url, '--dry-run')).result.folder, 'a');
+  index('b');
+  const refused = await n2build(dir, 'add', 'ads', '--repository', repo.url, '--expect-commit', pinned, '--expect-folder', 'a');
+  assert.match(refused.error, /ads is in b now, not in a/);
+  assert.equal(fs.existsSync(path.join(dir, 'plugins')), false);
+  assert.equal((await n2build(dir, 'add', 'ads', '--repository', repo.url, '--expect-commit', pinned, '--expect-folder', 'b')).code, 0);
+  assert.equal(parseArguments(['plugins', 'add', 'x', '--project', dir, '--expect-folder=']).options.expectFolder, '');
+});
