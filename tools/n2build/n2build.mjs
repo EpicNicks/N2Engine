@@ -584,7 +584,8 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
     writeLibraryLock(projectDir, { libraries, files: plan.sdks.files });
     reporter.log('stdout', `Wrote plugins/${ANDROID_LIBRARY_LOCK} (${Object.keys(libraries).length} libraries): commit it with the game`);
   } else if (libraries) {
-    const changes = libraryChanges(plan.libraryLock?.libraries ?? {}, libraries);
+    // Without a lock the plugins' own files are new too (with one they were compared before Gradle)
+    const changes = [...fileChanges(plan.libraryLock?.files ?? {}, plan.sdks.files), ...libraryChanges(plan.libraryLock?.libraries ?? {}, libraries)];
     if (changes.length) throw libraryLockError(changes, plan.libraryLock !== null);
   }
   if (code !== 0) throw new BuildError(`The ${descriptor.name} build failed (Gradle exit code ${code}; see the log above)`);

@@ -1326,6 +1326,7 @@ jobs:
             if grep -q "Task :app:buildCMake" refused.txt; then echo "::error::It compiled first ($1)"; exit 1; fi
           }
           refused "there is no lock" "com.squareup.okio:okio-jvm:3.9.0 is new"
+          grep -F "plugins/n2-ads/libs/demosdk.aar is new" refused.txt
           build --config debug --accept-dependencies --out "$RUNNER_TEMP/package/AndroidSdk"
           lock="$project/plugins/n2plugins.android.lock.json"
           grep -q '"org.jetbrains.kotlin:kotlin-stdlib:' "$lock"
@@ -1348,8 +1349,8 @@ jobs:
           grep -q "demo-app-1" sdk-manifest.txt
           mkdir aab && unzip -q "$pkg/android_sdk.aab" -d aab
           grep -q "demo-app-1" aab/base/manifest/AndroidManifest.xml
-          cat aab/base/dex/*.dex | grep -q "Lcom/example/demosdk/DemoAds;"
-          cat aab/base/dex/*.dex | grep -q "Lokio/Buffer;"
+          grep -q "Lcom/example/demosdk/DemoAds;" aab/base/dex/*.dex
+          grep -q "Lokio/Buffer;" aab/base/dex/*.dex
           rm -rf aab
 
       # Android guarantees an x86_64 app SSE4.2, not AVX: a build with AVX dies as its library loads on an emulator or
