@@ -327,8 +327,9 @@ function describe(folder) {
 // --- the commands ---------------------------------------------------------------------------------------------------
 
 /**
- * @param options {version, folder, name, repository, dryRun, expectCommit, expectFolder}. dryRun: every check, but the project stays as it is.
+ * @param options {version, folder, name, repository, dryRun, expectCommit, expectFolder, sameSource}. dryRun: every check, but the project stays as it is.
  *   expectCommit, expectFolder: any other commit, or folder of it, is refused, so what is added is what someone was shown
+ *   sameSource: a plugin the project has from another repository is refused and not replaced
  * @returns {Promise<{name, version, commit, source, folder, settings, updatedFrom, licence, unchanged}>}
  */
 export async function addPlugin({ projectDir, source, options, ctx, engineAbi }) {
@@ -374,6 +375,9 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     const target = path.join(projectDir, 'plugins', name);
     const old = Object.hasOwn(lock, name) ? lock[name] : undefined;
     let unchanged = false;
+    if (old && options.sameSource && old.source !== entry.source) {
+      throw new BuildError(`The project has '${name}' from ${old.source}, not from ${entry.source}: remove it first, to take that one`);
+    }
     if (old) {
       const sameVersion = old.source === entry.source && old.folder === entry.folder && old.version === entry.version;
       if (sameVersion && (old.commit !== entry.commit || canonical(old.files) !== canonical(entry.files))) {

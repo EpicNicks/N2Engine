@@ -72,7 +72,7 @@ const PLUGIN_ACTIONS = ['add', 'remove', 'list'];
 const HOST_TARGETS = { win32: 'windows', linux: 'linux', darwin: 'macos' };
 const VALUE_OPTIONS = new Set(['--target', '--project', '--config', '--out', '--build-dir', '--archive', '--jobs', '--frames', '--port', '--targets-dir', '--pack',
   '--signing', '--device', '--seconds', '--version', '--folder', '--name', '--repository', '--expect-commit', '--expect-folder']);
-const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available']);
+const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available', '--same-source']);
 
 export const USAGE = `Usage: n2build <command> [options]
   list                         the targets, and which build on this machine
@@ -92,7 +92,8 @@ export const USAGE = `Usage: n2build <command> [options]
          copies a plugin into the project and lists it; builds and runs nothing. NAME is one of a plugin repository
          (--repository or N2BUILD_PLUGIN_REPOSITORY; default: github.com/EpicNicks/N2Engine-Plugins)
          With --dry-run it only says what it would add, and from which commit; --expect-commit HASH and
-         --expect-folder FOLDER (empty: the whole repository) refuse another commit or folder
+         --expect-folder FOLDER (empty: the whole repository) refuse another commit or folder, and
+         --same-source refuses to replace a plugin the project has from another repository
   plugins remove NAME --project DIR [--force]
   plugins list --project DIR [--available [--repository URL]]
   apple-workflow --project DIR   writes .github/workflows/n2build-apple.yml into the game's repository (iOS and
@@ -158,6 +159,7 @@ export function parseArguments(argv) {
     throw new UsageError('--expect-commit is for plugins add, and needs a full commit hash');
   }
   if (options.expectFolder !== undefined && options.action !== 'add') throw new UsageError('--expect-folder is for plugins add');
+  if (options.sameSource && options.action !== 'add') throw new UsageError('--same-source is for plugins add');
   if (options.dryRun && ['remove', 'list'].includes(options.action)) throw new UsageError(`plugins ${options.action} takes no --dry-run`);
   if (options.archive !== undefined && !['zip', '7z'].includes(options.archive)) throw new UsageError('--archive must be zip or 7z');
   if (options.pack !== undefined && !PACK_KINDS.includes(options.pack)) throw new UsageError(`--pack must be one of ${PACK_KINDS.join(', ')}`);

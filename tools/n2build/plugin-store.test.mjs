@@ -299,6 +299,23 @@ test('a project setting saved while the plugin was fetched stays', async () => {
   assert.deepEqual([JSON.parse(read(dir, 'project.n2proj')).settings.gravity, JSON.parse(read(dir, 'project.n2proj')).build.plugins], [-3.5, ['ads']]);
 });
 
+test('--same-source: a plugin from another repository is not replaced, one from this repository is updated', async () => {
+  const mine = repository(plugin('ads'));
+  const theirs = repository(plugin('ads', { licence: 'other' }));
+  const dir = project();
+  assert.equal((await n2build(dir, 'add', mine.url, '--same-source')).code, 0);
+  const before = read(dir, 'plugins/n2plugins.lock.json');
+  for (const more of [['--dry-run'], []]) {
+    const refused = await n2build(dir, 'add', theirs.url, '--same-source', ...more);
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.error, /has 'ads' from .*, not from /);
+  }
+  assert.equal(read(dir, 'plugins/n2plugins.lock.json'), before);
+  commit(mine.dir, { 'src/a.c': 'int b;\n' });
+  assert.equal((await n2build(dir, 'add', mine.url, '--same-source')).code, 0);
+  assert.throws(() => parseArguments(['plugins', 'remove', 'x', '--project', dir, '--same-source']), UsageError);
+});
+
 test('an index that names another folder meanwhile: --expect-folder refuses it', async () => {
   const repo = repository(Object.fromEntries(['a', 'b'].flatMap((folder) => Object.entries(plugin('ads')).map(([file, text]) => [`${folder}/${file}`, text]))));
   const pinned = git(repo.dir, 'rev-parse', 'HEAD');
