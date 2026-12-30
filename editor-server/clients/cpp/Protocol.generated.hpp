@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.52.0";
+inline constexpr const char *ProtocolVersion = "1.53.0";
 
 enum class CommandType : uint8_t
 {
@@ -135,6 +135,8 @@ enum class CommandType : uint8_t
     PortOpen = 0x44,
     PortData = 0x45,
     PortClose = 0x46,
+    PluginStoreStart = 0x5E,
+    GetPluginStore = 0x5F,
     RemotePlayStart = 0x47,
     RemotePlayStop = 0x48,
     GetRemotePlay = 0x49,
@@ -205,6 +207,7 @@ enum class ResponseType : uint8_t
     NavMesh = 0x33,
     Decisions = 0x34,
     Animations = 0x35,
+    PluginStore = 0x36,
 };
 
 // Custom types
@@ -754,6 +757,13 @@ struct PortCloseCmd
     uint32_t stream;
 };
 
+struct PluginStoreStartCmd
+{
+    std::string action;
+    std::string name;
+    std::string version;
+};
+
 struct RemotePlayStartCmd
 {
     std::string scenePath;
@@ -1123,6 +1133,11 @@ struct PortData
 {
     std::string info; // JSON: PortInfo
     std::vector<uint8_t> data;
+};
+
+struct PluginStoreData
+{
+    std::string info; // JSON: PluginStoreInfo
 };
 
 struct RemotePlayData

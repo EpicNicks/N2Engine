@@ -1312,6 +1312,12 @@ test('the workflow template: dispatch inputs only, a pinned macOS runner, n2buil
   assert.equal(steps.length, 2);
   for (const step of steps) assert.ok(step.includes(' --allow-plugins'), step);
   assert.ok(!/\$\{\{\s*secrets\./.test(text), 'no secret is used by the simulator workflow');
+  // .NET for plugins in C#: the engine's own version, only for a game that has a C# project, before anything is built
+  const dotnet = text.indexOf('actions/setup-dotnet@');
+  assert.ok(dotnet > text.indexOf('path: engine }') && dotnet < text.indexOf('n2build.mjs doctor'));
+  assert.ok(text.includes("if: hashFiles('game/**/*.csproj') != ''"));
+  const pinned = /global-json-file: engine\/(\S+) \}/.exec(text)[1];
+  assert.match(JSON.parse(fs.readFileSync(path.join(ENGINE_ROOT, pinned), 'utf8')).sdk.version, /^\d+\.\d+\.\d+$/);
 });
 
 test('build --target ios --dry-run off a Mac prints the workflow it would start', async () => {

@@ -862,7 +862,7 @@ TEST_F(TokensServerTest, OnlyTheBuildOwnerMayBuild)
     server.SetBuildOwner("bob");
     ASSERT_EQ(DecodeServerInfo(Execute(server, CommandType::Hello, HelloPayload(Alice.token, true, "alice"))).role, "admin");
     for (const CommandType type : {CommandType::BuildList, CommandType::BuildStart, CommandType::BuildCancel,
-                                   CommandType::GetBuildState})
+                                   CommandType::GetBuildState, CommandType::PluginStoreStart, CommandType::GetPluginStore})
     {
         const Coded coded = DecodeCoded(Execute(server, type, StringPayload("windows")));
         EXPECT_EQ(coded.code, "forbidden") << static_cast<int>(type);

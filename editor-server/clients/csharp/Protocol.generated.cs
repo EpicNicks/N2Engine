@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.52.0";
+        public const string ProtocolVersion = "1.53.0";
     }
 
     public enum CommandType : byte
@@ -134,6 +134,8 @@ namespace N2Engine.Editor.Protocol
         PortOpen = 0x44,
         PortData = 0x45,
         PortClose = 0x46,
+        PluginStoreStart = 0x5E,
+        GetPluginStore = 0x5F,
         RemotePlayStart = 0x47,
         RemotePlayStop = 0x48,
         GetRemotePlay = 0x49,
@@ -204,6 +206,7 @@ namespace N2Engine.Editor.Protocol
         NavMesh = 0x33,
         Decisions = 0x34,
         Animations = 0x35,
+        PluginStore = 0x36,
     }
 
     public struct Vec3
@@ -1470,6 +1473,48 @@ namespace N2Engine.Editor.Protocol
         public double? Offset { get; set; }
     }
 
+    public class PluginStoreInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("allowed")]
+        public bool Allowed { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("gate")]
+        public string Gate { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("reason")]
+        public string Reason { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("detail")]
+        public string? Detail { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("owner")]
+        public string? Owner { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("loads")]
+        public bool Loads { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("builds")]
+        public bool Builds { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ok")]
+        public bool Ok { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("error")]
+        public string? Error { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("state")]
+        public PluginStoreState? State { get; set; }
+    }
+
+    public class PluginStoreState
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public double Id { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("status")]
+        public string Status { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("action")]
+        public string Action { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        public string Name { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("version")]
+        public string Version { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("error")]
+        public string? Error { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("result")]
+        public System.Text.Json.JsonElement? Result { get; set; }
+    }
+
     public class RemotePlayInfo
     {
         [System.Text.Json.Serialization.JsonPropertyName("allowed")]
@@ -2138,6 +2183,13 @@ namespace N2Engine.Editor.Protocol
         public uint Stream;
     }
 
+    public struct PluginStoreStartRequest
+    {
+        public string Action;
+        public string Name;
+        public string Version;
+    }
+
     public struct RemotePlayStartRequest
     {
         public string ScenePath;
@@ -2551,6 +2603,12 @@ namespace N2Engine.Editor.Protocol
         /// <summary>JSON text: PortInfo</summary>
         public string Info;
         public byte[] Data;
+    }
+
+    public struct PluginStoreResponse
+    {
+        /// <summary>JSON text: PluginStoreInfo</summary>
+        public string Info;
     }
 
     public struct RemotePlayResponse
