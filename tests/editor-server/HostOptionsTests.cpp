@@ -720,6 +720,15 @@ TEST(HostOptionsTest, BuildOwnerNeedsAllowBuildsAndATokensFileAndAValidUser)
     const auto noBuilds = ParseHostArguments({"--tokens-file", "tokens.json", "--build-owner", "alice"});
     ASSERT_FALSE(noBuilds);
     EXPECT_NE(noBuilds.error().find("--allow-builds"), std::string::npos) << noBuilds.error();
+    // It goes with either flag, and neither flag brings the other
+    const auto plugins = ParseHostArguments({"--allow-plugin-changes", "--tokens-file", "tokens.json", "--build-owner", "alice"});
+    ASSERT_TRUE(plugins) << plugins.error();
+    EXPECT_EQ(plugins->buildOwner, "alice");
+    EXPECT_TRUE(plugins->allowPluginChanges);
+    EXPECT_FALSE(plugins->allowBuilds);
+    EXPECT_FALSE(plugins->allowPlugins);
+    EXPECT_FALSE(none->allowPluginChanges);
+    EXPECT_NE(HostUsage().find("--allow-plugin-changes"), std::string_view::npos);
     const auto noTokens = ParseHostArguments({"--allow-builds", "--build-owner", "alice"});
     ASSERT_FALSE(noTokens);
     EXPECT_NE(noTokens.error().find("--tokens-file"), std::string::npos) << noTokens.error();

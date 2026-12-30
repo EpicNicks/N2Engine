@@ -129,6 +129,8 @@ namespace
             {"BuildArtifact", CommandType::BuildArtifact},
             {"BuildFiles", CommandType::BuildFiles},
             {"BuildDelete", CommandType::BuildDelete},
+            {"PluginStoreStart", CommandType::PluginStoreStart},
+            {"GetPluginStore", CommandType::GetPluginStore},
             {"PortOpen", CommandType::PortOpen},
             {"PortData", CommandType::PortData},
             {"PortClose", CommandType::PortClose},
@@ -325,6 +327,7 @@ namespace
             {"GetBuildState", [](BufferReader &r) { (void)GetBuildStateCmd::Deserialize(r); }},
             {"BuildArtifact", [](BufferReader &r) { (void)BuildArtifactCmd::Deserialize(r); }},
             {"BuildDelete", [](BufferReader &r) { (void)BuildDeleteCmd::Deserialize(r); }},
+            {"PluginStoreStart", [](BufferReader &r) { (void)PluginStoreStartCmd::Deserialize(r); }},
             {"PortOpen", [](BufferReader &r) { (void)PortOpenCmd::Deserialize(r); }},
             {"PortData", [](BufferReader &r) { (void)PortDataCmd::Deserialize(r); }},
             {"RemotePlayStart", [](BufferReader &r) { (void)RemotePlayStartCmd::Deserialize(r); }},
@@ -1052,6 +1055,8 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         {"BuildArtifact", true},
         // 1.41.0: the files builds left, and deleting them; a play host builds nothing
         {"BuildFiles", true}, {"BuildDelete", true},
+        // 1.53.0: the project's native plugins; a play host changes no project
+        {"PluginStoreStart", true}, {"GetPluginStore", true},
         // 1.43.0: streams to a served game; a play host serves none
         {"PortOpen", true}, {"PortData", true}, {"PortClose", true},
         // 1.44.0: a play host starts no other play

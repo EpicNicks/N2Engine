@@ -54,7 +54,7 @@ import { PACK_EXTENSION, checkProjectModules, cookPack, findSevenZip } from './l
 import { findShaderSources, shaderTargetsFor } from './lib/shaders.mjs';
 import { buildPlugins, checkLinkedPlugins, installPlugin, planPlugins, pluginMode, pluginPlatform, readPluginList, readPluginManifest, requirePluginPlatform, supportedPlugins } from './lib/plugins.mjs';
 import { pluginSettingValues } from './lib/plugin-settings.mjs';
-import { addPlugin, availablePlugins, listPlugins, removePlugin } from './lib/plugin-store.mjs';
+import { addPlugin, availablePlugins, interruptedPlugin, listPlugins, removePlugin } from './lib/plugin-store.mjs';
 import { cachedTint, installTint } from './lib/tint.mjs';
 import { findTool } from '../n2shader/lib/tools.mjs';
 import { PACK_KINDS } from './lib/descriptors.mjs';
@@ -72,7 +72,7 @@ const PLUGIN_ACTIONS = ['add', 'remove', 'list'];
 const HOST_TARGETS = { win32: 'windows', linux: 'linux', darwin: 'macos' };
 const VALUE_OPTIONS = new Set(['--target', '--project', '--config', '--out', '--build-dir', '--archive', '--jobs', '--frames', '--port', '--targets-dir', '--pack',
   '--signing', '--device', '--seconds', '--version', '--folder', '--name', '--repository', '--expect-commit', '--expect-folder']);
-const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available', '--same-source']);
+const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available', '--same-source', '--keep-project-file']);
 
 export const USAGE = `Usage: n2build <command> [options]
   list                         the targets, and which build on this machine
@@ -95,6 +95,7 @@ export const USAGE = `Usage: n2build <command> [options]
          --expect-folder FOLDER (empty: the whole repository) refuse another commit or folder, and
          --same-source refuses to replace a plugin the project has from another repository
   plugins remove NAME --project DIR [--force]
+         add and remove take --keep-project-file: build.plugins of project.n2proj is left to the caller
   plugins list --project DIR [--available [--repository URL]]
   apple-workflow --project DIR   writes .github/workflows/n2build-apple.yml into the game's repository (iOS and
          macOS build there when this machine is not a Mac; docs/apple.html#remote)
@@ -160,6 +161,7 @@ export function parseArguments(argv) {
   }
   if (options.expectFolder !== undefined && options.action !== 'add') throw new UsageError('--expect-folder is for plugins add');
   if (options.sameSource && options.action !== 'add') throw new UsageError('--same-source is for plugins add');
+  if (options.keepProjectFile && !['add', 'remove'].includes(options.action)) throw new UsageError('--keep-project-file is for plugins add and remove');
   if (options.dryRun && ['remove', 'list'].includes(options.action)) throw new UsageError(`plugins ${options.action} takes no --dry-run`);
   if (options.archive !== undefined && !['zip', '7z'].includes(options.archive)) throw new UsageError('--archive must be zip or 7z');
   if (options.pack !== undefined && !PACK_KINDS.includes(options.pack)) throw new UsageError(`--pack must be one of ${PACK_KINDS.join(', ')}`);
@@ -219,6 +221,12 @@ export function requirePluginConsent(names, options, what = 'project') {
   throw new BuildError(`This ${what} lists native plugins (build.plugins: ${names.join(', ')}). Their code runs on this machine: `
     + 'CMake runs their CMakeLists.txt when they are built, and their libraries run inside the game. Build and run only projects '
     + 'you trust, and then pass --allow-plugins (docs/scripting-lua.html#native-plugins-packaging).');
+}
+
+/** plugins/<name> may be half of one version and half of another */
+function refuseInterrupted(projectDir, names) {
+  const name = interruptedPlugin(projectDir);
+  if (names.includes(name)) throw new BuildError(`Changing plugins/${name} was cut off before it was done: add that plugin again, or remove it, before you build`);
 }
 
 /** The configuration to build: --config, else the target's settings in the project, else release */
@@ -754,20 +762,30 @@ async function plugins(descriptor, options, ctx, reporter) {
 
 /** n2build plugins add, remove and list: the project's plugins from elsewhere (docs/scripting-lua.html#native-plugins-add) */
 async function pluginStore(options, ctx, reporter) {
+  try {
+    return await changePlugins(options, ctx, reporter);
+  } catch (error) {
+    // A full disk or a folder that can't be written: an answer, not a crash
+    if (typeof error.syscall === 'string' || typeof error.code === 'string') throw new BuildError(`The project's plugins could not be read or written: ${error.message}`);
+    throw error;
+  }
+}
+
+async function changePlugins(options, ctx, reporter) {
   const projectDir = path.resolve(options.project);
   const repository = options.repository ?? (ctx.env.N2BUILD_PLUGIN_REPOSITORY || undefined); // undefined: PLUGIN_REPOSITORY
   if (options.action === 'list') {
     const plugins = options.available ? await availablePlugins({ repository, ctx }) : listPlugins({ projectDir });
     for (const plugin of plugins) {
       reporter.log('stdout', options.available ? `${plugin.name} ${plugin.latest ?? ''}: ${plugin.description ?? ''} (${plugin.licence ?? 'no licence named'}; ${plugin.platforms?.join(', ') ?? 'every target'})`
-        : `${plugin.name}${plugin.version ? ` ${plugin.version} from ${plugin.source}` : ''}: ${{ 'as-added': 'as it was added', changed: 'changed since it was added', missing: 'its folder is missing',
+        : `${plugin.name}${plugin.version ? ` ${plugin.version} from ${plugin.source}` : ''}: ${{ 'as-added': 'as it was added', changed: 'changed since it was added', missing: 'its folder is missing', interrupted: 'a change of it was cut off: add it again, or remove it',
           'by-hand': 'not added by n2build' }[plugin.state]}${plugin.listed ? '' : ' (not in build.plugins)'}`);
     }
     if (plugins.length === 0) reporter.log('stdout', options.available ? 'The repository has no plugins' : 'The project has no native plugins');
     return { ok: true, plugins };
   }
   if (options.action === 'remove') {
-    const { name, version } = removePlugin({ projectDir, name: options.plugin, force: options.force });
+    const { name, version } = removePlugin({ projectDir, name: options.plugin, force: options.force, keepProjectFile: options.keepProjectFile });
     reporter.log('stdout', `Removed the plugin ${name} ${version} from the project`);
     return { ok: true, plugin: name };
   }

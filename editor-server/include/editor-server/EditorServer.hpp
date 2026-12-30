@@ -36,6 +36,7 @@
 #include "editor-server/EventRing.hpp"
 #include "editor-server/FrameTracker.hpp"
 #include "editor-server/HostBuild.hpp"
+#include "editor-server/HostPluginStore.hpp"
 #include "editor-server/HostPortForward.hpp"
 #include "editor-server/HostRemotePlay.hpp"
 #include "editor-server/HostPlugins.hpp"
@@ -508,6 +509,18 @@ namespace N2Engine::Editor
          * then). A server never given this answers the build commands with a closed gate. Main thread, after SetProject.
          */
         /**
+         * Lets this host change the project's native plugins (--allow-plugin-changes; PluginStoreStart and GetPluginStore,
+         * since 1.53.0, docs/logging-and-editor.html#host-plugin-changes). Only the host's command line calls it. It opens neither
+         * building nor loading. Main thread, after SetProject.
+         */
+        void SetPluginChanges(bool allowed, BuildTooling tooling)
+        {
+            _pluginStore.reset();
+            _pluginChangesAllowed = allowed;
+            _pluginTooling = std::move(tooling);
+        }
+
+        /**
          * --build-owner (since 1.39.0): only this token user may run the build commands; any other user is refused with the
          * forbidden code, whatever the role. Empty: every admin may. Only the host's command line calls it.
          */
@@ -515,7 +528,8 @@ namespace N2Engine::Editor
 
         /// The build commands (BuildList, BuildDoctor, BuildStart, BuildCancel, GetBuildState and, since 1.40.0, BuildArtifact),
         /// with the commands that reach a served game (since 1.43.0: PortOpen, PortData, PortClose) and the remote play's
-        /// (since 1.44.0: RemotePlayStart, RemotePlayStop, GetRemotePlay)
+        /// (since 1.44.0: RemotePlayStart, RemotePlayStop, GetRemotePlay) and the project's plugins'
+        /// (since 1.53.0: PluginStoreStart, GetPluginStore)
         [[nodiscard]] static bool IsBuildCommand(uint8_t commandType);
 
         /// Whether `user` may run the build commands of a host whose owner is `owner` (empty: everyone the role allows)
@@ -1316,6 +1330,10 @@ namespace N2Engine::Editor
         [[nodiscard]] nlohmann::json BuildGateInfo(HostBuildGate &gate, bool needsTooling = true) const;
         /// RemotePlayStart, RemotePlayStop and GetRemotePlay
         void HandleRemotePlay(int clientSocket, uint8_t commandType, const std::vector<uint8_t> &payload);
+        /// PluginStoreStart and GetPluginStore (1.53.0)
+        void HandlePluginStore(int clientSocket, uint8_t commandType, const std::vector<uint8_t> &payload);
+        /// Puts what the plugin store finished into the project's build.plugins, and saves it. Main thread
+        void TakePluginChanges();
         /// Makes the runner the first time it is needed (the gate is open and a project is set)
         void EnsureBuildRunner();
 
@@ -1659,6 +1677,11 @@ namespace N2Engine::Editor
         bool _buildAllowed{false};
         BuildTooling _buildTooling;
         bool _buildAllowPlugins{false};
+        /// SetPluginChanges: --allow-plugin-changes, and the tools found
+        bool _pluginChangesAllowed{false};
+        BuildTooling _pluginTooling;
+        /// Made by the first PluginStoreStart with an open gate
+        std::unique_ptr<HostPluginStore> _pluginStore;
         /// SetBuildOwner: empty when every admin may build
         std::string _buildOwner;
         /// The runner, made by the first build command with an open gate; its build ends with the server

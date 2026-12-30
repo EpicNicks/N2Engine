@@ -611,12 +611,36 @@ namespace N2Engine::Editor
                         }
                     }
 #endif
-                    if (builds && !options.buildOwner.empty())
+                    // Whatever the flag it came with opens: an owner that is not set would let every admin in
+                    if (!options.buildOwner.empty())
                     {
                         server.SetBuildOwner(options.buildOwner);
-                        ServerLog::Info("Builds are the owner's only (--build-owner): only user " +
-                                        options.buildOwner + " may build");
+                        ServerLog::Info("Builds and changes of the native plugins are the owner's only (--build-owner): only user " +
+                                        options.buildOwner + " may ask for them");
                     }
+
+                    // Changing the project's native plugins (1.53.0): a flag of its own, that opens neither building nor loading
+                    const bool changes = options.allowPluginChanges && options.playScene.empty();
+                    BuildTooling pluginTooling;
+                    if (changes && !options.readOnly)
+                    {
+                        pluginTooling = FindBuildTooling({projectDir});
+                        if (pluginTooling.Available())
+                        {
+                            ServerLog::Info("The project's native plugins may be changed (--allow-plugin-changes): an admin can add "
+                                            "and remove them on this machine");
+                        }
+                        else
+                        {
+                            ServerLog::Warn("--allow-plugin-changes: " + pluginTooling.unavailable);
+                        }
+                    }
+                    else if (options.allowPluginChanges)
+                    {
+                        ServerLog::Warn(options.readOnly ? "--allow-plugin-changes with --read-only: a read-only host changes no project"
+                                                         : "--allow-plugin-changes on a play host: a play host changes no project");
+                    }
+                    server.SetPluginChanges(changes, std::move(pluginTooling));
                 }
 
                 // The startup scene, or an empty one with no file yet (so entity commands have a scene). An exception
@@ -659,6 +683,10 @@ namespace N2Engine::Editor
                 if (options.allowPlugins)
                 {
                     ServerLog::Warn("--allow-plugins without --project: there is no project whose plugins to load");
+                }
+                if (options.allowPluginChanges)
+                {
+                    ServerLog::Warn("--allow-plugin-changes without --project: there is no project whose plugins to change");
                 }
                 if (options.allowBuilds)
                 {

@@ -146,11 +146,67 @@ function readLock(projectDir) {
   return lock.plugins;
 }
 
+/** A file is written whole or not at all: beside the project's plugins first, then moved into place */
+function writeWhole(projectDir, file, text) {
+  const temporary = asidePath(projectDir);
+  fs.writeFileSync(temporary, text);
+  fs.renameSync(temporary, file);
+}
+
+/** A new name in the folder that the next plugins add or remove empties */
+function asidePath(projectDir) {
+  const aside = path.join(projectDir, '.n2', 'plugins-in-use');
+  fs.mkdirSync(aside, { recursive: true });
+  return path.join(aside, crypto.randomUUID());
+}
+
+// Written before the first file of a plugin changes and deleted after the last: {name, before, after}, the two entries of the
+// record. When it is there, a change was cut off, and every file is as one of the two has it (or is missing).
+const journalFile = (projectDir) => path.join(projectDir, '.n2', 'plugin-change.json');
+
+function readJournal(projectDir) {
+  try {
+    const journal = JSON.parse(fs.readFileSync(journalFile(projectDir), 'utf8'));
+    const entries = [journal.before, journal.after].filter((entry) => entry !== null);
+    return typeof journal.name === 'string' && entries.length > 0 && entries.every((entry) => Object.keys(entry.files).every(isPlainPath)) ? journal : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The plugin whose adding, updating or removing was cut off, or undefined */
+export function interruptedPlugin(projectDir) {
+  return readJournal(projectDir)?.name;
+}
+
+/** The record, where the entry of an interrupted plugin takes each file as either version has it, so that it can be repaired */
+function readRecord(projectDir) {
+  const plugins = readLock(projectDir);
+  const journal = readJournal(projectDir);
+  if (!journal) return plugins;
+  const files = {};
+  for (const entry of [journal.before, journal.after]) {
+    for (const [file, hash] of Object.entries(entry?.files ?? {})) files[file] = [...(Object.hasOwn(files, file) ? files[file] : []), hash];
+  }
+  return { ...plugins, [journal.name]: { ...(journal.before ?? journal.after), files, interrupted: true } };
+}
+
+/** Before anything is written: one plugin at a time may be half changed */
+function beginChange(projectDir, name, before, after) {
+  const pending = readJournal(projectDir);
+  if (pending && pending.name !== name) {
+    throw new BuildError(`Changing plugins/${pending.name} was cut off before it was done: add that plugin again, or remove it, first`);
+  }
+  emptyAside(projectDir);
+  // What was there before the first of several attempts
+  writeWhole(projectDir, journalFile(projectDir), JSON.stringify({ name, before: pending ? pending.before ?? pending.after : before, after }));
+}
+
 function writeLock(projectDir, plugins) {
   const file = path.join(projectDir, 'plugins', PLUGIN_LOCK);
   const names = Object.keys(plugins).sort();
   if (names.length === 0) fs.rmSync(file, { force: true });
-  else fs.writeFileSync(file, `${JSON.stringify({ format: FORMAT, plugins: Object.fromEntries(names.map((name) => [name, plugins[name]])) }, null, 2)}\n`);
+  else writeWhole(projectDir, file, `${JSON.stringify({ format: FORMAT, plugins: Object.fromEntries(names.map((name) => [name, plugins[name]])) }, null, 2)}\n`);
 }
 
 const isPlainPath = (file) => !/[\\:\0]/.test(file) && file.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
@@ -182,7 +238,8 @@ function filesOf(folder) {
 function differences(folder, entry) {
   const changed = Object.entries(entry.files).filter(([file, hash]) => {
     const local = path.join(folder, ...file.split('/'));
-    return !fs.existsSync(local) || !fs.statSync(local).isFile() || hashFile(local) !== hash;
+    if (entry.interrupted && !fs.existsSync(local)) return false;
+    return !fs.existsSync(local) || !fs.statSync(local).isFile() || ![hash].flat().includes(hashFile(local));
   }).map(([file]) => file);
   const added = fs.existsSync(folder) ? filesOf(folder).filter((file) => !(file in entry.files)) : [];
   return { changed, added };
@@ -199,7 +256,7 @@ function checkUrl(url) {
   try {
     parsed = new URL(url);
   } catch { /* below */ }
-  if (!parsed || !['https:', 'ssh:', 'file:'].includes(parsed.protocol)) throw new BuildError(`'${url}' is not a git address n2build takes: https://..., ssh://..., git@host:... or file://...`);
+  if (!parsed || !['https:', 'ssh:', 'file:'].includes(parsed.protocol)) throw new BuildError(`'${url.replace(/\/\/[^/]*@/, '//')}' is not a git address n2build takes: https://..., ssh://..., git@host:... or file://...`);
   if (parsed.password || (parsed.protocol === 'https:' && parsed.username)) {
     throw new BuildError('The address has a user name or a password in it, which would be recorded in the project: leave them to git\'s own credentials');
   }
@@ -327,14 +384,15 @@ function describe(folder) {
 // --- the commands ---------------------------------------------------------------------------------------------------
 
 /**
- * @param options {version, folder, name, repository, dryRun, expectCommit, expectFolder, sameSource}. dryRun: every check, but the project stays as it is.
+ * @param options {version, folder, name, repository, dryRun, expectCommit, expectFolder, sameSource, keepProjectFile}. dryRun: every check, but the project stays as it is.
  *   expectCommit, expectFolder: any other commit, or folder of it, is refused, so what is added is what someone was shown
  *   sameSource: a plugin the project has from another repository is refused and not replaced
+ *   keepProjectFile: project.n2proj stays as it is, for a caller that holds that file itself (an editor's host)
  * @returns {Promise<{name, version, commit, source, folder, settings, updatedFrom, licence, unchanged}>}
  */
 export async function addPlugin({ projectDir, source, options, ctx, engineAbi }) {
   const project = openProject(projectDir);
-  const lock = readLock(projectDir);
+  const lock = readRecord(projectDir);
   return inTemporaryFolder(async (folder) => {
     const from = resolveSource({ source, options, ctx, folder });
     if (from.folder !== '' && !isPlainPath(from.folder)) throw new BuildError(`'${from.folder}' is no folder of a repository (its parts are separated by '/')`);
@@ -380,7 +438,7 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     }
     if (old) {
       const sameVersion = old.source === entry.source && old.folder === entry.folder && old.version === entry.version;
-      if (sameVersion && (old.commit !== entry.commit || canonical(old.files) !== canonical(entry.files))) {
+      if (sameVersion && (old.commit !== entry.commit || (!old.interrupted && canonical(old.files) !== canonical(entry.files)))) {
         throw new BuildError(`Version ${entry.version} of '${name}' is not what it was when it was added (commit ${old.commit}, now ${entry.commit}). A version should never change: `
           + 'ask its author, and remove the plugin first if you want this one');
       }
@@ -388,11 +446,11 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
       if (changed.length && fs.existsSync(target)) throw new BuildError(`plugins/${name} was changed since it was added (${some(changed)}): undo that, or remove the plugin first`);
       const inTheWay = added.filter((file) => file in entry.files);
       if (inTheWay.length) throw new BuildError(`plugins/${name} has files of its own that this version brings too (${some(inTheWay)}): move them away first`);
-      unchanged = sameVersion && !changed.length && listed !== undefined;
+      unchanged = sameVersion && !old.interrupted && !changed.length && (listed !== undefined || options.keepProjectFile === true);
     } else if (fs.existsSync(target)) {
       throw new BuildError(`The project has a plugins/${name} folder that n2build did not add: move it away first`);
     }
-    if (!listed) editedProject(project, names); // whether it can be edited, before anything is written
+    if (!listed && !options.keepProjectFile) editedProject(project, names); // whether it can be edited, before anything is written
 
     const result = { name, version: entry.version, commit: entry.commit, source: entry.source, ...(entry.folder ? { folder: entry.folder } : {}), settings, unchanged,
       ...(old && old.version !== entry.version ? { updatedFrom: old.version } : {}),
@@ -406,10 +464,10 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
     if (options.dryRun) return result;
 
     // Fetching can take minutes, and another n2build may have changed the project's plugins meanwhile
-    const now = readLock(projectDir);
+    const now = readRecord(projectDir);
     if (canonical(now[name] ?? null) !== canonical(lock[name] ?? null)) throw new BuildError(`plugins/${name} was changed while this version was fetched: nothing was added`);
     if (!unchanged) {
-      emptyAside(projectDir);
+      beginChange(projectDir, name, old ?? null, entry);
       fs.mkdirSync(target, { recursive: true });
       checkInside();
       for (const file of Object.keys(old?.files ?? {})) if (!(file in entry.files)) removeFile(projectDir, target, file);
@@ -417,14 +475,19 @@ export async function addPlugin({ projectDir, source, options, ctx, engineAbi })
         const to = path.join(target, ...file.split('/'));
         fs.mkdirSync(path.dirname(to), { recursive: true });
         if (old?.files[file] === entry.files[file] && fs.existsSync(to)) continue;
+        const whole = asidePath(projectDir);
+        fs.copyFileSync(path.join(files, ...file.split('/')), whole);
         takeAway(projectDir, to);
-        fs.copyFileSync(path.join(files, ...file.split('/')), to);
+        fs.renameSync(whole, to);
       }
     }
     writeLock(projectDir, { ...now, [name]: entry });
     // An editor may have saved a project setting since the start: that file is edited, not the one read then
-    const current = openProject(projectDir);
-    if (!current.names.includes(name)) fs.writeFileSync(current.file, editedProject(current, namesWith(current.names)));
+    if (!options.keepProjectFile) {
+      const current = openProject(projectDir);
+      if (!current.names.includes(name)) writeWhole(projectDir, current.file, editedProject(current, namesWith(current.names)));
+    }
+    fs.rmSync(journalFile(projectDir), { force: true });
     return result;
   });
 }
@@ -439,9 +502,7 @@ function takeAway(projectDir, file) {
     fs.rmSync(file, { force: true });
   } catch (error) {
     if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
-    const aside = path.join(projectDir, '.n2', 'plugins-in-use');
-    fs.mkdirSync(aside, { recursive: true });
-    fs.renameSync(file, path.join(aside, crypto.randomUUID()));
+    fs.renameSync(file, asidePath(projectDir));
   }
 }
 
@@ -476,9 +537,9 @@ function removeFile(projectDir, folder, file) {
 }
 
 /** Only what n2build added, and only as it came: anything else in the folder may be someone's work, so it needs force */
-export function removePlugin({ projectDir, name, force = false }) {
+export function removePlugin({ projectDir, name, force = false, keepProjectFile = false }) {
   const project = openProject(projectDir);
-  const lock = readLock(projectDir);
+  const lock = readRecord(projectDir);
   if (!Object.hasOwn(lock, name)) {
     throw new BuildError(`n2build did not add a plugin '${name}' to this project${project.names.includes(name) ? `: delete plugins/${name} and its name in build.plugins yourself` : ''}`);
   }
@@ -488,23 +549,32 @@ export function removePlugin({ projectDir, name, force = false }) {
   if (kept.length && !force) {
     throw new BuildError(`plugins/${name} has files that were changed or did not come with the plugin (${some(kept)}): move them away, or pass --force to delete them too`);
   }
-  const text = project.names.includes(name) ? editedProject(project, project.names.filter((other) => other !== name)) : null;
-  if (text !== null) fs.writeFileSync(project.file, text);
-  emptyAside(projectDir);
-  takeAwayFolder(projectDir, folder);
   const { [name]: gone, ...rest } = lock;
+  const text = () => {
+    const now = openProject(projectDir);
+    return now.names.includes(name) ? { file: now.file, text: editedProject(now, now.names.filter((other) => other !== name)) } : null;
+  };
+  if (!keepProjectFile) text(); // whether it can be edited, before anything is deleted
+  beginChange(projectDir, name, gone, null);
+  if (!keepProjectFile) {
+    const edited = text();
+    if (edited) writeWhole(projectDir, edited.file, edited.text);
+  }
+  takeAwayFolder(projectDir, folder);
   writeLock(projectDir, rest);
+  fs.rmSync(journalFile(projectDir), { force: true });
   return { name, version: gone.version };
 }
 
-/** state: as-added, changed, missing, or by-hand (n2build did not add it) */
+/** state: as-added, changed, missing, interrupted (a change of it was cut off), or by-hand (n2build did not add it) */
 export function listPlugins({ projectDir }) {
   const { names } = openProject(projectDir);
-  const lock = readLock(projectDir);
+  const lock = readRecord(projectDir);
   return [...new Set([...names, ...Object.keys(lock)])].map((name) => {
     const folder = path.join(projectDir, 'plugins', name);
     const entry = Object.hasOwn(lock, name) ? lock[name] : undefined;
     const listed = names.includes(name);
+    if (entry?.interrupted) return { name, listed, state: 'interrupted', version: entry.version, source: entry.source };
     if (!fs.existsSync(folder)) return { name, listed, state: 'missing', ...(entry ? { version: entry.version, source: entry.source } : {}) };
     if (!entry) return { name, listed, state: 'by-hand' };
     return { name, listed, state: differences(folder, entry).changed.length ? 'changed' : 'as-added', version: entry.version, source: entry.source, commit: entry.commit };

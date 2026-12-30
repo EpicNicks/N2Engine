@@ -2112,6 +2112,12 @@ namespace N2Engine::Editor
     EditorServer::~EditorServer()
     {
         Stop();
+        // A change of the project's plugins gets a moment to end, and is taken into the project file
+        if (_pluginStore)
+        {
+            _pluginStore->Finish();
+            TakePluginChanges();
+        }
         // The keyboard this server installed goes with it
         if (Input::KeySource::Get() == &_keys)
         {
@@ -2348,6 +2354,7 @@ namespace N2Engine::Editor
 
     size_t EditorServer::ProcessCommands(std::chrono::milliseconds maxWait)
     {
+        TakePluginChanges();
         const size_t processed = _commands.Drain(maxWait);
         // The autosave an edit left waiting for its interval (a no-op when none is due)
         FlushAutosave();
@@ -3153,7 +3160,7 @@ namespace N2Engine::Editor
         std::vector<std::string> capabilities{"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
                 "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts","buildFiles","buildServe",
-                "portForward","luaFieldAnnotations"};
+                "portForward","luaFieldAnnotations","pluginStore"};
         if (IsPlayStreamAvailable())
         {
             capabilities.emplace_back("remotePlay");
@@ -4637,6 +4644,9 @@ namespace N2Engine::Editor
         // 1.41.0: what the builds left on the host and deleting it; Admin like the rest (the owner's alone with --build-owner)
         {CommandType::BuildFiles, "BuildFiles", EditorServer::CommandClass::Admin},
         {CommandType::BuildDelete, "BuildDelete", EditorServer::CommandClass::Admin},
+        // 1.53.0: the project's native plugins, added and removed on the host; Admin (the owner's alone with --build-owner)
+        {CommandType::PluginStoreStart, "PluginStoreStart", EditorServer::CommandClass::Admin},
+        {CommandType::GetPluginStore, "GetPluginStore", EditorServer::CommandClass::Admin},
         // 1.43.0: streams to the game a served build listens to; Admin like the builds (the owner's alone with --build-owner)
         {CommandType::PortOpen, "PortOpen", EditorServer::CommandClass::Admin},
         {CommandType::PortData, "PortData", EditorServer::CommandClass::Admin},
@@ -4810,6 +4820,7 @@ namespace N2Engine::Editor
         case CommandType::PortOpen:           // a browser's connection to the served game, each
         case CommandType::PortData:           // every few ms while the served game is reached through the editor
         case CommandType::PortClose:
+        case CommandType::GetPluginStore:     // the plugins panel, every ~500 ms while the host fetches one
         case CommandType::GetRemotePlay:      // the remote play pane, while a play starts or runs
         case CommandType::GetHierarchy:       // the hierarchy panel, whenever the scene revision moves
         case CommandType::GetEntity:          // the inspector, whenever the selected object changes
@@ -5215,6 +5226,10 @@ namespace N2Engine::Editor
         case CommandType::BuildFiles:
         case CommandType::BuildDelete:
             HandleBuild(clientSocket, commandType, payload);
+            break;
+        case CommandType::PluginStoreStart:
+        case CommandType::GetPluginStore:
+            HandlePluginStore(clientSocket, commandType, payload);
             break;
         case CommandType::BuildArtifact:
             HandleBuildArtifact(clientSocket, payload);
@@ -6767,6 +6782,9 @@ namespace N2Engine::Editor
         case CommandType::BuildArtifact:
         case CommandType::BuildFiles:
         case CommandType::BuildDelete:
+        // 1.53.0's: a play host changes no project
+        case CommandType::PluginStoreStart:
+        case CommandType::GetPluginStore:
         // 1.43.0's: a play host serves no build, so there is no game to reach
         case CommandType::PortOpen:
         case CommandType::PortData:
@@ -14048,6 +14066,8 @@ namespace N2Engine::Editor
         case CommandType::BuildArtifact:
         case CommandType::BuildFiles:
         case CommandType::BuildDelete:
+        case CommandType::PluginStoreStart:
+        case CommandType::GetPluginStore:
         case CommandType::PortOpen:
         case CommandType::PortData:
         case CommandType::PortClose:
@@ -14096,7 +14116,11 @@ namespace N2Engine::Editor
                                                                                       .projectRoot = _project->root,
                                                                                       .allowPlugins = _buildAllowPlugins});
             }
-            if (command == CommandType::RemotePlayStart)
+            if (command == CommandType::RemotePlayStart && _pluginStore && _pluginStore->Changing())
+            {
+                error = "The project's native plugins are being changed: play when that is done";
+            }
+            else if (command == CommandType::RemotePlayStart)
             {
                 RemotePlaySettings settings;
                 if (!start.codec.empty())
@@ -14332,7 +14356,9 @@ namespace N2Engine::Editor
             }
             case CommandType::BuildStart:
             {
-                const std::string error = _build->Start({start.target, start.config, start.archive, start.serve});
+                const std::string error = _pluginStore && _pluginStore->Changing()
+                                              ? "The project's native plugins are being changed: build when that is done"
+                                              : _build->Start({start.target, start.config, start.archive, start.serve});
                 info["ok"] = error.empty();
                 if (!error.empty())
                 {
@@ -14438,6 +14464,106 @@ namespace N2Engine::Editor
         BufferWriter response;
         WriteBuild(response, info);
         SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::HandlePluginStore(const int clientSocket, const uint8_t commandType, const std::vector<uint8_t> &payload)
+    {
+        PluginStoreStartCmd start;
+        const bool starts = static_cast<CommandType>(commandType) == CommandType::PluginStoreStart;
+        if (starts)
+        {
+            BufferReader reader(payload);
+            start = PluginStoreStartCmd::Deserialize(reader);
+        }
+        if (!_project)
+        {
+            SendNoProject(clientSocket);
+            return;
+        }
+
+        const HostBuildGate gate = DecideHostBuildGate({.allowBuilds = _pluginChangesAllowed,
+                                                        .readOnly = _readOnly,
+                                                        .hasProject = true,
+                                                        .toolingFound = _pluginTooling.Available()});
+        // loads and builds: whether this host would run a plugin that was added, and build it (each has its own flag)
+        nlohmann::json info{{"allowed", _pluginChangesAllowed},
+                            {"gate", std::string(HostBuildGateName(gate))},
+                            {"reason", std::string(HostPluginStoreReason(gate))},
+                            {"loads", _buildAllowPlugins},
+                            {"builds", _buildAllowed},
+                            {"ok", gate == HostBuildGate::Open}};
+        if (gate == HostBuildGate::NoTooling)
+        {
+            info["detail"] = _pluginTooling.unavailable;
+        }
+        if (!_buildOwner.empty())
+        {
+            info["owner"] = _buildOwner;
+        }
+
+        if (gate == HostBuildGate::Open)
+        {
+            if (!_pluginStore)
+            {
+                _pluginStore = std::make_unique<HostPluginStore>(HostPluginStore::Config{.program = _pluginTooling.node,
+                                                                                        .prefix = {_pluginTooling.script.string()},
+                                                                                        .projectRoot = _project->root});
+            }
+            if (starts && start.action == "cancel")
+            {
+                _pluginStore->Cancel();
+            }
+            else if (starts)
+            {
+                std::string error;
+                if (const bool changes = start.action == "add" || start.action == "remove";
+                    changes && _build && _build->Status() == "running")
+                {
+                    error = "The host is building the project: change its plugins when that is done";
+                }
+                else
+                {
+                    error = _pluginStore->Start({start.action, start.name, start.version}, CurrentIdentity().user);
+                }
+                if (!error.empty())
+                {
+                    info["ok"] = false;
+                    info["error"] = error;
+                }
+            }
+            // The state first: a change that ends between the two lines is told in the next answer, never told before it is
+            // in the project
+            nlohmann::json state = _pluginStore->State();
+            TakePluginChanges();
+            info["state"] = std::move(state);
+        }
+
+        BufferWriter response;
+        WritePluginStore(response, info);
+        SendResponse(clientSocket, response.Release());
+    }
+
+    void EditorServer::TakePluginChanges()
+    {
+        if (!_pluginStore || !_project)
+        {
+            return;
+        }
+        for (const HostPluginStore::Change &change : _pluginStore->TakeChanges())
+        {
+            IO::ProjectFile file = _project->file;
+            const auto listed = HostPluginStore::WithPlugin(file.unknownKeys, change);
+            if (!listed)
+            {
+                continue;
+            }
+            file.unknownKeys = *listed;
+            if (const auto saved = SaveProject(std::move(file)); !saved)
+            {
+                ServerLog::Error(std::format("The plugin {} was {}, but the project's build.plugins still says otherwise ({}): do it again",
+                                             change.name, change.removed ? "removed" : "added", saved.error()));
+            }
+        }
     }
 
     void EditorServer::SendNoProject(int clientSocket)

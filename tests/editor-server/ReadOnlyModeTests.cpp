@@ -85,6 +85,8 @@ namespace
             {"BuildArtifact", Class::Admin},
             // 1.41.0: the files builds left, and deleting them
             {"BuildFiles", Class::Admin}, {"BuildDelete", Class::Admin},
+            // 1.53.0: the project's native plugins
+            {"PluginStoreStart", Class::Admin}, {"GetPluginStore", Class::Admin},
             // 1.43.0: streams to a served game
             {"PortOpen", Class::Admin}, {"PortData", Class::Admin}, {"PortClose", Class::Admin},
             // 1.44.0: Remote Play

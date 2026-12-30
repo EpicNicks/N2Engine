@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.52.0";
+export const PROTOCOL_VERSION = "1.53.0";
 
 // ==================== Types ====================
 
@@ -733,6 +733,29 @@ export interface BuildArtifactInfo {
   offset?: number;
 }
 
+export interface PluginStoreInfo {
+  allowed: boolean;
+  gate: string;
+  reason: string;
+  detail?: string;
+  owner?: string;
+  loads: boolean;
+  builds: boolean;
+  ok: boolean;
+  error?: string;
+  state?: PluginStoreState;
+}
+
+export interface PluginStoreState {
+  id: number;
+  status: string;
+  action: string;
+  name: string;
+  version: string;
+  error?: string;
+  result?: unknown;
+}
+
 export interface RemotePlayInfo {
   allowed: boolean;
   gate: string;
@@ -924,6 +947,8 @@ export const CommandType = {
   PortOpen: 0x44,
   PortData: 0x45,
   PortClose: 0x46,
+  PluginStoreStart: 0x5E,
+  GetPluginStore: 0x5F,
   RemotePlayStart: 0x47,
   RemotePlayStop: 0x48,
   GetRemotePlay: 0x49,
@@ -995,6 +1020,7 @@ export const ResponseType = {
   NavMesh: 0x33,
   Decisions: 0x34,
   Animations: 0x35,
+  PluginStore: 0x36,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -1121,6 +1147,8 @@ export const CommandResponse = {
   PortOpen: "Port",
   PortData: "Port",
   PortClose: "Port",
+  PluginStoreStart: "PluginStore",
+  GetPluginStore: "PluginStore",
   RemotePlayStart: "RemotePlay",
   RemotePlayStop: "RemotePlay",
   GetRemotePlay: "RemotePlay",
@@ -1561,6 +1589,12 @@ export interface PortCloseRequest {
   stream: number;
 }
 
+export interface PluginStoreStartRequest {
+  action: string;
+  name: string;
+  version: string;
+}
+
 export interface RemotePlayStartRequest {
   scenePath: string;
   codec: string;
@@ -1877,6 +1911,10 @@ export interface BuildArtifactResponse {
 export interface PortResponse {
   info: PortInfo;
   data: Uint8Array;
+}
+
+export interface PluginStoreResponse {
+  info: PluginStoreInfo;
 }
 
 export interface RemotePlayResponse {
@@ -3548,6 +3586,24 @@ export function decodePortCloseRequest(payload: Uint8Array): PortCloseRequest {
   return { stream };
 }
 
+/** PluginStoreStart's request payload (without the frame header) */
+export function encodePluginStoreStartRequest(value: PluginStoreStartRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.string(value.action);
+  writer.string(value.name);
+  writer.string(value.version);
+  return writer.finish();
+}
+
+/** Reads PluginStoreStart's request payload; bytes after the last field are ignored */
+export function decodePluginStoreStartRequest(payload: Uint8Array): PluginStoreStartRequest {
+  const reader = new ProtocolReader(payload);
+  const action = reader.string();
+  const name = reader.string();
+  const version = reader.string();
+  return { action, name, version };
+}
+
 /** RemotePlayStart's request payload (without the frame header) */
 export function encodeRemotePlayStartRequest(value: RemotePlayStartRequest): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4549,6 +4605,20 @@ export function decodePortResponse(payload: Uint8Array): PortResponse {
   return { info, data };
 }
 
+/** PluginStore's payload (without the frame header) */
+export function encodePluginStoreResponse(value: PluginStoreResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  return writer.finish();
+}
+
+/** Reads PluginStore's payload; bytes after the last field are ignored */
+export function decodePluginStoreResponse(payload: Uint8Array): PluginStoreResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as PluginStoreInfo;
+  return { info };
+}
+
 /** RemotePlay's payload (without the frame header) */
 export function encodeRemotePlayResponse(value: RemotePlayResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4666,6 +4736,7 @@ export const RequestCodecs = {
   PortOpen: { encode: encodePortOpenRequest, decode: decodePortOpenRequest },
   PortData: { encode: encodePortDataRequest, decode: decodePortDataRequest },
   PortClose: { encode: encodePortCloseRequest, decode: decodePortCloseRequest },
+  PluginStoreStart: { encode: encodePluginStoreStartRequest, decode: decodePluginStoreStartRequest },
   RemotePlayStart: { encode: encodeRemotePlayStartRequest, decode: decodeRemotePlayStartRequest },
   GetBuildState: { encode: encodeGetBuildStateRequest, decode: decodeGetBuildStateRequest },
 } as const;
@@ -4732,6 +4803,7 @@ export const ResponseCodecs = {
   Build: { encode: encodeBuildResponse, decode: decodeBuildResponse },
   BuildArtifact: { encode: encodeBuildArtifactResponse, decode: decodeBuildArtifactResponse },
   Port: { encode: encodePortResponse, decode: decodePortResponse },
+  PluginStore: { encode: encodePluginStoreResponse, decode: decodePluginStoreResponse },
   RemotePlay: { encode: encodeRemotePlayResponse, decode: decodeRemotePlayResponse },
   ErrorCoded: { encode: encodeErrorCodedResponse, decode: decodeErrorCodedResponse },
 } as const;

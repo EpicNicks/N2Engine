@@ -109,10 +109,15 @@ namespace N2Engine::Editor
         /// never of a project or a client. A --read-only host never builds, with or without it; a host with no --project has
         /// nothing to build, and a play host (--play) builds nothing. Allowed with every other option and any --bind.
         bool allowBuilds = false;
-        /// --build-owner USER (since 1.39.0): the one token user who may run the build commands. Any other user, an admin
+        /// --allow-plugin-changes (since 1.53.0): let an admin add, update and remove the project's native plugins on this host,
+        /// from the plugin repository of the host (PluginStoreStart). OFF by default, and a decision of whoever starts the
+        /// host. It grants nothing else: building needs --allow-builds, and loading --allow-plugins. A --read-only host and a
+        /// play host change none, with or without it.
+        bool allowPluginChanges = false;
+        /// --build-owner USER (since 1.39.0): the one token user who may run the build commands, and change the plugins. Any other user, an admin
         /// included, is refused them with the forbidden code. Empty (the default): every admin may build. The owner is
         /// whoever starts the host (over SSH, say): the host serves one session at a time, so a build request cannot wait
-        /// for the owner to approve it, and the decision is made here, at start. Needs --allow-builds and --tokens-file
+        /// for the owner to approve it, and the decision is made here, at start. Needs --allow-builds or --allow-plugin-changes, and --tokens-file
         /// (a host with no tokens file has no user names).
         std::string buildOwner;
         /// --no-rate-limit: turns off the failed-Hello rate limiting (EditorServer::SetRateLimiting) that a host with

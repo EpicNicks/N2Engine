@@ -363,6 +363,11 @@ namespace ProtocolVectors
                 return json{{"buildId", cmd.buildId}, {"offset", cmd.offset}, {"maxBytes", cmd.maxBytes}};
             }},
             {"BuildDelete", [](BufferReader &r) { return json{{"ids", BuildDeleteCmd::Deserialize(r).ids}}; }},
+            {"PluginStoreStart", [](BufferReader &r)
+            {
+                const auto cmd = PluginStoreStartCmd::Deserialize(r);
+                return json{{"action", cmd.action}, {"name", cmd.name}, {"version", cmd.version}};
+            }},
             {"PortOpen", [](BufferReader &r) { return json{{"target", PortOpenCmd::Deserialize(r).target}}; }},
             {"RemotePlayStart", [](BufferReader &r)
             {
@@ -513,6 +518,7 @@ namespace ProtocolVectors
                 const std::vector<uint8_t> data = FromHex(StringField(f, "data"));
                 WritePort(w, f.at("info"), data);
             }},
+            {"PluginStore", [](BufferWriter &w, const json &f) { WritePluginStore(w, f.at("info")); }},
             {"RemotePlay", [](BufferWriter &w, const json &f) { WriteRemotePlay(w, f.at("info")); }},
             {"PrefabOverrides", [](BufferWriter &w, const json &f) { WritePrefabOverrides(w, f.at("info")); }},
             {"TextData", [](BufferWriter &w, const json &f) { WriteTextData(w, StringField(f, "text")); }},

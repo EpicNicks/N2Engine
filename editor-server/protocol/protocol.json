@@ -1,5 +1,5 @@
 {
-  "version": "1.52.0",
+  "version": "1.53.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -1550,6 +1550,32 @@
         }
       }
     },
+    "PluginStoreStart": {
+      "id": "0x5E",
+      "description": "Since 1.53.0 (Hello lists the capability \"pluginStore\"). Admin command, and the owner's alone on a host started with --build-owner; refused on a play host. The gate: --allow-plugin-changes, not --read-only, a project, and Node with n2build on the host. Starts one run of the host's n2build plugins and answers at once; GetPluginStore says how it goes. action is installed (the project's plugins), available (those of the host's plugin repository), preview (what adding name in version would do; an empty version is the newest), add, remove (by name; version empty) or cancel (ends the run). A client gives a name (1 to 64 letters, digits, '-' and '_') and a version, never an address, commit or folder: the host's plugin repository decides. add is refused unless this user's last preview was of that name and showed that version, and it takes exactly the commit that preview showed. A plugin the project has from another repository is not updated, and one with changed files is neither updated nor removed. One run at a time, and no add or remove beside a build. Nothing is built or loaded: loads and builds say whether the host was started with --allow-plugins and --allow-builds. A finished add or remove changes build.plugins, which projectChanged reports.",
+      "request": {
+        "action": "string",
+        "name": "string",
+        "version": "string"
+      },
+      "response": {
+        "type": "PluginStore",
+        "fields": {
+          "info": "json:PluginStoreInfo"
+        }
+      }
+    },
+    "GetPluginStore": {
+      "id": "0x5F",
+      "description": "Since 1.53.0 (pluginStore), never logged. Admin command, and the owner's alone on a host started with --build-owner; refused on a play host; the gate is PluginStoreStart's. The state of the last run.",
+      "request": {},
+      "response": {
+        "type": "PluginStore",
+        "fields": {
+          "info": "json:PluginStoreInfo"
+        }
+      }
+    },
     "RemotePlayStart": {
       "id": "0x47",
       "description": "Since 1.44.0 (Hello lists the capability \"remotePlay\"). Admin command, and the owner's alone on a host started with --build-owner; refused on a play host; the gate is the build commands' (--allow-builds, not --read-only, a project), without their tools. Plays a scene on the host and streams it: the host writes a play snapshot (WritePlaySnapshot's, of scenePath, or of the open scene when empty) and starts itself as a play child that draws, encodes and serves the stream (docs/editor.html#play-stream) on a port of 127.0.0.1, with the Vulkan renderer, or the software one when it does not start with Vulkan. codec is vp9, h264 or av1; width and height are even numbers from 16 to 4096; fps is 1 to 60; bitrateKbps is 100 to 50000; an empty codec and a 0 are the defaults (vp9, 960x540, 30, 3000). The answer comes at once with status starting; GetRemotePlay says when it is running, with the port and the token the viewer sends. One play at a time. It ends on RemotePlayStop, when its viewer leaves, and when the session ends.",
@@ -2245,6 +2271,27 @@
       "buildId?": "number",
       "offset?": "number"
     },
+    "PluginStoreInfo": {
+      "allowed": "bool",
+      "gate": "string",
+      "reason": "string",
+      "detail?": "string",
+      "owner?": "string",
+      "loads": "bool",
+      "builds": "bool",
+      "ok": "bool",
+      "error?": "string",
+      "state?": "PluginStoreState"
+    },
+    "PluginStoreState": {
+      "id": "number",
+      "status": "string",
+      "action": "string",
+      "name": "string",
+      "version": "string",
+      "error?": "string",
+      "result?": "json"
+    },
     "RemotePlayInfo": {
       "allowed": "bool",
       "gate": "string",
@@ -2371,7 +2418,8 @@
     "StoreEntities": "0x32",
     "NavMesh": "0x33",
     "Decisions": "0x34",
-    "Animations": "0x35"
+    "Animations": "0x35",
+    "PluginStore": "0x36"
   },
   "extraResponses": {
     "ErrorCoded": {
