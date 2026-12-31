@@ -56,6 +56,13 @@ This folder is a game made with N2Engine. Scripts are Lua 5.4.
 - There is no `io`, `os`, `debug`, `package`, `dofile` or `loadfile`. Use the engine's API for saves and input.
 - Do not guess function names: look them up in the API file below.
 
+## When the game is slow
+
+`n2build profile --project .` (`tools/n2build/n2build.mjs` in the engine's folder, run with Node) runs the game and names
+the slow scripts by file and callback; `--json` gives the same as data. Measure before and after a change with
+`n2build profile compare`. `Profiler.Measure(name, fn, ...)` times a part of a script.
+https://n2engine-docs.vercel.app/profiler
+
 ## Changing scenes
 
 Scenes refer to objects and assets by UUID, so editing their JSON by hand breaks references easily. Prefer the editor, or

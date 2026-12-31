@@ -75,6 +75,14 @@ namespace N2Engine::Scripting
     template <typename... LuaArgs>
     ScriptCallResult CallScriptFunction(const sol::protected_function &callback, const std::string &eventName, LuaArgs &&...args)
     {
+        Profiling::NameId profilerName = 0;
+        if (Profiling::IsRecording() && callback.valid())
+        {
+            callback.push();
+            profilerName = ScriptProfile::NameOfFunction(callback.lua_state(), -1, eventName);
+            lua_pop(callback.lua_state(), 1);
+        }
+        const Profiling::Scope profile(profilerName);
         const LuaBudgetScope budget;
         const std::uint64_t panicsBefore = LuaRuntime::Instance().PanicCount();
         std::string message;

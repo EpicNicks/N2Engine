@@ -222,6 +222,62 @@ namespace
         return false;
 #endif
     }
+
+    /// The game's loop with --profile or --fixed-fps: until the recording is over or the frames are run, or the game quits
+    int RunMeasured(Application &application, const Player::PlayerOptions &options, const IO::ProjectFile &project)
+    {
+        const bool profiling = options.profile.Given();
+        std::optional<bool> vsync;
+        if (profiling && !options.profile.keepFrameLimits && !options.headless &&
+            application.GetWindow().SetVSync(false))
+        {
+            vsync = false;
+        }
+        TickOptions tick;
+        if (options.fixedFps)
+        {
+            tick.deltaSeconds = 1.0 / *options.fixedFps;
+        }
+        if (!application.BeginRun())
+        {
+            return 1;
+        }
+        const Diagnostics::ProfileRecorder &recorder = application.GetProfileRecorder();
+        int frames = 0;
+        while (application.RunFrame(tick))
+        {
+            ++frames;
+            if (profiling ? recorder.GetState() == Diagnostics::ProfileState::Finished ||
+                                recorder.GetState() == Diagnostics::ProfileState::Idle
+                          : options.frames && frames >= *options.frames)
+            {
+                break;
+            }
+            if (!profiling || options.profile.keepFrameLimits)
+            {
+                application.WaitForFrame();
+            }
+        }
+        int code = 0;
+        if (profiling)
+        {
+            // Before the game is taken down: its renderer and its scene are described
+            Diagnostics::ProfileEnvironment environment = application.DescribeForProfile();
+            environment.host = "player";
+            environment.game = project.name;
+            environment.vsync = vsync;
+            environment.fixedFrameSeconds = tick.deltaSeconds.value_or(0.0);
+            if (!options.profile.keepFrameLimits)
+            {
+                environment.maxFrameRate = 0;
+            }
+            const auto written = Diagnostics::FinishProfile(application, options.profile, environment);
+            Report(written ? *written : written.error());
+            code = written ? 0 : 1;
+        }
+        application.EndRun();
+        return code;
+    }
 }
 
 int main(int argc, char *argv[])
@@ -407,11 +463,35 @@ int main(int argc, char *argv[])
     Plugins::LoadGamePlugins(*project, {.packageDirectory = pluginFolders.packageDirectory,
                                         .projectDirectory = pluginFolders.projectDirectory});
 
-    if (!StartGame(*project))
+    // --scene: as if the project named it
+    IO::ProjectFile played = *project;
+    if (!options.scene.empty())
+    {
+        if (!played.startupScene.empty())
+        {
+            played.scenes.push_back(played.startupScene); // still there for SceneManager.LoadScene
+        }
+        played.startupScene = options.scene;
+    }
+    const bool profiling = options.profile.Given();
+    if (profiling)
+    {
+        // Before the game loads: without warm-up frames its loading is in the capture
+        if (std::string error; !application.GetProfileRecorder().Begin(options.profile.request, error))
+        {
+            Report("--profile: " + error);
+            return 1;
+        }
+    }
+    if (!StartGame(played))
     {
         return 1;
     }
 
+    if (profiling || options.fixedFps)
+    {
+        return RunMeasured(application, options, played);
+    }
     if (!options.frames)
     {
         application.Run();

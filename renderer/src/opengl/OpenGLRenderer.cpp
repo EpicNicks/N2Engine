@@ -89,6 +89,10 @@ bool OpenGLRenderer::Initialize(const Common::Surface &surface, const uint32_t w
     std::cout << "OpenGL Version: " << glGetString(GL_VERSION) << std::endl;
     std::cout << "OpenGL Vendor: " << glGetString(GL_VENDOR) << std::endl;
     std::cout << "OpenGL Renderer: " << glGetString(GL_RENDERER) << std::endl;
+    if (const GLubyte *const gpu = glGetString(GL_RENDERER))
+    {
+        m_gpuName = reinterpret_cast<const char *>(gpu);
+    }
 
     // Set viewport
     glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));

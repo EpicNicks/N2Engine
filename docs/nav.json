@@ -221,6 +221,10 @@
           "title": "Testing & CI"
         },
         {
+          "file": "profiler.html",
+          "title": "Profiler"
+        },
+        {
           "file": "web-build.html",
           "title": "Web build"
         },

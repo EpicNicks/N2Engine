@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "engine/config/ApplicationOptions.hpp"
+#include "engine/diagnostics/ProfileOptions.hpp"
 
 namespace N2Engine::Player
 {
@@ -32,6 +33,12 @@ namespace N2Engine::Player
         std::optional<int> frames;
         /// No window: the software renderer draws offscreen (a machine with no display or no GPU, such as a CI runner)
         bool headless = false;
+        /// --scene: the res:// path of the scene to start with, in place of the project's startupScene
+        std::string scene;
+        /// --fixed-fps: every frame advances the game by 1/N seconds, however long it took: two runs do the same work
+        std::optional<int> fixedFps;
+        /// --profile and what goes with it; `frames` then counts recorded frames
+        Diagnostics::ProfileOptions profile;
         bool help = false;
     };
 

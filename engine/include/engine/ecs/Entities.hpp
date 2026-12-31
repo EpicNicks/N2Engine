@@ -208,6 +208,10 @@ namespace N2Engine::ECS
         /// When set, an exception out of `update` ends here (its message, on the caller's thread) and the later systems
         /// still run: for a system that is not the engine's own. The commands of every chunk are dropped either way.
         std::function<void(const std::string &)> onError{};
+        /// The file it is in, when that is one of the game's ("res://entity-systems/steer.lua"): for the profiler
+        std::string source{};
+        /// Its name in profiler captures, set at its first recorded run
+        mutable std::uint32_t profilerName = 0;
 
         static constexpr int kEngineOrder = 1000;
     };

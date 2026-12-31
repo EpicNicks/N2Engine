@@ -7,6 +7,8 @@
 #include <vector>
 #include <atomic>
 
+#include <profiler/Profiler.hpp>
+
 #ifdef N2ENGINE_SINGLE_THREADED
 
 // The single-threaded fallback (the web baseline: N2ENGINE_SINGLE_THREADED, see cmake/N2EngineWeb.cmake): there is no
@@ -30,6 +32,7 @@ public:
     void SubmitFrame(std::vector<std::function<void()>> commands)
     {
         if (!m_running) return;
+        N2_PROFILE_SCOPE(Render, "Rasterize");
         for (auto &cmd : commands) cmd();
     }
 
@@ -79,6 +82,7 @@ public:
     void SubmitFrame(std::vector<std::function<void()>> commands)
     {
         if (!m_running) return;
+        N2_PROFILE_SCOPE(Render, "Hand over the frame");
         std::unique_lock lock(m_mutex);
         // Wait if the render thread is still processing the last frame
         m_cv.wait(lock, [this]{ return !m_busy; });
@@ -91,6 +95,7 @@ public:
     // Called from main thread — wait for render thread to finish current frame
     void WaitForFrame()
     {
+        N2_PROFILE_SCOPE(Render, "Wait for the software renderer");
         std::unique_lock lock(m_mutex);
         m_cv.wait(lock, [this]{ return !m_busy; });
     }
@@ -98,6 +103,7 @@ public:
 private:
     void ThreadFunc()
     {
+        N2Engine::Profiling::NameThread("Software renderer");
         while (true)
         {
             std::vector<std::function<void()>> commands;
@@ -108,7 +114,10 @@ private:
                 commands = std::move(m_commands);
             }
 
-            for (auto& cmd : commands) cmd();
+            {
+                N2_PROFILE_SCOPE(Render, "Rasterize");
+                for (auto& cmd : commands) cmd();
+            }
 
             {
                 std::lock_guard lock(m_mutex);

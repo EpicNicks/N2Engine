@@ -446,6 +446,59 @@ namespace n2
     }
 
     /**
+     * Times the rest of a block for the profiler (docs/profiler.html#plugins); nothing on an engine without its recorder.
+     * Any thread. `name` is a literal, looked up at the first use:
+     *
+     *     static n2::ProfileName name("Find path");
+     *     const n2::ProfileScope scope(name);
+     */
+    class ProfileName
+    {
+    public:
+        explicit ProfileName(const char *name) noexcept
+            : _id(detail::host != nullptr && (detail::host->engine_features & N2_FEATURE_PROFILER) != 0
+                      ? detail::host->profile_name(detail::host->context, name)
+                      : 0)
+        {
+        }
+        [[nodiscard]] std::uint32_t Id() const noexcept { return _id; }
+
+    private:
+        std::uint32_t _id;
+    };
+    class ProfileScope
+    {
+    public:
+        explicit ProfileScope(const ProfileName &name) noexcept : _open(name.Id() != 0)
+        {
+            if (_open)
+            {
+                detail::host->profile_begin(detail::host->context, name.Id());
+            }
+        }
+        ~ProfileScope()
+        {
+            if (_open)
+            {
+                detail::host->profile_end(detail::host->context);
+            }
+        }
+        ProfileScope(const ProfileScope &) = delete;
+        ProfileScope &operator=(const ProfileScope &) = delete;
+
+    private:
+        bool _open;
+    };
+    /// A number for this frame, on the main thread
+    inline void ProfileCounter(const ProfileName &name, const double value) noexcept
+    {
+        if (name.Id() != 0)
+        {
+            detail::host->profile_counter(detail::host->context, name.Id(), value);
+        }
+    }
+
+    /**
      * What a plugin may do on any thread, also one of an SDK (docs/scripting-lua.html#native-plugins-events). Made by
      * Plugin::ForAnyThread; copy it, and keep it as long as you like. It is for one plugin, where Log above goes by the
      * plugin that is running on the engine's thread.

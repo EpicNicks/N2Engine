@@ -25,6 +25,7 @@
 #include "lstring.h"
 #include "ltable.h"
 #include "ltm.h"
+#include "n2gchook.h"  /* N2Engine local patch */
 
 
 /*
@@ -1689,6 +1690,8 @@ static void incstep (lua_State *L, global_State *g) {
 */
 void luaC_step (lua_State *L) {
   global_State *g = G(L);
+  n2lua_gchook hook = n2lua_getgchook();  /* N2Engine local patch (see n2gchook.h) */
+  if (hook) hook(1);
   if (!gcrunning(g))  /* not running? */
     luaE_setdebt(g, -2000);
   else {
@@ -1697,6 +1700,7 @@ void luaC_step (lua_State *L) {
     else
       incstep(L, g);
   }
+  if (hook) hook(0);  /* N2Engine local patch */
 }
 
 
@@ -1729,13 +1733,16 @@ static void fullinc (lua_State *L, global_State *g) {
 */
 void luaC_fullgc (lua_State *L, int isemergency) {
   global_State *g = G(L);
+  n2lua_gchook hook = n2lua_getgchook();  /* N2Engine local patch (see n2gchook.h) */
   lua_assert(!g->gcemergency);
+  if (hook) hook(1);
   g->gcemergency = isemergency;  /* set flag */
   if (g->gckind == KGC_INC)
     fullinc(L, g);
   else
     fullgen(L, g);
   g->gcemergency = 0;
+  if (hook) hook(0);  /* N2Engine local patch */
 }
 
 /* }====================================================== */

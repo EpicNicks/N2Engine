@@ -30,6 +30,10 @@
 # "build.strictFp": true | false (beside "modules") sets N2ENGINE_STRICT_FP for this tree, the strict floating-point profile that peers of
 # a network game need. Absent keeps the option's own default; n2build turns it on for a game that uses networking (scripts/project-modules.mjs).
 #
+# "build.profiler": true | false decides whether the profiler's recorder is in the game (docs/profiler.html#packages). Absent: a Debug
+# tree has it and any other does not, so a release package carries nothing of it. -DN2ENGINE_USE_PROFILER wins (n2build profile passes
+# it for its own player).
+#
 # Normal variables, which win over option() (policy CMP0077) and over a cached value from an earlier configure, so the list is
 # the one thing that decides. scripts/project-modules.mjs checks the list against what the project uses.
 
@@ -93,6 +97,20 @@ if(N2ENGINE_PROJECT)
             set(N2ENGINE_STRICT_FP OFF)
         endif()
         message(STATUS "Engine modules: strictFp ${_n2_strict_value}, from build.strictFp in ${N2ENGINE_PROJECT}")
+    endif()
+
+    if(NOT DEFINED CACHE{N2ENGINE_USE_PROFILER})
+        set(N2ENGINE_USE_PROFILER OFF)
+        if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+            set(N2ENGINE_USE_PROFILER ON)
+        endif()
+        string(JSON _n2_profiler_type ERROR_VARIABLE _n2_json_error TYPE "${_n2_project_json}" build profiler)
+        if(NOT _n2_json_error)
+            if(NOT _n2_profiler_type STREQUAL "BOOLEAN")
+                message(FATAL_ERROR "build.profiler in ${N2ENGINE_PROJECT}/project.n2proj must be true or false")
+            endif()
+            string(JSON N2ENGINE_USE_PROFILER GET "${_n2_project_json}" build profiler)
+        endif()
     endif()
 
     # Where each key is read from: the target's list first, then build.modules (a missing list is no error: it names nothing)

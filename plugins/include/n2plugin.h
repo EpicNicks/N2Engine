@@ -977,6 +977,19 @@ typedef struct n2_host
      * but Android and iOS. Main thread. Ask each time and keep nothing: an Android activity can be destroyed and made again
      * while the plugin stays loaded. */
     int (*get_platform)(void *context, n2_platform *platform);
+
+    /* ----- The profiler (docs/profiler.html#plugins). N2_FEATURE_PROFILER; an engine without its recorder, as release
+     * packages are, does not offer it. Any thread. None of them tells a time or whether anything is recorded. ----- */
+
+    /* The number of a scope's or counter's name, for the calls below: ask once and keep it. 0 when it cannot be had, which
+     * the calls below take and ignore. */
+    uint32_t (*profile_name)(void *context, const char *name);
+    /* Times what lies between the two, on the thread that calls them: every begin needs its end on the same thread before
+     * the plugin's function returns. At most 64 open at once on a thread; more are not recorded. */
+    void (*profile_begin)(void *context, uint32_t name);
+    void (*profile_end)(void *context);
+    /* A number for this frame, on the main thread: the last one of a frame counts */
+    void (*profile_counter)(void *context, uint32_t name, double value);
 } n2_host;
 
 /* n2_host.engine_features. A plugin that needs a feature refuses to load without its bit (an error from the entry
@@ -993,6 +1006,7 @@ typedef struct n2_host
 #define N2_FEATURE_SETTINGS 512u    /* n2_host has get_setting */
 #define N2_FEATURE_POST_EVENT 1024u /* n2_host has post_event, and log may be called on any thread */
 #define N2_FEATURE_PLATFORM 2048u   /* n2_host has get_platform */
+#define N2_FEATURE_PROFILER 4096u   /* n2_host has profile_name to profile_counter */
 
 /* What the plugin says about itself. The host sets struct_size; the entry function fills in the rest. */
 typedef struct n2_plugin_info

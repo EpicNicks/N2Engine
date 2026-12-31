@@ -10,6 +10,8 @@
 #include <system_error>
 #include <utility>
 
+#include <profiler/Profiler.hpp>
+
 #include "engine/Logger.hpp"
 #include "engine/io/ResourcePath.hpp"
 #include "engine/plugins/PluginComponent.hpp"
@@ -339,6 +341,17 @@ namespace N2Engine::Plugins
         }
     }
 
+    namespace
+    {
+        /// The scopes that plugins have open on a thread (n2_host.profile_begin)
+        struct PluginScopes
+        {
+            std::array<Profiling::OpenScope, 64> open{};
+            std::size_t depth = 0;
+        };
+        constinit thread_local PluginScopes pluginScopes;
+    }
+
     std::expected<const Plugin *, std::string> PluginRegistry::Start(const n2_plugin_init_function init,
                                                                      const std::filesystem::path &path,
                                                                      const std::string_view expectedName,
@@ -373,7 +386,8 @@ namespace N2Engine::Plugins
         record->host.engine_features =
             N2_FEATURE_WORLD | N2_FEATURE_EVENTS | N2_FEATURE_FIELDS | N2_FEATURE_COMPONENT_STATE |
             N2_FEATURE_ENGINE_COMPONENTS | N2_FEATURE_SPAWN | N2_FEATURE_PHYSICS | N2_FEATURE_INPUT |
-            N2_FEATURE_ENTITIES | N2_FEATURE_SETTINGS | N2_FEATURE_POST_EVENT | N2_FEATURE_PLATFORM;
+            N2_FEATURE_ENTITIES | N2_FEATURE_SETTINGS | N2_FEATURE_POST_EVENT | N2_FEATURE_PLATFORM |
+            (Profiling::kRecorderBuilt ? N2_FEATURE_PROFILER : 0u);
         // Any thread
         record->host.log = [](void *context, const std::int32_t level, const char *text)
         {
@@ -586,6 +600,51 @@ namespace N2Engine::Plugins
             answer.struct_size = platform->struct_size;
             std::memcpy(platform, &answer, std::min<std::size_t>(platform->struct_size, sizeof(answer)));
             return 0;
+        };
+        record->host.profile_name = [](void *context, const char *name) -> std::uint32_t
+        {
+            if (context == nullptr || name == nullptr)
+            {
+                return 0;
+            }
+            try
+            {
+                return Profiling::RegisterName(
+                    Profiling::Category::Plugin,
+                    std::format("{}: {}", *static_cast<const Record *>(context)->label.load(std::memory_order_acquire), name));
+            }
+            catch (...) // out of memory: nothing may leave through the plugin
+            {
+                return 0;
+            }
+        };
+        record->host.profile_begin = [](void *, const std::uint32_t name)
+        {
+            PluginScopes &scopes = pluginScopes;
+            if (scopes.depth < scopes.open.size())
+            {
+                scopes.open[scopes.depth] = name != 0 && Profiling::IsRecording() ? Profiling::BeginScope(name) : Profiling::OpenScope{};
+            }
+            ++scopes.depth;
+        };
+        record->host.profile_end = [](void *)
+        {
+            PluginScopes &scopes = pluginScopes;
+            if (scopes.depth == 0)
+            {
+                return;
+            }
+            if (--scopes.depth < scopes.open.size() && scopes.open[scopes.depth].session != 0)
+            {
+                Profiling::EndScope(scopes.open[scopes.depth]);
+            }
+        };
+        record->host.profile_counter = [](void *, const std::uint32_t name, const double value)
+        {
+            if (name != 0 && Profiling::IsRecording())
+            {
+                Profiling::Counter(name, value);
+            }
         };
 
         const std::string label = path.empty() ? std::string("(linked in)") : IO::PathToUtf8(path);

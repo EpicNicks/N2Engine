@@ -8,6 +8,9 @@
 //   node tools/n2build/n2build.mjs run    --target <name> --project DIR [--config ...] [--no-build] [--frames N] [--port N]
 //                                         [--device SERIAL] [--seconds N]
 //   node tools/n2build/n2build.mjs cook   --target <name> --project DIR [--out FILE] [--pack zip|stored|7z]
+//   node tools/n2build/n2build.mjs profile --project DIR [--scene S] [--frames N] [--runs N] [--out FILE] [--json] ...
+//   node tools/n2build/n2build.mjs profile report FILE [--json] [--limit N] [--sort S] [--script P] [--frame N] [--trace OUT]
+//   node tools/n2build/n2build.mjs profile compare BEFORE AFTER [--fail-over PERCENT] [--json]
 //   node tools/n2build/n2build.mjs plugins --project DIR [--target <name>] [--config ...] [--build-dir DIR] [--jobs N]
 //                                          [--dry-run]
 //   node tools/n2build/n2build.mjs plugins add <name | git address> --project DIR [--version V] [--folder F] [--name N]
@@ -34,7 +37,11 @@
 // kept in the player cache (lib/player-cache.mjs), and a later build of any project whose player would compile the same is
 // packaged from it with no compile; --rebuild-engine compiles it again (orchestrator/proposals/player-cache.md).
 //
-// Exit codes: 0 done, 1 the build or a check failed, 2 wrong usage.
+// profile (lib/profile.mjs, docs/profiler.html): runs the game with the profiler's recorder and says what was slow; report and
+// compare read captures. Only their result goes to stdout, everything else to stderr.
+//
+// Exit codes: 0 done, 1 the build or a check failed, 2 wrong usage; profile also 3 the game failed, 4 slower than
+// --fail-over allows.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -63,12 +70,13 @@ import { PACK_KINDS } from './lib/descriptors.mjs';
 import { appliesIcon, effectiveIcon, loadIcon, writeAndroidIcon, writeIconResource, writeIosIcon, writeWebIcons } from './lib/icon.mjs';
 import { findTarget, loadDescriptors, readUserSettings, userSettingsFile } from './lib/descriptors.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
+import { PROFILE_ACTIONS, PROFILE_FLAG_OPTIONS, PROFILE_USAGE, PROFILE_VALUE_OPTIONS, checkProfileOptions, compareCaptures, profileGame, reportCapture } from './lib/profile.mjs';
 import { serveFolder } from './lib/serve.mjs';
 import { androidSigningEnv, resolveAndroidSigning, signingProfileName, withoutSigningEnv } from './lib/signing.mjs';
 import { checkToolchains, findOnPath, systemProbe } from './lib/toolchains.mjs';
 
 export const ENGINE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const COMMANDS = ['list', 'doctor', 'build', 'run', 'cook', 'plugins', 'apple-workflow'];
+const COMMANDS = ['list', 'doctor', 'build', 'run', 'cook', 'plugins', 'profile', 'apple-workflow'];
 const PLUGIN_ACTIONS = ['add', 'remove', 'list'];
 // The desktop target of each system, which n2build plugins builds for without --target
 const HOST_TARGETS = { win32: 'windows', linux: 'linux', darwin: 'macos' };
@@ -100,6 +108,7 @@ export const USAGE = `Usage: n2build <command> [options]
   plugins remove NAME --project DIR [--force]
          add and remove take --keep-project-file: build.plugins of project.n2proj is left to the caller
   plugins list --project DIR [--available [--repository URL]]
+${PROFILE_USAGE}
   apple-workflow --project DIR   writes .github/workflows/n2build-apple.yml into the game's repository (iOS and
          macOS build there when this machine is not a Mac; docs/apple.html#remote)
          build also takes --pack zip|stored|7z|folder (how the game's files are packaged)
@@ -122,6 +131,11 @@ export function parseArguments(argv) {
       options.plugin = rest.shift();
     }
   }
+  if (command === 'profile' && Object.hasOwn(PROFILE_ACTIONS, rest[0] ?? '')) {
+    options.action = rest.shift();
+    options.files = [];
+    while (rest.length && !rest[0].startsWith('--')) options.files.push(rest.shift());
+  }
   for (let i = 0; i < rest.length; ++i) {
     let arg = rest[i];
     let value;
@@ -130,10 +144,10 @@ export function parseArguments(argv) {
       value = arg.slice(eq + 1);
       arg = arg.slice(0, eq);
     }
-    if (FLAG_OPTIONS.has(arg)) {
+    if (FLAG_OPTIONS.has(arg) || (command === 'profile' && PROFILE_FLAG_OPTIONS.has(arg))) {
       if (value !== undefined) throw new UsageError(`${arg} takes no value`);
       options[camel(arg)] = true;
-    } else if (VALUE_OPTIONS.has(arg)) {
+    } else if (VALUE_OPTIONS.has(arg) || (command === 'profile' && PROFILE_VALUE_OPTIONS.has(arg))) {
       if (value === undefined) {
         if (i + 1 >= rest.length) throw new UsageError(`${arg} needs a value`);
         value = rest[++i];
@@ -171,7 +185,11 @@ export function parseArguments(argv) {
   if (command === 'cook' && options.pack === 'folder') throw new UsageError('cook makes a pack: --pack zip, stored or 7z');
   // run has no dry run: it would start the game, and a dry run is let through without --allow-plugins
   if (command === 'run' && options.dryRun) throw new UsageError('run takes no --dry-run, since it starts the game: build --dry-run prints what a build would do');
-  if (command !== 'list' && command !== 'apple-workflow' && command !== 'plugins' && !options.target) throw new UsageError(`${command} needs --target`);
+  if (command === 'profile' && !options.help) {
+    const problem = checkProfileOptions(options);
+    if (problem) throw new UsageError(problem);
+  }
+  if (command !== 'list' && command !== 'apple-workflow' && command !== 'plugins' && command !== 'profile' && !options.target) throw new UsageError(`${command} needs --target`);
   if ((command === 'build' || command === 'run' || command === 'cook' || command === 'plugins' || command === 'apple-workflow') && !options.project) {
     throw new UsageError(`${command} needs --project`);
   }
@@ -362,7 +380,7 @@ async function build(descriptor, options, ctx, reporter) {
     present: toolchains.present, toolchainFile: toolchains.toolchainFile ?? (options.dryRun ? '<Emscripten.cmake from emsdk>' : null),
     buildRoot: options.buildDir ? path.resolve(options.buildDir) : null, outDir: options.out,
     jobs: options.jobs ?? os.availableParallelism(), gameName: project.name, packFormat, strictFp: strictFpFor(projectDir, descriptor.name, reporter),
-    icon: icon !== null,
+    icon: icon !== null, profiler: options.profiler === true,
   };
   let plan = planBuild(planOptions);
   let iosSdks = null;
@@ -481,7 +499,7 @@ export function playerCacheFor({ descriptor, config, project, plan, icon, option
   if (!engine) return { off: 'the engine is not a git checkout, so its version cannot be told apart' };
   // Only the Windows player compiles its icon in (app.rc); Linux and macOS read it from the pack
   const inputs = playerInputs({ descriptor, config, options: plan.options, modules: project.modules, strictFp: project.project.build?.strictFp,
-    engine, icon: descriptor.name === 'windows' ? iconHash(icon?.image) : null });
+    profiler: project.project.build?.profiler, engine, icon: descriptor.name === 'windows' ? iconHash(icon?.image) : null });
   const key = playerKey(inputs);
   const hit = options.rebuildEngine ? null : findPlayer(root, key, { touch: !options.dryRun });
   return { root, inputs, key, hit };
@@ -843,6 +861,40 @@ async function changePlugins(options, ctx, reporter) {
   return { ok: true, plugin: added.name, version: added.version, commit: added.commit };
 }
 
+/** n2build profile: only the result goes to stdout; the build's and the game's lines go to stderr */
+async function profile(options, ctx) {
+  const say = (line) => (ctx.err ?? ((text) => process.stderr.write(`${text}\n`)))(line);
+  const print = ctx.out ?? ((text) => process.stdout.write(`${text}\n`));
+  try {
+    if (options.action === 'report') return reportCapture(options, print, say);
+    if (options.action === 'compare') return compareCaptures(options, print, say);
+    const reporter = new Reporter({ out: say, err: say });
+    const target = options.target ?? HOST_TARGETS[ctx.platform];
+    const descriptors = loadDescriptors(ENGINE_ROOT, extraTargetFolders(options, ctx.env, ctx.platform));
+    const descriptor = target && findTarget(descriptors, target);
+    if (descriptor?.run?.kind !== 'executable') throw new BuildError('n2build profile runs a desktop target on this machine: windows, linux or macos');
+    return await profileGame({
+      options, print, say, reporter, env: ctx.env, run: ctx.runGame ?? runProcess,
+      build: async (outDir) => {
+        if (options.noBuild) {
+          requirePluginConsent(pluginList(readProject(path.resolve(options.project), descriptor.name)), options);
+        } else {
+          await build(descriptor, { ...options, out: outDir, pack: options.pack, archive: undefined, json: false, profiler: true }, ctx, reporter);
+        }
+        const marker = readMarker(outDir);
+        if (marker.target !== descriptor.name) throw new BuildError(`${outDir} holds a ${marker.target} package, not ${descriptor.name}`);
+        if (Array.isArray(marker.plugins)) requirePluginConsent(marker.plugins.map(String), options, 'package');
+        return path.join(outDir, marker.entry);
+      },
+    });
+  } catch (error) {
+    if (!(error instanceof BuildError)) throw error;
+    if (options.json) print(JSON.stringify({ ok: false, error: error.message }));
+    say(`n2build: ${error.message}`);
+    return error.exitCode ?? 1;
+  }
+}
+
 export async function main(argv, { ctx = systemProbe(), reporter } = {}) {
   let parsed;
   try {
@@ -854,6 +906,7 @@ export async function main(argv, { ctx = systemProbe(), reporter } = {}) {
     return 2;
   }
   const { command, options } = parsed;
+  if (command === 'profile' && !options.help) return profile(options, ctx);
   const r = reporter ?? new Reporter({ json: Boolean(options.json) });
   if (command === 'help' || options.help) {
     r.out(USAGE);

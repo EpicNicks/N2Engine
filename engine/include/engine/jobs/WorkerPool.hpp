@@ -3,11 +3,25 @@
 #include <chrono>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <type_traits>
 
 namespace N2Engine::Jobs
 {
+    /// What the loops that the calling thread starts are called on the other threads in a profiler capture, until it ends
+    class LoopName
+    {
+    public:
+        explicit LoopName(std::uint32_t profilerName);
+        ~LoopName();
+        LoopName(const LoopName &) = delete;
+        LoopName &operator=(const LoopName &) = delete;
+
+    private:
+        std::uint32_t _previous;
+    };
+
     /// One piece of a ParallelFor: the items [begin, end), and who runs it.
     struct JobRange
     {

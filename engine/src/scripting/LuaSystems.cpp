@@ -447,6 +447,9 @@ namespace N2Engine::Scripting
             };
             ECS::EntitySystem system;
             system.name = loaded->name;
+            system.source = loaded->name; // its module name (PathToModuleName), back to its file
+            std::ranges::replace(system.source, '.', '/');
+            system.source = "res://" + system.source + ".lua";
             system.stage = definition.stage;
             system.order = definition.order;
             system.writes = find(definition.writes, true, true);

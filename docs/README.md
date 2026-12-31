@@ -98,6 +98,7 @@ The pages describe `master`. `PR #nn` badges stay as history, pointing readers a
 | `animation.html` | The `Animator`: clips and the objects they move, playing, looping and fading, blends, layers, events, when objects move, skinned meshes and what they cost, Lua, leaving it out |
 | `sprite2d.html` | `Sprite2D`: shapes, fields, draw order, colour effects, the software renderer, Lua |
 | `tweens.html` | Tweens: values that change over time from Lua, easing curves, when they run and end; `SpriteAnimation`: frames of a sprite sheet on a sprite or a UI image |
+| `profiler.html` | The profiler: `n2build profile`, `report` and `compare`, their JSON and exit codes, what is recorded, scopes in Lua and in native plugins, the player's options, released games, what it costs, the capture file |
 | `testing.html` | Test layout, CI, conventions, pixel tests with the headless software renderer, the Jolt smoke test and its cross-leg state hash, the typed physics tests over both backends and the Jolt backend determinism numbers |
 
 ## Adding or changing a page

@@ -5960,6 +5960,32 @@ function Debug.Warn(message) end
 ---@param message string
 function Debug.Error(message) end
 
+---Marks parts of a script for the profiler (n2build profile, the editor's Profiler panel). Costs next to nothing while
+---nothing is recorded, and does nothing in a build without the recorder. A script cannot read a time back.
+---@class Profiler
+Profiler = {}
+
+---Open a scope; Profiler.End closes it. One left open is closed when the callback ends, with a warning. Use a fixed name:
+---one made up for each call (with an id in it) fills the table of names.
+---@param name string
+function Profiler.Begin(name) end
+
+---Close the scope that Profiler.Begin opened last in this callback
+function Profiler.End() end
+
+---Run fn(...) in a scope of that name and return its results. The scope is closed however fn ends, also by an error.
+---@generic T
+---@param name string
+---@param fn fun(...): T
+---@param ... any
+---@return T
+function Profiler.Measure(name, fn, ...) end
+
+---Record a number for this frame (enemies alive, paths searched): the last value of a frame counts
+---@param name string
+---@param value number
+function Profiler.Counter(name, value) end
+
 
 ---@class LagCompensatedHit
 ---@field netId integer

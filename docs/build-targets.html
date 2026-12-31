@@ -89,6 +89,7 @@
 <li><a href="editor.html">Editor projects</a></li>
 <li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
 <li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="profiler.html">Profiler</a></li>
 <li><a href="web-build.html">Web build</a></li>
 <li><a href="project-modules.html">Project modules</a></li>
 <li><a href="build-targets.html" aria-current="page">Build targets</a></li>
@@ -109,7 +110,7 @@
 <!--/gen:trail-->
 <h1>Build targets</h1>
 <!--gen:meta-->
-<p class="page-meta">26 min read</p>
+<p class="page-meta">27 min read</p>
 <!--/gen:meta-->
 <p class="lead"><code>n2build</code> builds a game for a target (Windows, Linux or the web so far) and packages it, from a project folder, with one command. The final game is always built from source: the target's player is compiled with the project's module list, then packaged with the game's data. A desktop player is kept in the <a href="#player-cache">player cache</a>, so a later build of any project whose player would compile the same is packaged with no compile. The editor will call the same tool. This is stage 1 of the build targets plan <span class="badge">PR #328</span>.</p>
 
@@ -146,7 +147,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 </tbody>
 </table>
 </div>
-<p>Exit codes: 0 done, 1 a check or the build failed (the last line says why), 2 wrong usage.</p>
+<p>Exit codes: 0 done, 1 a check or the build failed (the last line says why), 2 wrong usage. <code>n2build profile</code>, which runs the game with the <a href="profiler.html">profiler</a>, has two more.</p>
 <ol class="steps">
 <li><strong>Checks</strong>, before anything compiles: the project file, its module list and its plugin list (a project that lists plugins needs <code>--allow-plugins</code>), the <a href="#physics">physics check</a>, and the target's toolchains (the same report as <code>doctor</code>). A missing required tool stops here with how to fix it, except for a desktop target, where it stops the build only when the <a href="#player-cache">player cache</a> has no player for it. A missing optional one (the Vulkan SDK) is a warning, and the build leaves that part out.</li>
 <li><strong>Plugins</strong>, when the project lists <a href="scripting-lua.html#native-plugins-packaging">native plugins</a>. For a desktop target each is built with its own CMake build, or its prebuilt library is checked, before the engine compiles. For <code>android</code>, <code>web</code> and <code>ios</code> n2build checks that each has what the target needs, and <a href="scripting-lua.html#native-plugins-cmake">the player&rsquo;s own build compiles them</a> in the next steps. One that fails stops the build.</li>
@@ -194,7 +195,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <table>
 <thead><tr><th>In the key</th><th>Not in the key</th></tr></thead>
 <tbody>
-<tr><td>The target and configuration; the CMake options (the descriptor's, the configuration's, the Vulkan SDK present or not); the module list (<code>build.modules</code> with <code>build.targets.&lt;target&gt;.modules</code> over it); strict floating point (<code>build.strictFp</code>, and what n2build resolves from the project); the descriptor's <code>cmake</code> section; the engine's commit and its local changes; on Windows, the icon's pixels, which are compiled into the executable</td><td>The project's folder and name (the executable is renamed when it is packaged); its scripts, scenes, assets and shaders (all in the pack); the pack format; the renderer the game picks; <code>physics.gpu</code> (it only decides which files are copied); native plugins on the desktop, which are libraries beside the player</td></tr>
+<tr><td>The target and configuration; the CMake options (the descriptor's, the configuration's, the Vulkan SDK present or not); the module list (<code>build.modules</code> with <code>build.targets.&lt;target&gt;.modules</code> over it); strict floating point (<code>build.strictFp</code>, and what n2build resolves from the project); the profiler's recorder (<code>build.profiler</code>; <code>n2build profile</code> has a player of its own); the descriptor's <code>cmake</code> section; the engine's commit and its local changes; on Windows, the icon's pixels, which are compiled into the executable</td><td>The project's folder and name (the executable is renamed when it is packaged); its scripts, scenes, assets and shaders (all in the pack); the pack format; the renderer the game picks; <code>physics.gpu</code> (it only decides which files are copied); native plugins on the desktop, which are libraries beside the player</td></tr>
 </tbody>
 </table>
 </div>

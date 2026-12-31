@@ -4,6 +4,7 @@
 #include <format>
 #include <limits>
 #include <system_error>
+#include <utility>
 
 #include "editor-server/HostOptions.hpp"
 #include "editor-server/LogSink.hpp"
@@ -46,6 +47,9 @@ namespace N2Engine::Server
             "                          a dropped player slot (a spectator token never may)\n"
             "  --relay-rejoin-reserve-ms <n>\n"
             "                          how long a dropped slot is kept for the user who played it, 0 to 600000 (default 30000)\n"
+            "  --profile <file>        record a profile of the server's loop into a file, then go on serving; --frames <n>\n"
+            "                          passes of the loop (default: until the server stops). Also --warmup, --profile-seconds,\n"
+            "                          --profile-slower-than, --profile-frames-before, --profile-level, --profile-memory\n"
             "  --exit-on-stdin-eof     stop when stdin closes (a launcher that has gone away)\n"
             "  --log-level <level>     info (default), warn or error\n"
             "  --log-file <path>       also append the log lines to this file (created 0600 on POSIX)\n"
@@ -116,9 +120,31 @@ namespace N2Engine::Server
             }
         }
 
+        const std::vector<std::string_view> views(args.begin(), args.end());
         for (std::size_t i = 0; i < args.size(); ++i)
         {
+            if (const auto profile = Diagnostics::ParseProfileOption(views, i, options.profile); !profile)
+            {
+                return std::unexpected(profile.error());
+            }
+            else if (*profile)
+            {
+                continue;
+            }
             const std::string &arg = args[i];
+            if (arg == "--frames")
+            {
+                std::uint32_t frames = 0;
+                const std::string text = i + 1 < args.size() ? args[++i] : std::string();
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), frames);
+                if (error != std::errc{} || end != text.data() + text.size() || frames == 0)
+                {
+                    return std::unexpected("--frames needs a whole number, 1 or more");
+                }
+                options.profile.request.frames = frames;
+                options.profile.lastOption = "--frames";
+                continue;
+            }
             if (arg == "--insecure-bind")
             {
                 options.insecureBind = true;
@@ -392,6 +418,10 @@ namespace N2Engine::Server
                 "Refusing to bind {}: it is not a loopback address and there is no --tokens-file, so nobody could "
                 "join. Add --tokens-file <path> (make tokens with --new-token), or --insecure-bind to start anyway.",
                 Shown(options.bindAddress)));
+        }
+        if (std::string error = Diagnostics::CheckProfileOptions(options.profile); !error.empty())
+        {
+            return std::unexpected(std::move(error));
         }
         return options;
     }

@@ -104,6 +104,7 @@ namespace Renderer::OpenGL
         // Debug
         void SetWireframe(bool enabled) override;
         [[nodiscard]] const char* GetRendererName() const override;
+        [[nodiscard]] std::string GetGpuName() const override { return m_gpuName; }
         /// The built-in shaders take uStageDim (RenderState::dim)
         [[nodiscard]] bool SupportsStageDim() const override { return true; }
         /// The built-in shaders take uTintSaturation, uTintInside and uTintCircle (RenderState::tint) and test gl_FragCoord
@@ -204,6 +205,7 @@ namespace Renderer::OpenGL
         const void *m_litShaderImpl = nullptr;
 
         uint32_t m_currentShader;
+        std::string m_gpuName; // GL_RENDERER, read once at Initialize
 
         // resource containers
         std::unordered_map<Common::IShader*, std::shared_ptr<OpenGLShader>> m_shaderPrograms;

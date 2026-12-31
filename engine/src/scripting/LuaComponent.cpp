@@ -67,7 +67,7 @@ namespace N2Engine::Scripting
         /// registry reference, which cost more than the call itself (issue #604). False leaves the lookup to the caller
         /// (the script's own __index function, no such method, something else than a function): the stack then holds
         /// scraps for the caller to drop. The method is looked up each time, so a script may replace it whenever it likes.
-        bool PushPlainMethod(lua_State *L, const sol::table &instance, const std::string &name)
+        bool PushPlainMethod(lua_State *L, const sol::table &instance, const std::string_view name)
         {
             constexpr int kLongestChain = 16; // of classes; a longer one goes the other way
             if (lua_checkstack(L, LUA_MINSTACK) == 0)
@@ -283,13 +283,45 @@ namespace N2Engine::Scripting
         return has;
     }
 
+    std::uint32_t LuaComponent::GetProfilerObject()
+    {
+        if (_profilerSession != Profiling::Session())
+        {
+            _profilerSession = Profiling::Session();
+            _profilerObject = Profiling::RegisterObject(_gameObject.GetUUID().ToString(), _gameObject.GetName());
+        }
+        return _profilerObject;
+    }
+
+    std::uint32_t LuaComponent::GetProfilerName(const char *callback)
+    {
+        if (!_script)
+        {
+            return 0;
+        }
+        // By address: a callback's name is a literal at the place that calls it
+        for (const auto &[known, name] : _script->profilerNames)
+        {
+            if (known == callback)
+            {
+                return name;
+            }
+        }
+        const Profiling::NameId name = Profiling::RegisterName(Profiling::Category::Script, callback, _scriptPath.ToString());
+        _script->profilerNames.emplace_back(callback, name);
+        return name;
+    }
+
     template <typename... Args>
-    void LuaComponent::CallLuaMethod(const std::string &methodName, Args &&... args)
+    void LuaComponent::CallLuaMethod(const char *methodName, Args &&... args)
     {
         if (_hasMissingScript || _faulted)
             return; // Silently skip if script is missing, or it ran out of budget
         if (!LuaRuntime::RunsScripts())
             return; // DeclarationsOnly: there is no instance and nothing may run (no caller gets here; this is the guard)
+
+        const bool recorded = Profiling::IsRecording();
+        const Profiling::Scope profile(recorded ? GetProfilerName(methodName) : 0, recorded ? GetProfilerObject() : 0);
 
         // One budget for the whole call, whatever it triggers (see LuaBudgetScope); the script's declared
         // InstructionBudget when it is larger and this is the outermost entry
@@ -362,7 +394,7 @@ namespace N2Engine::Scripting
     }
 
     template <typename MakeArgument>
-    void LuaComponent::CallLuaMethodWithArgument(const std::string &methodName, MakeArgument makeArgument)
+    void LuaComponent::CallLuaMethodWithArgument(const char *methodName, MakeArgument makeArgument)
     {
         if (_hasMissingScript || _faulted || !LuaRuntime::RunsScripts())
             return;
@@ -790,7 +822,9 @@ namespace N2Engine::Scripting
         // The handler runs in the same budget scope as every other call into the script (CallLuaMethod)
         // An RPC handler is a simulation callback of the network tick: Time is the tick clock in a network mode
         const Bindings::SimCallbackScope simScope;
-        CallLuaMethod(method, static_cast<std::uint32_t>(context.sender), sol::as_args(objects));
+        // CallLuaMethod's name must stay where it is (GetProfilerName): one text for each name that scripts declared
+        static std::set<std::string, std::less<>> names;
+        CallLuaMethod(names.insert(method).first->c_str(), static_cast<std::uint32_t>(context.sender), sol::as_args(objects));
         return !_faulted;
     }
 
@@ -2501,6 +2535,10 @@ namespace N2Engine::Scripting
         if (auto current = IO::ResourceLoader::Instance().GetCached<LuaScript>(path))
         {
             _script = std::move(current);
+        }
+        if (_script)
+        {
+            _script->profilerNames.clear(); // they have the old path
         }
         if (!_script)
         {

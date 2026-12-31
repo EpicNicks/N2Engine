@@ -111,6 +111,7 @@ public static class C
     public const uint N2_FEATURE_SETTINGS = 512u;
     public const uint N2_FEATURE_POST_EVENT = 1024u;
     public const uint N2_FEATURE_PLATFORM = 2048u;
+    public const uint N2_FEATURE_PROFILER = 4096u;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -612,6 +613,10 @@ public unsafe struct n2_host
     public delegate* unmanaged[Cdecl]<void*, byte*, byte*> get_setting;
     public delegate* unmanaged[Cdecl]<void*, byte*, void*, uint, int> post_event;
     public delegate* unmanaged[Cdecl]<void*, n2_platform*, int> get_platform;
+    public delegate* unmanaged[Cdecl]<void*, byte*, uint> profile_name;
+    public delegate* unmanaged[Cdecl]<void*, uint, void> profile_begin;
+    public delegate* unmanaged[Cdecl]<void*, void> profile_end;
+    public delegate* unmanaged[Cdecl]<void*, uint, double, void> profile_counter;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -655,7 +660,9 @@ internal static class MonoSignatures
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S24(int a0, n2_entity a1);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S25(int a0, n2_entity a1, int a2);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate int S26(int a0, n2_entity a1, int a2, int a3);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void S27(int a0, int a1);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void S28(int a0, int a1, int a2);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void S27(int a0);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void S28(int a0, int a1);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void S29(int a0, int a1, double a2);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void S30(int a0, int a1, int a2);
 }
 #endif

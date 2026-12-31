@@ -1,5 +1,6 @@
 #include <string>
 #include <memory>
+#include <thread>
 #include <algorithm>
 #include <format>
 #include <optional>
@@ -9,12 +10,19 @@
 #include <math/DeterministicMath.hpp>
 #include <math/FloatEnvironment.hpp>
 #include <math/MathRegistrar.hpp>
+#include <profiler/Profiler.hpp>
 #include <renderer/common/IMaterial.hpp>
 #include <renderer/common/IMesh.hpp>
 #include <renderer/common/RenderTypes.hpp>
 #include <renderer/common/Renderer.hpp>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 #include "engine/Application.hpp"
+#include "engine/Version.hpp"
+#include "engine/diagnostics/ProcessMemory.hpp"
 #include "engine/ecs/Entities.hpp"
 #include "engine/GameObjectScene.hpp"
 #include "engine/rendering/MeshPass.hpp"
@@ -719,6 +727,7 @@ void Application::WaitForFrame()
     const auto now = FramePacer::Clock::now();
     if (const auto left = _framePacer.Remaining(now); left > FramePacer::Clock::duration::zero())
     {
+        N2_PROFILE_SCOPE(Frame, "Wait for the frame rate limit");
         FramePacer::SleepUntil(now + left);
     }
     _framePacer.FrameBegins(FramePacer::Clock::now());
@@ -770,13 +779,13 @@ void Application::UpdateSafeArea()
     }
 }
 
-bool Application::RunFrame()
+bool Application::RunFrame(const TickOptions &options)
 {
     if (_window.ShouldClose() || _quitRequested)
     {
         return false;
     }
-    Tick();
+    Tick(options);
     return true;
 }
 
@@ -793,9 +802,19 @@ void Application::EndRun()
 void Application::Tick(const TickOptions &options)
 {
     // One frame record (EN5; nothing while the timers are off). The clock is only read, so the frame is the same either way
+    _profileRecorder.BeginFrame(_frameStats.GetNextFrameNumber());
+    if (Profiling::IsRecording() && _recordedSession != Profiling::Session())
+    {
+        // The first frame of a recording: RecordCounters counts from here
+        _recordedSession = Profiling::Session();
+        _recordedTicks = 0;
+        _recordedFrames = 0;
+        _recordedLuaBytes = Profiling::LuaBytes();
+    }
     _frameStats.BeginFrame();
     if (options.pollEvents)
     {
+        N2_PROFILE_SCOPE(Frame, "Window events");
         _window.PollEvents();
         // The platform's pixels per inch for ConstantPhysicalSize canvases (issue #478), asked every frame so a window
         // moved to another monitor follows it. A game's own UI.SetScreenDpi still wins (UISystem::GetScreenDpi)
@@ -852,12 +871,14 @@ void Application::Tick(const TickOptions &options)
         if (curScene.HasProcessedAttachQueue())
         {
             const Diagnostics::ScopedFrameSection eventSection(_frameStats, Diagnostics::FrameSection::Update);
+            N2_PROFILE_SCOPE(Plugin, "Plugin events");
             Plugins::PluginEvents::Deliver();
         }
         // Before the rest, so that everything started in a frame begins to count in the next one, and what is moved is where it belongs
         // for the fixed ticks and for OnUpdate
         {
             const Diagnostics::ScopedFrameSection tweenSection(_frameStats, Diagnostics::FrameSection::Update);
+            N2_PROFILE_SCOPE(Animation, "Tweens");
             curScene.AdvanceTweens();
         }
         // None: once per frame, before the fixed steps. A network mode processes it at each tick boundary instead.
@@ -890,11 +911,17 @@ void Application::Tick(const TickOptions &options)
             const Diagnostics::ScopedFrameSection updateSection(_frameStats, Diagnostics::FrameSection::Update);
             // OnMouse*: after the fixed steps (so it picks against this frame's physics) and before Update,
             // where Unity sends them
-            _pointerDispatcher.Update();
-            // UI selection by keyboard and gamepad (issue #445), after the pointer so a click can move it
-            _uiNavigator.Update();
+            {
+                N2_PROFILE_SCOPE(UI, "Pointer and navigation events");
+                _pointerDispatcher.Update();
+                // UI selection by keyboard and gamepad (issue #445), after the pointer so a click can move it
+                _uiNavigator.Update();
+            }
             curScene.Update();
-            curScene.AdvanceCoroutines();
+            {
+                N2_PROFILE_SCOPE(Script, "Coroutines");
+                curScene.AdvanceCoroutines();
+            }
             curScene.LateUpdate();
             curScene.RunEntitySystems(ECS::SystemStage::Frame, Time::GetDeltaTime());
         }
@@ -922,10 +949,16 @@ void Application::Tick(const TickOptions &options)
     if (SceneManager::GetCurSceneIndex() != -1)
     {
         Scene &curScene = SceneManager::GetCurSceneRef();
+        N2_PROFILE_SCOPE(Frame, "Destroyed objects");
         curScene.ProcessDestroyed();
     }
     SceneManager::ProcessAnyPendingSceneChange();
     _frameStats.EndFrame();
+    if (Profiling::IsRecording())
+    {
+        RecordCounters();
+    }
+    _profileRecorder.EndFrame();
 }
 
 bool Application::RunFixedTick(Scene &scene)
@@ -953,6 +986,7 @@ bool Application::RunFixedTick(Scene &scene)
         scene.ProcessAttachQueue();
         PhysicsUpdate(scene);
         _frameStats.NoteFixedTick();
+        ++_recordedTicks;
         return true;
     }
     // Paused (timeScale 0): no fixed steps, as in Unity; stepping PhysX by 0 is an error
@@ -961,6 +995,7 @@ bool Application::RunFixedTick(Scene &scene)
         _simulationClock.BeginTick();
         PhysicsUpdate(scene);
         _frameStats.NoteFixedTick();
+        ++_recordedTicks;
         return true;
     }
     return false;
@@ -1223,15 +1258,22 @@ void Application::Render(const Camera &camera, const bool screenSpaceUI, const V
         const Matrix4 &viewMatrix = camera.GetViewMatrix();
         const Matrix4 &projectionMatrix = camera.GetProjectionMatrix();
         renderer->SetViewProjection(viewMatrix.Data(), projectionMatrix.Data());
-        const Renderer::Common::SceneLightingData sceneLightingData = curScene.CollectLighting();
-        renderer->UpdateSceneLighting(sceneLightingData, camera.GetPosition());
+        {
+            N2_PROFILE_SCOPE(Render, "Lights");
+            const Renderer::Common::SceneLightingData sceneLightingData = curScene.CollectLighting();
+            renderer->UpdateSceneLighting(sceneLightingData, camera.GetPosition());
+        }
 
         curScene.Render(renderer, camera);
         // The screen tint is the scene's: the UI is drawn over it in its own colours (in Unity, overlay UI is drawn after
         // the full-screen passes)
         renderer->SetScreenTint(Renderer::Common::ScreenTint{});
         // Post-processing and render-texture captures (issue #445): over the scene, under the UI
-        ApplyScenePostEffects(curScene, renderer, camera);
+        {
+            N2_PROFILE_SCOPE(Render, "Post-processing");
+            ApplyScenePostEffects(curScene, renderer, camera);
+        }
+        N2_PROFILE_SCOPE(UI, "UI pass");
         // The UI pass, over the scene: canvases in sort order, in window coordinates (the cursor's space), or
         // over the frame's own size when Window::SetRenderSize set one (the editor's viewport)
         if (overlayInWorld[0] > 0 && overlayInWorld[1] > 0)
@@ -1246,7 +1288,11 @@ void Application::Render(const Camera &camera, const bool screenSpaceUI, const V
         }
     }
 
-    renderer->EndFrame();
+    {
+        N2_PROFILE_SCOPE(Render, "Submit the frame");
+        renderer->EndFrame();
+    }
+    N2_PROFILE_SCOPE(Render, "Present");
     renderer->Present();
 }
 
@@ -1299,6 +1345,100 @@ void Application::OnWindowResize(const int width, const int height) const
     }
 }
 
+Diagnostics::ProfileEnvironment Application::DescribeForProfile() const
+{
+    Diagnostics::ProfileEnvironment environment;
+    environment.engineVersion = std::string(EngineVersion());
+#ifdef N2ENGINE_DEBUG
+    environment.build = "Debug";
+#else
+    environment.build = "Release";
+#endif
+#if defined(__EMSCRIPTEN__)
+    environment.platform = "web";
+#elif defined(__ANDROID__)
+    environment.platform = "android";
+#elif defined(_WIN32)
+    environment.platform = "windows";
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+    environment.platform = "ios";
+#elif defined(__APPLE__)
+    environment.platform = "macos";
+#else
+    environment.platform = "linux";
+#endif
+#if defined(__EMSCRIPTEN__)
+    environment.architecture = "wasm32";
+#elif defined(__x86_64__) || defined(_M_X64)
+    environment.architecture = "x86_64";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    environment.architecture = "arm64";
+#else
+    environment.architecture = "other";
+#endif
+    if (SceneManager::GetCurSceneIndex() != -1)
+    {
+        environment.scene = SceneManager::GetCurSceneRef().sceneName;
+    }
+    if (const Renderer::Common::IRenderer *const renderer = _window.GetRenderer())
+    {
+        environment.renderer = renderer->GetRendererName();
+        environment.device = renderer->GetGpuName();
+        const Vector2i size = _window.GetRenderDimensions();
+        environment.width = size[0];
+        environment.height = size[1];
+    }
+    environment.headless = _window.IsWindowless();
+    environment.maxFrameRate = GetMaxFrameRate();
+    environment.fixedTimestep = Time::GetFixedTimestep();
+    environment.workers = Jobs::WorkerPool::Shared().WorkerCount();
+    environment.logicalCores = std::thread::hardware_concurrency();
+    return environment;
+}
+void Application::RecordCounters()
+{
+    using Profiling::Category;
+    static constinit Profiling::ScopeName drawCalls{Category::Render, "Draw calls"};
+    static constinit Profiling::ScopeName triangles{Category::Render, "Triangles"};
+    static constinit Profiling::ScopeName components{Category::Component, "Components"};
+    static constinit Profiling::ScopeName fixedTicks{Category::Frame, "Fixed ticks"};
+    static constinit Profiling::ScopeName bodies{Category::Physics, "Active bodies"};
+    static constinit Profiling::ScopeName processMemory{Category::Frame, "Process memory (bytes)"};
+    if (const Renderer::Common::IRenderer *const renderer = _window.GetRenderer();
+        renderer != nullptr && renderer->SupportsRenderCounters())
+    {
+        const Renderer::Common::RenderCounters &counters = renderer->GetLastFrameCounters();
+        Profiling::Counter(drawCalls, static_cast<double>(counters.drawCalls));
+        Profiling::Counter(triangles, static_cast<double>(counters.triangles));
+    }
+    if (SceneManager::GetCurSceneIndex() != -1)
+    {
+        Profiling::Counter(components, static_cast<double>(SceneManager::GetCurSceneRef().GetComponentCount()));
+    }
+    Profiling::Counter(fixedTicks, static_cast<double>(std::exchange(_recordedTicks, 0)));
+    if (_3DphysicsBackend)
+    {
+        if (const auto stats = _3DphysicsBackend->GetStats())
+        {
+            Profiling::Counter(bodies, static_cast<double>(stats->activeBodies));
+        }
+    }
+#ifdef N2ENGINE_SCRIPTING_ENABLED
+    static constinit Profiling::ScopeName luaMemory{Category::Lua, "Lua memory (bytes)"};
+    static constinit Profiling::ScopeName luaAllocated{Category::Lua, "Lua allocated (bytes)"};
+    Profiling::Counter(luaMemory, static_cast<double>(Scripting::LuaRuntime::Instance().GetMemoryUsed()));
+    const std::uint64_t bytes = Profiling::LuaBytes();
+    Profiling::Counter(luaAllocated, static_cast<double>(bytes - std::exchange(_recordedLuaBytes, bytes)));
+#endif
+    // A system call: now and then is enough for something that changes slowly
+    if (_recordedFrames++ % 32 == 0)
+    {
+        if (const auto memory = Diagnostics::QueryProcessMemory())
+        {
+            Profiling::Counter(processMemory, static_cast<double>(memory->workingSetBytes));
+        }
+    }
+}
 void Application::PhysicsUpdate(const Scene &scene)
 {
     // After the 3D step. Looked up each time: FixedUpdate may have created the world, and without a 2D component there is none,
@@ -1307,6 +1447,7 @@ void Application::PhysicsUpdate(const Scene &scene)
     {
         if (const std::shared_ptr<Physics2D::Physics2DWorld> world = scene._physics2DWorld)
         {
+            N2_PROFILE_SCOPE(Physics, "2D step");
             world->Step(Time::GetFixedDeltaTime());
         }
     };
@@ -1317,17 +1458,28 @@ void Application::PhysicsUpdate(const Scene &scene)
 
     if (_3DphysicsBackend)
     {
-        _3DphysicsBackend->ApplyPendingChanges();
+        {
+            N2_PROFILE_SCOPE(Physics, "Apply physics changes");
+            _3DphysicsBackend->ApplyPendingChanges();
+        }
         scene.FixedUpdate();
         scene.RunEntitySystems(ECS::SystemStage::Fixed, Time::GetFixedDeltaTime());
         // The frame record's physicsMs: the backend's step, the sync and the callbacks (FixedUpdate is the game's)
         const Diagnostics::ScopedFrameSection physicsSection(_frameStats, Diagnostics::FrameSection::Physics);
-        _3DphysicsBackend->Update(Time::GetFixedDeltaTime());
-
+        {
+            N2_PROFILE_SCOPE(Physics, "Simulate");
+            _3DphysicsBackend->Update(Time::GetFixedDeltaTime());
+        }
         // Sync physics results back to GameObjects
-        _3DphysicsBackend->SyncTransforms();
+        {
+            N2_PROFILE_SCOPE(Physics, "Sync transforms");
+            _3DphysicsBackend->SyncTransforms();
+        }
         // notify collision events
-        _3DphysicsBackend->ProcessCollisionCallbacks();
+        {
+            N2_PROFILE_SCOPE(Physics, "Collision callbacks");
+            _3DphysicsBackend->ProcessCollisionCallbacks();
+        }
         step2D();
     }
     else

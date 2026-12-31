@@ -80,6 +80,8 @@ namespace N2Engine::Scripting
         // Network.DeclareInputLayout and Network.GetInput (netcode stage B4)
         void BindNetwork(LuaRuntime& runtime);
         void BindDebug(LuaRuntime& runtime);
+        // Profiler.Begin, End, Measure and Counter (docs/profiler.html#lua)
+        void BindProfiler(LuaRuntime& runtime);
         void BindApplication(LuaRuntime& runtime);
         void BindWindow(LuaRuntime& runtime);
         // Screen.SetTint, Screen.ClearTint and Screen.GetTint: the screen tint of the scene pass (Application::SetScreenTint)

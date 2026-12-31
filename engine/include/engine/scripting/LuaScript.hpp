@@ -3,6 +3,9 @@
 #include <string>
 #include <filesystem>
 #include <fstream>
+#include <cstdint>
+#include <utility>
+#include <vector>
 
 #include "engine/base/Asset.hpp"
 #include "engine/io/Vfs.hpp"
@@ -16,6 +19,10 @@ namespace N2Engine
         std::string _sourceCode;
 
     public:
+        /// The profiler's names for the callbacks of this file that were recorded (LuaComponent::GetProfilerName). The file's
+        /// path is in them: RetargetScript clears it.
+        std::vector<std::pair<const char *, std::uint32_t>> profilerNames;
+
         LuaScript() = default;
         explicit LuaScript(std::string sourceCode) : _sourceCode(std::move(sourceCode)) {}
 

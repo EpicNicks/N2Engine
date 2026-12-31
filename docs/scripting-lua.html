@@ -89,6 +89,7 @@
 <li><a href="editor.html">Editor projects</a></li>
 <li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
 <li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="profiler.html">Profiler</a></li>
 <li><a href="web-build.html">Web build</a></li>
 <li><a href="project-modules.html">Project modules</a></li>
 <li><a href="build-targets.html">Build targets</a></li>
@@ -1156,6 +1157,8 @@ end</code></pre>
 </ul>
 <p><strong>Ask the feature bit, never <code>struct_size</code>,</strong> whether an engine has these functions: <code>N2_FEATURE_SETTINGS</code>, <code>N2_FEATURE_POST_EVENT</code> (which also means that <code>log</code> takes any thread) and <code>N2_FEATURE_PLATFORM</code>. On a 32-bit system the first of them lies in what was padding at the end of the older table. The C++ and C# layers ask it for you.</p>
 
+<h3 id="native-plugins-profiler">Scopes for the profiler <span class="badge">issue #644</span></h3>
+<p>With <code>N2_FEATURE_PROFILER</code>, <code>n2_host</code> has <code>profile_name</code>, <code>profile_begin</code>, <code>profile_end</code> and <code>profile_counter</code>, on any thread (a counter on the main thread): <a href="profiler.html#plugins">Profiler</a>. The scripts' own are <code>Profiler.Begin</code>, <code>End</code>, <code>Measure</code> and <code>Counter</code>: <a href="profiler.html#lua">Scopes in Lua</a>.</p>
 <h3 id="native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS <span class="badge">stage 5</span></h3>
 <p>For <code>android</code>, <code>web</code> and <code>ios</code>, a plugin with sources is compiled by the build of the player itself: <code>cmake/N2EnginePlugins.cmake</code> adds <code>plugins/&lt;name&gt;/</code> to the engine&rsquo;s CMake tree (<code>add_subdirectory</code>). Android gets a <a href="android.html#plugins">shared library per ABI</a>, or takes a prebuilt one; the <a href="web-build.html#plugins">web</a> and <a href="apple.html#plugins">iOS</a> players have the plugin linked in, from its sources only. One <code>CMakeLists.txt</code> serves these builds and the desktop&rsquo;s when it is written like this:</p>
 <pre class="lang-cmake"><code>cmake_minimum_required(VERSION 3.25)
@@ -2184,6 +2187,7 @@ if t then Log.Info(string.format("server time %.3f, rtt %.0f ms", t, (Network.Ge
 <li class="outline-sub"><a href="#native-plugins-settings">Settings that belong to the game</a></li>
 <li class="outline-sub"><a href="#native-plugins-events">Events: what a plugin tells a script</a></li>
 <li class="outline-sub"><a href="#native-plugins-platform">The platform&rsquo;s own objects</a></li>
+<li class="outline-sub"><a href="#native-plugins-profiler">Scopes for the profiler</a></li>
 <li class="outline-sub"><a href="#native-plugins-cmake">Added to a game&rsquo;s build: Android, web and iOS</a></li>
 <li class="outline-sub"><a href="#native-plugins-static">Linked into a program: names and symbols</a></li>
 <li class="outline-sub"><a href="#native-plugins-loading">Loading</a></li>

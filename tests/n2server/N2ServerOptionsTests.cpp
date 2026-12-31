@@ -385,3 +385,17 @@ TEST(N2ServerOptionsTest, WebSocketListenerIsOptInAndValidatesPortAndOrigin)
     EXPECT_FALSE(ParseServerArguments({"--project","project","--websocket-port","65536"}));
     EXPECT_FALSE(ParseServerArguments({"--project","project","--websocket-origin","https://game.example\r\nInjected: yes"}));
 }
+
+TEST(N2ServerOptionsTest, AProfileIsRecordedWhileItServes)
+{
+    const auto parsed = ParseServerArguments(
+        {"--project", "project", "--profile", "server.n2prof", "--frames", "500", "--warmup=20", "--profile-level", "summary"});
+    ASSERT_TRUE(parsed) << parsed.error();
+    EXPECT_EQ(parsed->profile.file, "server.n2prof");
+    EXPECT_EQ(parsed->profile.request.frames, 500u);
+    EXPECT_EQ(parsed->profile.request.warmupFrames, 20u);
+    EXPECT_EQ(parsed->projectPath, "project");
+    EXPECT_FALSE(ParseServerArguments({"--project", "project", "--frames", "500"})) << "without --profile";
+    EXPECT_FALSE(ParseServerArguments({"--project", "project", "--profile", "f", "--frames", "0"}));
+    EXPECT_FALSE(ParseServerArguments({"--project", "project", "--profile"}));
+}

@@ -218,6 +218,7 @@ namespace Renderer
             /// Not in core WebGPU (no polygon mode): ignored, one log line
             void SetWireframe(bool enabled) override;
             [[nodiscard]] const char* GetRendererName() const override { return "WebGPU Renderer"; }
+            [[nodiscard]] std::string GetGpuName() const override { return GetAdapterName(); }
             /// The per-draw block carries uStageDim (RenderState::dim) to the built-in shaders
             [[nodiscard]] bool SupportsStageDim() const override { return true; }
             /// The per-draw block carries the screen tint (RenderState::tint) to the built-in fragment shaders

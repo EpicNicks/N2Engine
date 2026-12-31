@@ -166,6 +166,8 @@ namespace N2Engine
         /// Runs the store's systems of a stage on the process's worker pool; nothing without a store. Application calls it
         /// after FixedUpdate and after LateUpdate.
         void RunEntitySystems(ECS::SystemStage stage, float deltaTime) const;
+        /// The attached components (and places of ones removed since the last pass)
+        [[nodiscard]] std::size_t GetComponentCount() const { return _components.size(); }
 
         /// Makes entities of the objects with an EntityObject that are about to attach (docs/entities.html#objects). Part of
         /// ProcessAttachQueue; a network session does it first, so that it knows the scene's own.
