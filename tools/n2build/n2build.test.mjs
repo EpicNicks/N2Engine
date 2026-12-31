@@ -28,7 +28,7 @@ import { MANIFEST_NAME, cookPack, crc32, findSevenZip, packFiles, writeZip } fro
 import { resolveRequest } from './lib/serve.mjs';
 import { ANDROID_API, applyEnv, checkToolchains, commandInvocation, findOnPath, parseVersion, systemProbe, versionAtLeast } from './lib/toolchains.mjs';
 import { buildsRemotely, checkedToolchains, ENGINE_ROOT, main, markerInfo, parseArguments, requirePluginConsent, resolveConfig, USAGE, UsageError } from './n2build.mjs';
-import { deviceDescriptor, findAppBundle, iosConfigureArgs, iosSettings, packageIos, pickSimulator, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
+import { checkDeviceAppId, deviceDescriptor, findAppBundle, iosConfigureArgs, iosSettings, packageIos, pickSimulator, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
 import { DIRECTIONS, allowedDirections } from './lib/orientations.mjs';
 import { checkPushed, dispatchAndFollow, gitState, pickRun, workflowInputs, workflowTemplate } from './lib/remote.mjs';
 
@@ -1204,6 +1204,9 @@ test('--ipa: the device SDK in a tree of its own, and an unsigned .ipa with the 
   assert.deepEqual(zipped, [[packageDir, 'Payload', path.join(packageDir, 'Tri Like_.ipa'), 'arm64']]);
   assert.deepEqual(fs.readdirSync(packageDir), ['Tri Like_.ipa']);
 
+  assert.equal(iosSettings({}, 'lua_project').appId, 'com.n2engine.luaproject', 'Apple takes no _');
+  checkDeviceAppId({}, 'lua_project');
+  assert.throws(() => checkDeviceAppId({ appId: 'com.example.my_game' }, 'Tri'), /no _/);
   assert.throws(() => parseArguments(['run', '--target', 'ios', '--project', 'x', '--ipa']), /--ipa is for build/);
   const { reporter, lines } = capture();
   assert.equal(await main(['build', '--target', 'linux', '--project', projectDir, '--ipa', '--json'], { ctx: fakeProbe({ platform: 'linux' }), reporter }), 1);

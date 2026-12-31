@@ -20,9 +20,9 @@ import { BuildError } from './report.mjs';
 
 export const IOS_APP_NAME = 'N2Game.app';
 
-/** build.targets.ios: appId (com.n2engine.<name> by default) and orientations; throws a BuildError naming the key */
+/** build.targets.ios: appId (com.n2engine.<name> by default, without the _ that Apple's app ids can't have) and orientations; throws a BuildError naming the key */
 export function iosSettings(settings, gameName) {
-  const appId = settings?.appId ?? defaultAppId(gameName);
+  const appId = settings?.appId ?? defaultAppId(gameName).replaceAll('_', '');
   if (!isAppId(appId)) throw new BuildError('build.targets.ios.appId must be a reverse-domain id such as com.example.game');
   return { appId, orientations: allowedDirections(settings, 'build.targets.ios') };
 }
@@ -38,6 +38,12 @@ export function iosConfigureArgs({ settings, gameName, packFile }) {
     `-DN2ENGINE_IOS_BUILD=${settings?.buildNumber ?? 1}`,
     `-DN2ENGINE_IOS_ORIENTATIONS=${ios.orientations.join(',')}`,
   ];
+}
+
+/** Apple registers no app id with a _, which the simulator takes: said before a build that could not be signed */
+export function checkDeviceAppId(settings, gameName) {
+  const { appId } = iosSettings(settings, gameName);
+  if (appId.includes('_')) throw new BuildError(`build.targets.ios.appId is ${appId}, and Apple's app ids have no _: a device build could not be signed`);
 }
 
 /** The ios target with the device's SDK: a build tree of its own (the options are in its key), and an .ipa as the package */

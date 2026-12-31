@@ -152,7 +152,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <table>
 <thead><tr><th>Key</th><th>Default</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>appId</code></td><td><code>com.n2engine.&lt;name&gt;</code></td><td>The bundle identifier</td></tr>
+<tr><td><code>appId</code></td><td><code>com.n2engine.&lt;name&gt;</code></td><td>The bundle identifier. The default leaves out a <code>_</code>, which Apple&rsquo;s app ids can&rsquo;t have; a device build refuses one</td></tr>
 <tr><td><code>displayName</code></td><td>The project's name</td><td>The name under the icon</td></tr>
 <tr><td><code>version</code>, <code>buildNumber</code></td><td><code>1.0.0</code>, <code>1</code></td><td><code>CFBundleShortVersionString</code> and <code>CFBundleVersion</code></td></tr>
 <tr><td><code>orientation</code></td><td><code>any</code></td><td><code>any</code>, <code>landscape</code> (both ways) or <code>portrait</code> (both ways)</td></tr>

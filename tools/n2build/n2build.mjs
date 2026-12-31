@@ -53,7 +53,7 @@ import {
 } from './lib/build.mjs';
 import { engineState, findPlayer, iconHash, playerCacheDir, playerInputs, playerKey, prunePlayers, storePlayer } from './lib/player-cache.mjs';
 import { findAdb, parseDevices, pickDevice, runOnDevice, streamLines } from './lib/adb.mjs';
-import { captureProcess, deviceDescriptor, iosConfigureArgs, iosSettings, packageIos, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
+import { captureProcess, checkDeviceAppId, deviceDescriptor, iosConfigureArgs, iosSettings, packageIos, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
 import { checkPushed, dispatchAndFollow, gitState, workflowInputs, workflowTemplate } from './lib/remote.mjs';
 import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepareGradleTree } from './lib/android.mjs';
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
@@ -320,6 +320,7 @@ async function build(descriptor, options, ctx, reporter) {
   const projectDir = path.resolve(options.project);
   const project = readProject(projectDir, descriptor.name);
   const config = resolveConfig(options, project.settings);
+  if (options.ipa) checkDeviceAppId(project.settings, project.name);
   if (project.settings.enabled === false) {
     reporter.warning(`The ${descriptor.name} target is turned off in this project (build.targets.${descriptor.name}.enabled); building it anyway`);
   }

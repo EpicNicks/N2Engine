@@ -1684,7 +1684,7 @@ jobs:
             app="$(ls -d "$pkg"/*.app)"
             test -f "$app/game.n2pack"
             plutil -p "$app/Info.plist" | tee plist.txt
-            grep -q '"CFBundleIdentifier" => "com.n2engine.lua_project"' plist.txt
+            grep -q '"CFBundleIdentifier" => "com.n2engine.luaproject"' plist.txt
             # Xcode compiled the asset catalog and named the icon
             test -f "$app/Assets.car"
             grep -q '"CFBundleIconName" => "AppIcon"' plist.txt
@@ -1896,7 +1896,7 @@ jobs:
             # Once more with the app's stdout and stderr on the console and MoltenVK's own log (stderr). macOS has no
             # timeout(1): perl's alarm ends the run
             SIMCTL_CHILD_MVK_CONFIG_LOG_LEVEL=3 perl -e 'alarm shift; exec @ARGV' 60 \
-              xcrun simctl launch --console-pty --terminate-running-process booted com.n2engine.lua_project 2>&1 \
+              xcrun simctl launch --console-pty --terminate-running-process booted com.n2engine.luaproject 2>&1 \
               | grep -v "New asset" | tail -100 || true
           fi
 
