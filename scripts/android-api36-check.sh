@@ -95,8 +95,8 @@ adb shell am force-stop "$app"
 echo "== one landscape direction on a large screen"
 size="$(adb shell wm size | tr -d '\r' | grep -oE '[0-9]+x[0-9]+' | tail -1)"
 narrow=$(( ${size%x*} < ${size#*x} ? ${size%x*} : ${size#*x} ))
-# 720 dp on the narrow side
-adb shell wm density $(( narrow * 160 / 720 ))
+# 640 dp on the narrow side: a large screen starts at 600, and wm refuses a density below 72 (this one is 320 pixels wide)
+adb shell wm density $(( narrow * 160 / 640 ))
 sleep 5
 adb logcat -c
 adb shell am start -W -n "com.n2engine.gamepad/$activity"
