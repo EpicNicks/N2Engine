@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # What Android 16 (API 36) changes for an app that targets it (docs/android.html#ci-api36): the game must turn with the
 # device, get Back twice as Escape and keep running, and come back from the background in the same process. Then, on a
-# screen as wide as a tablet's, a game that allows one landscape direction must still get it: Android ignores that for
-# apps that are not games.
+# screen as wide as a tablet's, a game that allows one landscape direction must still get a landscape window: Android gives
+# apps that are not games the whole screen in any shape. The display itself does not turn for either.
 #
 #   scripts/android-api36-check.sh <package folder of tests/projects/android_window> <that of tests/projects/android_gamepad>
 #
@@ -99,11 +99,21 @@ narrow=$(( ${size%x*} < ${size#*x} ? ${size%x*} : ${size#*x} ))
 adb shell wm density $(( narrow * 160 / 640 ))
 sleep 5
 adb logcat -c
-adb shell am start -W -n "com.n2engine.gamepad/$activity"
+app=com.n2engine.gamepad
+adb shell am start -W -n "$app/$activity"
 await "android_gamepad: ready" 1 90
-now="$(display)"
-echo "the display is $now"
-test "${now%x*}" -gt "${now#*x}" || fail "A landscape game got a portrait screen ($now) on a large screen"
-adb shell am force-stop com.n2engine.gamepad
+# The game's window as it last logged it, once it has settled
+window_of_game() {
+  sleep 5
+  adb logcat -d -v brief | grep -oE "android_gamepad: window [0-9]+x[0-9]+" | tail -1 | grep -oE "[0-9]+x[0-9]+" || true
+}
+held="$(window_of_game)"
+echo "the display is $(display), the game's window $held"
+test "${held%x*}" -gt "${held#*x}" || fail "A landscape game got a window of $held on a large screen held upright"
+turn 1 landscape
+turned="$(window_of_game)"
+echo "the game's window is $turned"
+test "$turned" = "$(display)" || fail "A landscape game does not fill a large screen that was turned ($turned)"
+adb shell am force-stop "$app"
 test "$failures" = 0 || { echo "::error::$failures fault(s), see above"; exit 1; }
 echo "The game turns, gets Back, resumes and keeps its orientation on API $sdk"
