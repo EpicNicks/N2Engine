@@ -146,6 +146,7 @@ namespace N2Engine::Scripting
         bool _hasOnAnimationEvent = false;
         bool _hasOnApplicationQuit = false;
         bool _hasOnApplicationFocus = false;
+        bool _hasOnSafeAreaChanged = false;
         bool _hasOnMouseEnter = false;
         bool _hasOnMouseOver = false;
         bool _hasOnMouseExit = false;
@@ -301,6 +302,7 @@ namespace N2Engine::Scripting
         void OnDisable() override;
         void OnApplicationQuit() override;
         void OnApplicationFocus(bool focused) override;
+        void OnSafeAreaChanged(int left, int top, int right, int bottom) override;
 
         // Physics events
         void OnCollisionEnter(const Physics::Collision& collision) override;

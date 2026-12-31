@@ -298,6 +298,7 @@ namespace N2Engine
         void ProcessDestroyed();
         void OnApplicationQuit() const;
         void OnApplicationFocus(bool focused) const;
+        void OnSafeAreaChanged(int left, int top, int right, int bottom) const;
         void Clear();
 
         [[nodiscard]] nlohmann::json Serialize() const override;

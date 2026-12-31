@@ -1693,7 +1693,8 @@ function TextRenderer:GetBounds() end
 
 ---Runs a behaviour script: a file returning a table whose __index is itself, with optional
 ---OnAttach, OnUpdate, OnFixedUpdate, OnLateUpdate, OnDestroy, OnEnable, OnDisable, OnApplicationQuit,
----OnApplicationFocus(focused) (see Application.IsFocused), collision methods and
+---OnApplicationFocus(focused) (see Application.IsFocused),
+---OnSafeAreaChanged(left, top, right, bottom) (see Application.GetSafeAreaInsets), collision methods and
 ---the pointer methods OnMouseEnter, OnMouseOver, OnMouseExit, OnMouseDown, OnMouseDrag, OnMouseUp and
 ---OnMouseUpAsButton (no arguments; sent before OnUpdate to the object under the cursor, left button only),
 ---OnAnimationEvent(name) when a clip of an Animator on the object passes an event (Animator:AddEvent), and the
@@ -5548,6 +5549,16 @@ function Application.GetPlatform() end
 ---another app; always true without a window. A script's OnApplicationFocus(focused) is called when it changes.
 ---@return boolean
 function Application.IsFocused() end
+
+---How far the system draws over each edge of the window (a notch, rounded corners, the home indicator, bars), in pixels as
+---Window.GetWidth counts them; 0 where it doesn't, and always on desktops and the web. Keep buttons and text inside. A phone may
+---report it only some frames after the start, and it changes as the device turns: a script's
+---OnSafeAreaChanged(left, top, right, bottom) is called then.
+---@return integer left
+---@return integer top
+---@return integer right
+---@return integer bottom
+function Application.GetSafeAreaInsets() end
 
 ---Draw at most this many frames a second, for this run (5 to 1000, others are clamped; 0 or nil: no maximum). With V-sync on,
 ---the lower of the two holds. The simulation doesn't change. PlayerConfig.SetMaxFrameRate also saves it for the next start.
