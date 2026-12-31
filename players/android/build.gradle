@@ -1,4 +1,5 @@
 plugins {
-    id 'com.android.application' version '8.7.3' apply false
-    id 'com.android.library' version '8.7.3' apply false
+    // 8.9 is the first for API 36. 8.12 and later 8.x do not run on Gradle 9.6 and newer
+    id 'com.android.application' version '8.9.3' apply false
+    id 'com.android.library' version '8.9.3' apply false
 }

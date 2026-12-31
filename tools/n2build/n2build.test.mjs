@@ -26,7 +26,7 @@ import { ACTIVITY, findAdb, parseDevices, pickDevice, runOnDevice } from './lib/
 import { ANDROID_SIGNING_ENV, androidSigningEnv, resolveAndroidSigning, signingProfileName, withoutSigningEnv } from './lib/signing.mjs';
 import { MANIFEST_NAME, cookPack, crc32, findSevenZip, packFiles, writeZip } from './lib/cook.mjs';
 import { resolveRequest } from './lib/serve.mjs';
-import { applyEnv, checkToolchains, commandInvocation, findOnPath, parseVersion, systemProbe, versionAtLeast } from './lib/toolchains.mjs';
+import { ANDROID_API, applyEnv, checkToolchains, commandInvocation, findOnPath, parseVersion, systemProbe, versionAtLeast } from './lib/toolchains.mjs';
 import { buildsRemotely, checkedToolchains, ENGINE_ROOT, main, markerInfo, parseArguments, requirePluginConsent, resolveConfig, USAGE, UsageError } from './n2build.mjs';
 import { findAppBundle, iosConfigureArgs, iosSettings, packageIos, pickSimulator, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
 import { DIRECTIONS, allowedDirections } from './lib/orientations.mjs';
@@ -686,7 +686,7 @@ function androidProbe({ env = {}, files = [], commands = {}, dirs = {}, platform
     dirs: { '/sdk/ndk': ['26.3.11579264', '27.0.12077973'], ...dirs },
     commands: {
       java: { status: 0, stdout: '', stderr: 'openjdk version "21.0.4" 2024-07-16' },
-      gradle: 'Gradle 8.10.2',
+      gradle: 'Gradle 8.11.1',
       cmake: 'cmake version 3.30.0',
       ninja: '1.12.1',
       ...commands,
@@ -710,7 +710,7 @@ test('the android descriptor: Jolt or no 3D physics, a pinned NDK, an APK from p
   assert.match(checkPhysics({ physics3d: 'physx' }, d), /can build only: none, jolt/);
 });
 
-test('doctor for android: the SDK, the pinned NDK, a JDK 17 to 21 and Gradle 8.9 or newer', () => {
+test('doctor for android: the SDK, the pinned NDK, a JDK 17 to 21 and Gradle 8.11.1 or newer', () => {
   const ok = checkToolchains(androidDescriptor(), androidProbe());
   assert.equal(ok.ok, true, JSON.stringify(ok.checks, null, 1));
   assert.equal(ok.info.androidSdk, '/sdk');
@@ -726,9 +726,16 @@ test('doctor for android: the SDK, the pinned NDK, a JDK 17 to 21 and Gradle 8.9
   assert.equal(java26.ok, false);
   assert.match(java26.detail, /\/jdk \(26\)/);
   assert.equal(check(androidProbe({ commands: { java: { status: 0, stdout: '', stderr: 'java version "1.8.0_402"' } } }), 'jdk').ok, false);
-  const oldGradle = check(androidProbe({ commands: { gradle: 'Gradle 7.4' } }), 'gradle');
+  const oldGradle = check(androidProbe({ commands: { gradle: 'Gradle 8.10.2' } }), 'gradle');
   assert.equal(oldGradle.ok, false);
-  assert.match(oldGradle.detail, /older than 8\.9/);
+  assert.match(oldGradle.detail, /older than 8\.11\.1/);
+  assert.match(check(androidProbe(), 'android-sdk').detail, /without the platform android-36, .*sdkmanager "platforms;android-36"/);
+  assert.equal(check(androidProbe({ dirs: { '/sdk/platforms': ['android-35', 'android-36'] } }), 'android-sdk').detail, '/sdk');
+  // The API level doctor names is the one the player is built with
+  const template = path.join(ENGINE_ROOT, 'players', 'android');
+  for (const [file, key] of [['app', 'compileSdk'], ['app', 'targetSdk'], ['plugin', 'compileSdk']]) {
+    assert.match(fs.readFileSync(path.join(template, file, 'build.gradle'), 'utf8'), new RegExp(`^ *${key} ${ANDROID_API}$`, 'm'), `${file}: ${key}`);
+  }
 });
 
 test('doctor on Windows runs gradle.bat through cmd.exe, never with a shell string it did not check', () => {

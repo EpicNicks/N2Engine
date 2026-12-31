@@ -1213,6 +1213,13 @@ jobs:
           cp -r tests/projects/android_gamepad "$RUNNER_TEMP/lua_project_vk"
           node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/lua_project_vk" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/Gamepad"
 
+      # A game that logs its window's shape and Back, for the API 36 emulator below; the same build tree again
+      - name: n2build build (android, debug APK, the window and Back)
+        run: |
+          rm -rf "$RUNNER_TEMP/lua_project_vk"
+          cp -r tests/projects/android_window "$RUNNER_TEMP/lua_project_vk"
+          node tools/n2build/n2build.mjs build --target android --project "$RUNNER_TEMP/lua_project_vk" --config debug --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/Window"
+
       # Plugins written in C# (docs/android.html#plugins-csharp). First the binding's own tests, built for every ABI .NET has a
       # compiler for; the emulator runs the x86_64 ones below, and nothing runs the others. Then a game with the C# sample, in
       # the same build tree as the two above
@@ -1302,6 +1309,8 @@ jobs:
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           "$tools/apksigner" verify --print-certs "$pkg/two_plugins.apk" | tee certs.txt
           grep -q "CN=N2Engine CI" certs.txt
+          # What Google Play asks of a new app
+          "$tools/aapt2" dump badging "$pkg/two_plugins.apk" | grep -F "targetSdkVersion:'36'"
           unzip -l "$pkg/two_plugins.apk" > plugins-apk.txt
           unzip -l "$pkg/two_plugins.aab" > plugins-aab.txt
           grep "\.so$" plugins-apk.txt plugins-aab.txt
@@ -1406,6 +1415,19 @@ jobs:
             bash scripts/csharp-harness-android.sh "$RUNNER_TEMP/csharp-test-x86_64"
             bash scripts/android-emulator-smoke.sh "$RUNNER_TEMP/package/CSharpPlugin" 90 "csharp_plugin: the follower arrived and the die rolled"
             adb logcat -d | grep -F "csharp_plugin: the flock turned"
+
+      # The API level the app targets: Back, turning, the background, and orientations on a large screen (docs/android.html#ci-api36)
+      - name: Emulator check (API 36)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          avd-name: api36
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash scripts/android-api36-check.sh "$RUNNER_TEMP/package/Window" "$RUNNER_TEMP/package/Gamepad"
 
   # The Metal spike (build targets stage 13; orchestrator/proposals/metal-spike.md): the engine's Vulkan renderer and its
   # test suite on MoltenVK, on a macOS runner. A spike measures, it does not gate: no step fails the job, and the result
