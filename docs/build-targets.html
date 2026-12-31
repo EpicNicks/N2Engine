@@ -213,7 +213,9 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 
 <h2 id="player">The desktop player</h2>
 <p><code>players/desktop</code> builds <code>n2player</code>, the program a desktop package ships. <code>lua_project</code> stays a demo project with its own executable; the player takes what it solved (decision D4).</p>
-<pre class="lang-text"><code>n2player [game folder] [--renderer opengl|vulkan|software] [--config FILE] [--console-log] [--frames N] [--headless] [--help]</code></pre>
+<pre class="lang-text"><code>n2player [game folder] [--renderer opengl|vulkan|software] [--config FILE] [--console-log] [--frames N] [--headless] [--help]
+         [--scene res://FILE] [--fixed-fps N] [--input FILE] [--profile FILE ...]</code></pre>
+<p>The last line's options are for measuring: <a href="profiler.html#player">the profiler</a>.</p>
 <ul>
 <li><strong>The game folder</strong> defaults to <code>game/</code> beside the executable (found from the executable's own path, not the working directory). A folder without <code>project.n2proj</code> is refused with the reason and the usage. When the folder is not there and <code>game.n2pack</code> is, the pack is mounted where the folder would be; a pack can also be named directly (<a href="packs.html#players">How a player finds its game</a>).</li>
 <li><strong>Native plugins:</strong> the ones the project lists in <code>build.plugins</code> are loaded before any of its scripts run, in a packaged game from beside the executable (<a href="scripting-lua.html#native-plugins-folders">where the player looks</a>).</li>

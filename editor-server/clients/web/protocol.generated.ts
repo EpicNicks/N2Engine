@@ -1,7 +1,7 @@
 // Auto-generated from protocol.json by generate_typescript.py - do not edit
 
 /** protocol.json's version (major.minor.patch); Hello sends it, and the server answers with its own */
-export const PROTOCOL_VERSION = "1.53.0";
+export const PROTOCOL_VERSION = "1.54.0";
 
 // ==================== Types ====================
 
@@ -733,6 +733,28 @@ export interface BuildArtifactInfo {
   offset?: number;
 }
 
+export interface ProfileOptions {
+  level?: string;
+  warmupFrames?: number;
+  frames?: number;
+  seconds?: number;
+  slowerThanMs?: number;
+  framesBefore?: number;
+  memoryMb?: number;
+}
+
+export interface ProfileInfo {
+  available: boolean;
+  ok: boolean;
+  error?: string;
+  id: number;
+  state: string;
+  frames: number;
+  size?: number;
+  endedBy?: string;
+  offset?: number;
+}
+
 export interface PluginStoreInfo {
   allowed: boolean;
   gate: string;
@@ -935,6 +957,9 @@ export const CommandType = {
   GetPrefabStage: 0x2E,
   GetPrefabOverrides: 0x2F,
   GetEngineStats: 0x54,
+  StartProfile: 0xB6,
+  StopProfile: 0xB7,
+  GetProfile: 0xB8,
   GetShaderInfo: 0xB5,
   GetPlugins: 0x55,
   BuildList: 0x56,
@@ -1021,6 +1046,7 @@ export const ResponseType = {
   Decisions: 0x34,
   Animations: 0x35,
   PluginStore: 0x36,
+  Profile: 0x37,
 } as const;
 
 export type ResponseType = typeof ResponseType[keyof typeof ResponseType];
@@ -1135,6 +1161,9 @@ export const CommandResponse = {
   GetPrefabStage: "PrefabStageInfo",
   GetPrefabOverrides: "PrefabOverrides",
   GetEngineStats: "EngineStats",
+  StartProfile: "Profile",
+  StopProfile: "Profile",
+  GetProfile: "Profile",
   GetShaderInfo: "ShaderInfo",
   GetPlugins: "Plugins",
   BuildList: "Build",
@@ -1550,6 +1579,16 @@ export interface GetEngineStatsRequest {
   sinceFrame: number;
 }
 
+export interface StartProfileRequest {
+  options: ProfileOptions;
+}
+
+export interface GetProfileRequest {
+  id: number;
+  offset: number;
+  maxBytes: number;
+}
+
 export interface GetShaderInfoRequest {
   uuidOrPath: string;
 }
@@ -1889,6 +1928,11 @@ export interface PrefabOverridesResponse {
 
 export interface EngineStatsResponse {
   stats: EngineStats;
+}
+
+export interface ProfileResponse {
+  info: ProfileInfo;
+  data: Uint8Array;
 }
 
 export interface ShaderInfoResponse {
@@ -3460,6 +3504,38 @@ export function decodeGetEngineStatsRequest(payload: Uint8Array): GetEngineStats
   return { sinceFrame };
 }
 
+/** StartProfile's request payload (without the frame header) */
+export function encodeStartProfileRequest(value: StartProfileRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.options);
+  return writer.finish();
+}
+
+/** Reads StartProfile's request payload; bytes after the last field are ignored */
+export function decodeStartProfileRequest(payload: Uint8Array): StartProfileRequest {
+  const reader = new ProtocolReader(payload);
+  const options = reader.json() as ProfileOptions;
+  return { options };
+}
+
+/** GetProfile's request payload (without the frame header) */
+export function encodeGetProfileRequest(value: GetProfileRequest): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.u32(value.id);
+  writer.u32(value.offset);
+  writer.u32(value.maxBytes);
+  return writer.finish();
+}
+
+/** Reads GetProfile's request payload; bytes after the last field are ignored */
+export function decodeGetProfileRequest(payload: Uint8Array): GetProfileRequest {
+  const reader = new ProtocolReader(payload);
+  const id = reader.u32();
+  const offset = reader.u32();
+  const maxBytes = reader.u32();
+  return { id, offset, maxBytes };
+}
+
 /** GetShaderInfo's request payload (without the frame header) */
 export function encodeGetShaderInfoRequest(value: GetShaderInfoRequest): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4531,6 +4607,22 @@ export function decodeEngineStatsResponse(payload: Uint8Array): EngineStatsRespo
   return { stats };
 }
 
+/** Profile's payload (without the frame header) */
+export function encodeProfileResponse(value: ProfileResponse): Uint8Array {
+  const writer = new ProtocolWriter();
+  writer.json(value.info);
+  writer.bytes(value.data);
+  return writer.finish();
+}
+
+/** Reads Profile's payload; bytes after the last field are ignored */
+export function decodeProfileResponse(payload: Uint8Array): ProfileResponse {
+  const reader = new ProtocolReader(payload);
+  const info = reader.json() as ProfileInfo;
+  const data = reader.rest();
+  return { info, data };
+}
+
 /** ShaderInfo's payload (without the frame header) */
 export function encodeShaderInfoResponse(value: ShaderInfoResponse): Uint8Array {
   const writer = new ProtocolWriter();
@@ -4728,6 +4820,8 @@ export const RequestCodecs = {
   ClosePrefabStage: { encode: encodeClosePrefabStageRequest, decode: decodeClosePrefabStageRequest },
   GetPrefabOverrides: { encode: encodeGetPrefabOverridesRequest, decode: decodeGetPrefabOverridesRequest },
   GetEngineStats: { encode: encodeGetEngineStatsRequest, decode: decodeGetEngineStatsRequest },
+  StartProfile: { encode: encodeStartProfileRequest, decode: decodeStartProfileRequest },
+  GetProfile: { encode: encodeGetProfileRequest, decode: decodeGetProfileRequest },
   GetShaderInfo: { encode: encodeGetShaderInfoRequest, decode: decodeGetShaderInfoRequest },
   BuildDoctor: { encode: encodeBuildDoctorRequest, decode: decodeBuildDoctorRequest },
   BuildStart: { encode: encodeBuildStartRequest, decode: decodeBuildStartRequest },
@@ -4798,6 +4892,7 @@ export const ResponseCodecs = {
   PrefabStageInfo: { encode: encodePrefabStageInfoResponse, decode: decodePrefabStageInfoResponse },
   PrefabOverrides: { encode: encodePrefabOverridesResponse, decode: decodePrefabOverridesResponse },
   EngineStats: { encode: encodeEngineStatsResponse, decode: decodeEngineStatsResponse },
+  Profile: { encode: encodeProfileResponse, decode: decodeProfileResponse },
   ShaderInfo: { encode: encodeShaderInfoResponse, decode: decodeShaderInfoResponse },
   Plugins: { encode: encodePluginsResponse, decode: decodePluginsResponse },
   Build: { encode: encodeBuildResponse, decode: decodeBuildResponse },

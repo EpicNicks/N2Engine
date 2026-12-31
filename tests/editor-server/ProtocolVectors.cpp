@@ -363,6 +363,12 @@ namespace ProtocolVectors
                 return json{{"buildId", cmd.buildId}, {"offset", cmd.offset}, {"maxBytes", cmd.maxBytes}};
             }},
             {"BuildDelete", [](BufferReader &r) { return json{{"ids", BuildDeleteCmd::Deserialize(r).ids}}; }},
+            {"StartProfile", [](BufferReader &r) { return json{{"options", StartProfileCmd::Deserialize(r).options}}; }},
+            {"GetProfile", [](BufferReader &r)
+            {
+                const auto cmd = GetProfileCmd::Deserialize(r);
+                return json{{"id", cmd.id}, {"offset", cmd.offset}, {"maxBytes", cmd.maxBytes}};
+            }},
             {"PluginStoreStart", [](BufferReader &r)
             {
                 const auto cmd = PluginStoreStartCmd::Deserialize(r);
@@ -519,6 +525,11 @@ namespace ProtocolVectors
                 WritePort(w, f.at("info"), data);
             }},
             {"PluginStore", [](BufferWriter &w, const json &f) { WritePluginStore(w, f.at("info")); }},
+            {"Profile", [](BufferWriter &w, const json &f)
+            {
+                const std::vector<uint8_t> data = FromHex(StringField(f, "data"));
+                WriteProfile(w, f.at("info"), data);
+            }},
             {"RemotePlay", [](BufferWriter &w, const json &f) { WriteRemotePlay(w, f.at("info")); }},
             {"PrefabOverrides", [](BufferWriter &w, const json &f) { WritePrefabOverrides(w, f.at("info")); }},
             {"TextData", [](BufferWriter &w, const json &f) { WriteTextData(w, StringField(f, "text")); }},

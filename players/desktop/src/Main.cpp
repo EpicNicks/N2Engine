@@ -29,6 +29,7 @@
 #include "engine/ProjectSettings.hpp"
 #include "engine/Window.hpp"
 #include "engine/config/PlayerConfig.hpp"
+#include "engine/input/InputScript.hpp"
 #include "engine/io/BuildTargets.hpp"
 #include "engine/io/ProjectFile.hpp"
 #include "engine/io/Vfs.hpp"
@@ -223,9 +224,26 @@ namespace
 #endif
     }
 
-    /// The game's loop with --profile or --fixed-fps: until the recording is over or the frames are run, or the game quits
-    int RunMeasured(Application &application, const Player::PlayerOptions &options, const IO::ProjectFile &project)
+    /// The game's loop with --profile, --fixed-fps or --input: until the recording is over or the frames are run, or the game quits
+    int RunMeasured(Application &application, const Player::PlayerOptions &options, const IO::ProjectFile &project,
+                    std::optional<Input::InputScript> script)
     {
+        // The keys are the script's alone while it plays, also after its last operation
+        struct Installed
+        {
+            Input::InjectedInput input;
+            ~Installed()
+            {
+                if (Input::KeySource::Get() == &input.Keys())
+                {
+                    Input::KeySource::Set(nullptr);
+                }
+            }
+        } injected;
+        if (script)
+        {
+            Input::KeySource::Set(&injected.input.Keys());
+        }
         const bool profiling = options.profile.Given();
         std::optional<bool> vsync;
         if (profiling && !options.profile.keepFrameLimits && !options.headless &&
@@ -244,7 +262,15 @@ namespace
         }
         const Diagnostics::ProfileRecorder &recorder = application.GetProfileRecorder();
         int frames = 0;
-        while (application.RunFrame(tick))
+        const auto runFrame = [&]
+        {
+            if (script)
+            {
+                script->BeforeFrame(injected.input);
+            }
+            return application.RunFrame(tick);
+        };
+        while (runFrame())
         {
             ++frames;
             if (profiling ? recorder.GetState() == Diagnostics::ProfileState::Finished ||
@@ -267,6 +293,11 @@ namespace
             environment.game = project.name;
             environment.vsync = vsync;
             environment.fixedFrameSeconds = tick.deltaSeconds.value_or(0.0);
+            if (options.inputFile)
+            {
+                const std::u8string name = options.inputFile->filename().u8string(); // no folders: a capture is shared
+                environment.input.assign(name.begin(), name.end());
+            }
             if (!options.profile.keepFrameLimits)
             {
                 environment.maxFrameRate = 0;
@@ -312,6 +343,22 @@ int main(int argc, char *argv[])
         return 1;
     }
 #endif
+    // Read before anything starts: a mistake in it is not a run that did nothing
+    std::optional<Input::InputScript> script;
+    if (options.inputFile)
+    {
+        auto loaded = Input::InputScript::Load(*options.inputFile);
+        if (!loaded)
+        {
+            Report(std::format("--input {}: {}", options.inputFile->string(), loaded.error()));
+            return 1;
+        }
+        if (loaded->LeftOut() > 0)
+        {
+            Report(std::format("--input: {} screenshot and expectLog operations are left out", loaded->LeftOut()));
+        }
+        script = std::move(*loaded);
+    }
     const std::filesystem::path defaultGameDir = ExecutableDir(argc > 0 ? argv[0] : nullptr) / "game";
     if (options.projectDir.empty())
     {
@@ -488,9 +535,9 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    if (profiling || options.fixedFps)
+    if (profiling || options.fixedFps || script)
     {
-        return RunMeasured(application, options, played);
+        return RunMeasured(application, options, played, std::move(script));
     }
     if (!options.frames)
     {

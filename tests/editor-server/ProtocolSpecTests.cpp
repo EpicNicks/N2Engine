@@ -131,6 +131,9 @@ namespace
             {"BuildDelete", CommandType::BuildDelete},
             {"PluginStoreStart", CommandType::PluginStoreStart},
             {"GetPluginStore", CommandType::GetPluginStore},
+            {"StartProfile", CommandType::StartProfile},
+            {"StopProfile", CommandType::StopProfile},
+            {"GetProfile", CommandType::GetProfile},
             {"PortOpen", CommandType::PortOpen},
             {"PortData", CommandType::PortData},
             {"PortClose", CommandType::PortClose},
@@ -239,6 +242,7 @@ namespace
             {"EditorUi", ResponseType::EditorUi},
             {"ExtensionResult", ResponseType::ExtensionResult},
             {"PluginStore", ResponseType::PluginStore},
+            {"Profile", ResponseType::Profile},
         };
         return responses;
     }
@@ -329,6 +333,8 @@ namespace
             {"BuildArtifact", [](BufferReader &r) { (void)BuildArtifactCmd::Deserialize(r); }},
             {"BuildDelete", [](BufferReader &r) { (void)BuildDeleteCmd::Deserialize(r); }},
             {"PluginStoreStart", [](BufferReader &r) { (void)PluginStoreStartCmd::Deserialize(r); }},
+            {"StartProfile", [](BufferReader &r) { (void)StartProfileCmd::Deserialize(r); }},
+            {"GetProfile", [](BufferReader &r) { (void)GetProfileCmd::Deserialize(r); }},
             {"PortOpen", [](BufferReader &r) { (void)PortOpenCmd::Deserialize(r); }},
             {"PortData", [](BufferReader &r) { (void)PortDataCmd::Deserialize(r); }},
             {"RemotePlayStart", [](BufferReader &r) { (void)RemotePlayStartCmd::Deserialize(r); }},
@@ -1058,6 +1064,8 @@ TEST(ProtocolSpecTest, EveryCommandIsClassifiedForAPlayHost)
         {"BuildFiles", true}, {"BuildDelete", true},
         // 1.53.0: the project's native plugins; a play host changes no project
         {"PluginStoreStart", true}, {"GetPluginStore", true},
+        // 1.54.0: the profiler is a play host's
+        {"StartProfile", false}, {"StopProfile", false}, {"GetProfile", false},
         // 1.43.0: streams to a served game; a play host serves none
         {"PortOpen", true}, {"PortData", true}, {"PortClose", true},
         // 1.44.0: a play host starts no other play

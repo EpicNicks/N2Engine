@@ -175,6 +175,7 @@ test('profile options', () => {
   assert.equal(args(), '--console-log --profile f --warmup 60 --frames 600 --fixed-fps 60');
   assert.equal(args('--real-time', '--seconds', '5', '--headless', '--warmup', '0'), '--console-log --profile f --warmup 0 --profile-seconds 5 --headless');
   assert.equal(args('--slower-than', '33.4', '--scene', 'res://b.scene'), '--console-log --profile f --warmup 60 --profile-slower-than 33.4 --fixed-fps 60 --scene res://b.scene');
+  assert.equal(args('--input', 'keys.json'), `--console-log --profile f --warmup 60 --frames 600 --fixed-fps 60 --input ${path.resolve('keys.json')}`);
 });
 
 test('profile, report and compare: only the result on stdout, an exit code for each outcome', async () => {

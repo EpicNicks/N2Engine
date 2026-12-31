@@ -1,5 +1,5 @@
 {
-  "version": "1.53.0",
+  "version": "1.54.0",
   "encoding": {
     "frame": "Requests and responses are [type: uint8][payload length: uint32][payload]. A request's type is its command id, a response's its response id. Each request gets exactly one response, in order.",
     "byteOrder": "Little-endian for every multi-byte number.",
@@ -1391,6 +1391,48 @@
         }
       }
     },
+    "StartProfile": {
+      "id": "0xB6",
+      "description": "Since 1.54.0 (Hello lists the capability \"profiler\"). Play host only (Error on any other host). Read command, like GetEngineStats: it changes neither the project nor the game. Begins a recording of the game's frames with the engine's profiler: where the time of each frame went, by script file and callback, entity system, part of the engine and render pass. The recording before it is forgotten. options is a ProfileOptions object, every member optional: level (\"detailed\", the default, or \"summary\", the sections of a frame alone), warmupFrames (frames that run first; default 0), and what ends it, whichever comes first: frames, seconds, or slowerThanMs (the first frame whose work takes longer; the capture then holds framesBefore frames before it, default 30, and a few after it). Without one of those it runs until StopProfile or until its memory is full: memoryMb (1 to 256, default 64) for the main thread's events, and an eighth of it for each other thread. A member the host does not know is an error. The answer is info, a ProfileInfo, and no data; ok false says why in error: options that make no sense, a recording that runs, or a host without the recorder (available false). A paused game records the frames that Step runs. Nothing is added up or sent while it runs.",
+      "request": {
+        "options": "json:ProfileOptions"
+      },
+      "response": {
+        "type": "Profile",
+        "fields": {
+          "info": "json:ProfileInfo",
+          "data": "bytes"
+        }
+      }
+    },
+    "StopProfile": {
+      "id": "0xB7",
+      "description": "Since 1.54.0. Play host only. Read command. Ends the recording that runs; the capture then holds the frames until now. One that was still warming up is forgotten. The answer is info, a ProfileInfo, and no data. Does nothing when none runs.",
+      "request": {},
+      "response": {
+        "type": "Profile",
+        "fields": {
+          "info": "json:ProfileInfo",
+          "data": "bytes"
+        }
+      }
+    },
+    "GetProfile": {
+      "id": "0xB8",
+      "description": "Since 1.54.0. Play host only. Read command, never logged (a client polls it while a recording runs). info is a ProfileInfo: state is \"idle\" (no recording), \"warmup\", \"recording\" or \"ready\" (the capture can be read), id counts the recordings, frames is how many were recorded so far (while warming up: how many went by), and when ready size is the capture's bytes and endedBy says what ended it (\"asked\", \"frames\", \"time\", \"slowFrame\" or \"bufferFull\"; a client shows one it does not know as it is). With maxBytes 0 that is all. Else data is a chunk of the finished capture from offset, at most maxBytes and at most 4194304 (4 MiB), and info.offset repeats offset: the client asks from 0 until offset reaches size. id names the recording, 0 for the newest; ok false says why there is none in error (it still runs, there is none, or a newer one took its place). The capture is the .n2prof file that the player's --profile writes (docs/profiler.html#format); the host keeps it in memory until the next StartProfile, writes no file, and works nothing out from it. Its names are those of the game's scripts (res:// paths), objects and scenes; it holds no path of the host.",
+      "request": {
+        "id": "uint32",
+        "offset": "uint32",
+        "maxBytes": "uint32"
+      },
+      "response": {
+        "type": "Profile",
+        "fields": {
+          "info": "json:ProfileInfo",
+          "data": "bytes"
+        }
+      }
+    },
     "GetShaderInfo": {
       "id": "0xB5",
       "description": "Since 1.32.0 (Hello lists the capability \"shaders\"). Read command (a viewer may call it; not offered to editor extensions). One user shader (a .n2shader asset, ListAssets type \"Shader\"): uuidOrPath is a res:// path or the asset's UUID, as in GetAssetInfo; an Error for anything that is not an indexed Shader asset and without a project. info is a ShaderInfo: what the file's header declares (name, params, usesLighting, state hints; the params are what the inspector draws for a Material that names this shader) and cook, how the cooked data stands: status is \"cooked\" (a payload for the host's renderer is there and fits the header), \"not-cooked\" (no cooked data yet), \"stale\" (the data was cooked from a different header), \"failed\" (the last cook, run by the host when the file was saved, was rejected: diagnostics holds the tool's lines, \"assets/x.n2shader:12: error: [glslang] ...\") or \"unavailable\" (the host cannot run the cook: message says what to install or set). targets are the payloads in the cooked manifest (vulkan, webgpu, gl); message is the reason a Material would draw the fallback (absent when none). The host cooks a .n2shader when WriteTextAsset or the file watcher reports it new or changed, for the host's own renderer, and the shader is reloaded afterwards, so a Material that uses it is remade on its next draw. Shaders are render-only: nothing here is part of a scene, a snapshot or the state hash. Pure: it never logs.",
@@ -2271,6 +2313,26 @@
       "buildId?": "number",
       "offset?": "number"
     },
+    "ProfileOptions": {
+      "level?": "string",
+      "warmupFrames?": "number",
+      "frames?": "number",
+      "seconds?": "number",
+      "slowerThanMs?": "number",
+      "framesBefore?": "number",
+      "memoryMb?": "number"
+    },
+    "ProfileInfo": {
+      "available": "bool",
+      "ok": "bool",
+      "error?": "string",
+      "id": "number",
+      "state": "string",
+      "frames": "number",
+      "size?": "number",
+      "endedBy?": "string",
+      "offset?": "number"
+    },
     "PluginStoreInfo": {
       "allowed": "bool",
       "gate": "string",
@@ -2419,7 +2481,8 @@
     "NavMesh": "0x33",
     "Decisions": "0x34",
     "Animations": "0x35",
-    "PluginStore": "0x36"
+    "PluginStore": "0x36",
+    "Profile": "0x37"
   },
   "extraResponses": {
     "ErrorCoded": {

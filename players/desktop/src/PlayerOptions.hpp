@@ -37,6 +37,8 @@ namespace N2Engine::Player
         std::string scene;
         /// --fixed-fps: every frame advances the game by 1/N seconds, however long it took: two runs do the same work
         std::optional<int> fixedFps;
+        /// --input: a file of input the game gets in place of the keyboard and mouse (Input::InputScript)
+        std::optional<std::filesystem::path> inputFile;
         /// --profile and what goes with it; `frames` then counts recorded frames
         Diagnostics::ProfileOptions profile;
         bool help = false;

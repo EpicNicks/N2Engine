@@ -9,7 +9,7 @@ namespace N2Engine.Editor.Protocol
     public static class ProtocolInfo
     {
         /// <summary>protocol.json's version (major.minor.patch); Hello sends it</summary>
-        public const string ProtocolVersion = "1.53.0";
+        public const string ProtocolVersion = "1.54.0";
     }
 
     public enum CommandType : byte
@@ -122,6 +122,9 @@ namespace N2Engine.Editor.Protocol
         GetPrefabStage = 0x2E,
         GetPrefabOverrides = 0x2F,
         GetEngineStats = 0x54,
+        StartProfile = 0xB6,
+        StopProfile = 0xB7,
+        GetProfile = 0xB8,
         GetShaderInfo = 0xB5,
         GetPlugins = 0x55,
         BuildList = 0x56,
@@ -207,6 +210,7 @@ namespace N2Engine.Editor.Protocol
         Decisions = 0x34,
         Animations = 0x35,
         PluginStore = 0x36,
+        Profile = 0x37,
     }
 
     public struct Vec3
@@ -1473,6 +1477,46 @@ namespace N2Engine.Editor.Protocol
         public double? Offset { get; set; }
     }
 
+    public class ProfileOptions
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("level")]
+        public string? Level { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("warmupFrames")]
+        public double? WarmupFrames { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("frames")]
+        public double? Frames { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("seconds")]
+        public double? Seconds { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("slowerThanMs")]
+        public double? SlowerThanMs { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("framesBefore")]
+        public double? FramesBefore { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("memoryMb")]
+        public double? MemoryMb { get; set; }
+    }
+
+    public class ProfileInfo
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("available")]
+        public bool Available { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("ok")]
+        public bool Ok { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("error")]
+        public string? Error { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("id")]
+        public double Id { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("state")]
+        public string State { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("frames")]
+        public double Frames { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("size")]
+        public double? Size { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("endedBy")]
+        public string? EndedBy { get; set; }
+        [System.Text.Json.Serialization.JsonPropertyName("offset")]
+        public double? Offset { get; set; }
+    }
+
     public class PluginStoreInfo
     {
         [System.Text.Json.Serialization.JsonPropertyName("allowed")]
@@ -2134,6 +2178,19 @@ namespace N2Engine.Editor.Protocol
         public uint SinceFrame;
     }
 
+    public struct StartProfileRequest
+    {
+        /// <summary>JSON text: ProfileOptions</summary>
+        public string Options;
+    }
+
+    public struct GetProfileRequest
+    {
+        public uint Id;
+        public uint Offset;
+        public uint MaxBytes;
+    }
+
     public struct GetShaderInfoRequest
     {
         public string UuidOrPath;
@@ -2571,6 +2628,13 @@ namespace N2Engine.Editor.Protocol
     {
         /// <summary>JSON text: EngineStats</summary>
         public string Stats;
+    }
+
+    public struct ProfileResponse
+    {
+        /// <summary>JSON text: ProfileInfo</summary>
+        public string Info;
+        public byte[] Data;
     }
 
     public struct ShaderInfoResponse

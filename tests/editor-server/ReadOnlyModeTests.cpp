@@ -87,6 +87,8 @@ namespace
             {"BuildFiles", Class::Admin}, {"BuildDelete", Class::Admin},
             // 1.53.0: the project's native plugins
             {"PluginStoreStart", Class::Admin}, {"GetPluginStore", Class::Admin},
+            // 1.54.0: a play host's profiler
+            {"StartProfile", Class::Read}, {"StopProfile", Class::Read}, {"GetProfile", Class::Read},
             // 1.43.0: streams to a served game
             {"PortOpen", Class::Admin}, {"PortData", Class::Admin}, {"PortClose", Class::Admin},
             // 1.44.0: Remote Play
