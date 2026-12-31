@@ -2,11 +2,11 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
-## Current state (2026-12-31): gaps found while moving a game to master (#640, #642 merged; #641 open)
+## Current state (2026-12-31): gaps found while moving a game to master (#640, #641, #642)
 
 **Merged:** engine #640 (packs keep the `.meta` files of `assets/shaders/`; packages list only their target's plugins, and a plugin for another platform is an info line), #642 (`Application.GetSafeAreaInsets`, `OnSafeAreaChanged`). No version number was taken: the next free ones are in the section below.
 
-- **Open: #641, Android API 36.** The first run of its emulator check (`scripts/android-api36-check.sh`) failed: the game's window stayed 320x640 after the script turned the emulator. Not known: whether the display turned. The script now says so, and goes on after a fault.
+- **#641, Android API 36** (this line came with it): AGP 8.9.3, Gradle 8.11.1 or newer, Back through `BackToGame` (an app with its own activity attaches it), `appCategory="game"`. Its emulator check is `scripts/android-api36-check.sh`. Not tried: the back gesture, a real device.
 - **To check before a store release:** 16 KB memory pages. Nothing in the Android build sets them for NDK r27, and no APK was looked at.
 - **Waits for the owner's decision and Apple account:** signed iOS device builds and an `.ipa` for TestFlight, signed only inside the workflow. Do not start it without them.
 - **Known limit of #640:** a web package made with `--pack folder`, or by CMake without n2build, still lists every plugin and logs the error.
