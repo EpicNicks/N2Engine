@@ -132,6 +132,9 @@ TEST_F(ProfilerTest, SummaryLeavesDetailedScopesOut)
 
 TEST_F(ProfilerTest, EveryThreadHasItsOwnLane)
 {
+#if defined(N2ENGINE_PLATFORM_WEB) && !defined(__EMSCRIPTEN_PTHREADS__)
+    GTEST_SKIP() << "The single-threaded web build cannot start threads";
+#endif
     const P::NameId name = P::RegisterName(P::Category::Jobs, "loop");
     ASSERT_TRUE(P::Start(Small()));
     std::thread([name] {
