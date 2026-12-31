@@ -86,6 +86,14 @@ namespace N2Engine::Scripting::Bindings
             // Whether the player's input goes to the game; OnApplicationFocus(focused) says when it changes
             "IsFocused", []() -> bool { return Application::GetInstance().IsFocused(); },
 
+            // What the system draws over at each edge: left, top, right, bottom in window pixels; OnSafeAreaChanged says when
+            // it changes
+            "GetSafeAreaInsets", []() -> std::tuple<int, int, int, int>
+            {
+                const Platform::SafeAreaInsets insets = Application::GetInstance().GetSafeAreaInsets();
+                return {insets.left, insets.top, insets.right, insets.bottom};
+            },
+
             // Frames a second at most, for this run; 0 or nil: no maximum. PlayerConfig.SetMaxFrameRate also saves it.
             "SetMaxFrameRate", [](const sol::optional<int> rate) { Application::GetInstance().SetMaxFrameRate(rate.value_or(0)); },
             "GetMaxFrameRate", []() -> int { return Application::GetInstance().GetMaxFrameRate(); }

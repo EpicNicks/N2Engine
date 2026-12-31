@@ -1347,6 +1347,7 @@ namespace N2Engine::Scripting
             _hasOnAnimationEvent = false;
             _hasOnApplicationQuit = false;
             _hasOnApplicationFocus = false;
+            _hasOnSafeAreaChanged = false;
             _hasOnMouseEnter = false;
             _hasOnMouseOver = false;
             _hasOnMouseExit = false;
@@ -1381,6 +1382,7 @@ namespace N2Engine::Scripting
         _hasOnAnimationEvent = HasMethod("OnAnimationEvent");
         _hasOnApplicationQuit = HasMethod("OnApplicationQuit");
         _hasOnApplicationFocus = HasMethod("OnApplicationFocus");
+        _hasOnSafeAreaChanged = HasMethod("OnSafeAreaChanged");
         _hasOnMouseEnter = HasMethod("OnMouseEnter");
         _hasOnMouseOver = HasMethod("OnMouseOver");
         _hasOnMouseExit = HasMethod("OnMouseExit");
@@ -1515,6 +1517,14 @@ namespace N2Engine::Scripting
         if (_hasOnApplicationFocus && !_hasMissingScript)
         {
             CallLuaMethod("OnApplicationFocus", focused);
+        }
+    }
+
+    void LuaComponent::OnSafeAreaChanged(const int left, const int top, const int right, const int bottom)
+    {
+        if (_hasOnSafeAreaChanged && !_hasMissingScript)
+        {
+            CallLuaMethod("OnSafeAreaChanged", left, top, right, bottom);
         }
     }
 

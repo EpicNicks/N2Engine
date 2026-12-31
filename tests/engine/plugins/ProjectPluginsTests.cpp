@@ -280,6 +280,58 @@ namespace
         EXPECT_TRUE(mentions("build.plugins: not an array"));
     }
 
+    TEST(ProjectPluginsTest, AProjectFoldersPluginForOtherSystemsIsNoError)
+    {
+        namespace fs = std::filesystem;
+        const fs::path root = fs::temp_directory_path() / "n2-project-plugins-platforms";
+        std::error_code error;
+        fs::remove_all(root, error);
+        const std::string here = Plugins::PluginSettingsTarget(IO::ProjectFile{});
+        const auto manifest = [&root](const std::string &name, const std::string_view text)
+        {
+            fs::create_directories(root / "plugins" / name);
+            std::ofstream(root / "plugins" / name / "n2plugin.json", std::ios::binary) << text;
+        };
+        manifest("for-others", R"({"platforms": ["handheld", "console"]})");
+        manifest("for-none", R"({"platforms": []})");
+        manifest("for-here", R"({"platforms": ["handheld", ")" + here + R"("]})");
+        manifest("says-nothing", "{}");
+        manifest("broken", "{");
+        manifest("odd", R"({"platforms": "handheld"})");
+
+        std::vector<std::string> errors;
+        std::vector<std::string> infos;
+        const auto subscription = Logger::logEvent += [&](const std::string_view line, const Logger::LogLevel level)
+        {
+            if (level != Logger::LogLevel::Warn)
+            {
+                (level == Logger::LogLevel::Error ? errors : infos).emplace_back(line);
+            }
+        };
+        const auto report = LoadGamePlugins(
+            ProjectWithBuild({{"plugins", nlohmann::json::array({"for-others", "for-none", "for-here", "says-nothing",
+                                                                  "broken", "odd", "no-folder"})}}),
+            {.projectDirectory = root});
+        Logger::logEvent -= subscription;
+        fs::remove_all(root, error);
+
+        ASSERT_EQ(report.notForThisPlatform.size(), 2u);
+        EXPECT_EQ(report.notForThisPlatform[0].name, "for-others");
+        EXPECT_EQ(report.notForThisPlatform[0].reason, "the plugin is for handheld, console, not for " + here);
+        EXPECT_EQ(report.notForThisPlatform[1].reason, "the plugin is for no target, not for " + here);
+        // Each of the others should be here and has no library
+        EXPECT_EQ(report.failed.size(), 5u);
+        EXPECT_EQ(errors.size(), 5u);
+        const auto mentions = [](const std::vector<std::string> &lines, const std::string_view text)
+        {
+            return std::ranges::any_of(lines, [text](const std::string &line)
+                                       { return line.find(text) != std::string::npos; });
+        };
+        EXPECT_TRUE(mentions(infos, "'for-others' is left out"));
+        EXPECT_FALSE(mentions(errors, "for-others"));
+        EXPECT_TRUE(mentions(errors, "'for-here' is not loaded"));
+    }
+
 #ifdef N2_SAMPLE_PLUGIN_PATH
     TEST(ProjectPluginsTest, ALibraryIsLoadedFromTheProjectsPluginFolder)
     {

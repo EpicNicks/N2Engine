@@ -109,7 +109,7 @@
 <!--/gen:trail-->
 <h1>The platform layer</h1>
 <!--gen:meta-->
-<p class="page-meta">7 min read</p>
+<p class="page-meta">8 min read</p>
 <!--/gen:meta-->
 <p class="lead">Everything the engine asks of the platform it runs on (a window or surface, its events, the lifecycle, who owns the frame loop, the input devices and the folders) goes through one interface, <code>Platform::IPlatformHost</code>, with one backend per platform. GLFW is used only inside the desktop backend. This is stage 6 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #341</span>; it changes no behaviour on the platforms that exist.</p>
 
@@ -119,7 +119,7 @@
 <table>
 <thead><tr><th>Part</th><th>What a backend provides</th></tr></thead>
 <tbody>
-<tr><td>The surface</td><td><code>CreateSurface</code> (title, size, an OpenGL context or not, sRGB, visible, shown later), <code>DestroySurface</code>, <code>Surface()</code> (a <code>NativeSurface</code>: its kind and handle, for the renderer), its size in pixels, the content scale, the screen&rsquo;s pixels per inch (<code>ScreenDpi</code>, 0 for none: <a href="ui.html#scaler-physical">which platforms report one</a>), the safe-area insets, and a resize handler</td></tr>
+<tr><td>The surface</td><td><code>CreateSurface</code> (title, size, an OpenGL context or not, sRGB, visible, shown later), <code>DestroySurface</code>, <code>Surface()</code> (a <code>NativeSurface</code>: its kind and handle, for the renderer), its size in pixels, the content scale, the screen&rsquo;s pixels per inch (<code>ScreenDpi</code>, 0 for none: <a href="ui.html#scaler-physical">which platforms report one</a>), <a href="#safe-area">the safe-area insets</a>, and a resize handler</td></tr>
 <tr><td>The window</td><td>Title, window mode (windowed, fullscreen, borderless), <a href="#show">showing it</a> (<code>Show</code>), <a href="#focus">the focus</a> (<code>IsFocused</code>), cursor, <a href="scripting-lua.html#clipboard">clipboard</a> (<code>ClipboardText</code>, <code>SetClipboardText</code>), the soft keyboard (text input on and off), keeping the screen on; no-ops where there is no window</td></tr>
 <tr><td>Events and the lifecycle</td><td><code>PollEvents</code> once a frame; <code>ShouldClose</code>; a handler for <code>LifecycleEvent</code>s: Paused, Resumed, SurfaceLost, SurfaceRecreated, LowMemory, QuitRequested, BackRequested</td></tr>
 <tr><td>The loop</td><td><code>OwnsLoop()</code>: false where the engine runs its own loop (desktop, headless); true where the OS calls the engine once a frame (the web, Android, iOS)</td></tr>
@@ -170,6 +170,15 @@
 <p>It is a fact about one machine: keep it out of the simulation of a network game. A component that joins the scene later, or is inactive as the focus changes, gets no event; it can ask <code>IsFocused</code>.</p>
 <p class="src">Source: <code>engine/src/Application.cpp</code> &mdash; <code>UpdateFocus</code>; <code>engine/src/Window.cpp</code> &mdash; <code>Show</code>; <code>engine/src/platform/DesktopGlfwHost.cpp</code> &mdash; <code>Show</code>, <code>IsFocused</code>; <code>web/player/WebPlayer.cpp</code> &mdash; <code>ReportFocus</code>; tests: <code>ApplicationFocusTest.*</code>, <code>LuaApplicationFocusTest.*</code>, <code>PlatformHostTest.AWindowIsShownWithAPictureInTheClearColor</code></p>
 
+<h2 id="safe-area">The safe area</h2>
+<p><code>Application::GetSafeAreaInsets()</code> (<code>Application.GetSafeAreaInsets()</code> in Lua, which returns left, top, right and bottom) says how far the system draws over each edge of the window: a notch, rounded corners, the home indicator, bars the player swiped in. The numbers are pixels, as <code>Window.GetWidth</code> counts them. When they change, every active component of the scene gets <code>OnSafeAreaChanged(left, top, right, bottom)</code>, a method of the same name in a script, at the start of a frame, after <a href="#focus">the focus</a> and before the fixed steps and <code>OnUpdate</code>.</p>
+<ul>
+<li><strong>Use both:</strong> ask in <code>OnAttach</code>, and lay out again in <code>OnSafeAreaChanged</code>. Android may report zeros first and the real values some frames later, and they change as the device turns.</li>
+<li><strong>Android and iOS</strong> report them. Desktops, the web and the editor's play mode have none: always 0, and no event.</li>
+<li>The engine moves nothing by itself. Like the focus it is a fact about one machine: keep it out of the simulation of a network game.</li>
+</ul>
+<p class="src">Source: <code>engine/src/Application.cpp</code> &mdash; <code>GetSafeAreaInsets</code>, <code>UpdateSafeArea</code>; <code>players/android/native/src/AndroidHost.cpp</code>, <code>players/ios/src/IosHost.hpp</code> &mdash; <code>Insets</code>; tests: <code>ApplicationFocusTest.ASafeAreaThatComesLateIsSentOnceBeforeTheUpdate</code>, <code>LuaApplicationFocusTest.TheSafeAreaIsFourNumbers</code>, <code>LuaLifetimeTest.OnSafeAreaChangedReachesScripts</code></p>
+
 <h2 id="surfaces">Renderer surfaces <span class="badge">stage 7</span></h2>
 <p>A renderer starts on a <code>Renderer::Common::Surface</code> (<code>renderer/include/renderer/common/Surface.hpp</code>), not a <code>GLFWwindow*</code>: the platform's native surface (its kind and handle) and the few window-system operations a renderer needs, supplied by the platform backend (<code>IPlatformHost::RenderSurface()</code>), so no renderer calls the window system itself.</p>
 <div class="table-wrap">
@@ -218,6 +227,7 @@
 <li><a href="#backends">Backends</a></li>
 <li><a href="#show">Showing the window</a></li>
 <li><a href="#focus">The focus</a></li>
+<li><a href="#safe-area">The safe area</a></li>
 <li><a href="#surfaces">Renderer surfaces</a></li>
 <li><a href="#web">The web build has no GLFW</a></li>
 <li><a href="#tests">Tests</a></li>

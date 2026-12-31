@@ -10,7 +10,7 @@
 #include "engine/platform/PlatformHost.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
 
-// Application.IsFocused, Application.SetMaxFrameRate and Clipboard from Lua (issues #609, #610, #612)
+// Application.IsFocused, GetSafeAreaInsets, SetMaxFrameRate and Clipboard from Lua (issues #609, #610, #612)
 using namespace N2Engine;
 using namespace N2Engine::Scripting;
 
@@ -72,6 +72,13 @@ TEST_F(LuaApplicationFocusTest, IsFocusedFollowsThePlatform)
     EXPECT_TRUE(Check("return Application.IsFocused()"));
     ReportFocus(false);
     EXPECT_TRUE(Check("return not Application.IsFocused()"));
+}
+
+TEST_F(LuaApplicationFocusTest, TheSafeAreaIsFourNumbers)
+{
+    EXPECT_TRUE(Check("local l, t, r, b = Application.GetSafeAreaInsets() return l == 0 and t == 0 and r == 0 and b == 0"));
+    ASSERT_TRUE(Platform::SetReportedInsets(Host(), {1, 96, 3, 48}));
+    EXPECT_TRUE(Check("local l, t, r, b = Application.GetSafeAreaInsets() return l == 1 and t == 96 and r == 3 and b == 48"));
 }
 
 TEST_F(LuaApplicationFocusTest, TheMaximumFrameRateIsSetClampedAndCleared)

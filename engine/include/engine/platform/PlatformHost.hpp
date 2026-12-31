@@ -172,6 +172,8 @@ namespace N2Engine::Platform
         /// it reports none. Asked once a frame (Application::Tick hands it to UI::UISystem), so a window moved to another
         /// monitor reports that monitor's. The default: none.
         [[nodiscard]] virtual float ScreenDpi() const { return 0.0f; }
+        /// What the system draws over, asked once a frame (Application::UpdateSafeArea). It may be known only some frames after
+        /// the start, and change with the orientation. The default: nothing.
         [[nodiscard]] virtual SafeAreaInsets Insets() const { return {}; }
         /// Called with the new size in pixels whenever the surface's size changes
         virtual void SetResizeHandler(std::function<void(int, int)> handler) = 0;
@@ -245,6 +247,9 @@ namespace N2Engine::Platform
     /// Sets what a headless host's IsFocused reports (at first true): the web player, from the page's focus. False for any other
     /// backend.
     bool SetReportedFocus(IPlatformHost &host, bool focused);
+
+    /// Sets what a headless host's Insets reports (at first zeros), for tests. False for any other backend.
+    bool SetReportedInsets(IPlatformHost &host, const SafeAreaInsets &insets);
 
     /// The clipboard of a headless host, which has none at first: the web player's is the page's. False for any other backend.
     struct ClipboardFunctions
