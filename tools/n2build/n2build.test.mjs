@@ -1964,6 +1964,33 @@ test('a package names its target in project.n2proj, when the game sets anything 
   assert.ok(!fs.readFileSync(path.join(project, 'project.n2proj'), 'utf8').includes('packagedTarget'), 'the project itself is untouched');
 });
 
+test('a package lists only the plugins that are for its target', async () => {
+  const as = (text, plugins) => packagedProject(Buffer.from(text), 'windows', plugins).toString();
+  const listed = '{\n  "gravity": -10.0,\n  "build": {\n    "plugins": ["ads", "desk"]\n  }\n}\n';
+  assert.equal(as(listed, ['desk']), listed.replace('"ads", ', ''));
+  assert.equal(as(listed, []), listed.replace('"ads", "desk"', ''));
+  for (const all of [['ads', 'desk'], null]) assert.equal(as(listed, all), listed, 'as it is when every plugin is for the target');
+  assert.deepEqual(JSON.parse(as('{"build": {"plugins": ["ads", "desk"], "pluginSettings": {"desk": {"k": "v"}}}}', ['desk'])).build,
+    { packagedTarget: 'windows', plugins: ['desk'], pluginSettings: { desk: { k: 'v' } } });
+  assert.equal(as('{"build": {}}', []), '{"build": {}}');
+
+  // n2build cook, and a package of the folder
+  const projectDir = pluginProject(['ads', 'desk'], { 'plugins/ads/n2plugin.json': JSON.stringify({ platforms: ['android'] }) });
+  const out = tmp('n2build-package-');
+  const cook = async (target) => {
+    const { reporter, lines } = capture();
+    const pack = path.join(out, `${target}.n2pack`);
+    await main(['cook', '--target', target, '--project', projectDir, '--pack', 'stored', '--out', pack, '--json'],
+      { ctx: fakeProbe({ files: [], env: { HOME: tmp('n2build-home-') }, commands: {}, platform: process.platform }), reporter });
+    assert.equal(lines.at(-1).ok, true, lines.at(-1).error);
+    return fs.readFileSync(pack).toString('latin1').match(/"plugins":\s*(\[[^\]]*\])/)[1];
+  };
+  assert.deepEqual(JSON.parse(await cook('windows')), ['desk']);
+  assert.deepEqual(JSON.parse(await cook('android')), ['ads', 'desk']);
+  copyGameData(projectDir, path.join(out, 'game'), 'windows', ['desk']);
+  assert.deepEqual(readPluginList(JSON.parse(fs.readFileSync(path.join(out, 'game', 'project.n2proj'), 'utf8'))), ['desk']);
+});
+
 test('a plugin\'s settings: the target\'s value wins, a missing one is named, an unknown one is refused', () => {
   const declared = { appId: { description: 'the app id', platforms: ['android', 'ios'], optional: false }, note: { description: '', platforms: null, optional: true } };
   const read = (build, target = 'android', extra = {}) => pluginSettingValues({ project: { build }, target, plugins: [{ name: 'ads', settings: declared }], listed: ['ads', 'desk'], ...extra });

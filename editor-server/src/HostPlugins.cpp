@@ -109,6 +109,12 @@ namespace N2Engine::Editor
                     plugin.missingSettings = MissingSettings(project, projectDirectory, plugin.name);
                     return;
                 }
+                if (!report.notForThisPlatform.empty())
+                {
+                    plugin.otherPlatform = true;
+                    plugin.reason = SafeText(report.notForThisPlatform.front().reason, MaxDetailBytes);
+                    return;
+                }
                 if (!report.failed.empty())
                 {
                     plugin.detail = SafeText(report.failed.front().reason, MaxDetailBytes);
@@ -226,6 +232,10 @@ namespace N2Engine::Editor
                             plugin.name, setting));
                     }
                 }
+            }
+            else if (plugin.otherPlatform)
+            {
+                ServerLog::Info(std::format("Native plugin {} left out: {}", plugin.name, plugin.reason));
             }
             else
             {

@@ -252,6 +252,20 @@ TEST(HostPluginsTest, OnlyALocalClientIsToldTheLoadersMessage)
     EXPECT_TRUE(local.at("allowed").get<bool>());
 }
 
+TEST(HostPluginsTest, APluginForOtherSystemsIsLeftOutWithThatReason)
+{
+    const TempProject project("other-system");
+    fs::create_directories(project.root / "plugins" / "elsewhere");
+    std::ofstream(project.root / "plugins" / "elsewhere" / "n2plugin.json") << R"({"platforms": ["handheld"]})";
+    const HostPlugins result = LoadHostPlugins(ProjectListing(json::array({"elsewhere", "absent"})), project.root, Allowed);
+    ASSERT_EQ(result.plugins.size(), 2u);
+    EXPECT_FALSE(result.plugins[0].loaded);
+    EXPECT_TRUE(result.plugins[0].otherPlatform);
+    EXPECT_FALSE(result.plugins[1].otherPlatform);
+    const std::string reason = HostPluginsInfo(result, false).at("plugins")[0].at("reason").get<std::string>();
+    EXPECT_NE(reason.find("the plugin is for handheld, not for "), std::string::npos) << reason;
+}
+
 #ifdef N2_SAMPLE_PLUGIN_PATH
 TEST(HostPluginsTest, AnOpenGateLoadsFromTheProjectsPluginFolderAndTheRestAreReported)
 {

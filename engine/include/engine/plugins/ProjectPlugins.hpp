@@ -85,20 +85,24 @@ namespace N2Engine::Plugins
         /// The listed plugins that are loaded now (the ones an earlier call loaded included)
         std::vector<std::string> loaded;
         std::vector<PluginFailure> failed;
+        /// The ones of a project folder that are for other systems, with what they are for: nothing is wrong with them
+        std::vector<PluginFailure> notForThisPlatform;
     };
 
     /**
      * Loads each named plugin into PluginRegistry from the first source that has it. A plugin must call itself by the name
      * it was listed under. One that fails is reported with the reason and the others are still loaded; nothing is logged
-     * for a failure, so the caller says it. The caller decides whether a plugin may be loaded at all: this runs native
+     * for a failure, so the caller says it. In a project folder a plugin whose n2plugin.json names the targets it is for
+     * ("platforms"), and not this one, is not looked for and is no failure. The caller decides whether a plugin may be loaded at all: this runs native
      * code. Main thread only.
      */
     [[nodiscard]] PluginLoadReport LoadProjectPlugins(std::span<const std::string> names, const PluginSources &sources);
 
     /**
      * What a player does before any of the game's scripts run: reads the project's list and loads each plugin from the
-     * sources, with the project's settings. A list that can't be read, and each plugin that can't be loaded, is logged as an error with the reason,
-     * and the game goes on without it (a script's Plugins.Get gives nil). A project that lists none logs nothing. Only a
+     * sources, with the project's settings. A list that can't be read, and each plugin that can't be loaded, is logged as an
+     * error with the reason, and the game goes on without it (a script's Plugins.Get gives nil). A plugin for other systems
+     * is a line at info level. A project that lists none logs nothing. Only a
      * player calls this, since it runs the native code a project names without asking: the editor host loads through
      * LoadProjectPlugins, and only when started with --allow-plugins. Main thread only.
      */
