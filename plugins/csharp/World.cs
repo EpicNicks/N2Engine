@@ -93,6 +93,32 @@ public static unsafe class Engine
         return Host->get_platform(Host->context, &platform) == 0 ? platform : null;
     }
 
+    /// <summary>The number of a profiler scope's or counter's name, for ProfileBegin and ProfileCounter: ask once and keep it. 0
+    /// on an engine without the profiler's recorder, which those take and ignore. On any thread.</summary>
+    public static uint ProfileName(string name)
+    {
+        if (Host == null || !Offers(C.N2_FEATURE_PROFILER)) return 0;
+        using var text = new CText(name, stackalloc byte[CText.Small]);
+        return Host->profile_name(Host->context, text.Pointer);
+    }
+
+    /// <summary>Times what follows, until ProfileEnd on the same thread. Every begin needs its end, also when an exception is
+    /// thrown: put it in a finally.</summary>
+    public static void ProfileBegin(uint name)
+    {
+        if (Host != null && Offers(C.N2_FEATURE_PROFILER)) Host->profile_begin(Host->context, name);
+    }
+    public static void ProfileEnd()
+    {
+        if (Host != null && Offers(C.N2_FEATURE_PROFILER)) Host->profile_end(Host->context);
+    }
+
+    /// <summary>A number for this frame, on the engine's thread</summary>
+    public static void ProfileCounter(uint name, double value)
+    {
+        if (Host != null && Offers(C.N2_FEATURE_PROFILER)) Host->profile_counter(Host->context, name, value);
+    }
+
     private static void Write(int level, string text)
     {
         if (InSystem) throw InASystem("the log");

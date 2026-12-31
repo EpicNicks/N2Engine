@@ -226,3 +226,28 @@ TEST(PlayerOptionsTest, APackagedGamesPluginsAreBesideTheExecutableAndAProjectsA
 
     std::filesystem::remove_all(root, error);
 }
+
+// ----- --scene, --fixed-fps and the profiler's options (docs/profiler.html#player) -----
+
+TEST(PlayerOptionsTest, AProfileCountsItsFramesAfterTheWarmUp)
+{
+    const auto options = Parse({"game", "--profile", "out.n2prof", "--frames", "200", "--warmup", "10", "--fixed-fps", "60",
+                                "--scene", "res://scenes/b.scene", "--headless"});
+    ASSERT_TRUE(options.has_value()) << options.error();
+    EXPECT_TRUE(options->profile.Given());
+    EXPECT_EQ(options->profile.file, "out.n2prof");
+    EXPECT_EQ(options->profile.request.frames, 200u);
+    EXPECT_EQ(options->profile.request.warmupFrames, 10u);
+    EXPECT_EQ(options->fixedFps, 60);
+    EXPECT_EQ(options->scene, "res://scenes/b.scene");
+}
+
+TEST(PlayerOptionsTest, RefusesASceneOrARateThatMakesNoSense)
+{
+    EXPECT_FALSE(Parse({"--scene", "level2"}).has_value());
+    EXPECT_FALSE(Parse({"--scene", "res://a.lua"}).has_value());
+    EXPECT_FALSE(Parse({"--fixed-fps", "0"}).has_value());
+    EXPECT_FALSE(Parse({"--fixed-fps", "60x"}).has_value());
+    EXPECT_FALSE(Parse({"--warmup", "10"}).has_value()) << "without --profile";
+    EXPECT_FALSE(Parse({"--profile"}).has_value());
+}

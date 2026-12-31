@@ -851,7 +851,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends gcc-14 g++-14 cmake ninja-build libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev xvfb xauth libgl1-mesa-dri
 
       - name: n2build unit tests
-        run: node --test tools/n2build/n2build.test.mjs tools/n2build/diagnostics.test.mjs tools/n2build/plugin-store.test.mjs tools/n2build/android-sdks.test.mjs tools/n2build/ios-sdks.test.mjs tools/n2build/shaders.test.mjs tools/n2build/player-cache.test.mjs
+        run: node --test tools/n2build/n2build.test.mjs tools/n2build/diagnostics.test.mjs tools/n2build/plugin-store.test.mjs tools/n2build/android-sdks.test.mjs tools/n2build/ios-sdks.test.mjs tools/n2build/shaders.test.mjs tools/n2build/player-cache.test.mjs tools/n2build/profile.test.mjs
 
       # The user-shader cook tool (stage 1 of orchestrator/proposals/user-shaders.md): no glslang, Tint or naga on this leg, so
       # the stages that need them are skipped; the "wgsl (Tint, naga)" job runs them all
@@ -929,6 +929,17 @@ jobs:
           set -o pipefail
           xvfb-run -a node tools/n2build/n2build.mjs run --target linux --project lua_project --out "$RUNNER_TEMP/package/LuaDemo" --no-build --frames 60 | tee run.txt
           if grep -q "The icon res://" run.txt; then echo "::error::The player could not use the game's icon"; exit 1; fi
+
+      # docs/profiler.html#packages: a release package has no recorder, and says so
+      - name: A package has no profiler
+        run: |
+          status=0
+          "$RUNNER_TEMP/package/LuaDemo/lua_project" --headless --console-log --frames 5 --profile "$RUNNER_TEMP/none.n2prof" > profile.txt 2>&1 || status=$?
+          cat profile.txt
+          test "$status" -ne 0
+          grep -q "This build has no profiler" profile.txt
+          test ! -e "$RUNNER_TEMP/none.n2prof"
+
       # Build targets stage 11 (docs/private-targets.html): the sample private target, added from its own folder with
       # --targets-dir. Its CMake folder, platform backend and renderer come from samples/private-targets, not the engine.
       # It has no window, so no Xvfb: the run must say the platform's own renderer drew, and summarise its frames.
@@ -1107,6 +1118,55 @@ jobs:
       - name: n2build run (web, node smoke, 30 frames)
         if: matrix.target == 'web'
         run: node tools/n2build/n2build.mjs run --target web --project lua_project --out "$RUNNER_TEMP/package/LuaDemo" --no-build --frames 30
+
+  # Issue #644 (docs/testing.html#ci-profiler): with a shell alone, the slow script of samples/profiler is found, fixed and the
+  # gain shown. A job of its own, since n2build profile compiles a player of its own (with the recorder).
+  profiler:
+    name: profiler (${{ matrix.os }}, slow script found and fixed)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    env:
+      N2_DOWNLOAD_CACHE: ${{ github.workspace }}/.n2-downloads
+      ALSOFT_DRIVERS: "null"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Install build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-14 g++-14 cmake ninja-build libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev
+          echo "CC=gcc-14" >> "$GITHUB_ENV"
+          echo "CXX=g++-14" >> "$GITHUB_ENV"
+
+      - name: Cache PhysX binaries
+        if: runner.os == 'Linux'
+        uses: actions/cache@v6
+        with:
+          path: external/PhysX/physx/bin
+          key: physx-bin-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/PhysXLinuxHashes.cmake') }}
+
+      - name: Profile a slow script, fix it, compare
+        shell: bash
+        run: node scripts/profiler-check.mjs --work "$RUNNER_TEMP/profiler" --build-dir "$RUNNER_TEMP/n2build"
+
+      - name: Keep the captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: profiler-captures-${{ matrix.os }}
+          path: ${{ runner.temp }}/profiler/*.n2prof
+          if-no-files-found: ignore
 
   # The Android target (build targets stage 8; docs/android.html): lua_project built into a debug APK through n2build
   # (Gradle, the NDK's clang and the GameActivity prefab), then installed on an x86_64 emulator, where it must log its

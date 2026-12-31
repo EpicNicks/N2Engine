@@ -1,11 +1,16 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <string>
+#include <typeinfo>
 #include <functional>
 #include <memory>
 #include <utility>
 #include <format>
 
 #include <math/UUID.hpp>
+#include <profiler/Profiler.hpp>
 
 #include "engine/prefabs/PrefabFile.hpp"
 #include "engine/prefabs/PrefabNesting.hpp"
@@ -137,13 +142,17 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
     // Renderables that face the camera (particle billboards) read it from here: their draws get none
     const Rendering::RenderCamera::Scope cameraScope(camera);
 
+    Profiling::ScopeSequence stages;
+    N2_PROFILE_NEXT(stages, Render, "Collect renderables");
     // One traversal, in the order rendering has always used
     std::vector<IRenderable *> renderables;
     for (const auto &rootObject : _rootGameObjects)
     {
         CollectRenderablesRecursive(rootObject, renderables, hidden);
     }
+    N2_PROFILE_NEXT(stages, Animation, "Skinned meshes");
     Animation::SkinnedMesh::Pose(renderables);
+    N2_PROFILE_NEXT(stages, Render, "Cull and queue");
 
     struct TransparentEntry
     {
@@ -200,6 +209,7 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
 
     // The entities with a Look (issue #563, docs/entities.html#look): those blended among the others, by their depth
     const bool drawsEntities = _entities != nullptr;
+    N2_PROFILE_NEXT(stages, Render, "Entity looks");
     if (drawsEntities)
     {
         if (!_entityLooks)
@@ -220,6 +230,7 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
         Rendering::EntitySprites::BeginWithout(*renderer);
     }
 
+    N2_PROFILE_NEXT(stages, Render, "Sort transparent");
     // Lower sort keys first; within a key, back to front
     std::ranges::stable_sort(transparent, [](const TransparentEntry &a, const TransparentEntry &b) {
         if (a.sortKey != b.sortKey)
@@ -229,6 +240,7 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
         return a.depth > b.depth;
     });
 
+    N2_PROFILE_NEXT(stages, Render, "Opaque pass");
     for (IRenderable *renderable : opaque)
     {
         if (Rendering::MeshRenderer *mesh = renderable->AsMeshRenderer())
@@ -244,6 +256,7 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
     {
         _entityLooks->DrawOpaque();
     }
+    N2_PROFILE_NEXT(stages, Render, "Transparent pass");
     // Consecutive sprites that look alike are drawn as one batch (issue #445); everything else draws itself, in the same order
     if (!_spriteBatcher)
     {
@@ -544,6 +557,86 @@ void Scene::CompactComponents() const
     _componentsHaveGaps = false;
 }
 
+namespace
+{
+    /// The profiler's scopes of one pass over the components: one for each run of components of the same type, with how many
+    /// it covers. One for each component would cost more than most of them take.
+    class ComponentRuns
+    {
+    public:
+        explicit ComponentRuns(const FrameCallbacks callbacks) : _callbacks(callbacks), _recording(Profiling::IsRecording()) {}
+        ~ComponentRuns() { Finish(); }
+        ComponentRuns(const ComponentRuns &) = delete;
+        ComponentRuns &operator=(const ComponentRuns &) = delete;
+
+        void Before(const Component &component)
+        {
+            if (!_recording)
+            {
+                return;
+            }
+            const std::type_info &type = typeid(component);
+            if (_type != &type)
+            {
+                Finish();
+                _type = &type;
+                _open = Profiling::BeginScope(NameOf(component, type));
+            }
+            ++_calls;
+        }
+
+    private:
+        void Finish()
+        {
+            if (_type != nullptr)
+            {
+                if (_calls > 1)
+                {
+                    Profiling::ScopeCalls(_open, _calls);
+                }
+                Profiling::EndScope(_open);
+            }
+            _type = nullptr;
+            _calls = 0;
+        }
+
+        [[nodiscard]] Profiling::NameId NameOf(const Component &component, const std::type_info &type) const
+        {
+            // Types met before, by address: the pass changes type often in a scene of mixed objects
+            struct Known
+            {
+                const std::type_info *type = nullptr;
+                FrameCallbacks callbacks = 0;
+                Profiling::NameId name = 0;
+            };
+            static std::array<Known, 256> known{};
+            const auto hash = reinterpret_cast<std::uintptr_t>(&type);
+            Known &entry = known[((hash >> 4) ^ (hash >> 12) ^ _callbacks) % known.size()];
+            if (entry.type != &type || entry.callbacks != _callbacks)
+            {
+                entry = {&type, _callbacks,
+                         Profiling::RegisterName(Profiling::Category::Component,
+                                                 component.GetTypeName() + "." + std::string(PassName(_callbacks)))};
+            }
+            return entry.name;
+        }
+
+        static std::string_view PassName(const FrameCallbacks callbacks)
+        {
+            return callbacks == kUpdateCallback        ? "OnUpdate"
+                   : callbacks == kFixedUpdateCallback ? "OnFixedUpdate"
+                   : callbacks == kLateUpdateCallback  ? "OnLateUpdate"
+                                                       : "other callbacks";
+        }
+
+        FrameCallbacks _callbacks;
+        bool _recording;
+        const std::type_info *_type = nullptr;
+        std::uint32_t _calls = 0;
+        Profiling::OpenScope _open;
+    };
+}
+
 template <typename... Arguments>
 void Scene::OnAllActiveComponents(const FrameCallbacks callbacks, void (Component::*const method)(Arguments...),
                                   Arguments... arguments) const
@@ -564,6 +657,7 @@ void Scene::OnAllActiveComponents(const FrameCallbacks callbacks, void (Componen
         IterationScope &operator=(const IterationScope &) = delete;
     } scope{*this};
 
+    ComponentRuns runs(callbacks);
     for (std::size_t i = 0; i < _components.size(); ++i)
     {
         // A nulled entry has no callbacks
@@ -573,6 +667,7 @@ void Scene::OnAllActiveComponents(const FrameCallbacks callbacks, void (Componen
         }
         if (Component *c = _components[i]; c->IsActive())
         {
+            runs.Before(*c);
             (c->*method)(arguments...);
         }
     }
@@ -614,6 +709,7 @@ void Scene::DetachComponent(Component *component)
 
 void Scene::ProcessAttachQueue()
 {
+    N2_PROFILE_SCOPE(Frame, "Attach components");
     CompactComponents();
     // Take one entry at a time from the live queue: OnAttach can queue more components, or remove
     // pending ones (DetachComponent nulls them in _attachQueue), and neither may leave a stale pointer. An OnAttach that
@@ -684,14 +780,23 @@ void Scene::Update() const
 
 void Scene::FixedUpdate() const
 {
-    _walkers->Begin(*this);
-    Animation::Animator::UpdateAll(*this, Time::GetFixedDeltaTime(), true);
+    {
+        N2_PROFILE_SCOPE(Navigation, "Walkers");
+        _walkers->Begin(*this);
+    }
+    {
+        N2_PROFILE_SCOPE(Animation, "Animators");
+        Animation::Animator::UpdateAll(*this, Time::GetFixedDeltaTime(), true);
+    }
     OnAllActiveComponents(kFixedUpdateCallback, &Component::OnFixedUpdate);
 }
 
 void Scene::LateUpdate() const
 {
-    Animation::Animator::UpdateAll(*this, Time::GetDeltaTime());
+    {
+        N2_PROFILE_SCOPE(Animation, "Animators");
+        Animation::Animator::UpdateAll(*this, Time::GetDeltaTime());
+    }
     OnAllActiveComponents(kLateUpdateCallback, &Component::OnLateUpdate);
 }
 

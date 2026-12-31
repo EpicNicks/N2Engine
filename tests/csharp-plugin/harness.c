@@ -118,6 +118,28 @@ static int host_post_event(void *context, const char *name, const void *data, ui
     return 0;
 }
 
+static double last_profile;
+static uint32_t host_profile_name(void *context, const char *name)
+{
+    (void)context;
+    return (uint32_t)strlen(name);
+}
+static void host_profile_begin(void *context, uint32_t name)
+{
+    (void)context;
+    last_profile += name;
+}
+static void host_profile_end(void *context)
+{
+    (void)context;
+    last_profile += 0.5;
+}
+static void host_profile_counter(void *context, uint32_t name, double value)
+{
+    (void)context;
+    last_profile = value + name;
+}
+
 static int platform_known;
 static int host_get_platform(void *context, n2_platform *platform)
 {
@@ -985,6 +1007,7 @@ static void check_host_functions(void)
     CHECK(call_function("post", NULL, 0, &result, error) == 0 && result.as.boolean == 1);
     CHECK_TEXT(last_event, "closed=gr\xC3\xBCn");
     CHECK(last_event_size == 5);
+    CHECK(call_function("profile", NULL, 0, &result, error) == 0 && last_profile == 4 + 100.0 + 4 + 0.5);
     CHECK(call_function("post_full", NULL, 0, &result, error) == 0 && result.as.boolean == 0);
     CHECK(call_function("platform", NULL, 0, &result, error) == 0 && result.type == N2_TYPE_NIL);
     platform_known = 1;
@@ -1609,9 +1632,14 @@ int main(int argc, char **argv)
     host.get_setting = &host_get_setting;
     host.post_event = &host_post_event;
     host.get_platform = &host_get_platform;
+    host.profile_name = &host_profile_name;
+    host.profile_begin = &host_profile_begin;
+    host.profile_end = &host_profile_end;
+    host.profile_counter = &host_profile_counter;
     host.engine_features = N2_FEATURE_WORLD | N2_FEATURE_EVENTS | N2_FEATURE_FIELDS | N2_FEATURE_COMPONENT_STATE |
                            N2_FEATURE_ENGINE_COMPONENTS | N2_FEATURE_SPAWN | N2_FEATURE_PHYSICS | N2_FEATURE_INPUT |
-                           N2_FEATURE_ENTITIES | N2_FEATURE_SETTINGS | N2_FEATURE_POST_EVENT | N2_FEATURE_PLATFORM;
+                           N2_FEATURE_ENTITIES | N2_FEATURE_SETTINGS | N2_FEATURE_POST_EVENT | N2_FEATURE_PLATFORM |
+                           N2_FEATURE_PROFILER;
     n2_plugin_info info;
     memset(&info, 0, sizeof(info));
     info.struct_size = sizeof(info);

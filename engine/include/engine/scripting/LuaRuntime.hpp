@@ -12,6 +12,7 @@
 #include <unordered_set>
 #include "engine/io/ResourcePath.hpp"
 #include "engine/scripting/LuaScript.hpp"
+#include "engine/scripting/ScriptProfile.hpp"
 
 namespace N2Engine::Scripting
 {
@@ -210,6 +211,7 @@ namespace N2Engine::Scripting
     class LuaBudgetScope
     {
         int _outerDepth;
+        ScriptProfile::Entry _profile;
 
     public:
         LuaBudgetScope() : LuaBudgetScope(0) {}

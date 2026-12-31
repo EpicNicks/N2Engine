@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "engine/Logger.hpp"
+#include "engine/diagnostics/ProfileOptions.hpp"
 #include "engine/network/n2net/JoinTokens.hpp"
 
 namespace N2Engine::Server
@@ -82,6 +83,9 @@ namespace N2Engine::Server
         int webSocketPort = -1;
         /// --websocket-origin: exact allowed browser Origin; empty accepts requests with no Origin only.
         std::string webSocketOrigin;
+        /// --profile and what goes with it (docs/profiler.html#server). --frames N sets profile.request.frames: passes of the
+        /// server's loop. The server goes on when the recording is over.
+        Diagnostics::ProfileOptions profile;
         /// --exit-on-stdin-eof: stop when stdin reaches end of file or fails (a launcher that has gone away)
         bool exitOnStdinEof = false;
         /// --log-level <info|warn|error>

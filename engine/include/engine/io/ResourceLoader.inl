@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <format>
 
+#include <profiler/Profiler.hpp>
+
 #include "engine/io/LatePacks.hpp"
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/Vfs.hpp"
@@ -55,6 +57,10 @@ namespace N2Engine::IO
             return nullptr;
         }
 
+        const Profiling::Scope profile(
+            Profiling::IsRecording()
+                ? Profiling::RegisterName(Profiling::Category::Loading, "Load asset", resourcePath.ToString())
+                : 0);
         auto asset = loaderIt->second(sourcePath);
         if (!asset)
         {

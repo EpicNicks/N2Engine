@@ -17,6 +17,7 @@
 
 #include <n2plugin.h>
 #include <n2plugin.hpp>
+#include <profiler/Profiler.hpp>
 
 #include "engine/Application.hpp"
 #include "engine/GameObject.hpp"
@@ -482,6 +483,39 @@ TEST_F(PluginHostFunctionTest, AFrameDeliversOnceTheSceneHasAttachedEvenWithTheC
     SceneManager::AddScene(Scene::Create("PluginHostFunctionTest_Empty_" + std::to_string(++counter)), true);
     SceneManager::ProcessAnyPendingSceneChange();
     window.Shutdown();
+}
+
+// ----- the profiler -----
+
+TEST_F(PluginHostFunctionTest, APluginRecordsScopesAndCounters)
+{
+    namespace P = N2Engine::Profiling;
+    EXPECT_EQ((g_host->engine_features & N2_FEATURE_PROFILER) != 0, P::kRecorderBuilt);
+    const std::uint32_t name = g_host->profile_name(g_host->context, "Find path");
+    EXPECT_EQ(g_host->profile_name(g_host->context, nullptr), 0u);
+    g_host->profile_end(g_host->context); // one too many is nothing
+    if (!P::kRecorderBuilt)
+    {
+        EXPECT_EQ(name, 0u);
+        return;
+    }
+    P::StartOptions options;
+    options.mainEvents = options.threadEvents = 1 << 14;
+    ASSERT_TRUE(P::Start(options));
+    for (int i = 0; i < 100; ++i)
+    {
+        g_host->profile_begin(g_host->context, name);
+    }
+    for (int i = 0; i < 100; ++i)
+    {
+        g_host->profile_end(g_host->context);
+    }
+    g_host->profile_counter(g_host->context, name, 3.0);
+    P::Stop();
+    const P::Recording recording = P::Take();
+    ASSERT_EQ(recording.lanes.front().events.size(), 64u * 2 + 1) << "the deepest ones are not recorded, and none is left open";
+    EXPECT_EQ(recording.names[name].name, "talker: Find path");
+    EXPECT_EQ(recording.names[name].category, P::Category::Plugin);
 }
 
 // ----- the platform -----

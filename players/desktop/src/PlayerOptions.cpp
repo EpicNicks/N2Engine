@@ -90,7 +90,7 @@ namespace N2Engine::Player
     {
         return std::format(
             "Usage: {} [game folder] [--renderer opengl|vulkan|software] [--config FILE] [--console-log] [--frames N]\n"
-            "          [--headless]\n"
+            "          [--headless] [--scene res://FILE] [--fixed-fps N] [--profile FILE ...]\n"
             "  game folder     the folder holding project.n2proj and assets/, or a game.n2pack (default: the 'game'\n"
             "                  folder beside the player, else game.n2pack there)\n"
             "  --renderer      the renderer, over the config file and the project (default: the config file's, else the\n"
@@ -98,8 +98,11 @@ namespace N2Engine::Player
             "  --config FILE   the player config file (default: player.json in the game's user data folder)\n"
             "  --console-log   print log lines on the console in a Release build too\n"
             "  --frames N      run N frames, then quit (smoke runs)\n"
-            "  --headless      no window: the software renderer draws offscreen (no display or no GPU)",
-            programName);
+            "  --headless      no window: the software renderer draws offscreen (no display or no GPU)\n"
+            "  --scene FILE    start with this scene (res://scenes/level2.scene) in place of the project's startupScene\n"
+            "  --fixed-fps N   every frame advances the game by 1/N seconds, however long it took\n"
+            "{}",
+            programName, Diagnostics::ProfileUsage());
     }
 
     std::expected<PlayerOptions, std::string> ParsePlayerArguments(const std::span<const std::string_view> args)
@@ -160,6 +163,37 @@ namespace N2Engine::Player
                 }
                 options.frames = frames;
             }
+            else if (IsOption(arg, "--scene"))
+            {
+                const auto value = OptionValue(args, i, "--scene");
+                if (!value || !value->starts_with("res://") || !value->ends_with(".scene"))
+                {
+                    return std::unexpected("--scene needs a scene file of the project: res://scenes/level2.scene");
+                }
+                options.scene = std::string(*value);
+            }
+            else if (IsOption(arg, "--fixed-fps"))
+            {
+                const auto value = OptionValue(args, i, "--fixed-fps");
+                int rate = 0;
+                if (value)
+                {
+                    const auto [end, error] = std::from_chars(value->data(), value->data() + value->size(), rate);
+                    rate = error == std::errc{} && end == value->data() + value->size() ? rate : 0;
+                }
+                if (rate < 1 || rate > 1000)
+                {
+                    return std::unexpected("--fixed-fps needs a whole number of frames a second, 1 to 1000");
+                }
+                options.fixedFps = rate;
+            }
+            else if (const auto profile = Diagnostics::ParseProfileOption(args, i, options.profile); !profile || *profile)
+            {
+                if (!profile)
+                {
+                    return std::unexpected(profile.error());
+                }
+            }
             else if (arg.starts_with("-"))
             {
                 return std::unexpected(std::format("Unknown option '{}'", arg));
@@ -177,6 +211,14 @@ namespace N2Engine::Player
         if (options.headless && options.renderBackend != RenderBackend::SOFTWARE)
         {
             return std::unexpected("--headless draws with the software renderer only: leave --renderer out or say software");
+        }
+        if (std::string error = Diagnostics::CheckProfileOptions(options.profile); !error.empty())
+        {
+            return std::unexpected(std::move(error));
+        }
+        if (options.profile.Given() && options.frames)
+        {
+            options.profile.request.frames = static_cast<std::uint32_t>(*options.frames);
         }
         return options;
     }

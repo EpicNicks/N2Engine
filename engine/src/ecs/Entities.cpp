@@ -6,6 +6,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include <profiler/Profiler.hpp>
+
 #include "engine/Logger.hpp"
 #include "engine/jobs/WorkerPool.hpp"
 
@@ -579,6 +581,13 @@ namespace N2Engine::ECS
         {
             if (system.stage == stage)
             {
+                if (Profiling::IsRecording() && system.profilerName == 0)
+                {
+                    system.profilerName = Profiling::RegisterName(Profiling::Category::System, system.name, system.source);
+                }
+                const Profiling::NameId name = Profiling::IsRecording() ? system.profilerName : 0;
+                const Profiling::Scope scope(name);
+                const Jobs::LoopName loopName(name);
                 RunSystem(system, deltaTime, pool);
             }
         }

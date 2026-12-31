@@ -142,6 +142,10 @@ namespace N2Engine::Scripting
                 return nullptr; // the process is out of memory (the old block stays valid)
             }
             guard->used = others + nsize;
+            if (nsize > oldSize)
+            {
+                Profiling::CountLuaBytes(nsize - oldSize);
+            }
             guard->peak = std::max(guard->peak, guard->used);
             return block;
         }
@@ -541,10 +545,18 @@ namespace N2Engine::Scripting
         : _outerDepth(LuaRuntime::Instance()._guard->depth)
     {
         LuaRuntime::Instance().BeginEntry(raisedTo);
+        if constexpr (Profiling::kRecorderBuilt)
+        {
+            _profile = ScriptProfile::Enter();
+        }
     }
 
     LuaBudgetScope::~LuaBudgetScope()
     {
+        if constexpr (Profiling::kRecorderBuilt)
+        {
+            ScriptProfile::Leave(_profile);
+        }
         LuaRuntime::Instance().EndEntry(_outerDepth);
     }
 
@@ -668,6 +680,8 @@ namespace N2Engine::Scripting
         const int base = lua_gettop(L);
         lua_getglobal(L, sol::detail::default_handler_name()); // base + 1: the handler, or nil
         const int handlerIndex = base + 1;
+        const Profiling::Scope profile(Profiling::IsRecording() ? Profiling::RegisterName(Profiling::Category::Loading, "Run script file", chunkName)
+                                                                : 0);
         const int loadStatus = luaL_loadbufferx(L, source.data(), source.size(), chunkName.c_str(), "t");
         if (loadStatus != LUA_OK)
         {
@@ -762,6 +776,7 @@ namespace N2Engine::Scripting
         Bindings::BindNetwork(*this);
 #endif
         Bindings::BindDebug(*this);
+        Bindings::BindProfiler(*this);
         Bindings::BindApplication(*this);
         Bindings::BindWindow(*this);
         Bindings::BindScreen(*this);

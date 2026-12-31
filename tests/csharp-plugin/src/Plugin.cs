@@ -34,6 +34,14 @@ static partial class PluginMain
             return default;
         });
         plugin.AddFunction("post", static _ => Engine.PostEvent("closed", "gr\u00fcn"));
+        plugin.AddFunction("profile", static _ =>
+        {
+            uint name = Engine.ProfileName("four");
+            Engine.ProfileCounter(name, 100.0);
+            Engine.ProfileBegin(name);
+            Engine.ProfileEnd();
+            return true;
+        });
         plugin.AddFunction("post_full", static _ => Engine.PostEvent("full"));
         plugin.AddFunction("platform", static _ => Engine.Platform() is { } platform ? (long)platform.kind : default(Result));
         plugin.AddFunction("later", static _ => { Later(); return default; });

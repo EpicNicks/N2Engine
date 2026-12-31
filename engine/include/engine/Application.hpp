@@ -15,6 +15,7 @@
 #include "engine/Health.hpp"
 #include "engine/SimulationClock.hpp"
 #include "engine/diagnostics/FrameStats.hpp"
+#include "engine/diagnostics/ProfileRecorder.hpp"
 #include "engine/physics/IPhysicsBackend.hpp"
 #include "engine/platform/PlatformHost.hpp"
 #include "engine/input/PointerDispatcher.hpp"
@@ -101,6 +102,12 @@ namespace N2Engine
         std::function<void(double)> _fixedTickDriver;
         // Where each Tick's time goes (EN5): off until a host asks (the editor's GetEngineStats)
         Diagnostics::FrameStats _frameStats;
+        // A profiler recording (issue #644): when it begins and ends. Counts for RecordCounters.
+        Diagnostics::ProfileRecorder _profileRecorder;
+        std::uint32_t _recordedSession = 0;
+        std::uint32_t _recordedTicks = 0;
+        std::uint32_t _recordedFrames = 0;
+        std::uint64_t _recordedLuaBytes = 0;
         // The screen tint of the game's scene pass (SetScreenTint): none by default
         Renderer::Common::ScreenTint _screenTint{};
         // The screen tint's backdrop (DrawScreenTintBackdrop): a full-screen quad and an unlit material, made on the
@@ -132,6 +139,8 @@ namespace N2Engine
         /// (UI::UISystem::RenderOverlayInWorld: the editor view's UI).
         void Render(const Camera &camera, bool screenSpaceUI = true, const Vector2i &overlayInWorld = Vector2i{0, 0});
         void PhysicsUpdate(const Scene &scene);
+        /// The counters of the frame that ends, for the profiler recording in progress
+        void RecordCounters();
         /// One fixed tick of `scene`: in None mode the physics step (FixedUpdate, the backend, the transform sync),
         /// unless the time scale is 0; in a network mode the same after the tick counter moves on and the attach queue is
         /// processed. True if a step ran.
@@ -159,7 +168,7 @@ namespace N2Engine
          * EndRun: OnApplicationQuit on the current scene, then Shutdown. Call it once, after RunFrame returned false.
          */
         [[nodiscard]] bool BeginRun();
-        [[nodiscard]] bool RunFrame();
+        [[nodiscard]] bool RunFrame(const TickOptions &options = TickOptions{});
         void EndRun();
 
         /**
@@ -356,5 +365,10 @@ namespace N2Engine
          */
         [[nodiscard]] Diagnostics::FrameStats& GetFrameStats() { return _frameStats; }
         [[nodiscard]] const Diagnostics::FrameStats& GetFrameStats() const { return _frameStats; }
+
+        /// Records what the frames do, for a capture file (docs/profiler.html). Tick tells it where a frame begins and ends.
+        [[nodiscard]] Diagnostics::ProfileRecorder& GetProfileRecorder() { return _profileRecorder; }
+        /// What a capture says about where it was made: the build, the renderer, the scene, the settings
+        [[nodiscard]] Diagnostics::ProfileEnvironment DescribeForProfile() const;
     };
 }

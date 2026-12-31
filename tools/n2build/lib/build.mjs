@@ -161,8 +161,10 @@ export function privatePath(descriptor, relative) {
 }
 
 /** Every path and command of a build, decided before anything runs (printed by --dry-run) */
-export function planBuild({ engineRoot, projectDir, descriptor, config, modules, present, toolchainFile, buildRoot, outDir, jobs, gameName, packFormat, strictFp = null, icon = false, extraConfigureArgs = [] }) {
+export function planBuild({ engineRoot, projectDir, descriptor, config, modules, present, toolchainFile, buildRoot, outDir, jobs, gameName, packFormat, strictFp = null, icon = false, profiler = false, extraConfigureArgs = [] }) {
   const options = resolveOptions(descriptor, config, present);
+  // n2build profile: a player of its own with the recorder, whatever build.profiler says (cmake/N2EngineModules.cmake)
+  if (profiler) options.N2ENGINE_USE_PROFILER = 'ON';
   // The project's answer (scripts/project-modules.mjs resolveStrictFp) wins over the target's; null leaves the build's default
   if (strictFp !== null) options.N2ENGINE_STRICT_FP = strictFp ? 'ON' : 'OFF';
   // The pack format is not part of the key: the web's pack path is a configure argument (a change reconfigures the tree)

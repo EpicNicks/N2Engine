@@ -2,6 +2,8 @@
 #include <string>
 #include <utility>
 
+#include <profiler/Profiler.hpp>
+
 #include "engine/Logger.hpp"
 #include "engine/sceneManagement/SceneManager.hpp"
 #include "engine/sceneManagement/Scene.hpp"
@@ -309,6 +311,7 @@ void SceneManager::ProcessAnyPendingSceneChange()
         return;
     }
 
+    N2_PROFILE_SCOPE(Loading, "Change scene");
     SceneChange change = std::move(instance._sceneChange);
     instance._sceneChange = SceneChange{};
     const int nextIndex = change._pendingSceneIndex;

@@ -539,6 +539,10 @@ static unsafe partial class Layout
             Add("n2_host.get_setting", (byte*)&s.get_setting - at, sizeof(delegate* unmanaged[Cdecl]<void*, byte*, byte*>));
             Add("n2_host.post_event", (byte*)&s.post_event - at, sizeof(delegate* unmanaged[Cdecl]<void*, byte*, void*, uint, int>));
             Add("n2_host.get_platform", (byte*)&s.get_platform - at, sizeof(delegate* unmanaged[Cdecl]<void*, n2_platform*, int>));
+            Add("n2_host.profile_name", (byte*)&s.profile_name - at, sizeof(delegate* unmanaged[Cdecl]<void*, byte*, uint>));
+            Add("n2_host.profile_begin", (byte*)&s.profile_begin - at, sizeof(delegate* unmanaged[Cdecl]<void*, uint, void>));
+            Add("n2_host.profile_end", (byte*)&s.profile_end - at, sizeof(delegate* unmanaged[Cdecl]<void*, void>));
+            Add("n2_host.profile_counter", (byte*)&s.profile_counter - at, sizeof(delegate* unmanaged[Cdecl]<void*, uint, double, void>));
         }
         {
             n2_plugin_info s = default;

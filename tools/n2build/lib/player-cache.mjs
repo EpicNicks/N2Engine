@@ -71,9 +71,9 @@ export function iconHash(image) {
 /**
  * The inputs that decide a desktop player's bytes (proposal section 2), without local paths. options: the CMake options
  * planBuild resolved (configuration, toolchains present, strict FP); modules: the target's module list or null;
- * strictFp: build.strictFp as the project has it (CMake reads it too); icon: iconHash of the Windows icon, else null.
+ * strictFp and profiler: build.strictFp and build.profiler as the project has them (CMake reads them too); icon: iconHash of the Windows icon, else null.
  */
-export function playerInputs({ descriptor, config, options, modules, strictFp, engine, icon }) {
+export function playerInputs({ descriptor, config, options, modules, strictFp, profiler, engine, icon }) {
   return {
     format: PLAYER_CACHE_FORMAT,
     target: descriptor.name,
@@ -81,6 +81,7 @@ export function playerInputs({ descriptor, config, options, modules, strictFp, e
     options: Object.fromEntries(Object.entries(options).sort(([a], [b]) => a.localeCompare(b))),
     modules: modules ?? null,
     strictFp: strictFp ?? null,
+    ...(profiler === undefined ? {} : { profiler }),
     cmake: descriptor.cmake,
     engine,
     icon: icon ?? null,

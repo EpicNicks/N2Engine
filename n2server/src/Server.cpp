@@ -836,6 +836,33 @@ namespace N2Engine::Server
             auto lastDropReport = std::chrono::steady_clock::now();
             std::uint64_t lastDropTotal = 0;
 
+            // --profile: a pass of the loop is a frame. Written when the recording is over, and the server goes on.
+            bool profiling = false;
+            if (options.profile.Given())
+            {
+                std::string error;
+                profiling = app.GetProfileRecorder().Begin(options.profile.request, error);
+                if (!profiling)
+                {
+                    Logger::Error("--profile: " + error);
+                }
+            }
+            const auto finishProfile = [&]
+            {
+                profiling = false;
+                Diagnostics::ProfileEnvironment environment = app.DescribeForProfile();
+                environment.host = "server";
+                const auto written = Diagnostics::FinishProfile(app, options.profile, environment);
+                if (written)
+                {
+                    Logger::Info(*written);
+                }
+                else
+                {
+                    Logger::Error(written.error());
+                }
+            };
+
             // Main loop: network events and sends (NetworkServer::Update), then the fixed ticks that are due
             // (Application::Tick), then a short sleep
             while (g_running && !app.IsQuitRequested() && !hookStop && (!stdinClosed || !stdinClosed->load()))
@@ -863,7 +890,10 @@ namespace N2Engine::Server
                 if (netServerPtr)
                 {
                     netServerPtr->SetCurrentTick(static_cast<std::uint32_t>(Time::GetTick()));
-                    netServerPtr->Update(elapsedMicros());
+                    {
+                        N2_PROFILE_SCOPE(Network, "Network");
+                        netServerPtr->Update(elapsedMicros());
+                    }
                     for (const N2Net::PeerId peer : dropAfterPoll)
                     {
                         netServerPtr->DropPeer(peer, "it came up without an identity");
@@ -872,7 +902,10 @@ namespace N2Engine::Server
                 }
                 else
                 {
-                    relay->Update(elapsedMicros());
+                    {
+                        N2_PROFILE_SCOPE(Network, "Relay");
+                        relay->Update(elapsedMicros());
+                    }
                     for (const N2Net::PeerId peer : dropAfterPoll)
                     {
                         transport.Disconnect(peer);
@@ -880,6 +913,11 @@ namespace N2Engine::Server
                     dropAfterPoll.clear();
                 }
                 app.Tick(tick);
+                if (profiling && (app.GetProfileRecorder().GetState() == Diagnostics::ProfileState::Finished ||
+                                  app.GetProfileRecorder().GetState() == Diagnostics::ProfileState::Idle))
+                {
+                    finishProfile();
+                }
                 if (netServerPtr && hooks.onTick && !hooks.onTick(*netServerPtr, elapsedMicros()))
                 {
                     hookStop = true;
@@ -900,6 +938,10 @@ namespace N2Engine::Server
                 std::this_thread::sleep_for(kLoopSleep);
             }
 
+            if (profiling)
+            {
+                finishProfile();
+            }
             if (!g_running)
             {
                 Logger::Info("Shutdown signal received");

@@ -140,6 +140,7 @@ target_link_libraries(renderer
         glfw
         OpenGL::GL
         MathCore::math
+        N2Engine::profiler
 )
 if(N2ENGINE_RENDERER_VULKAN)
     target_link_libraries(renderer PUBLIC Vulkan::Vulkan)

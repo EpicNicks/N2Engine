@@ -6,9 +6,11 @@
 #include <exception>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include <math/FloatEnvironment.hpp>
+#include <profiler/Profiler.hpp>
 
 #ifndef N2ENGINE_SINGLE_THREADED
 #include <condition_variable>
@@ -24,6 +26,19 @@ namespace N2Engine::Jobs
         // waiting for it otherwise)
         thread_local bool insidePiece = false;
         thread_local unsigned pieceWorker = 0;
+        thread_local std::uint32_t loopName = 0; // LoopName
+
+        constinit Profiling::ScopeName unnamedLoop{Profiling::Category::Jobs, "Parallel loop"};
+    }
+
+    LoopName::LoopName(const std::uint32_t profilerName) : _previous(loopName)
+    {
+        loopName = profilerName;
+    }
+
+    LoopName::~LoopName()
+    {
+        loopName = _previous;
     }
 
     struct WorkerPool::State
@@ -37,6 +52,7 @@ namespace N2Engine::Jobs
             Function function = nullptr;
             void *context = nullptr;
             Math::FloatEnvironment::Word floatControl = 0;
+            Profiling::NameId name = 0; // 0: not recorded
             std::atomic<std::size_t> next{0};
 
             std::mutex errorMutex;
@@ -99,6 +115,7 @@ namespace N2Engine::Jobs
 
         void Work(const unsigned worker)
         {
+            Profiling::NameThread("Worker " + std::to_string(worker));
             std::uint64_t seen = 0;
             std::unique_lock lock(mutex);
             for (;;)
@@ -113,7 +130,10 @@ namespace N2Engine::Jobs
                 ++inside;
                 lock.unlock();
                 Math::FloatEnvironment::Write(loop.floatControl);
-                RunPieces(loop, worker);
+                {
+                    const Profiling::Scope scope(loop.name);
+                    RunPieces(loop, worker);
+                }
                 lock.lock();
                 if (--inside == 0)
                 {
@@ -203,6 +223,10 @@ namespace N2Engine::Jobs
             {
                 finished = true;
                 loop.floatControl = Math::FloatEnvironment::Read();
+                if (Profiling::IsRecording())
+                {
+                    loop.name = loopName != 0 ? loopName : unnamedLoop.Id();
+                }
                 {
                     const std::scoped_lock lock(state.mutex);
                     state.current = &loop;
@@ -224,6 +248,7 @@ namespace N2Engine::Jobs
                 State::RunPieces(loop, 0);
                 // Every piece has been claimed; wait for the workers still running theirs. One that wakes up only now
                 // finds no loop and sleeps again.
+                N2_PROFILE_SCOPE(Jobs, "Wait for the workers");
                 std::unique_lock lock(state.mutex);
                 state.current = nullptr;
                 state.idle.wait(lock, [&] { return state.inside == 0; });

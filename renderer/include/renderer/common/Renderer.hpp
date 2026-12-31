@@ -312,6 +312,8 @@ namespace Renderer::Common
         // Debug
         virtual void SetWireframe(bool enabled) = 0;
         [[nodiscard]] virtual const char* GetRendererName() const = 0;
+        /// The GPU it draws with, as its driver calls it; empty when the backend has none or does not know
+        [[nodiscard]] virtual std::string GetGpuName() const { return {}; }
 
         /**
          * The editor's prefab stage (In Scene mode): every draw recorded from now until the next call is dimmed by at

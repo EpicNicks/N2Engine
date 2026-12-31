@@ -120,6 +120,11 @@ namespace N2Engine::Scripting
         bool _faulted = false;
         // The script's declared InstructionBudget (GetInstructionBudget); 0 for none
         std::uint64_t _instructionBudget = 0;
+        // This component in the profiler recording _profilerSession (GetProfilerObject)
+        std::uint32_t _profilerSession = 0;
+        std::uint32_t _profilerObject = 0;
+        /// The profiler's name of a callback of this script; `callback` must be a literal
+        std::uint32_t GetProfilerName(const char* callback);
         void ReadInstructionBudget();
         // The script coroutines this component started (self.component:StartCoroutine), for StopAllCoroutines. Owned by
         // the GameObject's coroutine scheduler; an entry expires when its coroutine is freed.
@@ -211,14 +216,14 @@ namespace N2Engine::Scripting
         void ReleaseScript();
 
         template<typename... Args>
-        void CallLuaMethod(const std::string& methodName, Args&&... args);
+        void CallLuaMethod(const char* methodName, Args&&... args);
         /// CallLuaMethod with one argument `makeArgument()` builds in the state (a userdata). Building it allocates
         /// outside any protected call, so at the memory cap it fails down the panic path as a C++ exception: that is
         /// caught and reported here (the component is faulted) instead of leaving through the physics callback. The
         /// sol::object it returns is a registry reference, made outside a protected call too: a free registry slot is
         /// reserved before it (LuaRuntime::ReserveReferences), and a failure to reserve is reported the same way.
         template<typename MakeArgument>
-        void CallLuaMethodWithArgument(const std::string& methodName, MakeArgument makeArgument);
+        void CallLuaMethodWithArgument(const char* methodName, MakeArgument makeArgument);
         /// True if the instance has that method. Reading it can run the script's __index, so it is an entry into Lua:
         /// a budget scope, and an error (or the budget) is logged and answers false.
         bool HasMethod(const char* methodName);
@@ -263,6 +268,8 @@ namespace N2Engine::Scripting
         /// instance is made or replaced. Each outermost entry into this component (its lifecycle, collision, trigger and
         /// pointer calls, and every resume of a coroutine it started) runs with the larger of this and the runtime's budget.
         [[nodiscard]] std::uint64_t GetInstructionBudget() const { return _instructionBudget; }
+        /// This component's object in the profiler recording in progress
+        [[nodiscard]] std::uint32_t GetProfilerObject();
         /// LuaComponent:StartCoroutine: runs the function at stack index firstIndex of L, with the count-1 values after it
         /// as its arguments, as a coroutine of this object (ScriptCoroutine.hpp). An empty handle when none could start.
         ScriptCoroutineHandle StartScriptCoroutine(lua_State *L, int firstIndex, int count);

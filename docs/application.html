@@ -89,6 +89,7 @@
 <li><a href="editor.html">Editor projects</a></li>
 <li><a href="mcp.html">MCP bridge (n2-mcp)</a></li>
 <li><a href="testing.html">Testing &amp; CI</a></li>
+<li><a href="profiler.html">Profiler</a></li>
 <li><a href="web-build.html">Web build</a></li>
 <li><a href="project-modules.html">Project modules</a></li>
 <li><a href="build-targets.html">Build targets</a></li>
@@ -789,6 +790,7 @@ app.Run(); // returns after OnApplicationQuit and Shutdown
 </tbody>
 </table>
 </div>
+<p>For which script or system is slow inside a section, record a <a href="profiler.html">profile</a>: the sections are its outermost scopes.</p>
 <p>The timers read <code>std::chrono::steady_clock</code> and nothing else: nothing they record reaches the simulation, so a game runs the same frames with them on or off (<code>ApplicationFrameStatsTest.TheTimersChangeNothingTheGameSees</code>). The ring is a fixed array (no allocation per frame). A record's number is the host's (<code>SetNextFrameNumber</code>: the play host passes the frame <code>GetPlayState</code> will count) or the one after the last. <code>ResetFrameClock</code> also clears the interval, so a pause is not a frame. A <code>Tick</code> that throws leaves its record open, and the next <code>BeginFrame</code> drops it. <code>FramesAfter(sinceFrame)</code> returns the records with a greater number, oldest first (all of them for 0, or for a number past the newest: a new play session); <code>Summarize</code> gives the frame count, the frame rate (1000 over the average interval) and <code>tickMs</code>'s average, 95th percentile (nearest rank) and maximum. No GPU timings (decision 3 of the design).</p>
 <p class="src">Source: <code>engine/include/engine/diagnostics/FrameStats.hpp</code>, <code>engine/src/diagnostics/FrameStats.cpp</code>; <code>engine/src/Application.cpp</code> &mdash; <code>Application::Tick</code>, <code>RunFixedTick</code>, <code>PhysicsUpdate</code>, <code>ResetFrameClock</code>; tests: <code>tests/engine/diagnostics/FrameStatsTests.cpp</code> (<code>FrameStatsTest</code>), <code>tests/engine/ApplicationFrameStatsTests.cpp</code> (<code>ApplicationFrameStatsTest</code>).</p>
 

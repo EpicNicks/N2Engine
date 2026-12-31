@@ -77,6 +77,11 @@ message(STATUS "Engine modules: scripting ${N2ENGINE_USE_SCRIPTING}")
 # network fingerprint. A project's build.modules list sets it ("network").
 option(N2ENGINE_USE_NETWORK "Build the network sessions (NetworkServer, NetworkClient, lockstep, rollback) and N2Server (which also needs the scripting module)" ON)
 message(STATUS "Engine modules: network ${N2ENGINE_USE_NETWORK}")
+# OFF leaves the profiler's recorder out (profiler/, docs/profiler.html): every scope is then an empty inline function and
+# --profile fails with a message. ON for development; n2build turns it off in release packages unless the project's
+# build.profiler asks for it.
+option(N2ENGINE_USE_PROFILER "Build the profiler's recorder (--profile, Profiler in Lua)" ON)
+message(STATUS "Engine modules: profiler ${N2ENGINE_USE_PROFILER}")
 # OFF compiles the Vulkan renderer out: the build then needs no Vulkan headers or loader, and --renderer vulkan / the
 # VULKAN render backend fail with a clear message. ON (the default) needs the Vulkan SDK (Windows) or libvulkan-dev (Linux).
 option(N2ENGINE_RENDERER_VULKAN "Build the Vulkan renderer backend" ON)
@@ -485,6 +490,7 @@ if(N2ENGINE_PLATFORM_WEB)
     # default OpenAL::OpenAL is Emscripten's own OpenAL on WebAudio): the renderer and the engine link them
     add_subdirectory(external/web-stubs)
 endif()
+add_subdirectory(profiler)
 add_subdirectory(renderer)
 add_subdirectory(engine)
 if(N2ENGINE_PLATFORM_WEB)

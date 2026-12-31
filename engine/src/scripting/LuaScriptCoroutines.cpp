@@ -92,6 +92,8 @@ namespace N2Engine::Scripting
             }
             LuaComponent *owner = state.owner;
             // The component's declared InstructionBudget, as its lifecycle calls get it
+            const Profiling::Scope profile(Profiling::IsRecording() ? ScriptProfile::NameOfCoroutine(state.thread) : 0,
+                                           Profiling::IsRecording() ? owner->GetProfilerObject() : 0);
             const LuaBudgetScope budget(owner->GetInstructionBudget());
             ScriptLifetimeScope scope(state.lifetime);
 

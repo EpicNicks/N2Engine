@@ -7,6 +7,8 @@
 #include <optional>
 #include <vector>
 
+#include <profiler/Profiler.hpp>
+
 namespace N2Engine::Diagnostics
 {
     /// Where one frame's time went (EN5, the editor's Profiler panel). Milliseconds of wall time on the steady clock.
@@ -52,6 +54,17 @@ namespace N2Engine::Diagnostics
         Readback,
     };
 
+    /// The section's name in a profiler capture (docs/profiler.html): the scopes of Level::Summary
+    [[nodiscard]] inline Profiling::ScopeName &SectionScope(const FrameSection section)
+    {
+        using Profiling::Category;
+        static constinit Profiling::ScopeName names[] = {
+            {Category::Frame, "Fixed steps"},   {Category::Physics, "Physics"},    {Category::Frame, "Update"},
+            {Category::Audio, "Audio"},         {Category::Render, "Render"},      {Category::Host, "Host commands"},
+            {Category::Host, "Render request"}, {Category::Host, "Frame readback"}};
+        return names[static_cast<std::size_t>(section)];
+    }
+
     /// avg, 95th percentile and max of one field over the frames held
     struct FrameTiming
     {
@@ -92,6 +105,8 @@ namespace N2Engine::Diagnostics
         /// frames held as they are and stops recording.
         void SetEnabled(bool enabled);
         [[nodiscard]] bool IsEnabled() const { return _enabled; }
+        /// The number a host gave the next frame (SetNextFrameNumber)
+        [[nodiscard]] std::optional<std::uint32_t> GetNextFrameNumber() const { return _nextFrame; }
 
         /// The number the next BeginFrame gives its frame (a host that counts frames itself; else the frame after the last)
         void SetNextFrameNumber(std::uint32_t frame) { _nextFrame = frame; }
@@ -141,12 +156,14 @@ namespace N2Engine::Diagnostics
         std::uint32_t _lastFrame = 0;
     };
 
-    /// Times one section of the open frame: from construction to destruction. Reads the clock only while the stats are on.
+    /// Times one section of the open frame, from construction to destruction, for these stats and for a profiler recording.
+    /// Reads the clock only while one of them is on.
     class ScopedFrameSection
     {
     public:
         ScopedFrameSection(FrameStats &stats, const FrameSection section)
-            : _stats(stats.IsEnabled() ? &stats : nullptr), _section(section)
+            : _scope(SectionScope(section), Profiling::Level::Summary), _stats(stats.IsEnabled() ? &stats : nullptr),
+              _section(section)
         {
             if (_stats != nullptr)
             {
@@ -164,6 +181,7 @@ namespace N2Engine::Diagnostics
         ScopedFrameSection &operator=(const ScopedFrameSection &) = delete;
 
     private:
+        Profiling::Scope _scope;
         FrameStats *_stats;
         FrameSection _section;
         FrameStats::Clock::time_point _start{};
