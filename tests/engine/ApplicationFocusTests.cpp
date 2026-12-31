@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -14,7 +15,8 @@
 #include "engine/sceneManagement/SceneManager.hpp"
 
 // Application::IsFocused and Component::OnApplicationFocus (issue #609; docs/platform.html#focus), on the headless backend,
-// which reports the focus it is told
+// which reports the focus it is told; and Application::GetSafeAreaInsets and Component::OnSafeAreaChanged (docs/platform.html
+// #safe-area) in the same way
 using namespace N2Engine;
 
 namespace
@@ -28,6 +30,10 @@ namespace
         [[nodiscard]] std::string GetTypeName() const override { return "ApplicationFocusTest_Probe"; }
         void OnUpdate() override { g_calls.emplace_back("update"); }
         void OnApplicationFocus(const bool focused) override { g_calls.emplace_back(focused ? "gained" : "lost"); }
+        void OnSafeAreaChanged(const int left, const int top, const int right, const int bottom) override
+        {
+            g_calls.push_back(std::format("safe area {} {} {} {}", left, top, right, bottom));
+        }
     };
 
     class ApplicationFocusTest : public ::testing::Test
@@ -53,6 +59,7 @@ namespace
         void TearDown() override
         {
             Report(true);
+            ReportInsets({});
             Tick();
             object.reset();
             SceneManager::AddScene(Scene::Create("ApplicationFocusTest_Empty_" + std::to_string(++sceneCounter)), true);
@@ -63,6 +70,11 @@ namespace
         static void Report(const bool focused)
         {
             EXPECT_TRUE(Platform::SetReportedFocus(*Application::GetInstance().GetWindow().GetPlatformHost(), focused));
+        }
+
+        static void ReportInsets(const Platform::SafeAreaInsets &insets)
+        {
+            EXPECT_TRUE(Platform::SetReportedInsets(*Application::GetInstance().GetWindow().GetPlatformHost(), insets));
         }
 
         static void Tick(const bool pollEvents = true)
@@ -141,6 +153,24 @@ TEST_F(ApplicationFocusTest, AnInactiveObjectIsNotTold)
     Tick();
     EXPECT_TRUE(g_calls.empty());
     EXPECT_FALSE(Application::GetInstance().IsFocused()) << "it can ask when it is active again";
+}
+
+TEST_F(ApplicationFocusTest, ASafeAreaThatComesLateIsSentOnceBeforeTheUpdate)
+{
+    // As on Android 16: zeros at first, the real ones some frames later, others once the device has turned
+    EXPECT_EQ(Application::GetInstance().GetSafeAreaInsets(), Platform::SafeAreaInsets{});
+    Tick();
+    const Platform::SafeAreaInsets upright{0, 96, 0, 48};
+    ReportInsets(upright);
+    EXPECT_EQ(Application::GetInstance().GetSafeAreaInsets(), upright) << "it is known before the frame that tells of it";
+    Tick(false);
+    Tick();
+    Tick();
+    ReportInsets({96, 0, 48, 0});
+    Tick();
+    EXPECT_EQ(g_calls, (std::vector<std::string>{"update", "update", "safe area 0 96 0 48", "update", "update",
+                                                 "safe area 96 0 48 0", "update"}))
+        << "the second frame did not ask the platform";
 }
 
 TEST_F(ApplicationFocusTest, AMaximumFrameRateNeverWaitsWithoutAWindow)

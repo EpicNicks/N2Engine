@@ -710,6 +710,11 @@ void Scene::OnApplicationFocus(const bool focused) const
     OnAllActiveComponents(kQuitCallback, &Component::OnApplicationFocus, focused);
 }
 
+void Scene::OnSafeAreaChanged(const int left, const int top, const int right, const int bottom) const
+{
+    OnAllActiveComponents(kQuitCallback, &Component::OnSafeAreaChanged, left, top, right, bottom);
+}
+
 void Scene::Clear()
 {
     ClearImpl(false);

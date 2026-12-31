@@ -750,6 +750,26 @@ void Application::UpdateFocus()
     }
 }
 
+Platform::SafeAreaInsets Application::GetSafeAreaInsets() const
+{
+    const Platform::IPlatformHost *const host = _window.GetPlatformHost();
+    return host != nullptr ? host->Insets() : Platform::SafeAreaInsets{};
+}
+
+void Application::UpdateSafeArea()
+{
+    const Platform::SafeAreaInsets insets = GetSafeAreaInsets();
+    if (insets == _safeArea)
+    {
+        return;
+    }
+    _safeArea = insets;
+    if (SceneManager::GetCurSceneIndex() != -1)
+    {
+        SceneManager::GetCurSceneRef().OnSafeAreaChanged(insets.left, insets.top, insets.right, insets.bottom);
+    }
+}
+
 bool Application::RunFrame()
 {
     if (_window.ShouldClose() || _quitRequested)
@@ -782,6 +802,7 @@ void Application::Tick(const TickOptions &options)
         const Platform::IPlatformHost *host = _window.GetPlatformHost();
         UI::UISystem::SetPlatformScreenDpi(host != nullptr ? host->ScreenDpi() : 0.0f);
         UpdateFocus();
+        UpdateSafeArea();
     }
 
     if (options.deltaSeconds)
@@ -1014,6 +1035,7 @@ void Application::Shutdown()
     ClearScreenTint();
     SetMaxFrameRate(0);
     _focused = true;
+    _safeArea = {};
     Rendering::MeshPass::SetBatching(Rendering::MeshBatching::Runs);
     ReleaseScreenTintBackdrop();
     _pendingCaptures.clear();

@@ -110,6 +110,9 @@ protected:
             function Quitter:OnApplicationFocus(focused)
                 last_focus = focused
             end
+            function Quitter:OnSafeAreaChanged(left, top, right, bottom)
+                last_safe_area = left .. " " .. top .. " " .. right .. " " .. bottom
+            end
             return Quitter
         )");
 
@@ -364,6 +367,18 @@ TEST_F(LuaLifetimeTest, OnApplicationQuitReachesScripts)
     _scene->OnApplicationQuit();
 
     EXPECT_EQ(Lua()["quit_calls"].get<int>(), 1);
+}
+
+TEST_F(LuaLifetimeTest, OnSafeAreaChangedReachesScripts)
+{
+    const auto go = GameObject::Create("Quitter");
+    go->AddComponent<LuaComponent>()->SetScript(IO::ResourcePath("res://lifetime/Quitter.lua"));
+    _scene->AddRootGameObject(go);
+    _scene->ProcessAttachQueue();
+
+    _scene->OnSafeAreaChanged(1, 96, 3, 48);
+
+    EXPECT_EQ(Lua()["last_safe_area"].get<std::string>(), "1 96 3 48");
 }
 
 TEST_F(LuaLifetimeTest, OnApplicationFocusReachesScriptsWithItsArgument)

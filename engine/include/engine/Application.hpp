@@ -16,6 +16,7 @@
 #include "engine/SimulationClock.hpp"
 #include "engine/diagnostics/FrameStats.hpp"
 #include "engine/physics/IPhysicsBackend.hpp"
+#include "engine/platform/PlatformHost.hpp"
 #include "engine/input/PointerDispatcher.hpp"
 #include "engine/ui/UINavigator.hpp"
 
@@ -88,6 +89,8 @@ namespace N2Engine
         bool _gpuSimulationAllowed = false;
         bool _quitRequested = false;
         bool _focused = true;
+        /// What the components were last told (UpdateSafeArea)
+        Platform::SafeAreaInsets _safeArea;
         FramePacer _framePacer;
         static inline bool _scriptQuitAllowed = true;
         static inline bool _scriptQuitWarned = false;
@@ -179,6 +182,13 @@ namespace N2Engine
         /// Asks the platform, and tells the scene's components when it changed (Component::OnApplicationFocus). Tick does it after
         /// the window's events; a player whose frames stop as the focus goes calls it when it hears of that.
         void UpdateFocus();
+
+        /// How far the system draws over each edge of the window (a notch, the home indicator, bars), in pixels; zeros where it
+        /// doesn't, or without a window (docs/platform.html#safe-area). Asks the platform, which may know only after some frames.
+        [[nodiscard]] Platform::SafeAreaInsets GetSafeAreaInsets() const;
+        /// Tells the scene's components when the insets are other ones than they were last told (Component::OnSafeAreaChanged;
+        /// at first zeros). Tick does it after the window's events.
+        void UpdateSafeArea();
 
         /**
          * One frame of the game, exactly the body of Run()'s loop (which calls it until the window closes or Quit): window

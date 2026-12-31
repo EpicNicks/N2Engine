@@ -297,6 +297,7 @@ TEST(PlatformHostTest, OnlyTheHeadlessBackendIsToldItsFocusAndClipboard)
     FakeMobileHost mobile;
     EXPECT_TRUE(mobile.IsFocused()) << "a backend that does not say";
     EXPECT_FALSE(SetReportedFocus(mobile, false));
+    EXPECT_FALSE(SetReportedInsets(mobile, {1, 2, 3, 4})) << "it asks its platform";
     EXPECT_FALSE(SetHeadlessClipboard(mobile, {}));
 }
 

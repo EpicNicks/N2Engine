@@ -47,7 +47,7 @@ namespace N2Engine
     inline constexpr FrameCallbacks kUpdateCallback = 1;
     inline constexpr FrameCallbacks kFixedUpdateCallback = 2;
     inline constexpr FrameCallbacks kLateUpdateCallback = 4;
-    /// OnApplicationQuit and OnApplicationFocus: never left out, so every attached component has at least one bit
+    /// OnApplicationQuit, OnApplicationFocus and OnSafeAreaChanged: never left out, so every attached component has at least one bit
     inline constexpr FrameCallbacks kQuitCallback = 8;
     inline constexpr FrameCallbacks kAllFrameCallbacks =
         kUpdateCallback | kFixedUpdateCallback | kLateUpdateCallback | kQuitCallback;
@@ -252,6 +252,16 @@ namespace N2Engine
         /// The player's input went elsewhere (another window, a phone's home screen) or came back; Application::IsFocused says
         /// which it is at any time. Before the frame's OnUpdate, or at once when the platform stops the frames.
         virtual void OnApplicationFocus(bool focused) { (void)focused; }
+
+        /// The part of the window the system draws over changed (docs/platform.html#safe-area), in pixels from each edge;
+        /// Application::GetSafeAreaInsets says what it is at any time. Before the frame's OnUpdate.
+        virtual void OnSafeAreaChanged(int left, int top, int right, int bottom)
+        {
+            (void)left;
+            (void)top;
+            (void)right;
+            (void)bottom;
+        }
 
         // physics collision events
         virtual void OnCollisionEnter(const Physics::Collision &collision) {}

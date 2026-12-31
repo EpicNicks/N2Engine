@@ -52,6 +52,7 @@ namespace N2Engine::Platform
             int SurfaceWidth() const override { return _width; }
             int SurfaceHeight() const override { return _height; }
             float ScreenDpi() const override { return _screenDpi; }
+            SafeAreaInsets Insets() const override { return _insets; }
             void SetResizeHandler(std::function<void(int, int)> handler) override { _resize = std::move(handler); }
             void SetTitle(const std::string &) override {}
             void SetWindowMode(WindowMode) override {}
@@ -70,6 +71,7 @@ namespace N2Engine::Platform
             bool SetClipboardText(const std::string &text) override { return _clipboard.write && _clipboard.write(text); }
 
             void SetFocused(const bool focused) { _focused = focused; }
+            void SetInsets(const SafeAreaInsets &insets) { _insets = insets; }
             void SetClipboard(ClipboardFunctions clipboard) { _clipboard = std::move(clipboard); }
             void SetScreenDpi(const float dpi) { _screenDpi = std::isfinite(dpi) && dpi > 0.0f ? dpi : 0.0f; }
 
@@ -87,6 +89,7 @@ namespace N2Engine::Platform
             int _height = 0;
             float _screenDpi = 0.0f;
             bool _focused = true;
+            SafeAreaInsets _insets;
             ClipboardFunctions _clipboard;
             std::function<void(int, int)> _resize;
             std::function<void(LifecycleEvent)> _lifecycle;
@@ -133,6 +136,17 @@ namespace N2Engine::Platform
             return false;
         }
         headless->SetFocused(focused);
+        return true;
+    }
+
+    bool SetReportedInsets(IPlatformHost &host, const SafeAreaInsets &insets)
+    {
+        auto *headless = dynamic_cast<HeadlessHost *>(&host);
+        if (headless == nullptr)
+        {
+            return false;
+        }
+        headless->SetInsets(insets);
         return true;
     }
 
