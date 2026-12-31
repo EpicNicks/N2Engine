@@ -2085,7 +2085,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # Its four builds take 80 to 87 minutes when a common header changed and the compile cache is no help
+    timeout-minutes: 130
     env:
       CC: gcc-14
       CXX: g++-14
