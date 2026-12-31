@@ -459,6 +459,25 @@ TEST(ProfileOptionsTest, AreReadFromACommandLine)
     EXPECT_TRUE(CheckProfileOptions(options).empty());
 }
 
+TEST(ProfileOptionsTest, AreReadFromOneTextOnADevice)
+{
+    const auto plain = ParseProfileText("", "a.n2prof");
+    ASSERT_TRUE(plain.has_value()) << plain.error();
+    EXPECT_EQ(plain->request.frames, 600u);
+    EXPECT_EQ(plain->request.warmupFrames, 60u);
+    EXPECT_EQ(plain->file, "a.n2prof");
+    const auto given = ParseProfileText("  --frames=30 --warmup 0  --profile-level functions ", "a.n2prof");
+    ASSERT_TRUE(given.has_value()) << given.error();
+    EXPECT_EQ(given->request.frames, 30u);
+    EXPECT_EQ(given->request.warmupFrames, 0u);
+    EXPECT_EQ(given->request.level, P::Level::Functions);
+    EXPECT_EQ(ParseProfileText("--profile-seconds 2", "a.n2prof")->request.frames, 0u);
+    for (const std::string_view bad : {"--frames", "--frames 0", "--renderer software", "frames 30", "--profile /elsewhere.n2prof"})
+    {
+        EXPECT_FALSE(ParseProfileText(bad, "a.n2prof").has_value()) << bad;
+    }
+}
+
 TEST(ProfileOptionsTest, RefuseWhatMakesNoSense)
 {
     const auto error = [](const std::vector<std::string_view> &args)
@@ -473,6 +492,8 @@ TEST(ProfileOptionsTest, RefuseWhatMakesNoSense)
     EXPECT_NE(error({"--warmup", "-1"}), "");
     EXPECT_NE(error({"--profile-seconds", "nan"}), "");
     EXPECT_NE(error({"--profile-level", "everything"}), "");
+    EXPECT_NE(error({"--profile-level", "off"}), "") << "a name of the enum, but no level to record at";
+    EXPECT_EQ(error({"--profile", "a.n2prof", "--profile-level", "functions"}), "");
     EXPECT_NE(error({"--warmup", "3"}).find("--profile"), std::string::npos) << "needs --profile";
     EXPECT_EQ(error({"--profile=x"}), "");
 }

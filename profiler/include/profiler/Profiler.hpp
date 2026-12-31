@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,13 +26,18 @@
 
 namespace N2Engine::Profiling
 {
-    /// How much is recorded. Summary: the sections of a frame (the scopes marked so). Detailed: every scope.
+    /// How much is recorded. Summary: the sections of a frame (the scopes marked so). Detailed: every scope. Functions: also
+    /// samples of the Lua function that runs.
     enum class Level : std::uint8_t
     {
         Off = 0,
         Summary = 1,
         Detailed = 2,
+        Functions = 3,
     };
+    [[nodiscard]] std::string_view ToString(Level level);
+    /// The level of that name (ToString), if there is one
+    [[nodiscard]] std::optional<Level> ReadLevel(std::string_view name);
 
     /// What a scope belongs to, for grouping in a report. ToString gives the name a capture uses; only add at the end.
     enum class Category : std::uint8_t
@@ -91,6 +97,8 @@ namespace N2Engine::Profiling
         FrameEnd = 5,
         /// `argument`: how many calls the innermost open scope covers, when that is not 1
         Calls = 6,
+        /// The Lua function that ran at this moment; `argument`: the line it was at
+        Sample = 7,
     };
 
     /// 16 bytes, as they are in a capture file (little-endian)
@@ -272,6 +280,9 @@ namespace N2Engine::Profiling
     /// The open scope covers this many calls (a run of components of one type). Before its end, with none open inside it.
     void ScopeCalls(const OpenScope &scope, std::uint32_t calls);
 
+    /// The function that runs now, at `line` (Level::Functions)
+    void Sample(NameId function, std::uint32_t line);
+
     /// The value of a counter in this frame; the last one of a frame counts
     void Counter(NameId name, double value);
     inline void Counter(ScopeName &name, const double value)
@@ -395,6 +406,7 @@ namespace N2Engine::Profiling
     [[nodiscard]] constexpr OpenScope BeginScope(NameId, ObjectId = 0) { return {}; }
     constexpr void EndScope(const OpenScope &) {}
     constexpr void ScopeCalls(const OpenScope &, std::uint32_t) {}
+    constexpr void Sample(NameId, std::uint32_t) {}
     constexpr void Counter(NameId, double) {}
     constexpr void Counter(ScopeName &, double) {}
     constexpr void FrameBegin(std::uint32_t) {}
@@ -425,6 +437,30 @@ namespace N2Engine::Profiling
 
     [[nodiscard]] constexpr std::uint64_t DroppedHere() { return 0; }
 #endif
+
+    inline std::string_view ToString(const Level level)
+    {
+        switch (level)
+        {
+        case Level::Off: return "off";
+        case Level::Summary: return "summary";
+        case Level::Functions: return "functions";
+        case Level::Detailed: break;
+        }
+        return "detailed";
+    }
+
+    inline std::optional<Level> ReadLevel(const std::string_view name)
+    {
+        for (const Level level : {Level::Summary, Level::Detailed, Level::Functions})
+        {
+            if (name == ToString(level))
+            {
+                return level;
+            }
+        }
+        return std::nullopt;
+    }
 
     inline std::string_view ToString(const Category category)
     {

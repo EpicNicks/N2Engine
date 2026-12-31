@@ -150,7 +150,7 @@ namespace N2Engine::Diagnostics
 
     /// The capture file's version (docs/profiler.html#format). A reader refuses a newer major one.
     inline constexpr std::uint32_t ProfileFormatMajor = 1;
-    inline constexpr std::uint32_t ProfileFormatMinor = 0;
+    inline constexpr std::uint32_t ProfileFormatMinor = 1;
 
     /// Writes the capture file. Slow (the whole recording goes through it): after the recording only.
     void WriteProfileCapture(std::ostream &stream, const ProfileCapture &capture, const ProfileEnvironment &environment);

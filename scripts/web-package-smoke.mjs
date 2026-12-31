@@ -1,5 +1,5 @@
 // Checks the web package (the folder `cmake --build <dir> --target web-package` writes: <dir>/web-package) and runs
-// it headless under node. Usage: node scripts/web-package-smoke.mjs <package folder> [frames] [WxH] [--precompressed]
+// it headless under node. Usage: node scripts/web-package-smoke.mjs <package folder> [frames] [WxH] [--precompressed] [--profile]
 //
 // 1. The folder holds the static files and nothing else: index.html, index.js, index.wasm, index.data, n2-loader.js,
 //    manifest.json (and, with --precompressed, the .br/.gz siblings of the five compressible files, which the size and
@@ -17,6 +17,8 @@
 // 3. Late packs (#425, docs/web-build.html#late-packs): a package whose project lists build.web.lateAssets also holds
 //    late-<n>.n2pack (and, precompressed, their siblings), named in manifest.json's latePacks. Once the player runs, the
 //    loader's fetchLatePacks must fetch and mount every one (late-pack-ready, the player's mount answering yes).
+// 4. --profile, for a package with the profiler's recorder: the player records 10 frames after 5 and hands the capture
+//    to Module.n2Profile, and the report must read it (docs/profiler.html#web-mobile).
 //
 // This is not a browser: nothing here proves the canvas, the input events, the page or the hosting work. See
 // docs/web-checklist.html for what a person has to check.
@@ -29,6 +31,7 @@ import zlib from 'node:zlib';
 
 const positional = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const expectPrecompressed = process.argv.includes('--precompressed');
+const wantProfile = process.argv.includes('--profile');
 const dir = path.resolve(positional[0] ?? 'build-web/web-package');
 const frames = Number(positional[1] ?? 30);
 const size = positional[2] ?? '320x180';
@@ -154,6 +157,7 @@ expect(gpuSelection.renderer === 'software' && !gpuSelection.device,
 
 // The mock host: serves the folder's files by the URL the loader asks for (query dropped), index.wasm with a wrong MIME type
 const requested = [];
+let capture = null; // what the profiler handed over (--profile)
 const loaderEvents = [];
 let lateDone = null;
 let lastProgress = null;
@@ -172,7 +176,8 @@ const loader = N2Loader.create({
 });
 try {
   loader.run(createN2Player, {
-    arguments: ['--frames', String(frames), '--size', size],
+    arguments: ['--frames', String(frames), '--size', size, ...(wantProfile ? ['--profile', '--frames 10 --warmup 5'] : [])],
+    n2Profile: (bytes) => { capture = bytes; },
     print: (text) => { output.push(text); console.log(text); },
     printErr: (text) => {
       output.push(text);
@@ -225,6 +230,15 @@ if (manifest) {
 console.log(`Loader: ${loaderEvents.join(', ')}`);
 expect(frameCount === frames, `${frameCount} frames reached the canvas, expected ${frames}`);
 expect(!badFrame, badFrame ?? '');
+if (wantProfile) {
+  expect(capture !== null, 'the profiler handed over no capture');
+  if (capture) {
+    const { readCapture, report } = await import('../tools/n2build/lib/profile-analysis.mjs');
+    const profile = report(readCapture(capture));
+    console.log(`Profile: ${profile.frames.count} frames, ${profile.frames.workMs.avg.toFixed(2)} ms each, clock step ${readCapture(capture).header.recording.clockStepNs} ns, slowest: ${profile.scopes.slice(0, 3).map((scope) => scope.name).join(', ')}`);
+    expect(profile.frames.count === 10, `the capture has ${profile.frames.count} frames, expected 10`);
+  }
+}
 expect(output.some((line) => line.startsWith('N2_WEB_SMOKE_DONE')), 'the player did not print N2_WEB_SMOKE_DONE');
 // Persistent saves (web/n2-saves.js, linked with --pre-js): node has no IndexedDB, so the player must have fallen back to
 // memory with its one warning, and still run. This also proves the glue's FS, ENV and IDBFS names exist in the real module.

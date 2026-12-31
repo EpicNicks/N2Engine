@@ -8,8 +8,8 @@ import { ENGINE_ROOT, parseArguments, main } from './n2build.mjs';
 import { planBuild } from './lib/build.mjs';
 import { loadDescriptors } from './lib/descriptors.mjs';
 import { playerInputs, playerKey } from './lib/player-cache.mjs';
-import { CaptureError, aggregate, compare, frameScopes, frameTree, readCapture, report, traceEvents, visitScopes } from './lib/profile-analysis.mjs';
-import { exampleGame, makeCapture } from './lib/profile-example.mjs';
+import { CaptureError, aggregate, compare, frameScopes, frameTree, readCapture, report, sampledFunctions, traceEvents, visitScopes } from './lib/profile-analysis.mjs';
+import { exampleFunctions, exampleGame, makeCapture } from './lib/profile-example.mjs';
 import { compareText, playerArguments, profileGame, reportText, treeText } from './lib/profile.mjs';
 import { Reporter } from './lib/report.mjs';
 
@@ -131,6 +131,22 @@ test('GPU times belong to the frame that drew them, and frames without them do n
   const frames = [];
   visitScopes(capture, lane, (scope) => { if (scope.name === 3) frames.push(scope.frame); });
   assert.deepEqual(frames, [...Array(36).keys()]);
+});
+
+test('sampled Lua functions share out the time of their callback', () => {
+  const bytes = exampleFunctions();
+  const result = report(readCapture(bytes));
+  assert.equal(result.scopes[0].name, 'Radar.lua OnUpdate');
+  near(result.scopes[0].selfMs, 4);
+  assert.equal(result.functions.length, 2);
+  const [first, second] = result.functions;
+  assert.deepEqual([first.name, first.source, first.line, first.callback, first.hotLine, first.samples], ['near', 'res://scripts/Radar.lua', 20, 'Radar.lua OnUpdate', 21, 120]);
+  near(first.selfMs, 3);
+  near(first.hotLineShare, 2 / 3);
+  near(second.selfMs, 1);
+  assert.match(reportText(result), /near .*Radar\.lua:20 .*line 21/);
+  assert.equal(report(readCapture(exampleGame())).functions, undefined);
+  assert.equal(sampledFunctions(readCapture(bytes), { first: 3, last: 3 })[0].samples, 3);
 });
 
 test('a wait inside another wait counts once', () => {

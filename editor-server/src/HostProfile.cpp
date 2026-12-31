@@ -52,11 +52,12 @@ namespace N2Engine::Editor
             };
             if (key == "level")
             {
-                if (value != "summary" && value != "detailed")
+                const auto level = value.is_string() ? Profiling::ReadLevel(value.get<std::string>()) : std::nullopt;
+                if (!level)
                 {
-                    return needs("\"summary\" or \"detailed\"");
+                    return needs("\"summary\", \"detailed\" or \"functions\"");
                 }
-                request.level = value == "summary" ? Profiling::Level::Summary : Profiling::Level::Detailed;
+                request.level = *level;
             }
             else if (key == "warmupFrames" || key == "frames" || key == "framesBefore")
             {

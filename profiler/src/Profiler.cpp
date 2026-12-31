@@ -701,6 +701,15 @@ namespace N2Engine::Profiling
               static_cast<std::uint32_t>(std::min<std::uint64_t>(bytes, std::numeric_limits<std::uint32_t>::max())), now);
     }
 
+    void Sample(const NameId function, const std::uint32_t line)
+    {
+        if (function != 0 && IsRecording(Level::Functions))
+        {
+            EnsureJoined();
+            Write(EventKind::Sample, function, line, Now());
+        }
+    }
+
     void ScopeCalls(const OpenScope &scope, const std::uint32_t calls)
     {
         if (scope.session != 0 && scope.session == Detail::thread.session)

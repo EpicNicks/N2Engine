@@ -15,6 +15,7 @@
 #include <format>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,6 +30,7 @@
 #include <engine/Application.hpp>
 #include <engine/Logger.hpp>
 #include <engine/ProjectSettings.hpp>
+#include <engine/diagnostics/ProfileOptions.hpp>
 #include <engine/input/InputSystem.hpp>
 #include <engine/input/Mouse.hpp>
 #include <engine/input/Touchscreen.hpp>
@@ -127,7 +129,46 @@ namespace
         std::uint64_t frames = 0;
         std::uint64_t framesAtLastReport = 0;
         std::chrono::steady_clock::time_point lastReport{};
+        // The profiler's recording (docs/profiler.html#web-mobile), and the game's name for its capture
+        Diagnostics::DeviceProfile profile;
+        std::string game;
     };
+
+    /// A text the activity was started with (`am start --es name text`), if it was
+    std::optional<std::string> IntentText(const android_app *app, const char *name)
+    {
+        // The player's thread is attached for as long as it runs (RunPlayer)
+        JNIEnv *env = nullptr;
+        if (app->activity->vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK ||
+            env->PushLocalFrame(16) != 0)
+        {
+            return std::nullopt;
+        }
+        std::optional<std::string> text;
+        const jobject activity = app->activity->javaGameActivity;
+        const jmethodID getIntent = env->GetMethodID(env->GetObjectClass(activity), "getIntent", "()Landroid/content/Intent;");
+        if (const jobject intent = getIntent != nullptr ? env->CallObjectMethod(activity, getIntent) : nullptr;
+            intent != nullptr && env->ExceptionCheck() == JNI_FALSE)
+        {
+            const jmethodID getExtra =
+                env->GetMethodID(env->GetObjectClass(intent), "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;");
+            const jstring key = env->NewStringUTF(name);
+            const auto value = getExtra != nullptr && key != nullptr
+                                   ? static_cast<jstring>(env->CallObjectMethod(intent, getExtra, key))
+                                   : nullptr;
+            if (value != nullptr && env->ExceptionCheck() == JNI_FALSE)
+            {
+                if (const char *const characters = env->GetStringUTFChars(value, nullptr); characters != nullptr)
+                {
+                    text = characters;
+                    env->ReleaseStringUTFChars(value, characters);
+                }
+            }
+        }
+        env->ExceptionClear(); // an intent that can't be read asks for nothing
+        env->PopLocalFrame(nullptr);
+        return text;
+    }
 
     void Report(const PlayerState &state, const Android::PlayerStatus status, const std::string_view message = {})
     {
@@ -365,6 +406,13 @@ namespace
             .view_controller = nullptr,
         });
         Plugins::LoadGamePlugins(*project, {.packageDirectory = NativeLibraryDir()});
+        state.game = project->name;
+        // The app's folder on the shared storage, which adb pull reads without root
+        const char *const shared = app->activity->externalDataPath;
+        if (const auto options = IntentText(app, "n2.profile"); options && shared != nullptr)
+        {
+            state.profile.Begin(application, *options, std::filesystem::path(shared) / "profile.n2prof");
+        }
         return StartGame(*project) && application.BeginRun();
     }
 
@@ -657,11 +705,13 @@ namespace N2Engine::Android
                 {
                     state.host->InputDevice().EndFrame();
                     CountFrame(state);
+                    state.profile.Update(application, state.game);
                 }
             }
         }
         if (state.engineStarted)
         {
+            state.profile.Update(application, state.game, true);
             application.EndRun();
             Report(state, PlayerStatus::Ended);
         }

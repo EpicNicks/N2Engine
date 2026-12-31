@@ -44,4 +44,31 @@ namespace N2Engine::Diagnostics
     /// what the caller adds to it in `environment`. What happened, for the console, or an error.
     [[nodiscard]] std::expected<std::string, std::string> FinishProfile(Application &application, const ProfileOptions &options,
                                                                         const ProfileEnvironment &environment);
+
+    /// The options as one text, for a player without a command line: a browser's or a phone's
+    /// (docs/profiler.html#web-mobile). `--frames 300 --warmup 60 --profile-level functions`; without a limit it is 600
+    /// frames after 60. An error names what is wrong.
+    [[nodiscard]] std::expected<ProfileOptions, std::string> ParseProfileText(std::string_view text, std::filesystem::path file);
+
+    /**
+     * A recording in such a player, whose frames the system asks for and whose game goes on afterwards:
+     *
+     *   recording.Begin(application, text, file);   // before the game loads
+     *   ... after every RunFrame, and once more before EndRun:
+     *   if (recording.Update(application, project.name, ended)) { the file is there }
+     *
+     * What happened, or why there is no recording, is in the log as an Info or an Error line.
+     */
+    class DeviceProfile
+    {
+    public:
+        bool Begin(Application &application, std::string_view text, std::filesystem::path file);
+        /// Writes the file once the recording is over (or `ending`: the game quits). True the one time it was written.
+        bool Update(Application &application, const std::string &game, bool ending = false);
+        [[nodiscard]] const std::filesystem::path &File() const { return _options.file; }
+
+    private:
+        ProfileOptions _options;
+        bool _running = false;
+    };
 }

@@ -26,7 +26,8 @@ export const PROFILE_USAGE = `  profile --project DIR [--scene res://FILE] [--fr
          with the project's renderer (--renderer R; --headless draws with the software renderer, for a machine
          without a display). --seconds N records for a time, --slower-than MS until a frame is that slow.
          --input FILE gives the game keys and mouse from a file (docs/profiler.html#input).
-         --level summary, --memory MB, --keep-frame-limits, --no-build (the package of the last run),
+         --level functions also samples which Lua functions the time goes to; --level summary, --memory MB,
+         --keep-frame-limits, --no-build (the package of the last run),
          and the options of build. The capture is kept in DIR/.n2/profile, or where --out says
   profile report CAPTURE [--sort ${Object.keys(SORTS).join('|')}] [--limit N] [--script res://FILE] [--frame N] [--trace OUT] [--json]
          --frame N: that frame as a tree; --trace OUT: a file for Perfetto (ui.perfetto.dev)
@@ -64,7 +65,7 @@ export function checkProfileOptions(options) {
   if (options.config !== undefined) return 'profile makes a Release player of its own, with the recorder in it: it takes no --config';
   if (options.scene !== undefined && !/^res:\/\/.+\.scene$/.test(options.scene)) return '--scene needs a scene file of the project, such as res://scenes/level2.scene';
   if (options.realTime && options.fps !== undefined) return '--fps sets the fixed step, and --real-time turns it off';
-  if (options.level !== undefined && !['summary', 'detailed'].includes(options.level)) return '--level is summary or detailed';
+  if (options.level !== undefined && !['summary', 'detailed', 'functions'].includes(options.level)) return '--level is summary, detailed or functions';
   if (options.headless && options.renderer !== undefined && options.renderer !== 'software') return '--headless draws with the software renderer only';
   if (options.renderer !== undefined && !['opengl', 'vulkan', 'software'].includes(options.renderer)) return '--renderer is opengl, vulkan or software';
   return only(['failOver'], 'profile compare') ?? only(['trace', 'frame'], 'profile report');
@@ -225,6 +226,13 @@ export function reportText(result) {
     lines.push(`${ms(scope.selfMs)} ${ms(scope.totalMs)} ${scope.callsPerFrame.toFixed(1).padStart(9)} ${ms(scope.maxFrameMs)}  ${cut(scope.name, 40)} ${clean(place)}`);
   }
   if (result.scopesInAll > result.scopes.length) lines.push(`  ... and ${result.scopesInAll - result.scopes.length} more (--limit)`);
+  if (result.functions?.length) {
+    lines.push('', 'Lua functions (sampled; self ms per frame, share of the callback, where most of it is):');
+    for (const row of result.functions) {
+      const place = `${row.source}:${row.line}`;
+      lines.push(`${ms(row.selfMs)} ${`${(100 * row.share).toFixed(0)} %`.padStart(6)}  ${cut(row.name, 28)} ${cut(place, 40)} ${row.hotLine ? `line ${row.hotLine} (${(100 * row.hotLineShare).toFixed(0)} %)` : ''}  in ${clean(row.callback)}`);
+    }
+  }
   if (result.worstFrames.length) {
     lines.push('', 'Longest frames:');
     for (const frame of result.worstFrames) {

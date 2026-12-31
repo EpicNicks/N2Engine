@@ -79,6 +79,16 @@ CI builds and runs test libraries on the Android emulator and in the iOS simulat
 - [ ] A game with a real Android SDK (for example AdMob with its test ids) on a phone: the ad shows, `closed` arrives in Lua after it.
 - [ ] The same on an iPhone with the SDK's `.xcframework`, signed with your own account.
 
+## 6. The profiler on phones (#644), about 20 minutes
+
+`docs/profiler.html#web-mobile` has the commands. The game needs `"build": {"profiler": true}`; `samples/profiler` will do.
+
+- [ ] Android phone: start it with `--es n2.profile`, `adb pull` the file, `n2build profile report` names `Radar.lua OnUpdate`. The GPU
+  has times, as one scope `Scene` on an Arm or Qualcomm GPU.
+- [ ] iPhone or iPad, signed for development: the launch arguments in the Xcode scheme, the file out of the app's container. The
+  `devicectl` commands on the page were written from Apple's documentation and never run.
+- [ ] Safari on a Mac and on an iPhone: `?profile=--frames+300` downloads the file. The page says how the browser rounds its clock.
+
 ## The gamepad script
 
 ```lua

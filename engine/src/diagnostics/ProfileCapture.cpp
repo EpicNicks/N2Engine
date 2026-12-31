@@ -164,7 +164,7 @@ namespace N2Engine::Diagnostics
         settings["input"] = environment.input.empty() ? json(nullptr) : json(environment.input);
         settings["vsync"] = environment.vsync ? json(*environment.vsync) : json(nullptr);
 
-        json run{{"level", recording.level == Profiling::Level::Summary ? "summary" : "detailed"},
+        json run{{"level", Profiling::ToString(recording.level)},
                  {"frames", capture.frames},
                  {"endedBy", ToString(capture.endedBy)},
                  {"warmupFrames", capture.request.warmupFrames},

@@ -202,7 +202,7 @@ namespace N2Engine::Scripting
         void PrepareThreadHook(lua_State *thread)
         {
             const LuaGuardState *guard = LuaGuardState::Of(thread);
-            if (guard->entryLimit == 0)
+            if (guard->entryLimit == 0 && !guard->Sampling())
             {
                 if (lua_gethookmask(thread) != 0)
                 {
@@ -399,6 +399,7 @@ namespace N2Engine::Scripting
           _lua(&Detail::LuaGuardState::Panic, &Detail::LuaCappedAlloc, _guard.get())
     {
         _guard->state = _lua.lua_state();
+        _guard->sampled = true;
         _guard->Arm();
 
         // Keeps alive, for the life of the state, the string sol looks its default error handler up by (a global named
