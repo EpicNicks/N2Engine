@@ -219,6 +219,10 @@ namespace Renderer
             void SetWireframe(bool enabled) override;
             [[nodiscard]] const char* GetRendererName() const override { return "WebGPU Renderer"; }
             [[nodiscard]] std::string GetGpuName() const override { return GetAdapterName(); }
+            /// Timestamps at the bounds of the render passes, where the device has them (the feature timestamp-query)
+            [[nodiscard]] bool StartGpuTimings(std::string& whyNot) override;
+            void StopGpuTimings() override;
+            void BeginGpuPass(Common::GpuPass pass) override;
             /// The per-draw block carries uStageDim (RenderState::dim) to the built-in shaders
             [[nodiscard]] bool SupportsStageDim() const override { return true; }
             /// The per-draw block carries the screen tint (RenderState::tint) to the built-in fragment shaders

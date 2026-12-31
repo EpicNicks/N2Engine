@@ -111,9 +111,9 @@
 <!--/gen:trail-->
 <h1>Profiler</h1>
 <!--gen:meta-->
-<p class="page-meta">12 min read</p>
+<p class="page-meta">14 min read</p>
 <!--/gen:meta-->
-<p class="lead">The profiler records what every engine thread does in each frame of a real run, and says which script, entity system or part of the engine is slow: from a shell with <code>n2build profile</code>, or from a program through its JSON. A script is named by its file and its callback.</p>
+<p class="lead">The profiler records what every engine thread does in each frame of a real run, and says which script, entity system or part of the engine is slow: from a shell with <code>n2build profile</code>, from the editor's <a href="#editor">Profiler panel</a>, or from a program through its JSON. A script is named by its file and its callback.</p>
 
 <h2 id="example">An example: find a slow script, fix it, show the gain</h2>
 <p><code>samples/profiler</code> is a small game with one script that is much too slow.</p>
@@ -182,6 +182,9 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 <li><code>screenshot</code> and <code>expectLog</code> are left out, and the player says how many. Any other mistake in the file ends the run before the game starts.</li>
 </ul>
 
+<h2 id="editor">In the editor</h2>
+<p>The Profiler panel records the game while it plays in the editor (<strong>Recordings</strong>, <a href="editor/play-debug.html#recordings">the editor's manual</a>): a timeline, a table of scopes that open their script, counters, and a comparison with the recording before. It opens the captures of <code>n2build profile</code> too, and uses the same analysis, so both name the same script and the same milliseconds. It records in the editor's play host, with the limits said below.</p>
+
 <h2 id="mcp">From an AI agent, over MCP</h2>
 <p>An agent without a shell uses the tools of the <a href="mcp.html">MCP bridge</a>: <code>n2_play_start</code>, <code>n2_profile_capture</code>, the fix, the game started again, <code>n2_profile_capture</code> again, and <code>n2_profile_compare</code>. <code>n2_profile_report</code> reads a capture again, and the prompt <code>n2_profile_game(goal)</code> arranges all of it. The analysis is the same module as <code>n2build profile</code>'s, so both name the same script and the same milliseconds.</p>
 <p>The game there is the editor's play host, which draws only when it is asked. A script, a system or the physics costs what it costs in the game; drawing, V-sync and the real frame rate are not in it, and the capture's warnings say so. For those use <code>n2build profile</code>. The host's commands are <a href="editor.html#profile">StartProfile, StopProfile and GetProfile</a>.</p>
@@ -198,8 +201,25 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 <tr><td><code>network</code>, <code>host</code></td><td>The dedicated server's network and relay work, and the commands that an <a href="editor.html#profile">editor's play host</a> handles between frames</td></tr>
 <tr><td><code>user</code>, <code>plugin</code></td><td>What scripts and native plugins open themselves (below)</td></tr>
 </table>
-<p>Every scope also has the bytes that Lua allocated in it. Counters are recorded once a frame. GPU times are not recorded yet, and every report says that. A scope that a Lua error left without an end is closed where the scope around it ends.</p>
+<p>Every scope also has the bytes that Lua allocated in it. Counters are recorded once a frame. The GPU has a lane of its own (<a href="#gpu">below</a>). A scope that a Lua error left without an end is closed where the scope around it ends.</p>
 <p>What a script calls is part of the callback's time: the profiler does not time each Lua function. Use <code>Profiler.Begin</code> to look inside a callback.</p>
+
+<h3 id="gpu">The GPU</h3>
+<p>The GPU writes down the time at the start of each part of a frame: the opaque pass, the transparent pass, post-processing, captures into render textures and the UI pass. The engine reads those times some frames later, when they are ready, and gives them to the frame that drew them, so nothing waits for the GPU. They are the scopes of the thread <code>gpu</code>: <code>GPU frame</code> with the passes inside it. <code>bottleneck</code> in a report then says whether the CPU or the GPU needs longer.</p>
+<table>
+<tr><th>Renderer</th><th>What is timed</th></tr>
+<tr><td>OpenGL</td><td>Each pass, where the driver has timestamps (OpenGL 3.3's timer queries)</td></tr>
+<tr><td>Vulkan</td><td>Each pass, where the graphics queue has timestamps. A GPU that draws in tiles (Arm, Qualcomm, Imagination, Broadcom and Apple's) does a whole render pass at once: there the frame is one scope, <code>Scene</code></td></tr>
+<tr><td>WebGPU</td><td>The scene (opaque and transparent together), post-processing, captures and the UI, where the browser offers <code>timestamp-query</code>. While it records, the UI is drawn in a render pass of its own. Browsers round the times, to about 0.1&nbsp;ms in Chrome, and the last frames of a recording may have none</td></tr>
+<tr><td>Software</td><td>Nothing: it draws on the CPU, and its work is on the CPU's lanes</td></tr>
+</table>
+<ul>
+<li>Where the GPU is not timed, <code>gpuMs</code> is null and <code>why</code> has the reason. It is never 0 for that.</li>
+<li>Showing the finished picture (the copy to the window and the wait for the display) is not in the GPU's time.</li>
+<li>Another program's work on the GPU can land inside a pass and make it look longer.</li>
+<li>A GPU that has little to do lowers its clock, so a light frame can take longer than the same work in a heavy one.</li>
+<li>OpenGL's clock is read together with the CPU's. On Vulkan and WebGPU the lane is placed by when the work was handed over, so it may lie slightly early in the timeline; the durations are not affected.</li>
+</ul>
 
 <h2 id="lua">Scopes in Lua</h2>
 <pre class="lang-lua"><code>function Spawner:OnUpdate()
@@ -250,7 +270,7 @@ const n2::ProfileScope scope(name);</code></pre>
 <tr><td>8</td><td><code>N2PROF\r\n</code></td></tr>
 <tr><td>4</td><td>The major version. A reader refuses one that is newer than it knows. The minor version is in the header</td></tr>
 <tr><td>4</td><td>The header's length. The header is padded with spaces so that the events begin at a multiple of 16</td></tr>
-<tr><td>the header</td><td>UTF-8 JSON: <code>engine</code>, <code>game</code>, <code>renderer</code>, <code>settings</code>, <code>recording</code> (with <code>ticksPerSecond</code>), <code>names</code> (<code>id category name source</code>), <code>objects</code> (<code>id object name</code>), <code>lanes</code> (<code>name kind offset events dropped overwritten</code>; the main thread first; <code>offset</code> counts from the first event)</td></tr>
+<tr><td>the header</td><td>UTF-8 JSON: <code>engine</code>, <code>game</code>, <code>renderer</code>, <code>settings</code>, <code>recording</code> (with <code>ticksPerSecond</code>, and <code>gpu</code>: <code>timed</code>, and <code>reason</code> when there are no GPU times), <code>names</code> (<code>id category name source</code>), <code>objects</code> (<code>id object name</code>), <code>lanes</code> (<code>name kind offset events dropped overwritten</code>; <code>kind</code> is <code>main</code>, <code>thread</code> or <code>gpu</code>; the main thread first; <code>offset</code> counts from the first event)</td></tr>
 <tr><td>16 for each event</td><td>A 64-bit time in ticks since the start; 32 bits with the kind in the top 4 and a name's id in the others; a 32-bit argument</td></tr>
 </table>
 <table>
@@ -258,14 +278,14 @@ const n2::ProfileScope scope(name);</code></pre>
 <tr><td>1 a scope begins</td><td>The object's id, 0 for none</td></tr>
 <tr><td>2 a scope ends</td><td>The bytes Lua allocated in it. An end whose scope is not open is skipped; one that is not the innermost closes those inside it</td></tr>
 <tr><td>3 a counter</td><td>None; the time holds the value, as a double</td></tr>
-<tr><td>4 a frame begins, 5 a frame ends</td><td>The frame's number</td></tr>
+<tr><td>4 a frame begins, 5 a frame ends</td><td>The frame's number. On the main thread's lane and the GPU's, where a frame that was drawn twice is there twice and one without times is missing</td></tr>
 <tr><td>6 calls</td><td>How many calls the innermost open scope covers; no time</td></tr>
 </table>
 <p>Names and paths in a capture come from the game. Treat them as untrusted text.</p>
-<p class="src">Source: <code>profiler/include/profiler/Profiler.hpp</code>; <code>engine/src/diagnostics/ProfileRecorder.cpp</code>, <code>ProfileCapture.cpp</code>, <code>ProfileOptions.cpp</code>; <code>engine/src/scripting/ScriptProfile.cpp</code>, <code>bindings/LuaProfilerBindings.cpp</code>; <code>external/lua/n2gchook.h</code>; tests: <code>ProfilerTest</code>, <code>ProfileOptionsTest</code>, <code>LuaProfilerTest</code> (engine_tests)</p>
+<p class="src">Source: <code>profiler/include/profiler/Profiler.hpp</code>; <code>engine/src/diagnostics/ProfileRecorder.cpp</code>, <code>ProfileCapture.cpp</code>, <code>ProfileOptions.cpp</code>; <code>renderer/src/opengl/OpenGLGpuTimer.cpp</code>, <code>renderer/src/vulkan/VulkanGpuTimer.cpp</code>, <code>renderer/src/webgpu/WebGpuTimings.cpp</code>; <code>engine/src/scripting/ScriptProfile.cpp</code>, <code>bindings/LuaProfilerBindings.cpp</code>; <code>external/lua/n2gchook.h</code>; tests: <code>ProfilerTest</code>, <code>ProfileOptionsTest</code>, <code>LuaProfilerTest</code> (engine_tests)</p>
 
 <div class="page-footer">
-<span>Describes master through PR #645.</span>
+<span>Describes master through PR #646.</span>
 <a href="index.html">Back to overview</a>
 </div>
 
@@ -290,8 +310,13 @@ const n2::ProfileScope scope(name);</code></pre>
 <li class="outline-sub"><a href="#input">Input from a file</a></li>
 </ol>
 </li>
+<li><a href="#editor">In the editor</a></li>
 <li><a href="#mcp">From an AI agent, over MCP</a></li>
-<li><a href="#recorded">What is recorded</a></li>
+<li><a href="#recorded">What is recorded</a>
+<ol>
+<li class="outline-sub"><a href="#gpu">The GPU</a></li>
+</ol>
+</li>
 <li><a href="#lua">Scopes in Lua</a></li>
 <li><a href="#plugins">Scopes in native plugins</a></li>
 <li><a href="#player">The player's own options</a>

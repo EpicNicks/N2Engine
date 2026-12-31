@@ -49,6 +49,15 @@ namespace N2Engine::Diagnostics
             const std::uint64_t from = begin->time;
             for (Profiling::Lane &lane : recording.lanes)
             {
+                if (lane.gpu)
+                {
+                    // Its frames come later than the CPU's of the same number: by number, not by time
+                    lane.events.erase(lane.events.begin(),
+                                      std::ranges::find_if(lane.events, [first](const Profiling::RawEvent &event)
+                                                           { return KindOf(event) == Profiling::EventKind::FrameBegin &&
+                                                                    event.argument >= first; }));
+                    continue;
+                }
                 const auto kept = std::ranges::find_if(lane.events, [from](const Profiling::RawEvent &event)
                                                        {
                                                            const Profiling::EventKind kind = KindOf(event);
@@ -105,6 +114,10 @@ namespace N2Engine::Diagnostics
         }
         _state = ProfileState::Recording;
         _frames = 0;
+        if (_startGpu)
+        {
+            _startGpu();
+        }
         _started = Clock::now();
         return true;
     }
@@ -134,6 +147,10 @@ namespace N2Engine::Diagnostics
     void ProfileRecorder::Finish(const ProfileEnd end)
     {
         Profiling::Stop();
+        if (_stopGpu)
+        {
+            _stopGpu();
+        }
         _endedBy = end;
         _frameOpen = false;
         _state = ProfileState::Finished;

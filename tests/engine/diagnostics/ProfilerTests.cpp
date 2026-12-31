@@ -341,6 +341,100 @@ TEST_F(ProfilerTest, TheCaptureFileIsAHeaderAndTheEvents)
     EXPECT_LT(static_cast<double>(first.time), header["recording"]["ticksPerSecond"].get<double>() * 5.0);
 }
 
+namespace
+{
+    P::GpuFrame GpuFrameOf(const std::uint32_t number, const P::NameId pass, const std::uint64_t beginNs,
+                           const std::uint64_t endNs)
+    {
+        P::GpuFrame frame;
+        frame.frame = number;
+        frame.markCount = 1;
+        frame.marks[0] = {beginNs, pass};
+        frame.endNs = endNs;
+        frame.gpuNs = beginNs;
+        return frame;
+    }
+    double MsSinceStart(const P::Recording &recording, const std::uint64_t time)
+    {
+        return static_cast<double>(time - recording.startTime) * 1000.0 / recording.ticksPerSecond;
+    }
+}
+
+TEST_F(ProfilerTest, GpuFramesBecomeALaneOnTheCpusClock)
+{
+    const P::NameId scene = P::RegisterName(P::Category::Render, "Scene");
+    const P::NameId ui = P::RegisterName(P::Category::UI, "UI pass");
+    ASSERT_TRUE(P::Start(Small()));
+    P::GpuTimed();
+    P::FrameBegin(41);
+    EXPECT_EQ(P::CurrentFrame(), 41u);
+    P::FrameEnd();
+    const std::uint64_t given = P::ClockNow();
+    // The GPU's clock began long ago. It took up the second frame at once and the first 3 ms late, so the second one says
+    // how the clocks lie to each other
+    constexpr std::uint64_t kGpu = 5'000'000'000'000;
+    P::GpuFrame first = GpuFrameOf(41, scene, kGpu + 3'000'000, kGpu + 5'000'000);
+    first.cpuTicks = given;
+    first.markCount = 2;
+    first.marks[1] = {kGpu + 4'500'000, ui};
+    P::GpuFrame second = GpuFrameOf(42, scene, kGpu + 4'000'000, kGpu + 7'000'000);
+    second.cpuTicks = given;
+    second.gpuNs = kGpu;
+    ASSERT_TRUE(P::Stop());
+    P::AddGpuFrame(first); // what is outstanding at the end still counts
+    P::AddGpuFrame(second);
+    const P::Recording recording = P::Take();
+    P::AddGpuFrame(second); // and nothing after it
+    EXPECT_TRUE(recording.gpuTimed);
+    ASSERT_GE(recording.lanes.size(), 2u);
+    const P::Lane &gpu = recording.lanes.back();
+    ASSERT_TRUE(gpu.gpu);
+    EXPECT_EQ(Text(recording, gpu), "F41 B:GPU frame B:Scene E:Scene B:UI pass E:UI pass E:GPU frame f "
+                                    "F42 B:GPU frame B:Scene E:Scene E:GPU frame f");
+    const double at = MsSinceStart(recording, given);
+    EXPECT_NEAR(MsSinceStart(recording, gpu.events[0].time), at + 3.0, 0.01);
+    EXPECT_NEAR(MsSinceStart(recording, gpu.events[4].time), at + 4.5, 0.01);
+    EXPECT_NEAR(MsSinceStart(recording, gpu.events[7].time), at + 5.0, 0.01);
+    EXPECT_NEAR(MsSinceStart(recording, gpu.events[8].time), at + 5.0, 0.01) << "the time both were on the GPU counts once";
+    EXPECT_NEAR(MsSinceStart(recording, gpu.events.back().time), at + 7.0, 0.01);
+}
+
+TEST_F(ProfilerTest, GpuClocksReadTogetherPlaceTheFrame)
+{
+    const P::NameId scene = P::RegisterName(P::Category::Render, "Scene");
+    ASSERT_TRUE(P::Start(Small()));
+    P::GpuTimed();
+    P::GpuFrame frame = GpuFrameOf(1, scene, 9'000'000, 10'000'000);
+    frame.cpuTicks = P::ClockNow();
+    frame.gpuNs = 2'000'000;
+    frame.sameMoment = true;
+    P::AddGpuFrame(frame);
+    ASSERT_TRUE(P::Stop());
+    const P::Recording recording = P::Take();
+    ASSERT_TRUE(recording.lanes.back().gpu);
+    EXPECT_NEAR(MsSinceStart(recording, recording.lanes.back().events.front().time),
+                MsSinceStart(recording, frame.cpuTicks) + 7.0, 0.01);
+}
+
+TEST_F(ProfilerTest, AGpuThatIsNotTimedSaysWhy)
+{
+    ASSERT_TRUE(P::Start(Small()));
+    P::GpuNotTimed("no timestamps here");
+    P::AddGpuFrame(GpuFrameOf(1, 1, 1, 2));
+    ASSERT_TRUE(P::Stop());
+    P::Recording recording = P::Take();
+    EXPECT_FALSE(recording.gpuTimed);
+    EXPECT_EQ(recording.gpuReason, "no timestamps here");
+    EXPECT_FALSE(recording.lanes.back().gpu);
+
+    ASSERT_TRUE(P::Start(Small()));
+    P::GpuTimed();
+    ASSERT_TRUE(P::Stop());
+    recording = P::Take();
+    EXPECT_TRUE(recording.gpuTimed);
+    EXPECT_NE(recording.gpuReason, "") << "timed, but nothing was drawn";
+}
+
 TEST(ProfileOptionsTest, AreReadFromACommandLine)
 {
     const std::vector<std::string_view> args{"--profile", "a.n2prof", "--warmup=5", "--profile-seconds", "2.5",

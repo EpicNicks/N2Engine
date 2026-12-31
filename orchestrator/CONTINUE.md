@@ -2,7 +2,7 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
-## Current state (2026-12-31): the profiler (#644), steps 1 to 3 in pull requests
+## Current state (2026-12-31): the profiler (#644), steps 1 to 5 written, none merged yet
 
 The owner's decisions: all six steps of the issue, one or more pull requests each; Claude merges after a passing local run or green CI and does the manual checks; what only the owner can check goes into `proposals/hands-on-checklist-2026-12.md`. `n2build profile` defaults to a fixed step of 1/60 s, the game's window with the project's renderer, one run, and a Release player of its own with the recorder.
 
@@ -10,7 +10,10 @@ The owner's decisions: all six steps of the issue, one or more pull requests eac
 - **The rest of step 2 and step 3 (branch `profiler-protocol`, on top of #645):** `--input FILE` on the player and `n2build profile`; `StartProfile`, `StopProfile`, `GetProfile` on a play host (**protocol 1.54.0; next free 1.55.0**). Frontend branch `profiler-mcp`: `n2_profile_capture`, `n2_profile_report`, `n2_profile_compare`, the prompt `n2_profile_game`; `engine-ref.txt` there has to name the engine's merge commit.
 - **Found with step 3, fixed in the frontend's branch:** `n2-mcp --launch` could not start a game unless it ran in the project's folder. A host with a tokens file answers the play snapshot's path below the project, and the launcher passed it on as it was.
 - **Found, a test that depends on the machine:** `EditorTlsServerTest.ATlsClientThatNeverReadsCantBlockTheServerPastTheWriteDeadline` fails on the owner's Windows 10: its socket buffers take all 1.9 MB of the answers, so nothing ever stalls. CI's machines pass it.
-- **Then:** 4 the editor's panel, 5 GPU times, 6 web and mobile, Lua function sampling. The analysis is one module, `tools/n2build/lib/profile-analysis.mjs`; the frontend gets a copy, as it does of the protocol.
+- **Step 4, the editor's panel (frontend branch `profiler-mcp`, second commit):** Recordings in the Profiler panel: timeline, scope table, counters, comparison, pause at a slow frame, save and open. Driven in a real Electron window against a live host: it named `Radar.lua OnUpdate` with 9.07 ms, and 0.20 ms after the fix. Saving and opening through the native dialogs was tested with stand-ins only.
+- **Step 5, GPU times (branch `profiler-gpu`, on top of `profiler-protocol`):** `IRenderer::StartGpuTimings`, `StopGpuTimings` and `BeginGpuPass`; a timer in each GPU backend; `Profiling::AddGpuFrame` puts them on the CPU's clock. RUN on an RTX 3060: OpenGL and Vulkan, every frame timed. **WebGPU was only written here: CI compiles and runs it first**, and no browser was tried.
+- **Found with step 5, older, not fixed:** a windowed player whose start scene is missing crashes on its way out (exit 139) after it said "Resource not found"; players of 2026-12-13 to 12-24 do the same, `--headless` ends with 1 as it should.
+- **Then:** 6 web and mobile, Lua function sampling. The analysis is one module, `tools/n2build/lib/profile-analysis.mjs`; the frontend gets a copy, as it does of the protocol.
 - **Found by it, not fixed:** Lua's memory doubles from one collection to the next while a script makes many values such as `Vector3` (4, 8, 16, 32, 65 MB in 3,500 frames of 240 each), and the collection that ends it can stop a frame for 50 ms. An unmodified player of 2026-12-11 does the same. Probably because an object with a finalizer is freed only in the collection after the one that finds it, so the threshold is taken from memory that is already garbage.
 - **Not checked:** the game's window by eye. Every way of capturing it gave a white picture on this machine, also for the older player.
 

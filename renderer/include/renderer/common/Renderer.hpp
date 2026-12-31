@@ -14,6 +14,7 @@
 #include <math/Vector3.hpp>
 
 #include "renderer/common/GpuCompute.hpp"
+#include "renderer/common/GpuTimings.hpp"
 #include "renderer/common/PostProcess.hpp"
 #include "renderer/common/Surface.hpp"
 #include "renderer/common/RenderTypes.hpp"
@@ -380,6 +381,21 @@ namespace Renderer::Common
          * hold it next to GetLifetimeToken and stop calling it once the token has expired.
          */
         [[nodiscard]] virtual IGpuCompute* GetCompute() { return nullptr; }
+
+        /**
+         * GPU times for the profiler (docs/profiler.html#gpu). From a StartGpuTimings that says true until StopGpuTimings, each
+         * frame's passes are timed on the GPU and handed to Profiling::AddGpuFrame some frames later, without waiting for them;
+         * StopGpuTimings waits for those still outstanding (not in a browser, which cannot wait). Not inside a frame. False,
+         * and why, where the backend or the device has no timestamps.
+         */
+        [[nodiscard]] virtual bool StartGpuTimings(std::string &whyNot)
+        {
+            whyNot = std::string(GetRendererName()) + " cannot time the GPU";
+            return false;
+        }
+        virtual void StopGpuTimings() {}
+        /// What is drawn from here on belongs to `pass`. Costs one check while nothing is timed.
+        virtual void BeginGpuPass(GpuPass pass) { static_cast<void>(pass); }
 
         // Post-processing and render textures (issue #445; docs/post-processing.html)
 

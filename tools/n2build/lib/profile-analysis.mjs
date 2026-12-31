@@ -322,7 +322,36 @@ export function aggregate(capture, range) {
       }
     });
   }
+  spreadGpuTimes(capture, chosen, [...entries.values()].filter((entry) => entry.group === 'gpu'));
   return { ...chosen, entries: [...entries.values()], beforeFirstFrame: [...beforeFirstFrame.values()] };
+}
+
+/**
+ * Some frames may have no GPU times: the last ones in a browser, or one that found the driver too far behind. The average is
+ * over the frames that have them, so the sums are raised to what all the frames would have come to.
+ */
+function spreadGpuTimes(capture, chosen, entries) {
+  if (!entries.length) return;
+  const timed = new Set();
+  for (const lane of capture.lanes) {
+    if (laneGroup(lane) === 'gpu') visitScopes(capture, lane, (scope) => { if (scope.frame >= chosen.first && scope.frame <= chosen.last) timed.add(scope.frame); });
+  }
+  const all = new Array(BLOCKS).fill(0);
+  const have = new Array(BLOCKS).fill(0);
+  const blockOf = (frame) => Math.min(BLOCKS - 1, Math.floor(((frame - chosen.first) * BLOCKS) / chosen.count));
+  for (let frame = chosen.first; frame <= chosen.last; frame += 1) {
+    all[blockOf(frame)] += 1;
+    if (timed.has(frame)) have[blockOf(frame)] += 1;
+  }
+  const raise = chosen.count / timed.size;
+  for (const entry of entries) {
+    entry.selfMs *= raise;
+    entry.totalMs *= raise;
+    entry.calls *= raise;
+    for (const [blocks, sum] of [[entry.selfBlocks, entry.selfMs], [entry.totalBlocks, entry.totalMs]]) {
+      for (let i = 0; i < BLOCKS; i += 1) blocks[i] = have[i] ? blocks[i] * (all[i] / have[i]) : (sum * all[i]) / chosen.count;
+    }
+  }
 }
 
 function publicScope(capture, entry, frames) {
@@ -376,7 +405,7 @@ function bottleneck(capture, sums, workMs) {
   const waits = { limit: 0, present: 0, gpu: 0, renderer: 0 };
   let gpuMs = null;
   for (const entry of sums.entries) {
-    if (entry.group === 'main' && entry.info.category !== 'user' && WAITS.has(entry.info.name)) waits[WAITS.get(entry.info.name)] += entry.totalMs / sums.count;
+    if (entry.group === 'main' && entry.info.category !== 'user' && WAITS.has(entry.info.name)) waits[WAITS.get(entry.info.name)] += entry.selfMs / sums.count; // its own: one wait can be inside another
     if (entry.group === 'gpu' && entry.info.name === 'GPU frame') gpuMs = (gpuMs ?? 0) + entry.totalMs / sums.count;
   }
   const waitingMs = waits.present + waits.gpu + waits.renderer;

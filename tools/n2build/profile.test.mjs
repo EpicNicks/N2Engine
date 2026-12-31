@@ -102,6 +102,60 @@ test('compare: a fixed script is found, noise is not', () => {
   assert.match(compareText(worse), /Slower by more than 5 %: Frame/);
 });
 
+test('GPU times belong to the frame that drew them, and frames without them do not lower the average', () => {
+  const main = [];
+  const gpu = [];
+  for (let i = 0; i < 40; i += 1) {
+    main.push(['F', i * 10, 0, i + 1], ['B', i * 10 + 0.1, 1], ['E', i * 10 + 2.1, 1], ['f', i * 10 + 3]);
+    // Two frames late, and the last ones never arrived; frame 20 drew twice
+    if (i >= 36) continue;
+    const at = i * 10 + 20;
+    gpu.push(['F', at, 0, i + 1], ['B', at, 2], ['B', at, 3], ['E', at + 4, 3], ['B', at + 4, 4], ['E', at + 5, 4], ['E', at + 5, 2], ['f', at + 5]);
+    if (i === 19) gpu.push(['F', at + 5, 0, i + 1], ['B', at + 5, 2], ['E', at + 9, 2], ['f', at + 9]);
+  }
+  const capture = readCapture(makeCapture({
+    names: [{ name: 'Update', category: 'frame' }, { name: 'GPU frame', category: 'render' }, { name: 'Opaque pass', category: 'render' }, { name: 'UI pass', category: 'ui' }],
+    lanes: [{ name: 'Main', kind: 'main', events: main }, { name: 'GPU', kind: 'gpu', events: gpu }],
+  }));
+  const result = report(capture);
+  assert.equal(result.bottleneck.bound, 'gpu');
+  near(result.bottleneck.gpuMs, 5 + 4 / 36);
+  const opaque = result.scopes.find((scope) => scope.name === 'Opaque pass');
+  assert.equal(opaque.thread, 'gpu');
+  near(opaque.selfMs, 4);
+  assert.equal(opaque.framesPresent, 36);
+  const whole = result.scopes.find((scope) => scope.name === 'GPU frame');
+  assert.equal(whole.maxFrame, 20);
+  near(whole.maxFrameMs, 9);
+  const lane = capture.lanes[1];
+  const frames = [];
+  visitScopes(capture, lane, (scope) => { if (scope.name === 3) frames.push(scope.frame); });
+  assert.deepEqual(frames, [...Array(36).keys()]);
+});
+
+test('a wait inside another wait counts once', () => {
+  const main = [];
+  for (let i = 0; i < 40; i += 1) {
+    const at = i * 20;
+    main.push(['F', at, 0, i + 1], ['B', at, 1], ['E', at + 2, 1], ['B', at + 2, 2], ['B', at + 3, 3], ['E', at + 11, 3], ['E', at + 12, 2], ['f', at + 12]);
+  }
+  const { bottleneck } = report(readCapture(makeCapture({
+    names: [{ name: 'Update', category: 'frame' }, { name: 'Present', category: 'render' }, { name: 'Wait for the software renderer', category: 'render' }],
+    lanes: [{ name: 'Main', kind: 'main', events: main }],
+  })));
+  assert.equal(bottleneck.bound, 'renderer');
+  near(bottleneck.waitingMs, 10);
+  near(bottleneck.cpuMs, 2);
+});
+
+test('a GPU that was not timed is told with its reason, never as 0', () => {
+  const result = report(readCapture(exampleGame({ header: {
+    recording: { level: 'detailed', frames: 60, endedBy: 'frames', ticksPerSecond: 1e9, clock: 'tsc', clockStepNs: 20, scopeNs: 40, scopeInsideNs: 20,
+      gpu: { timed: false, reason: 'the software renderer draws on the CPU' } } } })));
+  assert.equal(result.bottleneck.gpuMs, null);
+  assert.match(result.bottleneck.why, /software renderer draws on the CPU/);
+});
+
 test('compare: several runs are judged by how the runs differ', () => {
   const runs = (values) => values.map((slowMs) => readCapture(exampleGame({ spike: -1, slowMs })));
   assert.equal(compare(runs([4, 4.6, 3.5]), runs([4.4, 3.7, 4.5])).frame.significant, false);

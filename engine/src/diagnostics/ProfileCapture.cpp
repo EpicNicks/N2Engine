@@ -35,15 +35,22 @@ namespace N2Engine::Diagnostics
             stream.write(reinterpret_cast<const char *>(&value), sizeof value);
         }
 
-        /// The time the first frame to keep began, of a recording that waited for a slow one; 0: keep everything
+        /// The first frame to keep, of a recording that waited for a slow one; 0: every one
+        std::uint32_t FirstFrame(const ProfileCapture &capture)
+        {
+            return capture.slowFrame && *capture.slowFrame > capture.request.framesBefore
+                       ? *capture.slowFrame - capture.request.framesBefore
+                       : 0;
+        }
+
+        /// The time that frame began; 0: keep everything
         std::uint64_t KeepFrom(const ProfileCapture &capture)
         {
             if (!capture.slowFrame || capture.recording.lanes.empty())
             {
                 return 0;
             }
-            const std::uint32_t first =
-                *capture.slowFrame > capture.request.framesBefore ? *capture.slowFrame - capture.request.framesBefore : 0;
+            const std::uint32_t first = FirstFrame(capture);
             for (const RawEvent &event : capture.recording.lanes.front().events)
             {
                 if (KindOf(event) == EventKind::FrameBegin && event.argument >= first)
@@ -71,6 +78,13 @@ namespace N2Engine::Diagnostics
             }
             return events.size();
         }
+
+        std::size_t FirstOfFrame(const std::vector<RawEvent> &events, const std::uint32_t frame)
+        {
+            const auto begin = std::ranges::find_if(events, [frame](const RawEvent &event)
+                                                    { return KindOf(event) == EventKind::FrameBegin && event.argument >= frame; });
+            return static_cast<std::size_t>(begin - events.begin());
+        }
     }
 
     void WriteProfileCapture(std::ostream &stream, const ProfileCapture &capture, const ProfileEnvironment &environment)
@@ -89,7 +103,8 @@ namespace N2Engine::Diagnostics
         std::size_t offset = 0;
         for (const Profiling::Lane &lane : recording.lanes)
         {
-            const std::size_t start = FirstFrom(lane.events, keepFrom);
+            // The GPU draws a frame later than the CPU began it: by number there, not by time
+            const std::size_t start = lane.gpu ? FirstOfFrame(lane.events, FirstFrame(capture)) : FirstFrom(lane.events, keepFrom);
             starts.push_back(start);
             const std::size_t count = lane.events.size() - start;
             for (std::size_t i = start; i < lane.events.size(); ++i)
@@ -162,6 +177,11 @@ namespace N2Engine::Diagnostics
                  {"clockStepNs", recording.clockStepNs},
                  {"scopeNs", recording.scopeNs},
                  {"scopeInsideNs", recording.scopeInsideNs}};
+        run["gpu"] = {{"timed", recording.gpuTimed}};
+        if (!recording.gpuReason.empty())
+        {
+            run["gpu"]["reason"] = recording.gpuReason;
+        }
         if (capture.slowFrame)
         {
             run["slowFrame"] = *capture.slowFrame;

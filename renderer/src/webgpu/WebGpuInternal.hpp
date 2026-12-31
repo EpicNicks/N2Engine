@@ -30,6 +30,7 @@
 #include "renderer/common/GpuCompute.hpp"
 #include "renderer/common/GpuLighting.hpp"
 #include "renderer/common/GpuShaderInterface.hpp"
+#include "renderer/common/GpuTimings.hpp"
 #include "renderer/common/IMaterial.hpp"
 #include "renderer/common/IMesh.hpp"
 #include "renderer/common/IShader.hpp"
@@ -133,6 +134,7 @@ namespace Renderer::WebGpu
     using CommandEncoderRef = Ref<WGPUCommandEncoder, wgpuCommandEncoderRelease>;
     using CommandBufferRef = Ref<WGPUCommandBuffer, wgpuCommandBufferRelease>;
     using RenderPassRef = Ref<WGPURenderPassEncoder, wgpuRenderPassEncoderRelease>;
+    using QuerySetRef = Ref<WGPUQuerySet, wgpuQuerySetRelease>;
     using ComputePipelineRef = Ref<WGPUComputePipeline, wgpuComputePipelineRelease>;
     using ComputePassRef = Ref<WGPUComputePassEncoder, wgpuComputePassEncoderRelease>;
 
@@ -155,6 +157,40 @@ namespace Renderer::WebGpu
         bool done = false;
         WGPUMapAsyncStatus status = WGPUMapAsyncStatus_Error;
         std::string message;
+    };
+
+    /// The profiler's GPU times (WebGpuTimings.cpp). With the renderer's mutex held.
+    struct GpuTimer
+    {
+        /// Two per render pass: the frame, the UI, and post-processing with all its blur passes
+        static constexpr std::uint32_t kQueries = 128;
+        struct Slot
+        {
+            QuerySetRef queries;
+            BufferRef resolved;
+            BufferRef readable;
+            Common::GpuFrameMarks marks;
+            std::array<std::uint32_t, N2Engine::Profiling::kMaxGpuMarks> begins{}; // the query that began each mark
+            std::uint32_t used = 0;
+            std::shared_ptr<MapResult> map; // set from the submit until the times are read
+        };
+        std::array<Slot, 6> slots;
+        std::size_t next = 0;
+        Slot* open = nullptr; // the frame being drawn, when it is timed
+        Common::GpuPass pass = Common::GpuPass::Scene;
+        WGPUPassTimestampWrites writes{};
+        bool running = false;
+
+        [[nodiscard]] bool Start(WGPUDevice device, std::string& whyNot);
+        void Destroy();
+        void BeginFrame();
+        /// What the descriptor of the next render pass takes; null when it is not timed
+        [[nodiscard]] const WGPUPassTimestampWrites* ForPass();
+        /// After the frame's last pass, before its commands are finished
+        void Resolve(WGPUCommandEncoder encoder);
+        void Submitted();
+        /// Hands over the frames whose times have arrived, oldest first
+        void Collect();
     };
 
     // -----------------------------------------------------------------------------------------------------------------
@@ -484,6 +520,7 @@ namespace Renderer::WebGpu
 
         // ---- Post-processing and render textures (issue #445)
         PostResources post;
+        GpuTimer gpuTimer;
     };
 
     /// WebGpuResources.cpp: the texture-making part of CreateTexture, without registering it (CreateTexture registers it; the

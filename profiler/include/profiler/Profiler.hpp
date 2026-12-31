@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -147,8 +148,38 @@ namespace N2Engine::Profiling
         double scopeInsideNs = 0.0;
         std::string clock;
         std::vector<Lane> lanes; // the main thread's first
+        /// Whether the GPU was timed (then its lane is among them); if not, why
+        bool gpuTimed = false;
+        std::string gpuReason;
         std::vector<NameInfo> names;     // by NameId
         std::vector<ObjectInfo> objects; // by ObjectId
+    };
+
+    /// The most passes of one frame a renderer reports; what follows belongs to the last one
+    inline constexpr std::size_t kMaxGpuMarks = 12;
+    /// Frames of GPU times kept: the newest of them with keepNewest, else the first
+    inline constexpr std::size_t kMaxGpuFrames = 16384;
+
+    /// What the GPU did for one frame, in nanoseconds of the GPU's own clock: passes that follow one another
+    struct GpuFrame
+    {
+        struct Mark
+        {
+            std::uint64_t ns = 0; ///< this pass began here, and the one before it ended
+            NameId name = 0;
+        };
+        /// The frame that drew it (CurrentFrame when it was drawn)
+        std::uint32_t frame = 0;
+        std::uint32_t markCount = 0;
+        std::array<Mark, kMaxGpuMarks> marks{};
+        std::uint64_t endNs = 0;
+        /**
+         * How the GPU's clock lies to the CPU's: `cpuTicks` (ClockNow) and `gpuNs` were read at the same moment, or else
+         * the CPU handed the work over at `cpuTicks`, so the GPU cannot have reached `gpuNs` before that.
+         */
+        std::uint64_t cpuTicks = 0;
+        std::uint64_t gpuNs = 0;
+        bool sameMoment = false;
     };
 
 #if N2ENGINE_PROFILER_ENABLED
@@ -254,6 +285,19 @@ namespace N2Engine::Profiling
     /// The frame's bounds, on the thread that runs the frames
     void FrameBegin(std::uint32_t frame);
     void FrameEnd();
+    /// The number FrameBegin was given last
+    [[nodiscard]] std::uint32_t CurrentFrame();
+    /// The recorder's clock, in its ticks (Recording::ticksPerSecond)
+    [[nodiscard]] std::uint64_t ClockNow();
+
+    /**
+     * GPU times of the recording in progress (docs/profiler.html#gpu), from the thread that runs the frames. A renderer that
+     * can time its passes says so once with GpuTimed, or why not with GpuNotTimed, and hands over each frame when its times
+     * can be read, some frames later: until Take, in the order they were drawn.
+     */
+    void GpuTimed();
+    void GpuNotTimed(std::string_view reason);
+    void AddGpuFrame(const GpuFrame &frame);
 
     /// Times a block: from construction to destruction
     class Scope
@@ -355,6 +399,11 @@ namespace N2Engine::Profiling
     constexpr void Counter(ScopeName &, double) {}
     constexpr void FrameBegin(std::uint32_t) {}
     constexpr void FrameEnd() {}
+    [[nodiscard]] constexpr std::uint32_t CurrentFrame() { return 0; }
+    [[nodiscard]] constexpr std::uint64_t ClockNow() { return 0; }
+    constexpr void GpuTimed() {}
+    constexpr void GpuNotTimed(std::string_view) {}
+    constexpr void AddGpuFrame(const GpuFrame &) {}
 
     class Scope
     {

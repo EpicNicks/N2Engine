@@ -147,6 +147,7 @@ namespace Renderer
         struct ResourceState; // meshes, textures, samplers, the VMA allocator and the deletion queues (private header)
         struct DrawState;     // shaders, materials, the pipeline layout and cache, the uniform rings (private header)
         struct SwapchainState; // the swapchain and the present resources (private header, stage F)
+        class VulkanGpuTimer; // the profiler's GPU times (private header)
         struct PostState;     // post-processing and render textures (private header, issue #445)
         class VulkanTexture;  // a texture (private header)
         class VulkanShader;   // a built-in or user shader (private header)
@@ -316,6 +317,11 @@ namespace Renderer
             void SetWireframe(bool enabled) override;
             [[nodiscard]] const char* GetRendererName() const override { return "Vulkan Renderer"; }
             [[nodiscard]] std::string GetGpuName() const override { return GetDeviceName(); }
+            /// Timestamps, where the graphics queue has them. A GPU that draws in tiles (phones, Apple) is timed by the whole
+            /// frame, as one pass
+            [[nodiscard]] bool StartGpuTimings(std::string& whyNot) override;
+            void StopGpuTimings() override;
+            void BeginGpuPass(Common::GpuPass pass) override;
             /// The per-draw block carries uStageDim (RenderState::dim) to the built-in shaders
             [[nodiscard]] bool SupportsStageDim() const override { return true; }
             /// The per-draw block carries the screen tint (RenderState::tint) to the built-in fragment shaders
@@ -647,6 +653,7 @@ namespace Renderer
             std::unique_ptr<ResourceState> _resources; // never null; its allocator is null until Initialize made one
             std::unique_ptr<DrawState> _draw;          // never null; empty until Initialize made the layouts (stage B)
             std::unique_ptr<PostState> _post;          // never null; empty until the first post-process (issue #445)
+            std::unique_ptr<VulkanGpuTimer> _gpuTimer; // never null; runs while the profiler records
 
             InitStatus _initStatus = InitStatus::NotInitialized;
             std::string _initMessage;
