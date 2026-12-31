@@ -17,7 +17,8 @@
 // Arguments (Module.arguments, or callMain's): [--project DIR] (default /project, the preloaded folder),
 // [--frames N] (run N frames, then stop: the node smoke test, which also skips the DOM and takes its size from --size),
 // [--size WxH] (the render size when there is no canvas to measure), [--renderer software|webgpu] (default software;
-// parsed by WebRendererOption.hpp). The shell probes WebGPU before Start and passes
+// parsed by WebRendererOption.hpp), [--profile OPTIONS] (records a profile, in a build with the recorder: also ?profile=OPTIONS
+// in the page's address; docs/profiler.html#web-mobile). The shell probes WebGPU before Start and passes
 // the selected renderer and device; direct callers default to software.
 #include <emscripten.h>
 #include <emscripten/console.h>
@@ -33,6 +34,8 @@
 #include <optional>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -49,6 +52,7 @@
 #include "engine/ProjectSettings.hpp"
 #include "engine/Window.hpp"
 #include "engine/audio/AudioSystem.hpp"
+#include "engine/diagnostics/ProfileOptions.hpp"
 #include "engine/input/GamepadSource.hpp"
 #include "engine/input/InputSystem.hpp"
 #include "engine/input/KeySource.hpp"
@@ -135,6 +139,31 @@ EM_JS(int, n2_gpu_status, (), {
     return session ? session.status() : 1;
 });
 
+#if N2ENGINE_PROFILER_ENABLED
+// The options in the page's address (?profile=--frames+300), into `out`; their length, or -1 without any
+EM_JS(int, n2_profile_options, (char *out, int capacity), {
+    if (typeof location === 'undefined') return -1;
+    const text = new URLSearchParams(location.search).get('profile');
+    if (text === null) return -1;
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.length > capacity) return -1;
+    HEAPU8.set(bytes, out);
+    return bytes.length;
+});
+
+// The finished capture: to Module.n2Profile, which a page of one's own can set, else as a download
+EM_JS(void, n2_hand_over_profile, (const unsigned char *data, int size), {
+    const bytes = HEAPU8.slice(data, data + size);
+    if (Module['n2Profile']) return Module['n2Profile'](bytes);
+    if (typeof document === 'undefined') return;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+    link.download = 'profile.n2prof';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+});
+#endif
+
 #ifdef N2_WEB_LATE_PACKS
 namespace
 {
@@ -202,6 +231,30 @@ namespace
     };
 
     Player g_player;
+
+    // -- the profiler ----------------------------------------------------------------------------------------------
+
+#if N2ENGINE_PROFILER_ENABLED
+    Diagnostics::DeviceProfile g_profile;
+    std::string g_profileGame;
+
+    /// Hands the capture to the page once it is there
+    void UpdateProfile(const bool ending)
+    {
+        if (!g_profile.Update(Application::GetInstance(), g_profileGame, ending))
+        {
+            return;
+        }
+        std::ifstream file(g_profile.File(), std::ios::binary);
+        const std::vector<char> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+        file.close();
+        n2_hand_over_profile(reinterpret_cast<const unsigned char *>(bytes.data()), static_cast<int>(bytes.size()));
+        std::error_code ignored;
+        std::filesystem::remove(g_profile.File(), ignored); // the page's memory is its file system
+    }
+#else
+    void UpdateProfile(bool) {}
+#endif
 
     // -- input ---------------------------------------------------------------------------------------------------
 
@@ -554,6 +607,7 @@ namespace
                 }
             }
         }
+        UpdateProfile(true);
         Application::GetInstance().EndRun();
         if (g_player.smokeFrames > 0)
         {
@@ -607,6 +661,7 @@ namespace
         }
         ++g_player.frames;
         PresentFrame();
+        UpdateProfile(false);
         if (g_player.smokeFrames > 0 && g_player.frames >= g_player.smokeFrames)
         {
             Stop();
@@ -669,6 +724,7 @@ int main(int argc, char *argv[])
     std::filesystem::path projectDir = "/project";
     Web::RenderSize startSize{1280, 720};
     auto renderBackend = Config::ApplicationOptions::RenderBackend::SOFTWARE;
+    std::optional<std::string> profile;
     for (int i = 1; i < argc; ++i)
     {
         const std::string_view arg = argv[i];
@@ -681,6 +737,10 @@ int main(int argc, char *argv[])
         {
             g_player.smokeFrames = std::max(0, std::atoi(argv[++i]));
             g_player.domAvailable = g_player.smokeFrames == 0;
+        }
+        else if (arg == "--profile" && hasValue)
+        {
+            profile = argv[++i];
         }
         else if (arg == "--size" && hasValue)
         {
@@ -712,7 +772,8 @@ int main(int argc, char *argv[])
         else
         {
             return Fail(std::format(
-                "Unknown option '{}'. Usage: [--project DIR] [--frames N] [--size WxH] [--renderer software|webgpu]", arg));
+                "Unknown option '{}'. Usage: [--project DIR] [--frames N] [--size WxH] [--renderer software|webgpu] "
+                "[--profile OPTIONS]", arg));
         }
     }
 
@@ -786,6 +847,9 @@ int main(int argc, char *argv[])
 #ifndef N2ENGINE_SCRIPTING_ENABLED
         startupScene = project->startupScene;
 #endif
+#if N2ENGINE_PROFILER_ENABLED
+        g_profileGame = project->name;
+#endif
         IO::ResourceUUID::Initialize(project->projectId);
         IO::ResourceLoader::Instance().Initialize(projectDir, project->UserDataPath());
         for (const std::string &problem : ApplyProjectSettings(project->settings))
@@ -825,6 +889,26 @@ int main(int argc, char *argv[])
                 }
             }
         }
+    }
+#endif
+
+    // Before the game loads: without warm-up frames its loading is in the capture
+#if N2ENGINE_PROFILER_ENABLED
+    if (std::array<char, 512> text{}; !profile)
+    {
+        if (const int length = n2_profile_options(text.data(), static_cast<int>(text.size())); length >= 0)
+        {
+            profile = std::string(text.data(), static_cast<std::size_t>(length));
+        }
+    }
+    if (profile)
+    {
+        g_profile.Begin(application, *profile, "/tmp/profile.n2prof");
+    }
+#else
+    if (profile)
+    {
+        Logger::Error("--profile: this package has no recorder (build.profiler in the project)");
     }
 #endif
 

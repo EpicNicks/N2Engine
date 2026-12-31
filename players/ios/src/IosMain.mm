@@ -33,6 +33,7 @@
 #include <engine/Application.hpp>
 #include <engine/Logger.hpp>
 #include <engine/ProjectSettings.hpp>
+#include <engine/diagnostics/ProfileOptions.hpp>
 #include <engine/input/Touchscreen.hpp>
 #include <engine/io/ProjectFile.hpp>
 #include <engine/io/ResourceLoader.hpp>
@@ -63,6 +64,9 @@ namespace
         std::uint64_t frames = 0;
         std::uint64_t framesAtLastReport = 0;
         std::chrono::steady_clock::time_point lastReport{};
+        // The profiler's recording (docs/profiler.html#web-mobile), and the game's name for its capture
+        Diagnostics::DeviceProfile profile;
+        std::string game;
     };
     PlayerState g_state;
 
@@ -456,6 +460,17 @@ namespace
         .view_controller = (__bridge void *)self,
     });
     Plugins::LoadGamePlugins(*project, {.linked = Plugins::LinkedProjectPlugins()});
+    g_state.game = project->name;
+    // Launch arguments (Xcode's scheme, devicectl, simctl): --profile OPTIONS. Into the app's Documents, which the tools copy.
+    NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
+    const NSUInteger at = [arguments indexOfObject:@"--profile"];
+    NSURL *documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    if (at != NSNotFound && documents != nil)
+    {
+        NSString *options = at + 1 < arguments.count ? arguments[at + 1] : @"";
+        std::filesystem::create_directories(PathOf(documents.path), ignored);
+        g_state.profile.Begin(application, options.UTF8String, PathOf(documents.path) / "profile.n2prof");
+    }
     return StartGame(*project) && application.BeginRun();
 }
 
@@ -471,11 +486,13 @@ namespace
         g_state.ended = true;
         [_displayLink invalidate];
         _displayLink = nil;
+        g_state.profile.Update(Application::GetInstance(), g_state.game, true);
         Application::GetInstance().EndRun();
         return;
     }
     if (g_state.host != nullptr) g_state.host->InputDevice().EndFrame();
     CountFrame();
+    g_state.profile.Update(Application::GetInstance(), g_state.game);
 }
 
 /// In the background: no frame is asked for
@@ -560,6 +577,7 @@ namespace
     if (g_state.engineStarted && !g_state.ended)
     {
         g_state.ended = true;
+        g_state.profile.Update(Application::GetInstance(), g_state.game, true);
         Application::GetInstance().EndRun();
     }
 }

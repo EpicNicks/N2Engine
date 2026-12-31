@@ -727,6 +727,14 @@ namespace Renderer::WebGpu
         descriptor.uncapturedErrorCallbackInfo.callback = OnUncapturedError;
         descriptor.uncapturedErrorCallbackInfo.userdata1 = static_cast<ErrorCounters*>(_state.get());
 
+        // For the profiler's GPU times; nothing else needs it
+        const WGPUFeatureName timestamps = WGPUFeatureName_TimestampQuery;
+        if (wgpuAdapterHasFeature(_state->adapter.Get(), timestamps))
+        {
+            descriptor.requiredFeatureCount = 1;
+            descriptor.requiredFeatures = &timestamps;
+        }
+
         auto result = std::make_shared<DeviceResult>();
         WGPURequestDeviceCallbackInfo callback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
         callback.mode = WGPUCallbackMode_WaitAnyOnly;
@@ -890,6 +898,7 @@ namespace Renderer::WebGpu
         // drop the encoder without finishing it
         EndPass();
         _state->encoder.Reset();
+        _state->gpuTimer.open = nullptr;
         _frameOpen = false;
     }
 
@@ -942,6 +951,7 @@ namespace Renderer::WebGpu
         state.lastReadbackWidth = 0;
         state.lastReadbackHeight = 0;
         DestroyComputeResourcesLocked(); // every compute id made so far names nothing from here (the counter goes on)
+        state.gpuTimer.Destroy();
         state.post = PostResources{}; // the post-processing pipelines and textures (issue #445)
         DestroyAllResources(); // meshes, textures, materials, pipelines, the ring: all released before the device is
         DestroyTargets();
@@ -1023,6 +1033,7 @@ namespace Renderer::WebGpu
         descriptor.colorAttachmentCount = 1;
         descriptor.colorAttachments = &color;
         descriptor.depthStencilAttachment = &depth;
+        descriptor.timestampWrites = state.gpuTimer.ForPass();
         state.pass.Reset(wgpuCommandEncoderBeginRenderPass(state.encoder.Get(), &descriptor));
         return static_cast<bool>(state.pass);
     }
@@ -1072,8 +1083,16 @@ namespace Renderer::WebGpu
             return;
         }
         state.encoder.Reset(wgpuDeviceCreateCommandEncoder(state.device.Get(), nullptr));
+#ifndef __EMSCRIPTEN__
+        if (state.gpuTimer.running)
+        {
+            wgpuInstanceProcessEvents(state.instance.Get()); // delivers the maps of earlier frames' times; waits for none
+        }
+#endif
+        state.gpuTimer.BeginFrame();
         if (!state.encoder || !BeginPass())
         {
+            state.gpuTimer.open = nullptr;
             state.encoder.Reset();
             LogOnce("could not begin a frame; frames are skipped");
             return;
@@ -1096,6 +1115,7 @@ namespace Renderer::WebGpu
         // What the frame recorded (DrawLocked counted each indexed draw), whether or not its submit succeeds
         PublishRenderCounters();
         EndPass();
+        state.gpuTimer.Resolve(state.encoder.Get());
         CommandBufferRef commands(wgpuCommandEncoderFinish(state.encoder.Get(), nullptr));
         state.encoder.Reset();
         // The draws' uniform data goes to the ring buffers now, before the submit: a queue write runs on the queue's timeline
@@ -1103,11 +1123,13 @@ namespace Renderer::WebGpu
         EndDrawFrame();
         if (!commands)
         {
+            state.gpuTimer.open = nullptr;
             LogOnce("could not finish a frame's commands; the frame is skipped");
             return;
         }
         const WGPUCommandBuffer handle = commands.Get();
         wgpuQueueSubmit(state.queue.Get(), 1, &handle);
+        state.gpuTimer.Submitted();
         // `commands` is released here: the queue holds the work it needs
     }
 

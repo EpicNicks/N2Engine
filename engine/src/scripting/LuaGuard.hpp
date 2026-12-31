@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "engine/scripting/LuaRuntime.hpp"
+#include "engine/scripting/ScriptProfile.hpp"
 
 namespace N2Engine::Scripting::Detail
 {
@@ -62,6 +63,15 @@ namespace N2Engine::Scripting::Detail
         int depth = 0;                        // LuaBudgetScopes open
         std::uint64_t panics = 0;             // errors that reached the panic function
         lua_State *state = nullptr;
+        /// The profiler may sample this state's functions (Level::Functions): the runtime's own, which runs on the main
+        /// thread. The samples are taken by the budget's hook, so the instructions between two calls of it, and with them
+        /// what a script can do in its budget, are the same with and without them.
+        bool sampled = false;
+
+        [[nodiscard]] bool Sampling() const
+        {
+            return sampled && N2Engine::Profiling::IsRecording(N2Engine::Profiling::Level::Functions);
+        }
 #if defined(N2ENGINE_LUA_ALLOC_FAULT_HOOK)
         // Tests only (the engine target defines the macro when N2ENGINE_BUILD_TESTS is on; a shipped build has
         // none of this): growth allocations that may still succeed before every later one is refused, as at the
@@ -83,7 +93,15 @@ namespace N2Engine::Scripting::Detail
             if (entryLimit == 0)
             {
                 remaining = 0;
-                lua_sethook(state, nullptr, 0, 0);
+                step = HookGranularity;
+                if (Sampling())
+                {
+                    lua_sethook(state, &LuaGuardState::CountHook, LUA_MASKCOUNT, static_cast<int>(step));
+                }
+                else
+                {
+                    lua_sethook(state, nullptr, 0, 0);
+                }
                 return;
             }
             step = std::min(entryLimit, hasDeadline ? DeadlineGranularity : HookGranularity);
@@ -127,11 +145,19 @@ namespace N2Engine::Scripting::Detail
             throw sol::error(message);
         }
 
-        static void CountHook(lua_State *L, lua_Debug *)
+        static void CountHook(lua_State *L, lua_Debug *info)
         {
             LuaGuardState *guard = Of(L);
             if (!guard->exhausted)
             {
+                if (guard->Sampling())
+                {
+                    ScriptProfile::Sample(L, info);
+                }
+                if (guard->entryLimit == 0)
+                {
+                    return; // no budget: here for the samples only
+                }
                 guard->remaining -= static_cast<std::int64_t>(guard->step);
                 if (guard->hasDeadline && std::chrono::steady_clock::now() >= guard->deadline)
                 {

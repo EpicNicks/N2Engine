@@ -241,6 +241,7 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
     });
 
     N2_PROFILE_NEXT(stages, Render, "Opaque pass");
+    renderer->BeginGpuPass(Renderer::Common::GpuPass::Opaque);
     for (IRenderable *renderable : opaque)
     {
         if (Rendering::MeshRenderer *mesh = renderable->AsMeshRenderer())
@@ -257,6 +258,7 @@ void Scene::Render(Renderer::Common::IRenderer *renderer, const Camera &camera, 
         _entityLooks->DrawOpaque();
     }
     N2_PROFILE_NEXT(stages, Render, "Transparent pass");
+    renderer->BeginGpuPass(Renderer::Common::GpuPass::Transparent);
     // Consecutive sprites that look alike are drawn as one batch (issue #445); everything else draws itself, in the same order
     if (!_spriteBatcher)
     {

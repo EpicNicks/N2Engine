@@ -110,7 +110,7 @@
 <!--/gen:trail-->
 <h1>Play mode and debugging</h1>
 <!--gen:meta-->
-<p class="page-meta">5 min read</p>
+<p class="page-meta">7 min read</p>
 <!--/gen:meta-->
 <p class="lead">Running the open scene as a game from the editor, controlling it, and finding out what it is doing: the console, the History and the Profiler.</p>
 
@@ -154,7 +154,16 @@
 <li>The syntax check in the <a href="scripting.html#script-editor">script editor</a> finds compile errors before you play.</li>
 </ul>
 <h3 id="profiler">The Profiler</h3>
-<p>The <strong>Profiler</strong> (a tab beside the console; it needs a host with the <code>engineStats</code> capability, <span class="badge">1.28.0</span>) asks the host for frame timings, only while the panel is shown. It shows the host line (edit or play host, state, renderer, time scale, frames per second) and a stacked bar for each of the newest 240 frames, split into fixed steps, physics, update, audio, render and the rest, with 60 and 30 fps guide lines. An <em>edit</em> host runs no game frames, so its list is empty: press Play. A host without the capability is never asked, and the panel says so.</p>
+<p>The <strong>Profiler</strong> is a tab beside the console with two views. <strong>Live</strong> (it needs a host with the <code>engineStats</code> capability, <span class="badge">1.28.0</span>) asks the host for frame timings, only while the panel is shown. It shows the host line (edit or play host, state, renderer, time scale, frames per second) and a stacked bar for each of the newest 240 frames, split into fixed steps, physics, update, audio, render and the rest, with 60 and 30 fps guide lines. An <em>edit</em> host runs no game frames, so its list is empty: press Play. A host without the capability is never asked, and the panel says so.</p>
+<h4 id="recordings">Recordings <span class="badge">1.54.0</span></h4>
+<p><strong>Recordings</strong> shows which script, component or part of the engine a frame's time goes to:</p>
+<ol>
+<li>Press Play, then <strong>Record</strong>. It takes 300 frames, or the number you give; <strong>Stop</strong> ends it sooner. With <strong>pause at a frame over</strong> it ends at the first frame that is slower than you say, keeps the frames before it, and pauses the game.</li>
+<li>The table lists the scopes with the most time of their own first, over all frames or in the chosen one. Click a heading to sort. A script's name opens the script, and the object of the longest call is selected in the hierarchy.</li>
+<li>Click a bar to choose a frame. Its timeline has a lane for each thread, and one for the GPU where <a href="../profiler.html#gpu">it was timed</a>. Zoom with <kbd>Ctrl</kbd> and the wheel, or double-click a scope. The counters are at the bottom.</li>
+<li>Press <strong>Compare the next one with this</strong>, fix the script, play and record again: the comparison shows what got faster or slower. <strong>Compare with a file</strong> takes an older recording.</li>
+</ol>
+<p><strong>Save</strong> writes a <code>.n2prof</code> file, the same that <code>n2build profile</code> writes, and <strong>Open</strong> reads either. The play host draws only when the editor asks, so for drawing and the real frame rate use <a href="../profiler.html"><code>n2build profile</code></a>.</p>
 <h3 id="entities">The Entities panel <span class="badge">1.48.0</span></h3>
 <p><a href="../entities.html">Entities</a> are not in the hierarchy. The <strong>Entities</strong> panel (in the <strong>Window</strong> menu; closed at first) shows those of the running game, twice a second while it is shown:</p>
 <ul>
@@ -171,7 +180,7 @@
 </ul>
 <div class="callout open-question">
 <p class="callout-title">Not verified</p>
-<p>Play mode, Remote Play, fullscreen, mouse capture, the Profiler, the Entities panel and the view of a script's decisions have been tested with stand-in hosts, not in a real Electron window against a live host.</p>
+<p>Play mode, Remote Play, fullscreen, mouse capture, the Profiler's live view, the Entities panel and the view of a script's decisions have been tested with stand-in hosts, not in a real Electron window against a live host.</p>
 </div>
 
 <div class="page-footer">

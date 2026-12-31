@@ -6,6 +6,7 @@
 #include <profiler/Profiler.hpp>
 
 struct lua_State;
+struct lua_Debug;
 
 /// What the profiler records of scripts (issue #644, docs/profiler.html): the scopes that scripts open themselves, and the names
 /// of the functions the engine calls
@@ -16,6 +17,9 @@ namespace N2Engine::Scripting::ScriptProfile
     [[nodiscard]] Profiling::NameId NameOfFunction(lua_State *L, int index, std::string_view label);
     /// The same for the function that a coroutine runs, begun or not
     [[nodiscard]] Profiling::NameId NameOfCoroutine(lua_State *thread);
+
+    /// Notes the function that runs (Level::Functions). For the instruction budget's hook, with what Lua gave it.
+    void Sample(lua_State *L, lua_Debug *info);
 
     /// Opens and closes a scope for a script (Profiler.Begin, Profiler.End). End without a Begin in the same callback says so
     /// once.

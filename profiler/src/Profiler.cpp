@@ -77,7 +77,13 @@ namespace N2Engine::Profiling
             double clockStepNs = 0.0;
             double scopeNs = 0.0;
             double scopeInsideNs = 0.0;
+
+            bool gpuTimed = false;
+            std::string gpuReason;
+            std::vector<GpuFrame> gpuFrames; // a ring of kMaxGpuFrames with keepNewest
+            std::size_t gpuFramesSeen = 0;
         };
+        std::atomic<std::uint32_t> currentFrame{0};
 
         // Never destroyed: a thread may end after the statics have
         Registry &TheRegistry()
@@ -325,6 +331,84 @@ namespace N2Engine::Profiling
             registry.scopeInsideNs = inside[inside.size() / 2];
         }
 
+        /**
+         * The GPU's lane, on the CPU's clock. Where the two clocks were read together that says how they lie to each other.
+         * Else the GPU cannot have begun before it was given the work: of the frames around, the one it began soonest tells
+         * how far apart the clocks are, and that is taken as the distance (right when the GPU was idle for one of them).
+         */
+        Lane GpuLane(const Registry &registry, const NameId whole)
+        {
+            constexpr std::size_t kAround = 32;
+            Lane lane;
+            lane.name = "GPU";
+            lane.gpu = true;
+            const std::size_t count = registry.gpuFrames.size();
+            const std::size_t lost = registry.gpuFramesSeen - count;
+            lane.overwritten = registry.options.keepNewest && lost > 0;
+            lane.dropped = lane.overwritten ? 0 : lost;
+            if (count == 0)
+            {
+                return lane;
+            }
+            const std::size_t first = lane.overwritten ? registry.gpuFramesSeen % kMaxGpuFrames : 0;
+            const auto at = [&](const std::size_t i) -> const GpuFrame & { return registry.gpuFrames[(first + i) % count]; };
+            const std::uint64_t origin = at(0).gpuNs;
+            const double ticksPerNs = registry.ticksPerSecond / 1e9;
+            const auto toTicks = [&](const std::uint64_t ns)
+            { return static_cast<double>(static_cast<std::int64_t>(ns - origin)) * ticksPerNs; };
+            const auto distance = [&](const GpuFrame &frame)
+            {
+                return static_cast<double>(static_cast<std::int64_t>(frame.cpuTicks - registry.startTime)) -
+                       toTicks(frame.gpuNs);
+            };
+            const auto event = [&lane](const EventKind kind, const NameId name, const std::uint32_t argument,
+                                       const std::uint64_t time)
+            { lane.events.push_back({time, (static_cast<std::uint32_t>(kind) << kKindShift) | (name & kNameMask), argument}); };
+
+            std::uint64_t busyUntilNs = 0;
+            double busyUntil = 0.0; // in ticks since the recording began
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                const GpuFrame &frame = at(i);
+                double offset = distance(frame);
+                if (!frame.sameMoment)
+                {
+                    for (std::size_t j = i - std::min(i, kAround); j < std::min(count, i + kAround + 1); ++j)
+                    {
+                        offset = std::max(offset, distance(at(j)));
+                    }
+                }
+                // A frame's first work may begin while the GPU still finishes the frame before: that time is counted once
+                std::uint64_t beganNs = std::max(frame.marks[0].ns, busyUntilNs);
+                if (frame.markCount == 0 || frame.endNs < beganNs)
+                {
+                    continue;
+                }
+                const double shift = std::max(0.0, busyUntil - (toTicks(beganNs) + offset));
+                const auto time = [&](const std::uint64_t ns)
+                { return registry.startTime + static_cast<std::uint64_t>(std::max(0.0, toTicks(ns) + offset + shift)); };
+                event(EventKind::FrameBegin, 0, frame.frame, time(beganNs));
+                event(EventKind::Begin, whole, 0, time(beganNs));
+                for (std::uint32_t mark = 0; mark < frame.markCount; ++mark)
+                {
+                    const std::uint64_t next = mark + 1 < frame.markCount ? frame.marks[mark + 1].ns : frame.endNs;
+                    const std::uint64_t endNs = std::clamp(next, beganNs, frame.endNs);
+                    event(EventKind::Begin, frame.marks[mark].name, 0, time(beganNs));
+                    event(EventKind::End, frame.marks[mark].name, 0, time(endNs));
+                    beganNs = endNs;
+                }
+                event(EventKind::End, whole, 0, time(frame.endNs));
+                event(EventKind::FrameEnd, 0, 0, time(frame.endNs));
+                busyUntilNs = frame.endNs;
+                busyUntil = toTicks(frame.endNs) + offset + shift;
+            }
+            if (lane.dropped > 0 && !lane.events.empty())
+            {
+                lane.firstDropTime = lane.events.back().time;
+            }
+            return lane;
+        }
+
         std::string_view Cut(const std::string_view text)
         {
             if (text.size() <= kMaxNameBytes)
@@ -414,6 +498,10 @@ namespace N2Engine::Profiling
             registry.options = options;
             registry.objects.resize(1);
             registry.objectIds.clear();
+            registry.gpuTimed = false;
+            registry.gpuReason.clear();
+            registry.gpuFrames.clear();
+            registry.gpuFramesSeen = 0;
             tscInUse = HasSteadyTsc();
             for (const auto &slot : registry.slots)
             {
@@ -461,6 +549,7 @@ namespace N2Engine::Profiling
 
     Recording Take()
     {
+        const NameId gpuFrame = RegisterName(Category::Render, "GPU frame");
         Registry &registry = TheRegistry();
         const std::scoped_lock lock(registry.mutex);
         Recording recording;
@@ -520,6 +609,24 @@ namespace N2Engine::Profiling
                 recording.lanes.push_back(std::move(lane));
             }
         }
+        recording.gpuTimed = registry.gpuTimed;
+        recording.gpuReason = registry.gpuReason;
+        // A driver can offer timestamps that never move (Apple's virtual GPU does): that is no time of 0
+        if (!registry.gpuFrames.empty() &&
+            std::ranges::all_of(registry.gpuFrames, [](const GpuFrame &frame) { return frame.endNs == frame.marks[0].ns; }))
+        {
+            recording.gpuTimed = false;
+            recording.gpuReason = "every time the GPU gave was 0: its clock stands still, or is too coarse for what was drawn";
+        }
+        if (recording.gpuTimed)
+        {
+            recording.lanes.push_back(GpuLane(registry, gpuFrame));
+            if (recording.lanes.back().events.empty())
+            {
+                recording.gpuReason = "nothing was drawn while it recorded";
+            }
+        }
+        std::vector<GpuFrame>().swap(registry.gpuFrames);
         // This thread's own buffer can go now. Another thread frees its own when it joins the next recording, or ends.
         if (slotOwner.slot && slotOwner.slot->session == session)
         {
@@ -530,6 +637,53 @@ namespace N2Engine::Profiling
         }
         std::erase_if(registry.slots, [](const auto &slot) { return slot->state == nullptr; });
         return recording;
+    }
+
+    std::uint32_t CurrentFrame() { return currentFrame.load(std::memory_order_relaxed); }
+
+    std::uint64_t ClockNow() { return Now(); }
+
+    void GpuTimed()
+    {
+        Registry &registry = TheRegistry();
+        const std::scoped_lock lock(registry.mutex);
+        if (registry.running)
+        {
+            registry.gpuTimed = true;
+            registry.gpuReason.clear();
+            registry.gpuFrames.reserve(kMaxGpuFrames);
+        }
+    }
+
+    void GpuNotTimed(const std::string_view reason)
+    {
+        Registry &registry = TheRegistry();
+        const std::scoped_lock lock(registry.mutex);
+        if (registry.running)
+        {
+            registry.gpuTimed = false;
+            registry.gpuReason = reason;
+        }
+    }
+
+    void AddGpuFrame(const GpuFrame &frame)
+    {
+        // Once a frame: the lock is free, as nothing else takes it while recording but a new name or thread
+        Registry &registry = TheRegistry();
+        const std::scoped_lock lock(registry.mutex);
+        if (registry.taken || !registry.gpuTimed)
+        {
+            return;
+        }
+        if (registry.gpuFrames.size() < kMaxGpuFrames)
+        {
+            registry.gpuFrames.push_back(frame);
+        }
+        else if (registry.options.keepNewest)
+        {
+            registry.gpuFrames[registry.gpuFramesSeen % kMaxGpuFrames] = frame;
+        }
+        ++registry.gpuFramesSeen;
     }
 
     OpenScope BeginScope(const NameId name, const ObjectId object)
@@ -554,6 +708,15 @@ namespace N2Engine::Profiling
               static_cast<std::uint32_t>(std::min<std::uint64_t>(bytes, std::numeric_limits<std::uint32_t>::max())), now);
     }
 
+    void Sample(const NameId function, const std::uint32_t line)
+    {
+        if (function != 0 && IsRecording(Level::Functions))
+        {
+            EnsureJoined();
+            Write(EventKind::Sample, function, line, Now());
+        }
+    }
+
     void ScopeCalls(const OpenScope &scope, const std::uint32_t calls)
     {
         if (scope.session != 0 && scope.session == Detail::thread.session)
@@ -573,6 +736,7 @@ namespace N2Engine::Profiling
 
     void FrameBegin(const std::uint32_t frame)
     {
+        currentFrame.store(frame, std::memory_order_relaxed);
         if (IsRecording(Level::Summary))
         {
             EnsureJoined();

@@ -118,6 +118,7 @@ bool OpenGLRenderer::Initialize(const Common::Surface &surface, const uint32_t w
 void OpenGLRenderer::Shutdown()
 {
     EndLifetime(); // everything below is freed, so holders must not use their handles again
+    m_gpuTimer.Stop();
     DestroyOffscreenTarget();
     DestroyPostResources();
     if (m_instanceBuffer != 0)
@@ -222,6 +223,7 @@ bool OpenGLRenderer::IsValidShader(Common::IShader *shader) const
 void OpenGLRenderer::BeginFrame()
 {
     ResetRenderCounters();
+    m_gpuTimer.BeginFrame(Common::GpuPass::Opaque); // the clear is its first work
     // The frame's target: the offscreen one while SetRenderTargetSize is in effect, else the window. The
     // viewport is set every frame, as the two can differ in size.
     if (m_offscreenFramebuffer != 0)
@@ -264,6 +266,7 @@ void OpenGLRenderer::BeginFrame()
 void OpenGLRenderer::EndFrame()
 {
     PublishRenderCounters();
+    m_gpuTimer.EndFrame();
     // Whatever the last draw left on, readback and Present must not run with the sRGB encode enabled
     if (m_framebufferSrgbOn)
     {

@@ -573,7 +573,9 @@
         try {
           var adapter = await nav.gpu.requestAdapter({ powerPreference: 'high-performance' });
           if (expired || !adapter) return software('no WebGPU adapter');
-          var device = await adapter.requestDevice();
+          // For the profiler's GPU times
+          var timed = adapter.features && adapter.features.has('timestamp-query');
+          var device = await adapter.requestDevice(timed ? { requiredFeatures: ['timestamp-query'] } : undefined);
           if (expired) { device.destroy(); return software('WebGPU timed out'); }
           // A fallback adapter is the CPU emulating a GPU (SwiftShader): the engine keeps its Auto simulations off it
           var fallback = !!((adapter.info && adapter.info.isFallbackAdapter) || adapter.isFallbackAdapter);

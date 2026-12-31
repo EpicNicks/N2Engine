@@ -1,9 +1,11 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,13 +26,18 @@
 
 namespace N2Engine::Profiling
 {
-    /// How much is recorded. Summary: the sections of a frame (the scopes marked so). Detailed: every scope.
+    /// How much is recorded. Summary: the sections of a frame (the scopes marked so). Detailed: every scope. Functions: also
+    /// samples of the Lua function that runs.
     enum class Level : std::uint8_t
     {
         Off = 0,
         Summary = 1,
         Detailed = 2,
+        Functions = 3,
     };
+    [[nodiscard]] std::string_view ToString(Level level);
+    /// The level of that name (ToString), if there is one
+    [[nodiscard]] std::optional<Level> ReadLevel(std::string_view name);
 
     /// What a scope belongs to, for grouping in a report. ToString gives the name a capture uses; only add at the end.
     enum class Category : std::uint8_t
@@ -90,6 +97,8 @@ namespace N2Engine::Profiling
         FrameEnd = 5,
         /// `argument`: how many calls the innermost open scope covers, when that is not 1
         Calls = 6,
+        /// The Lua function that ran at this moment; `argument`: the line it was at
+        Sample = 7,
     };
 
     /// 16 bytes, as they are in a capture file (little-endian)
@@ -147,8 +156,38 @@ namespace N2Engine::Profiling
         double scopeInsideNs = 0.0;
         std::string clock;
         std::vector<Lane> lanes; // the main thread's first
+        /// Whether the GPU was timed (then its lane is among them); if not, why
+        bool gpuTimed = false;
+        std::string gpuReason;
         std::vector<NameInfo> names;     // by NameId
         std::vector<ObjectInfo> objects; // by ObjectId
+    };
+
+    /// The most passes of one frame a renderer reports; what follows belongs to the last one
+    inline constexpr std::size_t kMaxGpuMarks = 12;
+    /// Frames of GPU times kept: the newest of them with keepNewest, else the first
+    inline constexpr std::size_t kMaxGpuFrames = 16384;
+
+    /// What the GPU did for one frame, in nanoseconds of the GPU's own clock: passes that follow one another
+    struct GpuFrame
+    {
+        struct Mark
+        {
+            std::uint64_t ns = 0; ///< this pass began here, and the one before it ended
+            NameId name = 0;
+        };
+        /// The frame that drew it (CurrentFrame when it was drawn)
+        std::uint32_t frame = 0;
+        std::uint32_t markCount = 0;
+        std::array<Mark, kMaxGpuMarks> marks{};
+        std::uint64_t endNs = 0;
+        /**
+         * How the GPU's clock lies to the CPU's: `cpuTicks` (ClockNow) and `gpuNs` were read at the same moment, or else
+         * the CPU handed the work over at `cpuTicks`, so the GPU cannot have reached `gpuNs` before that.
+         */
+        std::uint64_t cpuTicks = 0;
+        std::uint64_t gpuNs = 0;
+        bool sameMoment = false;
     };
 
 #if N2ENGINE_PROFILER_ENABLED
@@ -241,6 +280,9 @@ namespace N2Engine::Profiling
     /// The open scope covers this many calls (a run of components of one type). Before its end, with none open inside it.
     void ScopeCalls(const OpenScope &scope, std::uint32_t calls);
 
+    /// The function that runs now, at `line` (Level::Functions)
+    void Sample(NameId function, std::uint32_t line);
+
     /// The value of a counter in this frame; the last one of a frame counts
     void Counter(NameId name, double value);
     inline void Counter(ScopeName &name, const double value)
@@ -254,6 +296,19 @@ namespace N2Engine::Profiling
     /// The frame's bounds, on the thread that runs the frames
     void FrameBegin(std::uint32_t frame);
     void FrameEnd();
+    /// The number FrameBegin was given last
+    [[nodiscard]] std::uint32_t CurrentFrame();
+    /// The recorder's clock, in its ticks (Recording::ticksPerSecond)
+    [[nodiscard]] std::uint64_t ClockNow();
+
+    /**
+     * GPU times of the recording in progress (docs/profiler.html#gpu), from the thread that runs the frames. A renderer that
+     * can time its passes says so once with GpuTimed, or why not with GpuNotTimed, and hands over each frame when its times
+     * can be read, some frames later: until Take, in the order they were drawn.
+     */
+    void GpuTimed();
+    void GpuNotTimed(std::string_view reason);
+    void AddGpuFrame(const GpuFrame &frame);
 
     /// Times a block: from construction to destruction
     class Scope
@@ -351,10 +406,16 @@ namespace N2Engine::Profiling
     [[nodiscard]] constexpr OpenScope BeginScope(NameId, ObjectId = 0) { return {}; }
     constexpr void EndScope(const OpenScope &) {}
     constexpr void ScopeCalls(const OpenScope &, std::uint32_t) {}
+    constexpr void Sample(NameId, std::uint32_t) {}
     constexpr void Counter(NameId, double) {}
     constexpr void Counter(ScopeName &, double) {}
     constexpr void FrameBegin(std::uint32_t) {}
     constexpr void FrameEnd() {}
+    [[nodiscard]] constexpr std::uint32_t CurrentFrame() { return 0; }
+    [[nodiscard]] constexpr std::uint64_t ClockNow() { return 0; }
+    constexpr void GpuTimed() {}
+    constexpr void GpuNotTimed(std::string_view) {}
+    constexpr void AddGpuFrame(const GpuFrame &) {}
 
     class Scope
     {
@@ -376,6 +437,30 @@ namespace N2Engine::Profiling
 
     [[nodiscard]] constexpr std::uint64_t DroppedHere() { return 0; }
 #endif
+
+    inline std::string_view ToString(const Level level)
+    {
+        switch (level)
+        {
+        case Level::Off: return "off";
+        case Level::Summary: return "summary";
+        case Level::Functions: return "functions";
+        case Level::Detailed: break;
+        }
+        return "detailed";
+    }
+
+    inline std::optional<Level> ReadLevel(const std::string_view name)
+    {
+        for (const Level level : {Level::Summary, Level::Detailed, Level::Functions})
+        {
+            if (name == ToString(level))
+            {
+                return level;
+            }
+        }
+        return std::nullopt;
+    }
 
     inline std::string_view ToString(const Category category)
     {

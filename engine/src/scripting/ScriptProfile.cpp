@@ -1,10 +1,12 @@
 #include "engine/scripting/ScriptProfile.hpp"
 
+#include <algorithm>
 #include <format>
 #include <map>
 #include <set>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <sol/sol.hpp>
@@ -77,6 +79,34 @@ namespace N2Engine::Scripting::ScriptProfile
             }
             return entry.name;
         }
+    }
+
+    void Sample(lua_State *L, lua_Debug *info)
+    {
+        if (lua_getinfo(L, "Snl", info) == 0)
+        {
+            return;
+        }
+        // As in NameOf, but whatever the function is called by: the first name seen for it stays
+        struct Known
+        {
+            std::string source;
+            Profiling::NameId name = 0;
+        };
+        static std::map<std::pair<const char *, int>, Known> known;
+        Known &entry = known[{info->source, info->linedefined}];
+        if (entry.name == 0 || entry.source != info->source)
+        {
+            entry.source = info->source;
+            const std::string_view name = info->name != nullptr                       ? info->name
+                                          : std::string_view(info->what) == "main" ? "main chunk"
+                                                                                      : "function";
+            entry.name = Profiling::RegisterName(Profiling::Category::Script, name,
+                                                 entry.source.starts_with("res://")
+                                                     ? std::format("{}:{}", entry.source, info->linedefined)
+                                                     : std::string());
+        }
+        Profiling::Sample(entry.name, static_cast<std::uint32_t>(std::max(info->currentline, 0)));
     }
 
     Profiling::NameId NameOfFunction(lua_State *L, const int index, const std::string_view label)

@@ -111,9 +111,9 @@
 <!--/gen:trail-->
 <h1>Profiler</h1>
 <!--gen:meta-->
-<p class="page-meta">12 min read</p>
+<p class="page-meta">18 min read</p>
 <!--/gen:meta-->
-<p class="lead">The profiler records what every engine thread does in each frame of a real run, and says which script, entity system or part of the engine is slow: from a shell with <code>n2build profile</code>, or from a program through its JSON. A script is named by its file and its callback.</p>
+<p class="lead">The profiler records what every engine thread does in each frame of a real run, and says which script, entity system or part of the engine is slow: from a shell with <code>n2build profile</code>, from the editor's <a href="#editor">Profiler panel</a>, or from a program through its JSON. A script is named by its file and its callback.</p>
 
 <h2 id="example">An example: find a slow script, fix it, show the gain</h2>
 <p><code>samples/profiler</code> is a small game with one script that is much too slow.</p>
@@ -135,6 +135,7 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 <tr><td><code>--input FILE</code></td><td>Keys and mouse from <a href="#input">a file</a>, so that a run plays the game</td></tr>
 <tr><td><code>--headless</code>, <code>--renderer R</code></td><td>The game runs in its window with the project's renderer. <code>--headless</code> needs no display and draws with the software renderer, so its render times are not the game's. Without a display and without <code>--headless</code> the run fails; it never changes over by itself</td></tr>
 <tr><td><code>--runs N</code></td><td>Run it N times. <code>--out</code> then names a folder, which <code>compare</code> takes</td></tr>
+<tr><td><code>--level functions</code></td><td>Also which Lua functions the time inside the callbacks goes to (<a href="#functions">below</a>)</td></tr>
 <tr><td><code>--level summary</code></td><td>Only the sections of a frame, in place of every scope</td></tr>
 <tr><td><code>--memory MB</code></td><td>Memory for the main thread's events. Default 64, which is 4 million events; each other thread has an eighth of it. When it is full the recording ends, and the report says so</td></tr>
 <tr><td><code>--keep-frame-limits</code></td><td>Leave V-sync and the maximum frame rate on. They are off while profiling, and the capture says which it was</td></tr>
@@ -157,7 +158,7 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 <p><code>--json</code> prints one JSON object. Its <code>schema</code> names the shape and its <code>version</code> (1) goes up when a change would break a reader; new keys may be added without that. Times are milliseconds per frame, on average, unless the key says otherwise.</p>
 <table>
 <tr><th>Schema</th><th>Keys</th></tr>
-<tr><td><code>n2.profile.report</code></td><td><code>ok</code>; <code>capture</code> (the file; from <code>profile</code> only); <code>engine</code>, <code>game</code>, <code>renderer</code>, <code>settings</code>, <code>recording</code>; <code>frames</code> (<code>count</code>, <code>first</code>, <code>last</code>, <code>workMs</code> and <code>intervalMs</code> as <code>avg p50 p95 p99 min max</code>, <code>fps</code>, <code>unnamedMs</code>); <code>bottleneck</code> (<code>bound</code>: <code>cpu gpu vsync renderer</code>, <code>cpuMs</code>, <code>waitingMs</code>, <code>gpuMs</code>, <code>why</code>); <code>scopes</code>; <code>scopesInAll</code>; <code>worstFrames</code>; <code>loading</code>; <code>counters</code>; <code>profiler</code> (what recording cost); <code>warnings</code></td></tr>
+<tr><td><code>n2.profile.report</code></td><td><code>ok</code>; <code>capture</code> (the file; from <code>profile</code> only); <code>engine</code>, <code>game</code>, <code>renderer</code>, <code>settings</code>, <code>recording</code>; <code>frames</code> (<code>count</code>, <code>first</code>, <code>last</code>, <code>workMs</code> and <code>intervalMs</code> as <code>avg p50 p95 p99 min max</code>, <code>fps</code>, <code>unnamedMs</code>); <code>bottleneck</code> (<code>bound</code>: <code>cpu gpu vsync renderer</code>, <code>cpuMs</code>, <code>waitingMs</code>, <code>gpuMs</code>, <code>why</code>); <code>scopes</code>; <code>scopesInAll</code>; <code>functions</code> (at that level only: <code>name source line callback callbackSource selfMs share samples hotLine hotLineShare</code>); <code>worstFrames</code>; <code>loading</code>; <code>counters</code>; <code>profiler</code> (what recording cost); <code>warnings</code></td></tr>
 <tr><td>a scope of it</td><td><code>name</code> (<code>Radar.lua OnUpdate</code>), <code>scope</code> (<code>OnUpdate</code>), <code>category</code>, <code>source</code> (<code>res://scripts/Radar.lua</code>, or null), <code>thread</code> (<code>main</code>, <code>threads</code>, <code>gpu</code>), <code>selfMs</code> (without the scopes inside it), <code>totalMs</code>, <code>callsPerFrame</code>, <code>maxFrameMs</code> with <code>maxFrame</code>, <code>longestCallMs</code> with <code>longestCallObject</code>, <code>allocatedBytes</code> (by Lua, per frame), <code>framesPresent</code></td></tr>
 <tr><td><code>n2.profile.compare</code></td><td><code>ok</code> (false when <code>failed</code> has entries); <code>before</code>, <code>after</code>; <code>noiseFrom</code> (<code>runs</code> or <code>frames</code>); <code>frame</code> and each scope's <code>self</code> and <code>total</code> as <code>beforeMs afterMs changeMs changePercent noiseMs significant</code>; a scope's <code>status</code> (<code>both new gone</code>); <code>failOver</code>, <code>failed</code>; <code>warnings</code></td></tr>
 <tr><td><code>n2.profile.frame</code></td><td><code>frame</code>, <code>workMs</code>, <code>tree</code> (<code>name category source totalMs selfMs calls children</code>), <code>leftOut</code></td></tr>
@@ -182,6 +183,9 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 <li><code>screenshot</code> and <code>expectLog</code> are left out, and the player says how many. Any other mistake in the file ends the run before the game starts.</li>
 </ul>
 
+<h2 id="editor">In the editor</h2>
+<p>The Profiler panel records the game while it plays in the editor (<strong>Recordings</strong>, <a href="editor/play-debug.html#recordings">the editor's manual</a>): a timeline, a table of scopes that open their script, counters, and a comparison with the recording before. It opens the captures of <code>n2build profile</code> too, and uses the same analysis, so both name the same script and the same milliseconds. It records in the editor's play host, with the limits said below.</p>
+
 <h2 id="mcp">From an AI agent, over MCP</h2>
 <p>An agent without a shell uses the tools of the <a href="mcp.html">MCP bridge</a>: <code>n2_play_start</code>, <code>n2_profile_capture</code>, the fix, the game started again, <code>n2_profile_capture</code> again, and <code>n2_profile_compare</code>. <code>n2_profile_report</code> reads a capture again, and the prompt <code>n2_profile_game(goal)</code> arranges all of it. The analysis is the same module as <code>n2build profile</code>'s, so both name the same script and the same milliseconds.</p>
 <p>The game there is the editor's play host, which draws only when it is asked. A script, a system or the physics costs what it costs in the game; drawing, V-sync and the real frame rate are not in it, and the capture's warnings say so. For those use <code>n2build profile</code>. The host's commands are <a href="editor.html#profile">StartProfile, StopProfile and GetProfile</a>.</p>
@@ -198,8 +202,34 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 <tr><td><code>network</code>, <code>host</code></td><td>The dedicated server's network and relay work, and the commands that an <a href="editor.html#profile">editor's play host</a> handles between frames</td></tr>
 <tr><td><code>user</code>, <code>plugin</code></td><td>What scripts and native plugins open themselves (below)</td></tr>
 </table>
-<p>Every scope also has the bytes that Lua allocated in it. Counters are recorded once a frame. GPU times are not recorded yet, and every report says that. A scope that a Lua error left without an end is closed where the scope around it ends.</p>
-<p>What a script calls is part of the callback's time: the profiler does not time each Lua function. Use <code>Profiler.Begin</code> to look inside a callback.</p>
+<p>Every scope also has the bytes that Lua allocated in it. Counters are recorded once a frame. The GPU has a lane of its own (<a href="#gpu">below</a>). A scope that a Lua error left without an end is closed where the scope around it ends.</p>
+<p>What a script calls is part of the callback's time: the profiler does not time each Lua function. To look inside a callback, use <code>Profiler.Begin</code>, or record at the level <code>functions</code>.</p>
+
+<h3 id="functions">Which Lua function</h3>
+<p>At the level <code>functions</code> (<code>--level functions</code>, <code>--profile-level functions</code>, or <code>level</code> in <a href="editor.html#profile">StartProfile</a>) the recorder also notes, every 1,000 Lua instructions, which function runs and at which line. The report divides each callback's own time among the functions found in it, in proportion to the time that led up to each sample, and gives the line where most of a function's samples were.</p>
+<ul>
+<li>The samples are taken by the hook that counts a script's instruction budget. It is called at the same instructions as without them, so a script can do exactly as much in its budget, and stays in step in lockstep and rollback games.</li>
+<li>The count begins again with each callback. One that runs fewer than 1,000 instructions gets no sample, and one that runs a few thousand is always sampled at the same places: the shares mean something for callbacks that run tens of thousands. A loop with <code>Profiler.Measure</code> round its parts is exact at any size.</li>
+<li>The time in a function of the engine or of Lua's own library, such as <code>table.sort</code>, belongs to the Lua function that called it, or to the one that runs at the next sample.</li>
+<li>Scripts of <a href="entities.html">parallel entity systems</a> are not sampled; their scopes are recorded as always.</li>
+</ul>
+
+<h3 id="gpu">The GPU</h3>
+<p>The GPU writes down the time at the start of each part of a frame: the opaque pass, the transparent pass, post-processing, captures into render textures and the UI pass. The engine reads those times some frames later, when they are ready, and gives them to the frame that drew them, so nothing waits for the GPU. They are the scopes of the thread <code>gpu</code>: <code>GPU frame</code> with the passes inside it. <code>bottleneck</code> in a report then says whether the CPU or the GPU needs longer.</p>
+<table>
+<tr><th>Renderer</th><th>What is timed</th></tr>
+<tr><td>OpenGL</td><td>Each pass, where the driver has timestamps (OpenGL 3.3's timer queries)</td></tr>
+<tr><td>Vulkan</td><td>Each pass, where the graphics queue has timestamps. A GPU that draws in tiles (Arm, Qualcomm, Imagination, Broadcom and Apple's) does a whole render pass at once: there the frame is one scope, <code>Scene</code></td></tr>
+<tr><td>WebGPU</td><td>The scene (opaque and transparent together), post-processing, captures and the UI, where the browser offers <code>timestamp-query</code>. While it records, the UI is drawn in a render pass of its own. Browsers round the times (Edge 159: to 0.066&nbsp;ms), so a short pass reads 0 in most frames and only averages mean something; the last frames of a recording may have none</td></tr>
+<tr><td>Software</td><td>Nothing: it draws on the CPU, and its work is on the CPU's lanes</td></tr>
+</table>
+<ul>
+<li>Where the GPU is not timed, <code>gpuMs</code> is null and <code>why</code> has the reason. It is never 0 for that. A recording in which every GPU time reads 0 counts as not timed too: Apple's virtual GPU (a simulator, a virtual Mac) offers a clock that stands still, and in a browser a light game can stay under the smallest step.</li>
+<li>Showing the finished picture (the copy to the window and the wait for the display) is not in the GPU's time.</li>
+<li>Another program's work on the GPU can land inside a pass and make it look longer.</li>
+<li>A GPU that has little to do lowers its clock, so a light frame can take longer than the same work in a heavy one.</li>
+<li>OpenGL's clock is read together with the CPU's. On Vulkan and WebGPU the lane is placed by when the work was handed over, so it may lie slightly early in the timeline; the durations are not affected.</li>
+</ul>
 
 <h2 id="lua">Scopes in Lua</h2>
 <pre class="lang-lua"><code>function Spawner:OnUpdate()
@@ -229,28 +259,45 @@ const n2::ProfileScope scope(name);</code></pre>
 <pre class="lang-text"><code>n2player GAME --profile FILE [--frames N] [--warmup N] [--fixed-fps N] [--scene res://FILE] [--headless]
          [--input FILE]
          [--profile-seconds S] [--profile-slower-than MS] [--profile-frames-before N]
-         [--profile-level summary|detailed] [--profile-memory MB] [--keep-frame-limits]</code></pre>
+         [--profile-level summary|detailed|functions] [--profile-memory MB] [--keep-frame-limits]</code></pre>
 <p>The player quits when the recording is over. When the game quits earlier, what was recorded until then is written. <code>--scene</code>, <code>--fixed-fps</code> and <code>--input</code> also work without <code>--profile</code>.</p>
 
 <h3 id="server">The dedicated server</h3>
 <p><code>N2Server</code> takes <code>--profile FILE</code> with <code>--frames</code>, <code>--warmup</code> and the <code>--profile-</code> options too. A frame is then one pass of its loop. When the recording is over it writes the file and goes on serving; when it stops earlier it writes what it has.</p>
+
+<h2 id="web-mobile">In a browser, on Android and on iOS</h2>
+<p>These players have the recorder when the project has <code>"build": {"profiler": true}</code>. They take the options as one text: <code>--frames</code>, <code>--warmup</code> and the <code>--profile-</code> options. Without a limit it is 600 frames after 60 of warm-up. The frames come when the system asks for them, so V-sync stays on and <code>--fixed-fps</code> and <code>--input</code> do not exist here. The game goes on after the recording, and a game that quits earlier leaves what was recorded until then. <code>n2build profile report</code>, <code>compare</code> and the editor read the file like any other.</p>
+<table>
+<tr><th>Player</th><th>Record</th><th>Get the file</th></tr>
+<tr><td>Browser</td><td>Add <code>?profile=--frames+300</code> to the page's address (<code>?profile=</code> for the defaults) and press Start</td><td>The page downloads <code>profile.n2prof</code>. A page of your own can set <code>n2Profile(bytes)</code> on the module's settings and gets it there</td></tr>
+<tr><td>Android</td><td><code>adb shell "am start -S -W -n APP_ID/com.n2engine.player.N2Activity --es n2.profile '--frames 300'"</code></td><td><code>adb pull</code> with the path in the log's line "Profile of 300 frames written to ...": <code>/sdcard/Android/data/APP_ID/files/profile.n2prof</code>, and on Android 11 <code>/sdcard/Android/media/APP_ID/profile.n2prof</code>, as its shell may not read the first folder</td></tr>
+<tr><td>iOS simulator</td><td><code>xcrun simctl launch booted BUNDLE_ID --profile "--frames 300"</code></td><td><code>Documents/profile.n2prof</code> in the folder that <code>xcrun simctl get_app_container booted BUNDLE_ID data</code> prints</td></tr>
+<tr><td>iPhone, iPad</td><td>The launch arguments <code>--profile</code> and <code>"--frames 300"</code>, in the Xcode scheme or with <code>xcrun devicectl device process launch</code></td><td><code>Documents/profile.n2prof</code>, from the app's container: Xcode's Devices window, or <code>xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier BUNDLE_ID</code>. The app must be signed for development</td></tr>
+</table>
+<ul>
+<li>Browsers round their clocks (Edge 159: to 100 microseconds on a page from a plain server). The capture has the step that was measured (<code>recording.clockStepNs</code>), and the report warns above one microsecond: a short scope then reads 0 or one step, and only averages over many frames mean something.</li>
+<li>The web player runs on one thread, so a capture has only the main thread's lane, and the GPU's with WebGPU where the browser has <code>timestamp-query</code>.</li>
+<li>On a page without the recorder <code>?profile</code> does nothing. The mobile players say in the log that there is none.</li>
+</ul>
+<p>The macOS player is a desktop player: <code>n2build profile</code> works there.</p>
 
 <h2 id="packages">In a released game</h2>
 <p>A game that n2build packages has no recorder: the scopes are then compiled to nothing, and <code>--profile</code> is refused with a message. <code>"build": {"profiler": true}</code> in <code>project.n2proj</code> keeps it, so a tester can record on their machine. A Debug package has it unless that setting is <code>false</code>. <code>n2build profile</code> always builds a player of its own. In an engine build without a project, the CMake option <code>N2ENGINE_USE_PROFILER</code> decides, and is on.</p>
 
 <h2 id="cost">What it costs</h2>
 <p>A scope costs about 14&nbsp;ns on a desktop x86 processor (measured when each recording begins, and in the report as <code>profiler.scopeNs</code>). In <code>samples/profiler</code> with the fast script, 284 scopes in a frame of 1.3&nbsp;ms, that is 0.3&nbsp;% of the frame. As a check, the same game was run 14 times with every scope and 14 times with only the sections of a frame, in turn: the difference was 1.8&nbsp;% ± 2.7, so under the target of 5&nbsp;% and not told apart from none (Windows, Release, headless, December 2026).</p>
+<p>Samples of Lua functions (<a href="#functions">level <code>functions</code></a>) cost too little to see there: 12.34&nbsp;ms a frame with them and 12.33 without, three runs each, with the slow script.</p>
 <p>Each scope writes two events of 16 bytes into memory that its thread got before the recording began. There is no lock, no allocation, no file and no text while the game runs; the file is written after the last frame. The report measures the cost on the machine that ran and warns above 5&nbsp;%.</p>
 <p>Recording reads a clock and changes nothing that the game can see, so the simulation is the same with it and without it.</p>
 
 <h2 id="format">The capture file</h2>
-<p>A capture (<code>.n2prof</code>) is little-endian. Version 1.0:</p>
+<p>A capture (<code>.n2prof</code>) is little-endian. Version 1.1 (1.1 added the samples and the level <code>functions</code>):</p>
 <table>
 <tr><th>Bytes</th><th>What</th></tr>
 <tr><td>8</td><td><code>N2PROF\r\n</code></td></tr>
 <tr><td>4</td><td>The major version. A reader refuses one that is newer than it knows. The minor version is in the header</td></tr>
 <tr><td>4</td><td>The header's length. The header is padded with spaces so that the events begin at a multiple of 16</td></tr>
-<tr><td>the header</td><td>UTF-8 JSON: <code>engine</code>, <code>game</code>, <code>renderer</code>, <code>settings</code>, <code>recording</code> (with <code>ticksPerSecond</code>), <code>names</code> (<code>id category name source</code>), <code>objects</code> (<code>id object name</code>), <code>lanes</code> (<code>name kind offset events dropped overwritten</code>; the main thread first; <code>offset</code> counts from the first event)</td></tr>
+<tr><td>the header</td><td>UTF-8 JSON: <code>engine</code>, <code>game</code>, <code>renderer</code>, <code>settings</code>, <code>recording</code> (with <code>ticksPerSecond</code>, and <code>gpu</code>: <code>timed</code>, and <code>reason</code> when there are no GPU times), <code>names</code> (<code>id category name source</code>), <code>objects</code> (<code>id object name</code>), <code>lanes</code> (<code>name kind offset events dropped overwritten</code>; <code>kind</code> is <code>main</code>, <code>thread</code> or <code>gpu</code>; the main thread first; <code>offset</code> counts from the first event)</td></tr>
 <tr><td>16 for each event</td><td>A 64-bit time in ticks since the start; 32 bits with the kind in the top 4 and a name's id in the others; a 32-bit argument</td></tr>
 </table>
 <table>
@@ -258,14 +305,15 @@ const n2::ProfileScope scope(name);</code></pre>
 <tr><td>1 a scope begins</td><td>The object's id, 0 for none</td></tr>
 <tr><td>2 a scope ends</td><td>The bytes Lua allocated in it. An end whose scope is not open is skipped; one that is not the innermost closes those inside it</td></tr>
 <tr><td>3 a counter</td><td>None; the time holds the value, as a double</td></tr>
-<tr><td>4 a frame begins, 5 a frame ends</td><td>The frame's number</td></tr>
+<tr><td>4 a frame begins, 5 a frame ends</td><td>The frame's number. On the main thread's lane and the GPU's, where a frame that was drawn twice is there twice and one without times is missing</td></tr>
 <tr><td>6 calls</td><td>How many calls the innermost open scope covers; no time</td></tr>
+<tr><td>7 a sample</td><td>The line. The name is the Lua function that ran, its source with the line it begins at</td></tr>
 </table>
 <p>Names and paths in a capture come from the game. Treat them as untrusted text.</p>
-<p class="src">Source: <code>profiler/include/profiler/Profiler.hpp</code>; <code>engine/src/diagnostics/ProfileRecorder.cpp</code>, <code>ProfileCapture.cpp</code>, <code>ProfileOptions.cpp</code>; <code>engine/src/scripting/ScriptProfile.cpp</code>, <code>bindings/LuaProfilerBindings.cpp</code>; <code>external/lua/n2gchook.h</code>; tests: <code>ProfilerTest</code>, <code>ProfileOptionsTest</code>, <code>LuaProfilerTest</code> (engine_tests)</p>
+<p class="src">Source: <code>profiler/include/profiler/Profiler.hpp</code>; <code>engine/src/diagnostics/ProfileRecorder.cpp</code>, <code>ProfileCapture.cpp</code>, <code>ProfileOptions.cpp</code>; <code>renderer/src/opengl/OpenGLGpuTimer.cpp</code>, <code>renderer/src/vulkan/VulkanGpuTimer.cpp</code>, <code>renderer/src/webgpu/WebGpuTimings.cpp</code>; <code>engine/src/scripting/ScriptProfile.cpp</code>, <code>LuaGuard.hpp</code>, <code>bindings/LuaProfilerBindings.cpp</code>; <code>external/lua/n2gchook.h</code>; tests: <code>ProfilerTest</code>, <code>ProfileOptionsTest</code>, <code>LuaProfilerTest</code> (engine_tests)</p>
 
 <div class="page-footer">
-<span>Describes master through PR #645.</span>
+<span>Describes master through PR #647.</span>
 <a href="index.html">Back to overview</a>
 </div>
 
@@ -290,8 +338,14 @@ const n2::ProfileScope scope(name);</code></pre>
 <li class="outline-sub"><a href="#input">Input from a file</a></li>
 </ol>
 </li>
+<li><a href="#editor">In the editor</a></li>
 <li><a href="#mcp">From an AI agent, over MCP</a></li>
-<li><a href="#recorded">What is recorded</a></li>
+<li><a href="#recorded">What is recorded</a>
+<ol>
+<li class="outline-sub"><a href="#functions">Which Lua function</a></li>
+<li class="outline-sub"><a href="#gpu">The GPU</a></li>
+</ol>
+</li>
 <li><a href="#lua">Scopes in Lua</a></li>
 <li><a href="#plugins">Scopes in native plugins</a></li>
 <li><a href="#player">The player's own options</a>
@@ -299,6 +353,7 @@ const n2::ProfileScope scope(name);</code></pre>
 <li class="outline-sub"><a href="#server">The dedicated server</a></li>
 </ol>
 </li>
+<li><a href="#web-mobile">In a browser, on Android and on iOS</a></li>
 <li><a href="#packages">In a released game</a></li>
 <li><a href="#cost">What it costs</a></li>
 <li><a href="#format">The capture file</a></li>

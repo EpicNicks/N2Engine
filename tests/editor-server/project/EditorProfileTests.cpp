@@ -263,13 +263,14 @@ TEST(EditorProfileProtocolTest, OptionsAreCheckedByName)
     const auto request = HostProfile::ParseOptions({{"level", "summary"}, {"warmupFrames", 3}, {"frames", 10}, {"memoryMb", 1}});
     ASSERT_TRUE(request.has_value()) << request.error();
     EXPECT_EQ(request->level, Profiling::Level::Summary);
+    EXPECT_EQ(HostProfile::ParseOptions({{"level", "functions"}})->level, Profiling::Level::Functions);
     EXPECT_EQ(request->warmupFrames, 3u);
     EXPECT_EQ(request->frames, 10u);
     EXPECT_EQ(request->mainEvents, (std::size_t{1} << 20) / 16);
     EXPECT_TRUE(HostProfile::ParseOptions(json::object()).has_value());
 
     for (const json &bad : {json::array(), json{{"frame", 10}}, json{{"frames", -1}}, json{{"frames", 1.5}}, json{{"frames", "10"}},
-                            json{{"level", "all"}}, json{{"memoryMb", 0}}, json{{"memoryMb", 100000}}, json{{"seconds", -1}}})
+                            json{{"level", "all"}}, json{{"level", 3}}, json{{"memoryMb", 0}}, json{{"memoryMb", 100000}}, json{{"seconds", -1}}})
     {
         EXPECT_FALSE(HostProfile::ParseOptions(bad).has_value()) << bad.dump();
     }

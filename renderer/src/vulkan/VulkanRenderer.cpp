@@ -10,9 +10,12 @@
 #include "renderer/vulkan/VulkanRenderer.hpp"
 
 #include "VulkanDraw.hpp"
+#include "VulkanGpuTimer.hpp"
 #include "VulkanPostProcess.hpp"
 #include "VulkanResources.hpp"
 #include "VulkanSwapchain.hpp"
+
+#include <profiler/Profiler.hpp>
 
 // Stage 0 of the Vulkan backend (#43): initialisation, an offscreen colour and depth target, a frame that clears it,
 // readback, resizing and shutdown, and (stage F) the device choice and the GPU selection API. Meshes and textures
@@ -206,6 +209,7 @@ namespace
 VulkanRenderer::VulkanRenderer()
     : _debug(std::make_shared<DebugState>()), _resources(std::make_unique<ResourceState>()),
       _draw(std::make_unique<DrawState>()), _post(std::make_unique<PostState>()),
+      _gpuTimer(std::make_unique<VulkanGpuTimer>()),
       _swapchain(std::make_unique<SwapchainState>())
 {
 }
@@ -1346,6 +1350,7 @@ void VulkanRenderer::AbandonOpenFrame()
     }
     // Recorded against the old targets and never submitted: drop it
     vkResetCommandBuffer(_frames[_currentFrame].commandBuffer, 0);
+    _gpuTimer->AbandonFrame();
     _frameOpen = false;
 }
 
@@ -1382,6 +1387,7 @@ void VulkanRenderer::ShutdownLocked()
     if (_device != VK_NULL_HANDLE)
     {
         vkDeviceWaitIdle(_device);
+        _gpuTimer->Destroy();
         DestroySwapchainLocked(); // the swapchain and its images' semaphores: before the device
         DestroyPresentResources(); // the present slots' semaphores and fences (their command buffers go with the pool)
         DestroyDrawResources(); // pipelines, layouts, pools, rings, default textures: before the allocator and the render pass
@@ -1493,7 +1499,11 @@ void VulkanRenderer::BeginFrame()
 
     FrameResources& frame = _frames[_currentFrame];
     // At most MAX_FRAMES_IN_FLIGHT frames are pending: wait for the frame that used this slot
-    const VkResult waited = vkWaitForFences(_device, 1, &frame.fence, VK_TRUE, FenceTimeoutNanoseconds);
+    VkResult waited = VK_SUCCESS;
+    {
+        N2_PROFILE_SCOPE(Render, "Wait for the GPU");
+        waited = vkWaitForFences(_device, 1, &frame.fence, VK_TRUE, FenceTimeoutNanoseconds);
+    }
     if (waited != VK_SUCCESS)
     {
         _deviceLost = true;
@@ -1504,6 +1514,7 @@ void VulkanRenderer::BeginFrame()
     // This slot's earlier frame has finished, so what was retired into the slot (replaced or destroyed meshes and
     // textures) is no longer read by the GPU
     FlushRetired(_currentFrame);
+    _gpuTimer->Collect(_currentFrame);
     vkResetCommandBuffer(frame.commandBuffer, 0);
 
     VkCommandBufferBeginInfo beginInfo{};
@@ -1515,6 +1526,8 @@ void VulkanRenderer::BeginFrame()
         std::cerr << "Vulkan renderer: vkBeginCommandBuffer failed; frames are skipped" << std::endl;
         return;
     }
+
+    _gpuTimer->BeginFrame(_currentFrame, frame.commandBuffer);
 
     std::array<VkClearValue, 2> clearValues{};
     std::copy(std::begin(_clearColor), std::end(_clearColor), clearValues[0].color.float32);
@@ -1564,6 +1577,7 @@ void VulkanRenderer::EndFrame()
     // What the frame recorded (DrawLocked counted each vkCmdDrawIndexed), whether or not its submit succeeds
     PublishRenderCounters();
     vkCmdEndRenderPass(frame.commandBuffer);
+    _gpuTimer->EndFrame(frame.commandBuffer);
     if (vkEndCommandBuffer(frame.commandBuffer) != VK_SUCCESS)
     {
         _deviceLost = true;
@@ -1579,6 +1593,7 @@ void VulkanRenderer::EndFrame()
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &frame.commandBuffer;
+    _gpuTimer->Submitted();
     if (vkResetFences(_device, 1, &frame.fence) != VK_SUCCESS ||
         vkQueueSubmit(_graphicsQueue, 1, &submitInfo, frame.fence) != VK_SUCCESS)
     {
@@ -1588,6 +1603,49 @@ void VulkanRenderer::EndFrame()
     }
     _currentFrame = (_currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
     _swapchain->frameToPresent = true; // with a window, the next Present blits this frame
+}
+
+bool VulkanRenderer::StartGpuTimings(std::string& whyNot)
+{
+    std::lock_guard lock(_mutex);
+    if (!_initialized || _deviceLost || _frameOpen)
+    {
+        whyNot = "the Vulkan renderer is not ready";
+        return false;
+    }
+    if (_gpuTimer->Running())
+    {
+        vkDeviceWaitIdle(_device);
+        _gpuTimer->Destroy();
+    }
+    return _gpuTimer->Start({_physicalDevice, _device, _graphicsFamily, MAX_FRAMES_IN_FLIGHT}, whyNot);
+}
+
+void VulkanRenderer::StopGpuTimings()
+{
+    std::lock_guard lock(_mutex);
+    if (!_gpuTimer->Running())
+    {
+        return;
+    }
+    AbandonOpenFrame();
+    if (vkDeviceWaitIdle(_device) == VK_SUCCESS)
+    {
+        for (uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i)
+        {
+            _gpuTimer->Collect((_currentFrame + i) % MAX_FRAMES_IN_FLIGHT); // the oldest first
+        }
+    }
+    _gpuTimer->Destroy();
+}
+
+void VulkanRenderer::BeginGpuPass(const Common::GpuPass pass)
+{
+    std::lock_guard lock(_mutex);
+    if (_frameOpen)
+    {
+        _gpuTimer->BeginPass(pass, _frames[_currentFrame].commandBuffer);
+    }
 }
 
 // Present (stage F) is in VulkanSwapchain.cpp

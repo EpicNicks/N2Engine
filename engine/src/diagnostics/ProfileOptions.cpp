@@ -1,5 +1,6 @@
 #include "engine/diagnostics/ProfileOptions.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -8,8 +9,11 @@
 #include <string>
 #include <system_error>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "engine/Application.hpp"
+#include "engine/Logger.hpp"
 
 namespace N2Engine::Diagnostics
 {
@@ -136,16 +140,17 @@ namespace N2Engine::Diagnostics
         if (IsOption(arg, "--profile-level"))
         {
             options.lastOption = "--profile-level";
-            const auto value = Value(args, i, "--profile-level", "summary or detailed");
+            const auto value = Value(args, i, "--profile-level", "summary, detailed or functions");
             if (!value)
             {
                 return std::unexpected(value.error());
             }
-            if (*value != "summary" && *value != "detailed")
+            const auto level = Profiling::ReadLevel(*value);
+            if (!level)
             {
-                return std::unexpected(std::format("--profile-level is summary or detailed, not '{}'", *value));
+                return std::unexpected(std::format("--profile-level is summary, detailed or functions, not '{}'", *value));
             }
-            options.request.level = *value == "summary" ? Profiling::Level::Summary : Profiling::Level::Detailed;
+            options.request.level = *level;
             return true;
         }
         if (arg == "--keep-frame-limits")
@@ -169,7 +174,8 @@ namespace N2Engine::Diagnostics
         return "  --profile FILE  record a profile of the game into FILE, then quit: read it with n2build profile report.\n"
                "                  --frames N then counts recorded frames; without a limit it records until the game quits\n"
                "  --warmup N      frames that run before the recording begins (default: 0, which records the loading too)\n"
-               "  --profile-level summary|detailed   the sections of a frame, or every scope (default: detailed)\n"
+               "  --profile-level summary|detailed|functions   the sections of a frame, every scope (default), or also samples\n"
+               "                            of the Lua functions that run\n"
                "  --profile-seconds S       record for S seconds\n"
                "  --profile-slower-than MS  record until a frame takes longer than MS milliseconds, and keep the frames\n"
                "                            around it (--profile-frames-before N: how many before it; default: 30)\n"
@@ -194,5 +200,85 @@ namespace N2Engine::Diagnostics
             return std::unexpected(std::move(error));
         }
         return std::format("Profile of {} frames written to {}", capture->frames, options.file.string());
+    }
+
+    std::expected<ProfileOptions, std::string> ParseProfileText(const std::string_view text, std::filesystem::path file)
+    {
+        std::vector<std::string_view> args;
+        for (std::size_t at = text.find_first_not_of(' '); at != std::string_view::npos;)
+        {
+            const std::size_t end = std::min(text.find(' ', at), text.size());
+            args.push_back(text.substr(at, end - at));
+            at = text.find_first_not_of(' ', end);
+        }
+        ProfileOptions options;
+        options.request.warmupFrames = 60;
+        for (std::size_t i = 0; i < args.size(); ++i)
+        {
+            if (IsOption(args[i], "--frames"))
+            {
+                const auto frames = NumberValue<std::uint32_t>(args, i, "--frames", "a number of frames", 1u, 1'000'000u);
+                if (!frames)
+                {
+                    return std::unexpected(frames.error());
+                }
+                options.request.frames = *frames;
+                continue;
+            }
+            const auto taken = ParseProfileOption(args, i, options);
+            if (!taken)
+            {
+                return std::unexpected(taken.error());
+            }
+            if (!*taken || options.Given())
+            {
+                return std::unexpected(std::format("'{}' is not an option here", args[i]));
+            }
+        }
+        if (options.request.frames == 0 && options.request.seconds == 0.0 && options.request.slowerThanMs == 0.0)
+        {
+            options.request.frames = 600;
+        }
+        options.file = std::move(file);
+        options.keepFrameLimits = true; // the system asks for the frames
+        return options;
+    }
+
+    bool DeviceProfile::Begin(Application &application, const std::string_view text, std::filesystem::path file)
+    {
+        auto options = ParseProfileText(text, std::move(file));
+        std::string error = options ? std::string{} : options.error();
+        if (options && application.GetProfileRecorder().Begin(options->request, error))
+        {
+            _options = std::move(*options);
+            _running = true;
+            Logger::Info("Profiler: a recording begins");
+            return true;
+        }
+        Logger::Error("Profiler: nothing is recorded: " + error);
+        return false;
+    }
+
+    bool DeviceProfile::Update(Application &application, const std::string &game, const bool ending)
+    {
+        const ProfileState state = application.GetProfileRecorder().GetState();
+        if (!_running || (!ending && state != ProfileState::Finished && state != ProfileState::Idle))
+        {
+            return false;
+        }
+        _running = false;
+        ProfileEnvironment environment = application.DescribeForProfile();
+        environment.host = "player";
+        environment.game = game;
+        const auto written = FinishProfile(application, _options, environment);
+        if (written)
+        {
+            Logger::Info("Profiler: " + *written);
+        }
+        else
+        {
+            Logger::Error("Profiler: " + written.error());
+        }
+        return written.has_value();
     }
 }

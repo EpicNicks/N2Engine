@@ -4,9 +4,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <iosfwd>
 #include <optional>
 #include <string>
+#include <utility>
 #include <string_view>
 
 #include <profiler/Profiler.hpp>
@@ -85,6 +87,16 @@ namespace N2Engine::Diagnostics
         /// The finished capture, once
         [[nodiscard]] std::optional<ProfileCapture> Take();
 
+        /**
+         * What has the GPU timed with a recording: `start` runs once it has begun, and says in the recorder whether it is
+         * timed (Profiling::GpuTimed); `stop` once it has ended, and hands over the times still outstanding.
+         */
+        void SetGpuTimer(std::function<void()> start, std::function<void()> stop)
+        {
+            _startGpu = std::move(start);
+            _stopGpu = std::move(stop);
+        }
+
         /// A frame begins; `frame` is its number when the host counts them itself, else they are counted from 1
         void BeginFrame(std::optional<std::uint32_t> frame);
         void EndFrame();
@@ -94,6 +106,8 @@ namespace N2Engine::Diagnostics
         bool StartNow();
         void Finish(ProfileEnd end);
 
+        std::function<void()> _startGpu;
+        std::function<void()> _stopGpu;
         ProfileRequest _request;
         ProfileState _state = ProfileState::Idle;
         ProfileEnd _endedBy = ProfileEnd::Asked;
@@ -136,7 +150,7 @@ namespace N2Engine::Diagnostics
 
     /// The capture file's version (docs/profiler.html#format). A reader refuses a newer major one.
     inline constexpr std::uint32_t ProfileFormatMajor = 1;
-    inline constexpr std::uint32_t ProfileFormatMinor = 0;
+    inline constexpr std::uint32_t ProfileFormatMinor = 1;
 
     /// Writes the capture file. Slow (the whole recording goes through it): after the recording only.
     void WriteProfileCapture(std::ostream &stream, const ProfileCapture &capture, const ProfileEnvironment &environment);

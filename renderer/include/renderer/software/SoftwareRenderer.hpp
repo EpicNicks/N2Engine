@@ -173,6 +173,11 @@ namespace Renderer::Software
         /// Snapshotted per draw, like material and view state; clipping creates polygon edges, never fan diagonals.
         void SetWireframe(bool enabled) override;
         const char* GetRendererName() const override { return "Software Rasterizer"; }
+        [[nodiscard]] bool StartGpuTimings(std::string &whyNot) override
+        {
+            whyNot = "the software renderer draws on the CPU";
+            return false;
+        }
         /// Every pixel a draw writes is dimmed by its RenderState::dim (the CPU reference of the GPU shaders)
         [[nodiscard]] bool SupportsStageDim() const override { return true; }
         /// Every pixel a draw writes inside (or outside) its RenderState::tint's circle gets the tint's saturation

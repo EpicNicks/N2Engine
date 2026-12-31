@@ -73,7 +73,7 @@ Scripts are Lua 5.4 files. The whole script API, as annotated declarations, is o
 - [Editor projects](https://n2engine-docs.vercel.app/editor): A project is a folder with a project.n2proj file at its root.
 - [MCP bridge (n2-mcp)](https://n2engine-docs.vercel.app/mcp): n2-mcp is a program, kept in the frontend repository (N2Engine-Electron-Frontend, folder mcp/), that lets an AI agent such as Claude Code inspect and change an N2Engine project.
 - [Testing & CI](https://n2engine-docs.vercel.app/testing): N2Engine's tests are GoogleTest executables, one per module, run headless through CTest.
-- [Profiler](https://n2engine-docs.vercel.app/profiler): The profiler records what every engine thread does in each frame of a real run, and says which script, entity system or part of the engine is slow: from a shell with n2build profile, or from a program through its JSON.
+- [Profiler](https://n2engine-docs.vercel.app/profiler): The profiler records what every engine thread does in each frame of a real run, and says which script, entity system or part of the engine is slow: from a shell with n2build profile, from the editor's Profiler panel, or from a program through its JSON.
 - [Web build](https://n2engine-docs.vercel.app/web-build): N2Engine can be configured with Emscripten to build for WebAssembly.
 - [Project modules](https://n2engine-docs.vercel.app/project-modules): A game can leave out the engine modules it does not use, so its build is smaller.
 - [Build targets](https://n2engine-docs.vercel.app/build-targets): n2build builds a game for a target (Windows, Linux or the web so far) and packages it, from a project folder, with one command.

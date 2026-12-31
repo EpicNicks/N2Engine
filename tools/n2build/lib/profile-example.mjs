@@ -1,11 +1,11 @@
 // Makes a profiler capture from a list of events, byte for byte as engine/src/diagnostics/ProfileCapture.cpp writes one: for
 // the tests of lib/profile-analysis.mjs here and in the frontend repository, where every answer is known.
 
-const KINDS = { B: 1, E: 2, C: 3, F: 4, f: 5, X: 6 };
+const KINDS = { B: 1, E: 2, C: 3, F: 4, f: 5, X: 6, S: 7 };
 
 /**
  * names: [{name, category, source?}] (ids from 1); lanes: [{name, kind, events: [[kind, ms, id, argument]]}], with kinds B begin,
- * E end, C counter (its value in place of the time), F and f a frame's begin and end, X calls; header: merged over the rest
+ * E end, C counter (its value in place of the time), F and f a frame's begin and end, X calls, S a sample (a function, its argument the line); header: merged over the rest
  */
 export function makeCapture({ names, objects = [], lanes, header = {} }) {
   const ticksPerSecond = 1e9;
@@ -84,5 +84,21 @@ export function exampleGame({ frames = 60, slowMs = 4, spike = 41, jitter = () =
   return makeCapture({
     names, objects: [{ object: 'uuid-slow', name: 'Boss' }, { object: 'uuid-fast', name: 'Coin' }],
     lanes: [{ name: 'Main thread', kind: 'main', events: main }, { name: 'Worker 1', kind: 'thread', events: worker }], header,
+  });
+}
+
+/** A capture of the level "functions": Radar.lua's OnUpdate takes 5 ms a frame, 3 in near() (2 at its line 21), 1 in its own
+ *  body and 1 in a garbage collection */
+export function exampleFunctions() {
+  const main = [];
+  for (let i = 0; i < 40; i += 1) {
+    const at = i * 10;
+    main.push(['F', at, 0, i + 1], ['B', at, 1], ['S', at + 1, 3, 21], ['S', at + 2, 3, 21], ['S', at + 3, 3, 22], ['B', at + 3, 2], ['E', at + 4, 2], ['S', at + 5, 4, 12], ['E', at + 5, 1], ['f', at + 6]);
+  }
+  return makeCapture({
+    names: [{ name: 'OnUpdate', category: 'script', source: 'res://scripts/Radar.lua' }, { name: 'Lua garbage collection', category: 'lua' },
+      { name: 'near', category: 'script', source: 'res://scripts/Radar.lua:20' }, { name: 'function', category: 'script', source: 'res://scripts/Radar.lua:10' }],
+    lanes: [{ name: 'Main', kind: 'main', events: main }],
+    header: { recording: { level: 'functions', frames: 40, endedBy: 'frames', ticksPerSecond: 1e9, clock: 'tsc', clockStepNs: 20, scopeNs: 40, scopeInsideNs: 20 } },
   });
 }

@@ -269,6 +269,7 @@ namespace Renderer::WebGpu
         passDescriptor.label = ToView("N2Engine post-processing pass");
         passDescriptor.colorAttachmentCount = 1;
         passDescriptor.colorAttachments = &color;
+        passDescriptor.timestampWrites = state.gpuTimer.ForPass();
         const RenderPassRef pass(wgpuCommandEncoderBeginRenderPass(state.encoder.Get(), &passDescriptor));
         if (!pass)
         {

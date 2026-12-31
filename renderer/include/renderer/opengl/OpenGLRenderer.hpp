@@ -2,6 +2,7 @@
 
 #include "renderer/common/BlockMaterial.hpp"
 #include "renderer/common/Renderer.hpp"
+#include "renderer/opengl/OpenGLGpuTimer.hpp"
 #include "renderer/opengl/OpenGLShader.hpp"
 #include "renderer/opengl/OpenGLMaterial.hpp"
 #include "renderer/opengl/OpenGLMesh.hpp"
@@ -105,6 +106,9 @@ namespace Renderer::OpenGL
         void SetWireframe(bool enabled) override;
         [[nodiscard]] const char* GetRendererName() const override;
         [[nodiscard]] std::string GetGpuName() const override { return m_gpuName; }
+        [[nodiscard]] bool StartGpuTimings(std::string &whyNot) override { return m_gpuTimer.Start(whyNot); }
+        void StopGpuTimings() override { m_gpuTimer.Stop(); }
+        void BeginGpuPass(const Common::GpuPass pass) override { m_gpuTimer.BeginPass(pass); }
         /// The built-in shaders take uStageDim (RenderState::dim)
         [[nodiscard]] bool SupportsStageDim() const override { return true; }
         /// The built-in shaders take uTintSaturation, uTintInside and uTintCircle (RenderState::tint) and test gl_FragCoord
@@ -206,6 +210,7 @@ namespace Renderer::OpenGL
 
         uint32_t m_currentShader;
         std::string m_gpuName; // GL_RENDERER, read once at Initialize
+        OpenGLGpuTimer m_gpuTimer; // the profiler's
 
         // resource containers
         std::unordered_map<Common::IShader*, std::shared_ptr<OpenGLShader>> m_shaderPrograms;

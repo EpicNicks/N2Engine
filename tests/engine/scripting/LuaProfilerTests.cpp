@@ -234,3 +234,88 @@ TEST_F(LuaProfilerTest, ACoroutineIsNamedByTheFunctionItRuns)
     EXPECT_TRUE(std::ranges::any_of(_recording.names, [](const P::NameInfo &name)
                                     { return name.category == P::Category::Script && name.name == "coroutine"; }));
 }
+
+// The level "functions": the hook that counts the instruction budget also notes which function runs
+TEST_F(LuaProfilerTest, SamplesNameTheFunctionThatRuns)
+{
+    N2_NEEDS_RECORDER();
+    Lua().safe_script(R"(
+local function busy(n)
+    local x = 0
+    for i = 1, n do x = x + i % 7 end
+    return x
+end
+prof_body = function() busy(20000) end
+)", "res://prof/Busy.lua");
+    const auto samples = [this](const P::Level level)
+    {
+        P::StartOptions options;
+        options.level = level;
+        options.mainEvents = options.threadEvents = 1 << 14;
+        EXPECT_TRUE(P::Start(options));
+        _component->OnUpdate();
+        P::Stop();
+        _recording = P::Take();
+        std::vector<P::RawEvent> found;
+        for (const P::RawEvent &event : _recording.lanes.front().events)
+        {
+            if (static_cast<P::EventKind>(event.kindAndName >> P::kKindShift) == P::EventKind::Sample)
+            {
+                found.push_back(event);
+            }
+        }
+        return found;
+    };
+    const LuaLimits before = LuaRuntime::Instance().GetLimits();
+    for (const std::uint64_t budget : {before.instructionsPerEntry, std::uint64_t{0}}) // 0: no budget, so no hook of its own
+    {
+        LuaLimits limits = before;
+        limits.instructionsPerEntry = budget;
+        LuaRuntime::Instance().SetLimits(limits);
+        const std::vector<P::RawEvent> found = samples(P::Level::Functions);
+        EXPECT_GT(found.size(), 20u) << "one every 1000 instructions, and the loop runs over 60000";
+        for (const P::RawEvent &event : found)
+        {
+            const P::NameInfo &name = _recording.names[event.kindAndName & P::kNameMask];
+            EXPECT_EQ(name.name, "busy");
+            EXPECT_EQ(name.source, "res://prof/Busy.lua:2");
+            EXPECT_EQ(event.argument, 4u) << "the loop's line";
+        }
+        EXPECT_TRUE(samples(P::Level::Detailed).empty());
+    }
+    LuaRuntime::Instance().SetLimits(before);
+}
+
+TEST_F(LuaProfilerTest, SamplingDoesNotChangeWhatABudgetAllows)
+{
+    N2_NEEDS_RECORDER();
+    const LuaLimits before = LuaRuntime::Instance().GetLimits();
+    LuaLimits limits = before;
+    limits.instructionsPerEntry = 50'000;
+    LuaRuntime::Instance().SetLimits(limits);
+    // Through a coroutine too: what it ran is charged to its caller's budget
+    Define(R"(function()
+        prof_out = 0
+        local work = coroutine.wrap(function() while true do for i = 1, 300 do prof_out = prof_out + 1 end coroutine.yield() end end)
+        while true do prof_out = prof_out + 1 work() end
+    end)");
+    const auto count = [this](const bool sampled)
+    {
+        if (sampled)
+        {
+            P::StartOptions options;
+            options.level = P::Level::Functions;
+            options.mainEvents = options.threadEvents = 1 << 14;
+            EXPECT_TRUE(P::Start(options));
+        }
+        _component->OnUpdate();
+        P::Stop();
+        (void)P::Take();
+        return Lua()["prof_out"].get<int>();
+    };
+    const int plain = count(false);
+    EXPECT_GT(plain, 1000);
+    EXPECT_EQ(count(true), plain);
+    EXPECT_EQ(count(false), plain);
+    LuaRuntime::Instance().SetLimits(before);
+}

@@ -12,7 +12,7 @@ export const REPORT_VERSION = 1;
 
 const MAGIC = 'N2PROF\r\n';
 const EVENT_BYTES = 16;
-const KIND = { begin: 1, end: 2, counter: 3, frameBegin: 4, frameEnd: 5, calls: 6 };
+const KIND = { begin: 1, end: 2, counter: 3, frameBegin: 4, frameEnd: 5, calls: 6, sample: 7 };
 const NAME_MASK = 0x0fffffff;
 const BLOCKS = 10;
 
@@ -322,7 +322,36 @@ export function aggregate(capture, range) {
       }
     });
   }
+  spreadGpuTimes(capture, chosen, [...entries.values()].filter((entry) => entry.group === 'gpu'));
   return { ...chosen, entries: [...entries.values()], beforeFirstFrame: [...beforeFirstFrame.values()] };
+}
+
+/**
+ * Some frames may have no GPU times: the last ones in a browser, or one that found the driver too far behind. The average is
+ * over the frames that have them, so the sums are raised to what all the frames would have come to.
+ */
+function spreadGpuTimes(capture, chosen, entries) {
+  if (!entries.length) return;
+  const timed = new Set();
+  for (const lane of capture.lanes) {
+    if (laneGroup(lane) === 'gpu') visitScopes(capture, lane, (scope) => { if (scope.frame >= chosen.first && scope.frame <= chosen.last) timed.add(scope.frame); });
+  }
+  const all = new Array(BLOCKS).fill(0);
+  const have = new Array(BLOCKS).fill(0);
+  const blockOf = (frame) => Math.min(BLOCKS - 1, Math.floor(((frame - chosen.first) * BLOCKS) / chosen.count));
+  for (let frame = chosen.first; frame <= chosen.last; frame += 1) {
+    all[blockOf(frame)] += 1;
+    if (timed.has(frame)) have[blockOf(frame)] += 1;
+  }
+  const raise = chosen.count / timed.size;
+  for (const entry of entries) {
+    entry.selfMs *= raise;
+    entry.totalMs *= raise;
+    entry.calls *= raise;
+    for (const [blocks, sum] of [[entry.selfBlocks, entry.selfMs], [entry.totalBlocks, entry.totalMs]]) {
+      for (let i = 0; i < BLOCKS; i += 1) blocks[i] = have[i] ? blocks[i] * (all[i] / have[i]) : (sum * all[i]) / chosen.count;
+    }
+  }
 }
 
 function publicScope(capture, entry, frames) {
@@ -348,6 +377,66 @@ function publicScope(capture, entry, frames) {
 /** Four significant digits after the point: a tenth of a microsecond */
 function round(value) {
   return Math.round(value * 10000) / 10000;
+}
+
+/**
+ * Which functions the time inside the script callbacks goes to, from the samples of the level "functions": [{name, source,
+ * line, callback, callbackSource, selfMs, share, samples, hotLine}], the most time first. The recorder notes the running
+ * function every so many instructions; the time since the event before is taken as that function's, and the callback's own
+ * time is divided in those proportions. A callback too short for a sample is not in the list.
+ */
+export function sampledFunctions(capture, range, sums = aggregate(capture, range)) {
+  const chosen = chosenFrames(capture, range);
+  const perScope = new Map(); // callback name id -> {weight, functions: Map(name id -> {weight, samples, lines})}
+  for (const lane of capture.lanes) {
+    if (lane.kind !== 'main') continue;
+    const { words, count } = lane;
+    const open = [];
+    let frame = -1;
+    let last = 0;
+    for (let i = 0; i < count; i += 1) {
+      const kind = words[4 * i + 2] >>> 28;
+      const name = words[4 * i + 2] & NAME_MASK;
+      if (kind === KIND.counter || kind === KIND.calls) continue;
+      const now = timeOf(words, i);
+      if (kind === KIND.begin) open.push(name);
+      else if (kind === KIND.end) {
+        const at = open.lastIndexOf(name);
+        if (at >= 0) open.length = at;
+      } else if (kind === KIND.frameBegin || kind === KIND.frameEnd) {
+        open.length = 0;
+        if (kind === KIND.frameBegin) frame += 1;
+      } else if (kind === KIND.sample && open.length && frame >= chosen.first && frame <= chosen.last) {
+        const scope = open[open.length - 1];
+        if (!perScope.has(scope)) perScope.set(scope, { weight: 0, functions: new Map() });
+        const inside = perScope.get(scope);
+        if (!inside.functions.has(name)) inside.functions.set(name, { weight: 0, samples: 0, lines: new Map() });
+        const entry = inside.functions.get(name);
+        const line = words[4 * i + 3];
+        entry.weight += now - last;
+        entry.samples += 1;
+        entry.lines.set(line, (entry.lines.get(line) ?? 0) + now - last);
+        inside.weight += now - last;
+      }
+      last = now;
+    }
+  }
+  const result = [];
+  for (const [scope, inside] of perScope) {
+    const own = sums.entries.find((entry) => entry.group === 'main' && entry.id === scope);
+    if (!own || !(inside.weight > 0)) continue;
+    for (const [id, entry] of inside.functions) {
+      const info = describeName(capture, id);
+      const [, source, line] = /^(.*):(\d+)$/.exec(info.source ?? '') ?? [null, info.source, 0];
+      const hot = [...entry.lines].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+      result.push({
+        name: info.name, source, line: Number(line), callback: displayName(own.info), callbackSource: own.info.source,
+        selfMs: round((own.selfMs / chosen.count) * (entry.weight / inside.weight)), share: round(entry.weight / inside.weight), samples: entry.samples,
+        hotLine: hot[0] || null, hotLineShare: round(hot[1] / entry.weight || 0),
+      });
+    }
+  }
+  return result.sort((a, b) => b.selfMs - a.selfMs || (a.name < b.name ? -1 : 1));
 }
 
 /** The counters: average, least and most over the range, and the last value of each frame when `series` is asked for */
@@ -376,7 +465,7 @@ function bottleneck(capture, sums, workMs) {
   const waits = { limit: 0, present: 0, gpu: 0, renderer: 0 };
   let gpuMs = null;
   for (const entry of sums.entries) {
-    if (entry.group === 'main' && entry.info.category !== 'user' && WAITS.has(entry.info.name)) waits[WAITS.get(entry.info.name)] += entry.totalMs / sums.count;
+    if (entry.group === 'main' && entry.info.category !== 'user' && WAITS.has(entry.info.name)) waits[WAITS.get(entry.info.name)] += entry.selfMs / sums.count; // its own: one wait can be inside another
     if (entry.group === 'gpu' && entry.info.name === 'GPU frame') gpuMs = (gpuMs ?? 0) + entry.totalMs / sums.count;
   }
   const waitingMs = waits.present + waits.gpu + waits.renderer;
@@ -421,10 +510,14 @@ function warningsOf(capture, chosen, cost) {
   }
   if (run.endedBy === 'bufferFull') warnings.push(`The recording ended early, after ${run.frames} frames: the memory for its events was full`);
   if (header.engine?.build === 'Debug') warnings.push('A Debug build: its times are far from those of the game players get');
-  if (header.settings?.headless) warnings.push("Headless: the software renderer drew, so the render times are not the real game's");
+  // The web player has no window of the engine's own in any case, whatever draws
+  const web = header.engine?.platform === 'web';
+  if (web && run.gpu?.timed) warnings.push("Browsers round the GPU's times (Edge: to 0.066 ms), so a short pass reads 0 in most frames: only averages over many frames mean something");
+  if (header.settings?.headless && !web) warnings.push("Headless: the software renderer drew, so the render times are not the real game's");
   if (header.game?.host === 'editor') warnings.push("Recorded in the editor's play host: it draws only when the editor asks, so the render times are not those of a packaged game");
   if (cost.percentOfFrame > 5) warnings.push(`Recording took about ${cost.percentOfFrame.toFixed(1)} % of the frame time: small scopes look slower than they are`);
   if (run.clockStepNs > 1000) warnings.push(`The clock moves in steps of ${(run.clockStepNs / 1000).toFixed(0)} microseconds here: only averages over many frames mean something`);
+  if (run.level === 'functions') warnings.push('The times of Lua functions are shares worked out from samples, one every 1000 instructions, not measured one by one');
   if (chosen.count > 0 && chosen.count < 30) warnings.push(`Only ${chosen.count} frames: averages of so few are uncertain`);
   return warnings;
 }
@@ -487,6 +580,7 @@ export function report(capture, { limit = 20, sort = 'self', script = null, wors
     bottleneck: bottleneck(capture, sums, work.avg),
     scopes: list.slice(0, limit).map((entry) => publicScope(capture, entry, chosen.count)),
     scopesInAll: list.length,
+    ...(capture.header.recording.level === 'functions' ? { functions: sampledFunctions(capture, range, sums).filter((row) => !script || row.source === script).slice(0, limit) } : {}),
     worstFrames,
     loading: range ? [] : sortScopes(sums.beforeFirstFrame, 'self').slice(0, 5).map((entry) => ({ name: displayName(entry.info), source: entry.info.source, category: entry.info.category, selfMs: round(entry.selfMs), calls: entry.calls })),
     counters: counters(capture, range),

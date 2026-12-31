@@ -66,6 +66,27 @@ static constexpr std::string_view kSoftBodiesLeftOut = "; not in this build (N2E
 
 Application::Application()
 {
+    _profileRecorder.SetGpuTimer(
+        [this]
+        {
+            std::string whyNot = "nothing is drawn: there is no renderer";
+            if (Renderer::Common::IRenderer *const renderer = _window.GetRenderer();
+                renderer != nullptr && renderer->StartGpuTimings(whyNot))
+            {
+                Profiling::GpuTimed();
+            }
+            else
+            {
+                Profiling::GpuNotTimed(whyNot);
+            }
+        },
+        [this]
+        {
+            if (Renderer::Common::IRenderer *const renderer = _window.GetRenderer())
+            {
+                renderer->StopGpuTimings();
+            }
+        });
     // UI first: an element under the pointer takes it, and the world pick doesn't run
     _pointerDispatcher.SetUIHitProvider(UI::UISystem::MakeApplicationHitProvider());
 }
@@ -1099,6 +1120,7 @@ void Application::ApplyScenePostEffects(Scene &scene, Renderer::Common::IRendere
         {
             if (renderer->SupportsPostProcess())
             {
+                renderer->BeginGpuPass(Renderer::Common::GpuPass::PostProcess);
                 renderer->ApplyPostProcess(settings);
             }
             else if (!_postProcessWarned)
@@ -1112,10 +1134,12 @@ void Application::ApplyScenePostEffects(Scene &scene, Renderer::Common::IRendere
     // Render textures: the camera's every frame, the requested ones once
     if (const auto &target = camera.GetTargetTexture())
     {
+        renderer->BeginGpuPass(Renderer::Common::GpuPass::Capture);
         target->Capture(*renderer);
     }
     for (const auto &texture : std::exchange(_pendingCaptures, {}))
     {
+        renderer->BeginGpuPass(Renderer::Common::GpuPass::Capture);
         texture->Capture(*renderer);
     }
 }
@@ -1274,6 +1298,7 @@ void Application::Render(const Camera &camera, const bool screenSpaceUI, const V
             ApplyScenePostEffects(curScene, renderer, camera);
         }
         N2_PROFILE_SCOPE(UI, "UI pass");
+        renderer->BeginGpuPass(Renderer::Common::GpuPass::UI);
         // The UI pass, over the scene: canvases in sort order, in window coordinates (the cursor's space), or
         // over the frame's own size when Window::SetRenderSize set one (the editor's viewport)
         if (overlayInWorld[0] > 0 && overlayInWorld[1] > 0)
