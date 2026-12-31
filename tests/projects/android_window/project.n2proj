@@ -1,0 +1,22 @@
+{
+  "build": {
+    "targets": {
+      "android": {
+        "abis": [
+          "x86_64"
+        ],
+        "appId": "com.n2engine.window",
+        "renderer": "vulkan"
+      }
+    }
+  },
+  "engineVersion": "1.0.0",
+  "formatVersion": 1,
+  "name": "android_window",
+  "projectId": "5d2c8e10-7a43-4f69-b1d6-2e9f03c7a845",
+  "scenes": [
+    "res://scenes/Window.scene"
+  ],
+  "settings": {},
+  "startupScene": "res://scenes/Window.scene"
+}

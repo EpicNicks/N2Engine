@@ -20,14 +20,14 @@ def pluginSdks = pluginSdksFile.exists() ? new groovy.json.JsonSlurper().parse(p
 
 android {
     namespace 'com.n2engine.player'
-    compileSdk 35
+    compileSdk 36
     ndkVersion n2('ndkVersion', '27.0.12077973')
 
     defaultConfig {
         applicationId n2('appId', 'com.n2engine.game')
         // AAudio and ANativeWindow's RGBA buffers: Android 8.0
         minSdk 26
-        targetSdk 35
+        targetSdk 36
         versionCode Integer.parseInt(n2('buildNumber', '1'))
         versionName n2('version', '1.0.0')
         resValue 'string', 'app_name', n2('displayName', 'N2Engine Game')
