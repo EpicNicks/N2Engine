@@ -1,7 +1,7 @@
 // Reads a profiler capture and says what was slow (docs/profiler.html, issue #644). The one analysis behind
 // `n2build profile`, the MCP bridge's n2_profile_* tools and the editor's Profiler panel, so the three name the same script
 // and the same milliseconds. Plain JavaScript with no imports: it runs in Node and in a browser. The frontend repository
-// holds a copy (scripts/sync-profile-analysis.js there); tests/profile-captures has captures with the answers expected.
+// holds a copy (scripts/sync-protocol.js there), of this and of the captures the tests make (lib/profile-example.mjs).
 //
 // Times in results are milliseconds unless a name says otherwise. Names and paths in a capture were written by the game and
 // are untrusted text: nothing here interprets them.
@@ -709,7 +709,7 @@ function differences(before, after, runsBefore, runsAfter) {
     if (x !== y) warnings.push(`The ${what} differs: ${x || 'unknown'} before, ${y || 'unknown'} after`);
   }
   if (!(before.header.settings?.fixedFrameSeconds > 0)) warnings.push('The game ran in real time, so the two did not do the same work: a fixed step (--fixed-fps) compares better');
-  if (runsBefore < 2 || runsAfter < 2) warnings.push('One run on a side: what two runs of the same game differ by is unknown, so the noise is judged from the frames. --runs 3 on both sides is the better test');
+  if (runsBefore < 2 || runsAfter < 2) warnings.push('One run on a side: what two runs of the same game differ by is unknown, so the noise is judged from the frames. Several runs of both (--runs 3, or lists of captures) are the better test');
   return warnings;
 }
 

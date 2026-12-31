@@ -111,7 +111,7 @@
 <!--/gen:trail-->
 <h1>Profiler</h1>
 <!--gen:meta-->
-<p class="page-meta">11 min read</p>
+<p class="page-meta">12 min read</p>
 <!--/gen:meta-->
 <p class="lead">The profiler records what every engine thread does in each frame of a real run, and says which script, entity system or part of the engine is slow: from a shell with <code>n2build profile</code>, or from a program through its JSON. A script is named by its file and its callback.</p>
 
@@ -182,6 +182,10 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 <li><code>screenshot</code> and <code>expectLog</code> are left out, and the player says how many. Any other mistake in the file ends the run before the game starts.</li>
 </ul>
 
+<h2 id="mcp">From an AI agent, over MCP</h2>
+<p>An agent without a shell uses the tools of the <a href="mcp.html">MCP bridge</a>: <code>n2_play_start</code>, <code>n2_profile_capture</code>, the fix, the game started again, <code>n2_profile_capture</code> again, and <code>n2_profile_compare</code>. <code>n2_profile_report</code> reads a capture again, and the prompt <code>n2_profile_game(goal)</code> arranges all of it. The analysis is the same module as <code>n2build profile</code>'s, so both name the same script and the same milliseconds.</p>
+<p>The game there is the editor's play host, which draws only when it is asked. A script, a system or the physics costs what it costs in the game; drawing, V-sync and the real frame rate are not in it, and the capture's warnings say so. For those use <code>n2build profile</code>. The host's commands are <a href="editor.html#profile">StartProfile, StopProfile and GetProfile</a>.</p>
+
 <h2 id="recorded">What is recorded</h2>
 <table>
 <tr><th>Category</th><th>Scopes</th></tr>
@@ -191,6 +195,7 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 <tr><td><code>physics</code>, <code>animation</code>, <code>navigation</code>, <code>ui</code>, <code>render</code>, <code>loading</code>, <code>frame</code></td><td>The phases of a frame: the physics step and its callbacks, tweens and animators, walkers, pointer events and the UI pass, culling, sorting and the draw passes, submitting and presenting the frame, scene changes, asset loads and script files</td></tr>
 <tr><td><code>jobs</code></td><td>What the worker threads run, and the main thread's wait for them</td></tr>
 <tr><td><code>lua</code></td><td>Lua's garbage collector</td></tr>
+<tr><td><code>network</code>, <code>host</code></td><td>The dedicated server's network and relay work, and the commands that an <a href="editor.html#profile">editor's play host</a> handles between frames</td></tr>
 <tr><td><code>user</code>, <code>plugin</code></td><td>What scripts and native plugins open themselves (below)</td></tr>
 </table>
 <p>Every scope also has the bytes that Lua allocated in it. Counters are recorded once a frame. GPU times are not recorded yet, and every report says that. A scope that a Lua error left without an end is closed where the scope around it ends.</p>
@@ -285,6 +290,7 @@ const n2::ProfileScope scope(name);</code></pre>
 <li class="outline-sub"><a href="#input">Input from a file</a></li>
 </ol>
 </li>
+<li><a href="#mcp">From an AI agent, over MCP</a></li>
 <li><a href="#recorded">What is recorded</a></li>
 <li><a href="#lua">Scopes in Lua</a></li>
 <li><a href="#plugins">Scopes in native plugins</a></li>

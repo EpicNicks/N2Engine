@@ -205,6 +205,10 @@ namespace N2Engine::Editor
             // 1.53.0: native code into the project is the person's to decide, never an extension's
             {CommandType::PluginStoreStart, false},
             {CommandType::GetPluginStore, false},
+            // 1.54.0: a play host's, which has no extensions
+            {CommandType::StartProfile, false},
+            {CommandType::StopProfile, false},
+            {CommandType::GetProfile, false},
             // 1.43.0: the streams to a served game are the person's, never an extension's
             {CommandType::PortOpen, false},
             {CommandType::PortData, false},

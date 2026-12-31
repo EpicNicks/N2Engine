@@ -514,6 +514,36 @@ namespace N2Engine::Editor::Protocol
         }
     };
 
+    /// StartProfile (since 1.54.0): what to record, a ProfileOptions object
+    struct StartProfileCmd
+    {
+        nlohmann::json options;
+
+        static StartProfileCmd Deserialize(BufferReader &r)
+        {
+            return {ReadBoundedJson(r)};
+        }
+    };
+
+    /// GetProfile (since 1.54.0): the state of the host's recording, and bytes of the finished capture
+    struct GetProfileCmd
+    {
+        /// ProfileInfo.id of the recording, or 0 for the newest
+        uint32_t id;
+        uint32_t offset;
+        /// 0: the state alone. The host answers at most 4 MiB
+        uint32_t maxBytes;
+
+        static GetProfileCmd Deserialize(BufferReader &r)
+        {
+            GetProfileCmd cmd;
+            cmd.id = r.ReadU32();
+            cmd.offset = r.ReadU32();
+            cmd.maxBytes = r.ReadU32();
+            return cmd;
+        }
+    };
+
     /// PluginStoreStart (since 1.53.0): a plugin's name and version, never where it comes from
     struct PluginStoreStartCmd
     {
@@ -1739,6 +1769,19 @@ namespace N2Engine::Editor::Protocol
         WriteJson(head, info);
 
         w.WriteU8(static_cast<uint8_t>(ResponseType::BuildArtifact));
+        w.WriteU32(static_cast<uint32_t>(head.Size() + data.size()));
+        w.WriteBytes(head.Data());
+        w.WriteBytes(data);
+    }
+
+    /// The response of StartProfile, StopProfile and GetProfile (since 1.54.0): a ProfileInfo object (a length-prefixed
+    /// string), then the capture's bytes to the end of the payload
+    inline void WriteProfile(BufferWriter &w, const nlohmann::json &info, std::span<const uint8_t> data)
+    {
+        BufferWriter head;
+        WriteJson(head, info);
+
+        w.WriteU8(static_cast<uint8_t>(ResponseType::Profile));
         w.WriteU32(static_cast<uint32_t>(head.Size() + data.size()));
         w.WriteBytes(head.Data());
         w.WriteBytes(data);

@@ -11,7 +11,7 @@ namespace N2Engine::Editor::Protocol
 {
 
 // protocol.json's version (major.minor.patch); Hello sends it
-inline constexpr const char *ProtocolVersion = "1.53.0";
+inline constexpr const char *ProtocolVersion = "1.54.0";
 
 enum class CommandType : uint8_t
 {
@@ -123,6 +123,9 @@ enum class CommandType : uint8_t
     GetPrefabStage = 0x2E,
     GetPrefabOverrides = 0x2F,
     GetEngineStats = 0x54,
+    StartProfile = 0xB6,
+    StopProfile = 0xB7,
+    GetProfile = 0xB8,
     GetShaderInfo = 0xB5,
     GetPlugins = 0x55,
     BuildList = 0x56,
@@ -208,6 +211,7 @@ enum class ResponseType : uint8_t
     Decisions = 0x34,
     Animations = 0x35,
     PluginStore = 0x36,
+    Profile = 0x37,
 };
 
 // Custom types
@@ -710,6 +714,18 @@ struct GetEngineStatsCmd
     uint32_t sinceFrame;
 };
 
+struct StartProfileCmd
+{
+    std::string options; // JSON: ProfileOptions
+};
+
+struct GetProfileCmd
+{
+    uint32_t id;
+    uint32_t offset;
+    uint32_t maxBytes;
+};
+
 struct GetShaderInfoCmd
 {
     std::string uuidOrPath;
@@ -1106,6 +1122,12 @@ struct PrefabOverridesData
 struct EngineStatsData
 {
     std::string stats; // JSON: EngineStats
+};
+
+struct ProfileData
+{
+    std::string info; // JSON: ProfileInfo
+    std::vector<uint8_t> data;
 };
 
 struct ShaderInfoData

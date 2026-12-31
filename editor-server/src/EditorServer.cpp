@@ -3162,7 +3162,7 @@ namespace N2Engine::Editor
         std::vector<std::string> capabilities{"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
                 "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts","buildFiles","buildServe",
-                "portForward","luaFieldAnnotations","pluginStore"};
+                "portForward","luaFieldAnnotations","pluginStore","profiler"};
         if (IsPlayStreamAvailable())
         {
             capabilities.emplace_back("remotePlay");
@@ -4434,6 +4434,19 @@ namespace N2Engine::Editor
             commandTimer.start = Diagnostics::FrameStats::Clock::now();
         }
 
+        Profiling::NameId profileName = 0;
+        if (Profiling::IsRecording())
+        {
+            // The editor's own work, by command. One thread runs commands
+            static std::array<Profiling::NameId, 256> names{};
+            Profiling::NameId &name = names[commandType];
+            if (name == 0)
+            {
+                name = Profiling::RegisterName(Profiling::Category::Host, "Editor command " + CommandName(commandType));
+            }
+            profileName = name;
+        }
+        const Profiling::Scope profile(profileName);
         bool failed = false;
         std::string failure;
         try
@@ -4631,6 +4644,10 @@ namespace N2Engine::Editor
         // Host stats (1.28.0): counts and timings, no file or object named
         {CommandType::GetEngineStats, "GetEngineStats", EditorServer::CommandClass::Read},
         {CommandType::GetShaderInfo, "GetShaderInfo", EditorServer::CommandClass::Read},
+        // The profiler of a play host (1.54.0). Reads, as GetEngineStats is, whose timers start when it is asked
+        {CommandType::StartProfile, "StartProfile", EditorServer::CommandClass::Read},
+        {CommandType::StopProfile, "StopProfile", EditorServer::CommandClass::Read},
+        {CommandType::GetProfile, "GetProfile", EditorServer::CommandClass::Read},
         // Native plugins (1.37.0): what the host decided when it started. No command loads one or changes the decision.
         {CommandType::GetPlugins, "GetPlugins", EditorServer::CommandClass::Read},
         // Building on the host's machine (1.38.0): compiles and runs the project's build scripts there, so it is the host
@@ -4816,6 +4833,7 @@ namespace N2Engine::Editor
         case CommandType::GetCameraPosition:  // the scene view
         case CommandType::GetEngineHealth:    // the status panel
         case CommandType::GetEngineStats:     // the Profiler panel, every ~250 ms while it is open
+        case CommandType::GetProfile:         // while a recording runs, and one request for each 4 MiB of it
         case CommandType::GetBuildState:      // the Build Settings panel, every ~500 ms while a build runs
         case CommandType::BuildArtifact:      // a download, one request for each 4 MiB
         case CommandType::BuildFiles:         // the Build Settings panel's list of the host's build files
@@ -5270,6 +5288,11 @@ namespace N2Engine::Editor
         case CommandType::GetEngineStats:
             HandleGetEngineStats(clientSocket, payload);
             break;
+        case CommandType::StartProfile:
+        case CommandType::StopProfile:
+        case CommandType::GetProfile:
+            HandleProfile(clientSocket, commandType, payload);
+            break;
         case CommandType::Undo:
             HandleUndo(clientSocket);
             break;
@@ -5487,7 +5510,10 @@ namespace N2Engine::Editor
 
         // RGBA, top row first, whatever the backend
         sectionStart = Diagnostics::FrameStats::Clock::now();
-        ReadFrame(*renderer, _viewportWidth, _viewportHeight, _frameBuffer);
+        {
+            N2_PROFILE_SCOPE(Host, "Read back the picture");
+            ReadFrame(*renderer, _viewportWidth, _viewportHeight, _frameBuffer);
+        }
         if (timed)
         {
             frameStats.AddToNewestFrame(Diagnostics::FrameSection::Readback, elapsedMs(sectionStart));
@@ -6849,6 +6875,13 @@ namespace N2Engine::Editor
         // The game's keys are what SendInput sets, never the window's; its clock starts now
         _input.ReleaseAll();
         Input::KeySource::Set(&_input.Keys());
+        _profile = std::make_unique<HostProfile>(Application::GetInstance().GetProfileRecorder(), [this]
+        {
+            Diagnostics::ProfileEnvironment environment = Application::GetInstance().DescribeForProfile();
+            environment.host = "editor";
+            environment.game = _project ? _project->file.name : std::string{};
+            return environment;
+        });
         Application::GetInstance().ResetFrameClock();
         _watchAssets = false;
 
@@ -6881,6 +6914,10 @@ namespace N2Engine::Editor
     {
         _input.BeforeFrame();
 
+        if (_profile)
+        {
+            _profile->NoteFrame(deltaSeconds);
+        }
         TickOptions options;
         options.render = false; // frames are drawn when the client asks (RenderFrame)
         options.deltaSeconds = deltaSeconds;
@@ -7198,6 +7235,49 @@ namespace N2Engine::Editor
             stats["process"] = std::move(block);
         }
         return stats;
+    }
+
+    void EditorServer::HandleProfile(const int clientSocket, const uint8_t commandType, const std::vector<uint8_t> &payload)
+    {
+        if (!_playMode || !_profile)
+        {
+            SendError(clientSocket, NotAPlayHostError);
+            return;
+        }
+        BufferReader reader(payload);
+        std::string error;
+        std::vector<uint8_t> data;
+        std::optional<uint32_t> offset;
+        switch (static_cast<CommandType>(commandType))
+        {
+        case CommandType::StartProfile:
+            error = _profile->Start(StartProfileCmd::Deserialize(reader).options);
+            break;
+        case CommandType::StopProfile:
+            _profile->Stop();
+            break;
+        default:
+            // Polled: nothing here logs (IsPolledCommand)
+            if (const GetProfileCmd cmd = GetProfileCmd::Deserialize(reader); cmd.maxBytes > 0)
+            {
+                error = _profile->Read(cmd.id, cmd.offset, cmd.maxBytes, data);
+                offset = cmd.offset;
+            }
+            break;
+        }
+        nlohmann::json info = _profile->Info();
+        info["ok"] = error.empty();
+        if (!error.empty())
+        {
+            info["error"] = error;
+        }
+        else if (offset)
+        {
+            info["offset"] = *offset;
+        }
+        BufferWriter response;
+        WriteProfile(response, info, data);
+        SendResponse(clientSocket, response.Release());
     }
 
     void EditorServer::ExpireEngineStats(const std::chrono::steady_clock::time_point now)

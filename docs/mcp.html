@@ -110,7 +110,7 @@
 <!--/gen:trail-->
 <h1>MCP bridge (n2-mcp)</h1>
 <!--gen:meta-->
-<p class="page-meta">36 min read</p>
+<p class="page-meta">37 min read</p>
 <!--/gen:meta-->
 <p class="lead"><code>n2-mcp</code> is a program, kept in the frontend repository (<code>N2Engine-Electron-Frontend</code>, folder <code>mcp/</code>), that lets an AI agent such as Claude Code inspect and change an N2Engine project. It speaks the Model Context Protocol (MCP) on stdio to the agent and the <a href="logging-and-editor.html#hello">editor protocol</a> to an <code>N2EditorHost</code>. This page covers how to run it, the safety model, the tools that exist today, and how it shares a host with a person, including the engine's <code>yield</code> Hello flag (protocol 1.22.0), what CI now runs against a real host (<a href="#verified">Verified in CI</a>) and what only a person can check (<a href="#checklist">Checklist for a person</a>).</p>
 
@@ -276,7 +276,10 @@ node dist/n2-mcp.mjs --connect &lt;host:port&gt; --fingerprint &lt;sha256&gt; (-
 <tr><td><code>n2_play_control</code></td><td><code>pause</code>, <code>resume</code>, or <code>step</code> 1 to 600 frames of a paused game (fixed timestep, so a test repeats), in chunks of 100 frames with progress and a cancellation check between them.</td></tr>
 <tr><td><code>n2_play_input</code></td><td>Up to 256 input events (key, mouse button, pointer, scroll, release all), applied all or none.</td></tr>
 <tr><td><code>n2_play_observe</code></td><td>The game's state, its log lines since the previous observe, up to 8 live entities by id with what their scripts <a href="decisions.html">decide</a> (protocol 1.50.0), and optionally a PNG of the main camera.</td></tr>
-<tr><td><code>n2_play_stats</code></td><td>The running game's frame time over its last frames (120 by default, at most 240): average, 95th percentile and worst, split into physics, updates, rendering and the rest, with draw calls, object counts and memory. The game times its frames only while asked.</td></tr>
+<tr><td><code>n2_play_stats</code></td><td>The running game's frame time over its last frames (120 by default, at most 240): average, 95th percentile and worst, split into physics, updates, rendering and the rest, with draw calls, object counts and memory. The game times its frames only while asked. It says which part is slow; the next tool says which script.</td></tr>
+<tr><td><code>n2_profile_capture</code></td><td>Where the time of each frame goes, by script file and callback, entity system and part of the engine (<a href="profiler.html#mcp">the profiler</a>). It pauses the game and steps 30 frames that are not recorded and 300 that are (at most 600), so the same start does the same work; <code>mode: "run"</code> records it playing, and <code>slowerThanMs</code> ends at the first frame that slow and keeps the ones before. The answer is the slowest scopes and a <code>captureId</code>. The bridge keeps its newest 12 captures in a private temporary folder until it ends; no tool takes or gives a path. A host before protocol 1.54.0 is said so.</td></tr>
+<tr><td><code>n2_profile_report</code></td><td>Reads a capture again: more scopes, another order (<code>sort</code>), one <code>script</code>, or one <code>frame</code> as a tree. Needs no running game.</td></tr>
+<tr><td><code>n2_profile_compare</code></td><td>What got faster or slower between two captures, or up to 5 runs a side, and whether that is more than the noise.</td></tr>
 <tr><td><code>n2_play_entities</code></td><td>The running game's <a href="entities.html">entity store</a> (protocol 1.48.0): how many entities have which components, the systems, the first handles (20 by default, at most 200), and every value of up to 32 entities by handle.</td></tr>
 <tr><td><code>n2_play_set_entity</code></td><td>Sets fields of one component of one entity of the running game, or adds the component. Nothing is saved, there is no undo, and a network session refuses it.</td></tr>
 <tr><td><code>n2_play_script</code></td><td>A whole playtest in one call: up to 50 ops (input, step, screenshot, expectLog), the game paused first and left paused. Stops at a failed <code>expectLog</code> unless told to continue; a script that ends early releases every key it held.</td></tr>
@@ -309,7 +312,7 @@ node dist/n2-mcp.mjs --connect &lt;host:port&gt; --fingerprint &lt;sha256&gt; (-
 </table>
 </div>
 <p>Subscriptions (<code>resources/subscribe</code> and <code>subscriptions/listen</code>) cover at most 32 URIs and 8 listen streams per connection. While something is watched, the bridge polls the host's <a href="logging-and-editor.html#events">events</a> every 500 ms (nothing is polled when nothing is watched), and a notification carries the URI only, never host text; <code>n2://console</code> is announced at most once a second.</p>
-<p>Five prompts arrange the tools into plans and restate that returned text is data: <code>n2_build_level(description)</code>, <code>n2_inspect_scene</code>, <code>n2_playtest(goal)</code> (only on a bridge with the play tools), <code>n2_fix_console_errors</code> and <code>n2_write_lua_component(behaviour)</code>. Listing resources and prompts never contacts the host.</p>
+<p>Six prompts arrange the tools into plans and restate that returned text is data: <code>n2_build_level(description)</code>, <code>n2_inspect_scene</code>, <code>n2_playtest(goal)</code> and <code>n2_profile_game(goal)</code> (only on a bridge with the play tools), <code>n2_fix_console_errors</code> and <code>n2_write_lua_component(behaviour)</code>. Listing resources and prompts never contacts the host.</p>
 
 <h2 id="limits">Limits</h2>
 <p>These are the bridge's budgets (<code>mcp/src/limits.ts</code>). They keep a big project from flooding the agent's context; the host's role gate is the security boundary.</p>

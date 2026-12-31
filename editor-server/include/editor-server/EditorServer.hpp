@@ -37,6 +37,7 @@
 #include "editor-server/FrameTracker.hpp"
 #include "editor-server/HostBuild.hpp"
 #include "editor-server/HostPluginStore.hpp"
+#include "editor-server/HostProfile.hpp"
 #include "editor-server/HostPortForward.hpp"
 #include "editor-server/HostRemotePlay.hpp"
 #include "editor-server/HostPlugins.hpp"
@@ -1176,6 +1177,8 @@ namespace N2Engine::Editor
                                           const std::unordered_map<std::string, std::string> *renumber = nullptr);
         // Host stats (protocol 1.28.0)
         void HandleGetEngineStats(int clientSocket, const std::vector<uint8_t> &payload);
+        /// StartProfile, StopProfile and GetProfile (1.54.0)
+        void HandleProfile(int clientSocket, uint8_t commandType, const std::vector<uint8_t> &payload);
         /// Answers PrefabStageInfo (GetPrefabStageInfo)
         void SendPrefabStageInfo(int clientSocket);
         /// Pushes prefabStageChanged {stage: PrefabStageInfo} and notes the dirty state it reported
@@ -1786,6 +1789,9 @@ namespace N2Engine::Editor
         void RunGameFrame(std::optional<double> deltaSeconds);
         void SetPausedState(bool paused);
         void PushPlayState();
+
+        /// The profiler of a play host, made by EnterPlayMode
+        std::unique_ptr<HostProfile> _profile;
 
         // Host stats (GetEngineStats): when the last request came, for ExpireEngineStats
         std::chrono::steady_clock::time_point _lastEngineStatsRequest{};

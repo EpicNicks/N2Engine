@@ -110,7 +110,7 @@
 <!--/gen:trail-->
 <h1>Editor projects</h1>
 <!--gen:meta-->
-<p class="page-meta">274 min read</p>
+<p class="page-meta">275 min read</p>
 <!--/gen:meta-->
 <p class="lead">A project is a folder with a <code>project.n2proj</code> file at its root. This page covers the file, creating a project (<code>N2EditorHost --create</code>), what the editor host does when it opens one (<code>--project</code>), scenes as <code>.scene</code> files the host opens and saves, unsaved-change tracking, the hierarchy and entity commands, the component and inspector commands <span class="badge">PR #93</span>, undo, redo and autosave <span class="badge">PR #95</span>, the editor camera and render on demand <span class="badge">PR #98</span>, picking and bounds <span class="badge">PR #100</span>, play mode <span class="badge">PR #102</span>, assets (listing, text files, import settings) and the file watcher <span class="badge">PR #103</span>, the project commands, and each project's own <code>user://</code> folder. The host process, the wire format and every other command are on <a href="logging-and-editor.html">Logging, health &amp; editor</a>. Part of the editor plan <a href="https://github.com/EpicNicks/N2Engine/issues/6">#6</a>, phase E3 (<a href="https://github.com/EpicNicks/N2Engine/issues/75">#75</a>) <span class="badge">PR #90</span>.</p>
 
@@ -872,6 +872,16 @@ The token is passed in the environment variable named by <code>--token-env</code
 <p>Not in v1: GPU timings (a GPU-bound game looks idle on the CPU side), per-script timings, network figures (the Network panel has those). Tests: <code>EditorEngineStatsTest</code> (an edit host's answer, a play host stepped five times and <code>sinceFrame</code>, a <code>RenderFrame</code> in the newest record, the idle switch-off, the answer's shape against the <code>EngineStats</code> golden vector of <code>test-vectors.json</code>'s <code>responseVariants</code>), <code>EditorEngineStatsProtocolTest</code>, the protocol tables (<code>ProtocolSpecTest</code>, <code>ProtocolVectorTest</code>, <code>CommandClassificationTest</code>, <code>EditorServerLoggingTest</code>).</p>
 <p class="src">Source: <code>editor-server/src/EditorServer.cpp</code> &mdash; <code>EditorServer::GetEngineStats</code>, <code>ExpireEngineStats</code>, <code>HandleGetEngineStats</code>, <code>ExecuteCommand</code>, <code>HandleRenderFrame</code>, <code>RunGameFrame</code>, <code>RunPlayFrame</code>; <code>engine/src/diagnostics/ProcessMemory.cpp</code>; tests: <code>tests/editor-server/project/EditorEngineStatsTests.cpp</code>.</p>
 
+<h2 id="profile">Recording a profile of the game: StartProfile, StopProfile, GetProfile <span class="badge">protocol 1.54.0</span></h2>
+<p>A play host records the game with the engine's <a href="profiler.html">profiler</a>: every scope of every frame, by script file and callback. <code>Hello</code> lists the capability <code>profiler</code>. The three commands are reads, are refused by a host that edits, and answer <code>Profile</code> (0x37): a <code>ProfileInfo</code>, then bytes.</p>
+<ul>
+<li><strong><code>StartProfile {options}</code></strong> (0xB6) begins one and forgets the last. <code>options</code>: <code>level</code>, <code>warmupFrames</code>, <code>frames</code>, <code>seconds</code>, <code>slowerThanMs</code> with <code>framesBefore</code>, and <code>memoryMb</code> (1 to 256, default 64). A member the host does not know is an error, since a misspelt limit would be none. A paused game records the frames that <code>Step</code> runs, each one fixed timestep, so two recordings of the same steps can be compared.</li>
+<li><strong><code>StopProfile</code></strong> (0xB7) ends it, and the capture has the frames until then.</li>
+<li><strong><code>GetProfile {id, offset, maxBytes}</code></strong> (0xB8) is polled with <code>maxBytes</code> 0 for the state (<code>idle</code>, <code>warmup</code>, <code>recording</code>, <code>ready</code>), then gives the capture in chunks of up to 4 MiB: the <a href="profiler.html#format">file</a> that <code>--profile</code> writes.</li>
+</ul>
+<p>The host works nothing out and writes no file: it keeps the capture in memory until the next <code>StartProfile</code>. The commands the host handles between two frames have scopes of their own (<code>Editor command RenderFrame</code>, category <code>host</code>). A play host draws only when the editor asks, after the frame, so drawing is in the table of scopes but not in the frame's work time; measure a game's frame time with <a href="profiler.html#command-line"><code>n2build profile</code></a>.</p>
+<p class="src">Source: <code>editor-server/src/HostProfile.cpp</code>, <code>EditorServer::HandleProfile</code>; tests: <code>tests/editor-server/project/EditorProfileTests.cpp</code>.</p>
+
 <h2 id="shaders">User shaders: GetShaderInfo and cook on save <span class="badge">protocol 1.32.0</span></h2>
 <p>A <code>.n2shader</code> file (user shaders, <code>orchestrator/proposals/user-shaders.md</code>) is a text asset: <code>ListAssets</code> reports it with type <code>Shader</code>, and <code>ReadTextAsset</code> and <code>WriteTextAsset</code> accept the extension. <code>Hello</code> lists the capability <code>shaders</code>.</p>
 <p><code>GetShaderInfo {string uuidOrPath}</code> (0xB5, a read) answers <code>ShaderInfo</code> (0x28, one JSON value): <code>name</code>, <code>usesLighting</code>, the header's <code>state</code> hints, <code>params</code> (each <code>{name, type, default, slot?, label?, min?, max?}</code>, the list the inspector draws for a Material that names this shader) and <code>cook</code>: <code>status</code>, <code>targets</code> (the payloads in the cooked manifest), <code>diagnostics</code> (the cook's lines, <code>assets/x.n2shader:12: error: [glslang] ...</code>) and, when the Material would draw the fallback, <code>message</code>. <code>status</code> is:</p>
@@ -1586,6 +1596,7 @@ volumes:
 </ol>
 </li>
 <li><a href="#engine-stats">Host stats for the Profiler: GetEngineStats</a></li>
+<li><a href="#profile">Recording a profile of the game: StartProfile, StopProfile, GetProfile</a></li>
 <li><a href="#shaders">User shaders: GetShaderInfo and cook on save</a></li>
 <li><a href="#project-commands">Project commands</a></li>
 <li><a href="#user-data">user:// per project</a></li>
