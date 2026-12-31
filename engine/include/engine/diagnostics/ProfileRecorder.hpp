@@ -128,6 +128,8 @@ namespace N2Engine::Diagnostics
         /// Seconds each frame advanced the game by; 0: by the time it took
         double fixedFrameSeconds = 0.0;
         double fixedTimestep = 0.0;
+        /// The name of the file the game's input came from; empty: from its player
+        std::string input;
         unsigned workers = 0;
         unsigned logicalCores = 0;
     };

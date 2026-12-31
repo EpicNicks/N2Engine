@@ -90,7 +90,8 @@ namespace N2Engine::Player
     {
         return std::format(
             "Usage: {} [game folder] [--renderer opengl|vulkan|software] [--config FILE] [--console-log] [--frames N]\n"
-            "          [--headless] [--scene res://FILE] [--fixed-fps N] [--profile FILE ...]\n"
+            "          [--headless] [--scene res://FILE] [--fixed-fps N] [--input FILE]\n"
+            "          [--profile FILE ...]\n"
             "  game folder     the folder holding project.n2proj and assets/, or a game.n2pack (default: the 'game'\n"
             "                  folder beside the player, else game.n2pack there)\n"
             "  --renderer      the renderer, over the config file and the project (default: the config file's, else the\n"
@@ -101,6 +102,7 @@ namespace N2Engine::Player
             "  --headless      no window: the software renderer draws offscreen (no display or no GPU)\n"
             "  --scene FILE    start with this scene (res://scenes/level2.scene) in place of the project's startupScene\n"
             "  --fixed-fps N   every frame advances the game by 1/N seconds, however long it took\n"
+            "  --input FILE    input from a file in place of the keyboard and mouse (docs/profiler.html#input)\n"
             "{}",
             programName, Diagnostics::ProfileUsage());
     }
@@ -186,6 +188,15 @@ namespace N2Engine::Player
                     return std::unexpected("--fixed-fps needs a whole number of frames a second, 1 to 1000");
                 }
                 options.fixedFps = rate;
+            }
+            else if (IsOption(arg, "--input"))
+            {
+                const auto value = OptionValue(args, i, "--input");
+                if (!value || value->empty())
+                {
+                    return std::unexpected("--input needs a file");
+                }
+                options.inputFile = std::filesystem::path(*value);
             }
             else if (const auto profile = Diagnostics::ParseProfileOption(args, i, options.profile); !profile || *profile)
             {

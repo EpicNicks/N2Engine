@@ -240,6 +240,8 @@ TEST(PlayerOptionsTest, AProfileCountsItsFramesAfterTheWarmUp)
     EXPECT_EQ(options->profile.request.warmupFrames, 10u);
     EXPECT_EQ(options->fixedFps, 60);
     EXPECT_EQ(options->scene, "res://scenes/b.scene");
+    EXPECT_FALSE(options->inputFile.has_value());
+    EXPECT_EQ(Parse({"game", "--input", "keys.json"})->inputFile, "keys.json");
 }
 
 TEST(PlayerOptionsTest, RefusesASceneOrARateThatMakesNoSense)
@@ -248,6 +250,7 @@ TEST(PlayerOptionsTest, RefusesASceneOrARateThatMakesNoSense)
     EXPECT_FALSE(Parse({"--scene", "res://a.lua"}).has_value());
     EXPECT_FALSE(Parse({"--fixed-fps", "0"}).has_value());
     EXPECT_FALSE(Parse({"--fixed-fps", "60x"}).has_value());
+    EXPECT_FALSE(Parse({"--input"}).has_value());
     EXPECT_FALSE(Parse({"--warmup", "10"}).has_value()) << "without --profile";
     EXPECT_FALSE(Parse({"--profile"}).has_value());
 }

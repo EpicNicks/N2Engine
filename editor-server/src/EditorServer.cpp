@@ -2121,7 +2121,7 @@ namespace N2Engine::Editor
             TakePluginChanges();
         }
         // The keyboard this server installed goes with it
-        if (Input::KeySource::Get() == &_keys)
+        if (Input::KeySource::Get() == &_input.Keys())
         {
             Input::KeySource::Set(nullptr);
         }
@@ -3974,7 +3974,7 @@ namespace N2Engine::Editor
             DiscardPrefabStage("the client disconnected");
             CloseEditGroups();
             // A play host's keys the client held go up with it (a key held when it crashed would stay down)
-            _keys.ReleaseAll();
+            _input.ReleaseAll();
             // A client that went away may have crashed: the last edits are written, however recent the autosave
             FlushAutosave(true);
             return CommandQueue::Response{};
@@ -5424,7 +5424,7 @@ namespace N2Engine::Editor
         }
         // A new session: a group the last one left open is ended, and the keys it held (a play host's) go up
         CloseEditGroups();
-        _keys.ReleaseAll();
+        _input.ReleaseAll();
         // Whether this connection gets ErrorCoded for a refused command (a later Hello on it replaces the value)
         _clientErrorCodes = cmd.errorCodes;
         // The user and role bind to the connection here, for as long as it lasts (a later Hello on it replaces them)
@@ -6548,128 +6548,6 @@ namespace N2Engine::Editor
         constexpr const char *NotAPlayHostError =
             "Not a play host: start the host with --play <snapshot file> (WritePlaySnapshot writes one)";
 
-        /// One SendInput event, checked
-        struct InputAction
-        {
-            enum class Kind
-            {
-                Key,
-                MouseButton,
-                Pointer,
-                Scroll,
-                ReleaseAll
-            };
-            Kind kind = Kind::ReleaseAll;
-            Input::Key key = Input::Key::Unknown;
-            Input::MouseButton button = Input::MouseButton::Left;
-            bool down = false;
-            float x = 0.0f;
-            float y = 0.0f;
-        };
-
-        /// A number member of an event: present, a JSON number, and finite
-        std::optional<float> FiniteNumber(const nlohmann::json &event, const char *member)
-        {
-            const auto found = event.find(member);
-            if (found == event.end() || !found->is_number())
-            {
-                return std::nullopt;
-            }
-            const double value = found->get<double>();
-            if (!std::isfinite(value) || std::abs(value) > 1.0e9)
-            {
-                return std::nullopt;
-            }
-            return static_cast<float>(value);
-        }
-
-        /// SendInput's whole batch, checked before anything is applied; an Error message names the event
-        std::expected<std::vector<InputAction>, std::string> ParseInputEvents(const nlohmann::json &events)
-        {
-            if (!events.is_array())
-            {
-                return std::unexpected("events must be a JSON array of InputEvent objects");
-            }
-            if (events.size() > EditorServer::MaxInputEvents)
-            {
-                return std::unexpected(std::format("At most {} input events at once, not {}",
-                                                   EditorServer::MaxInputEvents, events.size()));
-            }
-
-            std::vector<InputAction> actions;
-            actions.reserve(events.size());
-            for (std::size_t i = 0; i < events.size(); ++i)
-            {
-                const nlohmann::json &event = events[i];
-                const auto bad = [i](const std::string &why)
-                {
-                    return std::unexpected(std::format("events[{}]: {}", i, why));
-                };
-                if (!event.is_object() || !event.contains("type") || !event.at("type").is_string())
-                {
-                    return bad("not an object with a string \"type\"");
-                }
-                const std::string type = event.at("type").get<std::string>();
-                InputAction action;
-                if (type == "key" || type == "mouseButton")
-                {
-                    const bool isKey = type == "key";
-                    const char *nameMember = isKey ? "key" : "button";
-                    if (!event.contains(nameMember) || !event.at(nameMember).is_string())
-                    {
-                        return bad(std::format("{} needs a string \"{}\"", type, nameMember));
-                    }
-                    if (!event.contains("down") || !event.at("down").is_boolean())
-                    {
-                        return bad(type + " needs a boolean \"down\"");
-                    }
-                    const std::string name = event.at(nameMember).get<std::string>();
-                    action.down = event.at("down").get<bool>();
-                    if (isKey)
-                    {
-                        action.kind = InputAction::Kind::Key;
-                        action.key = event.at(nameMember).get<Input::Key>();
-                        // An unknown name reads as the enum's first entry: only a name that comes back is a key
-                        if (action.key == Input::Key::Unknown || nlohmann::json(action.key).get<std::string>() != name)
-                        {
-                            return bad("unknown key \"" + EditorServer::SanitizeForLog(name) + "\"");
-                        }
-                    }
-                    else
-                    {
-                        action.kind = InputAction::Kind::MouseButton;
-                        action.button = event.at(nameMember).get<Input::MouseButton>();
-                        if (nlohmann::json(action.button).get<std::string>() != name)
-                        {
-                            return bad("unknown mouse button \"" + EditorServer::SanitizeForLog(name) + "\"");
-                        }
-                    }
-                }
-                else if (type == "pointer" || type == "scroll")
-                {
-                    const std::optional<float> x = FiniteNumber(event, "x");
-                    const std::optional<float> y = FiniteNumber(event, "y");
-                    if (!x || !y)
-                    {
-                        return bad(type + " needs finite numbers \"x\" and \"y\"");
-                    }
-                    action.kind = type == "pointer" ? InputAction::Kind::Pointer : InputAction::Kind::Scroll;
-                    action.x = *x;
-                    action.y = *y;
-                }
-                else if (type == "releaseAll")
-                {
-                    action.kind = InputAction::Kind::ReleaseAll;
-                }
-                else
-                {
-                    return bad("unknown type \"" + EditorServer::SanitizeForLog(type) + "\"");
-                }
-                actions.push_back(action);
-            }
-            return actions;
-        }
-
         /// 32-bit FNV-1a of text, as 8 hex digits: the same on every platform, unlike std::hash
         std::string ShortHash(std::string_view text)
         {
@@ -6969,8 +6847,8 @@ namespace N2Engine::Editor
         PushSceneChanged({}, true);
 
         // The game's keys are what SendInput sets, never the window's; its clock starts now
-        _keys.ReleaseAll();
-        Input::KeySource::Set(&_keys);
+        _input.ReleaseAll();
+        Input::KeySource::Set(&_input.Keys());
         Application::GetInstance().ResetFrameClock();
         _watchAssets = false;
 
@@ -7001,19 +6879,7 @@ namespace N2Engine::Editor
 
     void EditorServer::RunGameFrame(const std::optional<double> deltaSeconds)
     {
-        // The pointer and its buttons are what SendInput set: a window's own device is sampled over them otherwise
-        if (Input::Mouse *mouse = Input::Mouse::Get())
-        {
-            uint32_t buttons = 0;
-            for (int button = 0; button < Input::Mouse::ButtonCount; ++button)
-            {
-                if (_keys.IsMouseButtonDown(static_cast<Input::MouseButton>(button)))
-                {
-                    buttons |= Input::Mouse::ButtonBit(button);
-                }
-            }
-            mouse->InjectPointer(_pointer ? *_pointer : mouse->GetPosition(), buttons);
-        }
+        _input.BeforeFrame();
 
         TickOptions options;
         options.render = false; // frames are drawn when the client asks (RenderFrame)
@@ -7146,35 +7012,12 @@ namespace N2Engine::Editor
     std::expected<void, std::string> EditorServer::ApplyInput(const nlohmann::json &events)
     {
         // All of it is checked first, so a bad event applies none of the batch
-        const auto actions = ParseInputEvents(events);
+        const auto actions = Input::ParseInputEvents(events, MaxInputEvents);
         if (!actions)
         {
             return std::unexpected(actions.error());
         }
-        for (const InputAction &action : *actions)
-        {
-            switch (action.kind)
-            {
-            case InputAction::Kind::Key:
-                _keys.SetKey(action.key, action.down);
-                break;
-            case InputAction::Kind::MouseButton:
-                _keys.SetMouseButton(action.button, action.down);
-                break;
-            case InputAction::Kind::Pointer:
-                _pointer = Math::Vector2(action.x, action.y);
-                break;
-            case InputAction::Kind::Scroll:
-                if (Input::Mouse *mouse = Input::Mouse::Get())
-                {
-                    mouse->AccumulateScroll(action.x, action.y);
-                }
-                break;
-            case InputAction::Kind::ReleaseAll:
-                _keys.ReleaseAll();
-                break;
-            }
-        }
+        _input.Apply(*actions);
         return {};
     }
 

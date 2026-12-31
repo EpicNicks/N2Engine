@@ -22,7 +22,7 @@
 
 #include <math/Vector2.hpp>
 
-#include "engine/input/KeySource.hpp"
+#include "engine/input/InputScript.hpp"
 #include "engine/picking/ScenePicking.hpp" // PickOptions, Vector2i
 #include "engine/io/ProjectFile.hpp"
 #include "engine/io/ResourceLoader.hpp"
@@ -840,7 +840,7 @@ namespace N2Engine::Editor
         /// What SendInput does with its events: the whole batch is checked first, and an error applies none of it
         [[nodiscard]] std::expected<void, std::string> ApplyInput(const nlohmann::json &events);
         /// Every key and button up, as the "releaseAll" event
-        void ReleaseAllInput() { _keys.ReleaseAll(); }
+        void ReleaseAllInput() { _input.ReleaseAll(); }
 
         /// What a client's Shutdown runs on the main thread before the host stops: ends open edit groups and removes the
         /// autosave this host wrote for the open scene (what it didn't save is what the client chose to drop). A play
@@ -1779,11 +1779,8 @@ namespace N2Engine::Editor
         bool _playMode{false};
         bool _paused{false};
         uint32_t _playFrame{0};
-        /// The game's keys and mouse buttons, as SendInput set them (installed as the Input::KeySource in play mode)
-        Input::InjectedKeys _keys;
-        /// Where SendInput last put the pointer, restored before every game frame
-        /// Until the first pointer event the pointer is left where the device (or the last injection) put it
-        std::optional<Math::Vector2> _pointer;
+        /// The game's keys, mouse buttons and pointer, as SendInput set them (its keys are the Input::KeySource in play mode)
+        Input::InjectedInput _input;
         /// Runs one game frame: restores the pointer, then Application::Tick (no rendering: frames are drawn on request)
         /// with the clock's time, or exactly deltaSeconds of it
         void RunGameFrame(std::optional<double> deltaSeconds);

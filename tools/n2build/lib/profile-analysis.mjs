@@ -701,7 +701,7 @@ function differences(before, after, runsBefore, runsAfter) {
   const facts = [
     ['build', (h) => h.engine?.build], ['engine version', (h) => h.engine?.version], ['platform', (h) => h.engine?.platform], ['renderer', (h) => h.renderer?.name],
     ['GPU', (h) => h.renderer?.device], ['resolution', (h) => `${h.renderer?.width}x${h.renderer?.height}`], ['scene', (h) => h.game?.scene],
-    ['level', (h) => h.recording.level], ['fixed frame time', (h) => h.settings?.fixedFrameSeconds], ['V-sync', (h) => h.settings?.vsync], ['number of worker threads', (h) => h.settings?.workers],
+    ['level', (h) => h.recording.level], ['fixed frame time', (h) => h.settings?.fixedFrameSeconds], ['V-sync', (h) => h.settings?.vsync], ['input file', (h) => h.settings?.input ?? 'none'], ['number of worker threads', (h) => h.settings?.workers],
     ['program', (h) => h.game?.host],
   ];
   for (const [what, read] of facts) {

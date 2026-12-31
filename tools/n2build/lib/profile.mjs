@@ -9,7 +9,7 @@ import { BuildError } from './report.mjs';
 
 /** What follows `profile`, and how many captures it takes */
 export const PROFILE_ACTIONS = { report: 1, compare: 2 };
-export const PROFILE_VALUE_OPTIONS = new Set(['--scene', '--warmup', '--slower-than', '--runs', '--fps', '--renderer', '--level', '--memory', '--limit', '--sort', '--script', '--frame', '--trace', '--fail-over']);
+export const PROFILE_VALUE_OPTIONS = new Set(['--scene', '--warmup', '--slower-than', '--runs', '--fps', '--renderer', '--level', '--memory', '--limit', '--sort', '--script', '--frame', '--trace', '--fail-over', '--input']);
 export const PROFILE_FLAG_OPTIONS = new Set(['--headless', '--real-time', '--keep-frame-limits']);
 export const CAPTURE_EXTENSION = '.n2prof';
 
@@ -20,11 +20,12 @@ export const EXIT_OVER = 4;
 
 const DEFAULTS = { frames: 600, warmup: 60, fps: 60, runs: 1, limit: 20 };
 
-export const PROFILE_USAGE = `  profile --project DIR [--scene res://FILE] [--frames N] [--warmup N] [--runs N] [--out FILE] [--json]
+export const PROFILE_USAGE = `  profile --project DIR [--scene res://FILE] [--frames N] [--warmup N] [--runs N] [--input FILE] [--out FILE] [--json]
          runs the game with the profiler and says which scripts, systems and parts of the engine are slow.
          ${DEFAULTS.frames} frames after ${DEFAULTS.warmup} of warm-up, each 1/${DEFAULTS.fps} s of game time (--fps N, or --real-time), in the game's window
          with the project's renderer (--renderer R; --headless draws with the software renderer, for a machine
          without a display). --seconds N records for a time, --slower-than MS until a frame is that slow.
+         --input FILE gives the game keys and mouse from a file (docs/profiler.html#input).
          --level summary, --memory MB, --keep-frame-limits, --no-build (the package of the last run),
          and the options of build. The capture is kept in DIR/.n2/profile, or where --out says
   profile report CAPTURE [--sort ${Object.keys(SORTS).join('|')}] [--limit N] [--script res://FILE] [--frame N] [--trace OUT] [--json]
@@ -52,7 +53,7 @@ export function checkProfileOptions(options) {
     const key = keys.find((name) => options[name] !== undefined);
     return key ? `--${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)} is for ${where}` : null;
   };
-  const running = ['scene', 'warmup', 'slowerThan', 'runs', 'fps', 'renderer', 'level', 'memory', 'headless', 'realTime', 'keepFrameLimits', 'frames', 'seconds', 'project', 'target', 'out', 'noBuild'];
+  const running = ['scene', 'warmup', 'slowerThan', 'runs', 'fps', 'renderer', 'level', 'memory', 'headless', 'realTime', 'keepFrameLimits', 'frames', 'seconds', 'project', 'target', 'out', 'noBuild', 'input'];
   if (options.action) {
     const wanted = PROFILE_ACTIONS[options.action];
     if (options.files.length !== wanted) return options.action === 'report' ? 'profile report needs one capture file' : 'profile compare needs two captures: BEFORE and AFTER';
@@ -78,6 +79,7 @@ export function playerArguments(options, file) {
   if (options.slowerThan !== undefined) args.push('--profile-slower-than', String(options.slowerThan));
   if (!options.realTime) args.push('--fixed-fps', String(options.fps ?? DEFAULTS.fps));
   if (options.scene) args.push('--scene', options.scene);
+  if (options.input) args.push('--input', path.resolve(options.input));
   if (options.headless) args.push('--headless');
   if (options.renderer) args.push('--renderer', options.renderer);
   if (options.level) args.push('--profile-level', options.level);
@@ -104,6 +106,7 @@ export async function profileGame({ options, print, say, reporter, env, run, bui
   if (runs > 1 && fs.existsSync(base) && (!fs.statSync(base).isDirectory() || fs.readdirSync(base).length > 0)) {
     throw new BuildError(`${base} exists: with --runs, --out names a new folder for the captures`);
   }
+  if (options.input !== undefined && !fs.existsSync(options.input)) throw new BuildError(`--input: ${options.input} does not exist`);
   const executable = await build(path.join(projectDir, '.n2', 'out', 'profile'));
   fs.mkdirSync(path.dirname(files[0]), { recursive: true });
   for (const [i, file] of files.entries()) {

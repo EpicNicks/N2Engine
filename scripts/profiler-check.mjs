@@ -7,7 +7,8 @@
 //   2. With the script replaced by samples/profiler/fixed/Radar.lua, it is profiled again.
 //   3. n2build profile compare must say that the script and the frame got faster (exit 0), and the other way round that they
 //      got slower (exit 4).
-//   4. A game that fails has an exit code of its own (3), and a wrong command 2.
+//   4. The runs get their input from a file, and a script sees the key held in exactly those frames.
+//   5. A game that fails has an exit code of its own (3), and a wrong command 2.
 //
 // It checks which script it was and which way it went, not milliseconds: CI machines differ. Headless unless --window.
 import assert from 'node:assert/strict';
@@ -37,9 +38,25 @@ function n2build(args, expected = 0) {
   return JSON.parse(result.stdout);
 }
 
+// A script of the copy that counts the frames Space is held in, and a file that holds it for 50 of the 200 recorded frames,
+// which begin after 60 of warm-up
+fs.writeFileSync(path.join(project, 'assets', 'scripts', 'Keys.lua'), `local Keys = {}
+Keys.__index = Keys
+function Keys:OnUpdate() Profiler.Counter("Space held", Input.GetKey("Space") and 1 or 0) end
+return Keys
+`);
+fs.appendFileSync(path.join(project, 'assets', 'scene.lua'), `
+local keys = GameObject.Create("Keys")
+keys:AddComponent("LuaComponent"):SetScript("res://scripts/Keys.lua")
+scene:AddRootGameObject(keys)
+`);
+const space = (down) => ({ input: { events: [{ type: 'key', key: 'Space', down }] } });
+const input = path.join(path.resolve(work), 'keys.json');
+fs.writeFileSync(input, JSON.stringify([{ step: { frames: 100 } }, space(true), { step: { frames: 50 } }, space(false)]));
+
 const how = process.argv.includes('--window') ? [] : ['--headless'];
 const buildDir = option('--build-dir') ? ['--build-dir', path.resolve(option('--build-dir'))] : [];
-const profile = (name, expected) => n2build(['profile', '--project', project, '--out', path.join(work, `${name}.n2prof`), '--frames', '200', ...how, ...buildDir], expected);
+const profile = (name, expected) => n2build(['profile', '--project', project, '--out', path.join(work, `${name}.n2prof`), '--frames', '200', '--input', input, ...how, ...buildDir], expected);
 const isRadar = (scope) => scope.source === 'res://scripts/Radar.lua' && scope.scope === 'OnUpdate';
 const scripts = (report) => report.scopes.filter((scope) => scope.category === 'script');
 
@@ -49,6 +66,7 @@ assert.ok(isRadar(scripts(before)[0]), `the slowest script is ${scripts(before)[
 assert.equal(before.frames.count, 200);
 assert.ok(before.scopes.find(isRadar).allocatedBytes > 100000, 'its allocations are counted');
 assert.ok(before.counters.some((counter) => counter.name === 'Pairs near'));
+assert.equal(before.counters.find((counter) => counter.name === 'Space held')?.avg, 0.25, 'Space is held for 50 of the 200 frames');
 assert.ok(scripts(before).some((scope) => scope.source === 'res://scripts/Drone.lua' && scope.callsPerFrame === 240));
 
 fs.copyFileSync(path.join(sample, 'fixed', 'Radar.lua'), path.join(project, 'assets', 'scripts', 'Radar.lua'));

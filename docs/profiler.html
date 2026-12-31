@@ -111,7 +111,7 @@
 <!--/gen:trail-->
 <h1>Profiler</h1>
 <!--gen:meta-->
-<p class="page-meta">10 min read</p>
+<p class="page-meta">11 min read</p>
 <!--/gen:meta-->
 <p class="lead">The profiler records what every engine thread does in each frame of a real run, and says which script, entity system or part of the engine is slow: from a shell with <code>n2build profile</code>, or from a program through its JSON. A script is named by its file and its callback.</p>
 
@@ -132,6 +132,7 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 <tr><td><code>--seconds N</code>, <code>--slower-than MS</code></td><td>Record for a time, or until a frame takes longer than <code>MS</code>. The second keeps that frame, 30 before it and 5 after it. Give <code>--frames</code> too for a limit</td></tr>
 <tr><td><code>--fps N</code>, <code>--real-time</code></td><td>Each frame advances the game by 1/N seconds, however long it took: default 1/60, so two runs do the same work. <code>--real-time</code> uses the time that passed</td></tr>
 <tr><td><code>--scene res://FILE</code></td><td>Start with this scene in place of the project's <code>startupScene</code></td></tr>
+<tr><td><code>--input FILE</code></td><td>Keys and mouse from <a href="#input">a file</a>, so that a run plays the game</td></tr>
 <tr><td><code>--headless</code>, <code>--renderer R</code></td><td>The game runs in its window with the project's renderer. <code>--headless</code> needs no display and draws with the software renderer, so its render times are not the game's. Without a display and without <code>--headless</code> the run fails; it never changes over by itself</td></tr>
 <tr><td><code>--runs N</code></td><td>Run it N times. <code>--out</code> then names a folder, which <code>compare</code> takes</td></tr>
 <tr><td><code>--level summary</code></td><td>Only the sections of a frame, in place of every scope</td></tr>
@@ -163,6 +164,23 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 </table>
 <p>A failure prints <code>{"ok": false, "error": "..."}</code>. <code>gpuMs</code> is null when the GPU was not timed, with the reason in <code>why</code>; it is never 0 for that.</p>
 <p class="src">Source: <code>tools/n2build/lib/profile.mjs</code>; <code>tools/n2build/lib/profile-analysis.mjs</code> (all of the analysis; no dependencies, runs in Node and in a browser); tests: <code>tools/n2build/profile.test.mjs</code></p>
+
+<h3 id="input">Input from a file</h3>
+<p>A game that waits for its player shows little. <code>--input FILE</code> gives it keys, mouse buttons and the pointer from a JSON file, in the same frames of every run. The file is a list of operations, the ones of the MCP tool <code>n2_play_script</code>, whose arguments can be saved as a file as they are:</p>
+<pre class="lang-json"><code>[
+  {"step": {"frames": 60}},
+  {"input": {"events": [{"type": "key", "key": "W", "down": true}]}},
+  {"step": {"frames": 120}},
+  {"input": {"events": [{"type": "key", "key": "W", "down": false},
+                        {"type": "pointer", "x": 640, "y": 360},
+                        {"type": "mouseButton", "button": "Left", "down": true}]}}
+]</code></pre>
+<ul>
+<li><code>step</code> lets frames go by, counted from the game's first one: the warm-up is part of it. <code>input</code> takes effect at the next frame.</li>
+<li>Events are the editor protocol's <code>InputEvent</code>: <code>key</code>, <code>mouseButton</code>, <code>pointer</code> (from the window's top-left corner), <code>scroll</code> and <code>releaseAll</code>. Keys have their names in an <a href="input.html">input map</a>. There are none for gamepads and touch.</li>
+<li>What is held after the last operation stays held. The window's own keyboard and mouse buttons do nothing in such a run.</li>
+<li><code>screenshot</code> and <code>expectLog</code> are left out, and the player says how many. Any other mistake in the file ends the run before the game starts.</li>
+</ul>
 
 <h2 id="recorded">What is recorded</h2>
 <table>
@@ -204,9 +222,10 @@ const n2::ProfileScope scope(name);</code></pre>
 <h2 id="player">The player's own options</h2>
 <p><code>n2build profile</code> starts the desktop player with these, which also work by hand on a player that has the recorder:</p>
 <pre class="lang-text"><code>n2player GAME --profile FILE [--frames N] [--warmup N] [--fixed-fps N] [--scene res://FILE] [--headless]
+         [--input FILE]
          [--profile-seconds S] [--profile-slower-than MS] [--profile-frames-before N]
          [--profile-level summary|detailed] [--profile-memory MB] [--keep-frame-limits]</code></pre>
-<p>The player quits when the recording is over. When the game quits earlier, what was recorded until then is written. <code>--scene</code> and <code>--fixed-fps</code> also work without <code>--profile</code>.</p>
+<p>The player quits when the recording is over. When the game quits earlier, what was recorded until then is written. <code>--scene</code>, <code>--fixed-fps</code> and <code>--input</code> also work without <code>--profile</code>.</p>
 
 <h3 id="server">The dedicated server</h3>
 <p><code>N2Server</code> takes <code>--profile FILE</code> with <code>--frames</code>, <code>--warmup</code> and the <code>--profile-</code> options too. A frame is then one pass of its loop. When the recording is over it writes the file and goes on serving; when it stops earlier it writes what it has.</p>
@@ -263,6 +282,7 @@ const n2::ProfileScope scope(name);</code></pre>
 <li><a href="#command-line">n2build profile</a>
 <ol>
 <li class="outline-sub"><a href="#json">The JSON</a></li>
+<li class="outline-sub"><a href="#input">Input from a file</a></li>
 </ol>
 </li>
 <li><a href="#recorded">What is recorded</a></li>

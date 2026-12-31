@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <math/Random.hpp>
+#include <profiler/Profiler.hpp>
 
 #include "NetworkTestSupport.hpp"
 #include "RollbackTestSupport.hpp"
@@ -388,6 +389,38 @@ TEST(RollbackWorldTest, RestoreReturnsTheExactStateAndTheResimulationReachesTheS
     RunTicks(rig.arena, rig.queue, 12, 30);
     EXPECT_EQ(rig.arena.Dump(), dumpAt30);
     EXPECT_EQ(rig.arena.Root(30), rootAt30);
+}
+
+TEST(RollbackWorldTest, ARecordingChangesNoState)
+{
+    // The profiler (docs/profiler.html): a peer that records plays the same game as one that does not
+    std::string dump;
+    std::uint64_t root = 0;
+    {
+        WorldRig rig;
+        RunTicks(rig.arena, rig.queue, 0, 30);
+        dump = rig.arena.Dump();
+        root = rig.arena.Root(30);
+    }
+    Profiling::StartOptions options;
+    options.mainEvents = options.threadEvents = 1 << 16;
+    const bool recording = Profiling::Start(options); // false in a build without the recorder
+    {
+        WorldRig rig;
+        RunTicks(rig.arena, rig.queue, 0, 12);
+        WorldSnapshot snapshot;
+        ASSERT_TRUE(rig.arena.rollback.Save(12, snapshot));
+        RunTicks(rig.arena, rig.queue, 12, 30);
+        ASSERT_TRUE(rig.arena.rollback.Restore(snapshot).has_value());
+        RunTicks(rig.arena, rig.queue, 12, 30);
+        EXPECT_EQ(rig.arena.Dump(), dump);
+        EXPECT_EQ(rig.arena.Root(30), root);
+    }
+    if (recording)
+    {
+        Profiling::Stop();
+        (void)Profiling::Take();
+    }
 }
 
 TEST(RollbackWorldTest, ASpawnAfterTheRestorePointIsParkedAndTheResimulationReusesIt)
