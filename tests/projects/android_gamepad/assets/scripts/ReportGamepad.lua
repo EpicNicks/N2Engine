@@ -1,4 +1,5 @@
--- Logs which gamepads there are and what is done with the first one, for scripts/android-gamepad-check.sh.
+-- Logs which gamepads there are and what is done with the first one, for scripts/android-gamepad-check.sh; and the
+-- window's size when it changes, for scripts/android-api36-check.sh.
 
 local ReportGamepad = {}
 ReportGamepad.__index = ReportGamepad
@@ -28,6 +29,11 @@ function ReportGamepad:Once(what, isSo)
 end
 
 function ReportGamepad:OnUpdate()
+    local window = string.format("window %dx%d", Window.GetWidth(), Window.GetHeight())
+    if window ~= self.window then
+        self.window = window
+        report(window)
+    end
     local names = {}
     for _, gamepad in ipairs(Input.GetConnectedGamepads()) do
         names[#names + 1] = string.format("%d %s %s", gamepad.id, gamepad.name, gamepad.type)

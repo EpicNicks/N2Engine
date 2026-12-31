@@ -837,8 +837,8 @@ def docs_tool_lists():
         for cell in re.findall(r"<tr><td>(.*?)</td>", section, re.S):
             names += re.findall(r"<code>(n2_[a-z_]+)</code>", cell)
         lists[key] = names
-    check(len(lists["read-tools"]) == 14 and len(lists["write-tools"]) == 29 and len(lists["play-tools"]) == 10,
-          "docs/mcp.html lists %d read, %d write, %d play tools, expected 14, 29 and 10" % (
+    check(len(lists["read-tools"]) == 14 and len(lists["write-tools"]) == 29 and len(lists["play-tools"]) == 13,
+          "docs/mcp.html lists %d read, %d write, %d play tools, expected 14, 29 and 13" % (
               len(lists["read-tools"]), len(lists["write-tools"]), len(lists["play-tools"])))
     return lists
 
