@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <application
         android:allowBackup="true"
+        android:appCategory="game"
         android:icon="${n2Icon}"
         android:label="@string/app_name"
         android:theme="@style/N2Theme"
@@ -12,7 +13,7 @@
             android:name=".N2Activity"
             android:exported="true"
             android:screenOrientation="${n2Orientation}"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density"
             android:launchMode="singleTask">
             <meta-data android:name="android.app.lib_name" android:value="n2game" />
             <meta-data android:name="n2.orientations" android:value="${n2Orientations}" />

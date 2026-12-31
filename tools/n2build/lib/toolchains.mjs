@@ -154,9 +154,11 @@ function javaMajor(ctx, javaExe) {
   return match[1] === '1' ? Number(match[2]) : Number(match[1]);
 }
 
-/** The JDK range the Android Gradle plugin 8.7 runs on */
+/** The JDK range and the oldest Gradle the Android Gradle plugin 8.9 runs on (players/android/build.gradle) */
 export const ANDROID_JDK = { min: 17, max: 21 };
-export const MIN_GRADLE = [8, 9, 0];
+export const MIN_GRADLE = [8, 11, 1];
+/** The API level the player is compiled for and targets (compileSdk, targetSdk: players/android/app/build.gradle) */
+export const ANDROID_API = 36;
 
 const CHECKS = {
   'android-sdk': {
@@ -165,7 +167,12 @@ const CHECKS = {
       const fix = 'Install Android Studio (its SDK Manager installs the SDK), or the command-line tools, and set ANDROID_HOME to the SDK folder';
       const dir = androidSdk(ctx, env);
       if (!dir) return { ok: false, detail: 'no SDK found (ANDROID_HOME, ANDROID_SDK_ROOT, or the SDK manager\'s default folder)', fix };
-      return { ok: true, detail: dir, env: { set: { ANDROID_HOME: dir, ANDROID_SDK_ROOT: dir } }, info: { androidSdk: dir } };
+      // Gradle downloads a missing platform itself once the SDK's licences are accepted, so it is no error
+      const join = ctx.platform === 'win32' ? path.win32.join : path.posix.join;
+      const platform = `android-${ANDROID_API}`;
+      const missing = ctx.listDir(join(dir, 'platforms')).some((name) => name === platform || name.startsWith(`${platform}.`)) ? ''
+        : ` (without the platform ${platform}, which the build then downloads; or: sdkmanager "platforms;${platform}")`;
+      return { ok: true, detail: `${dir}${missing}`, env: { set: { ANDROID_HOME: dir, ANDROID_SDK_ROOT: dir } }, info: { androidSdk: dir } };
     },
   },
 

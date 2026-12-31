@@ -29,6 +29,7 @@ public class N2Activity extends GameActivity {
         // Before super.onCreate, so the window the engine starts on has an allowed shape
         orientations = AllowedOrientations.apply(this, Arrays.asList(allowedDirections().split(",")));
         super.onCreate(savedInstanceState);
+        BackToGame.attach(this);
         hideSystemBars();
     }
 

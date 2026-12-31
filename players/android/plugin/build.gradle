@@ -10,7 +10,7 @@ def plugin = new JsonSlurper().parse(rootProject.file('n2plugins.json')).modules
 
 android {
     namespace plugin.namespace
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         minSdk 26
