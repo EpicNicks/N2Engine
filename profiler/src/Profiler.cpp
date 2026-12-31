@@ -611,7 +611,14 @@ namespace N2Engine::Profiling
         }
         recording.gpuTimed = registry.gpuTimed;
         recording.gpuReason = registry.gpuReason;
-        if (registry.gpuTimed)
+        // A driver can offer timestamps that never move (Apple's virtual GPU does): that is no time of 0
+        if (!registry.gpuFrames.empty() &&
+            std::ranges::all_of(registry.gpuFrames, [](const GpuFrame &frame) { return frame.endNs == frame.marks[0].ns; }))
+        {
+            recording.gpuTimed = false;
+            recording.gpuReason = "every time the GPU gave was 0: its clock stands still, or is too coarse for what was drawn";
+        }
+        if (recording.gpuTimed)
         {
             recording.lanes.push_back(GpuLane(registry, gpuFrame));
             if (recording.lanes.back().events.empty())

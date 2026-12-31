@@ -111,7 +111,7 @@
 <!--/gen:trail-->
 <h1>Profiler</h1>
 <!--gen:meta-->
-<p class="page-meta">17 min read</p>
+<p class="page-meta">18 min read</p>
 <!--/gen:meta-->
 <p class="lead">The profiler records what every engine thread does in each frame of a real run, and says which script, entity system or part of the engine is slow: from a shell with <code>n2build profile</code>, from the editor's <a href="#editor">Profiler panel</a>, or from a program through its JSON. A script is named by its file and its callback.</p>
 
@@ -224,7 +224,7 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 <tr><td>Software</td><td>Nothing: it draws on the CPU, and its work is on the CPU's lanes</td></tr>
 </table>
 <ul>
-<li>Where the GPU is not timed, <code>gpuMs</code> is null and <code>why</code> has the reason. It is never 0 for that.</li>
+<li>Where the GPU is not timed, <code>gpuMs</code> is null and <code>why</code> has the reason. It is never 0 for that. A recording in which every GPU time reads 0 counts as not timed too: Apple's virtual GPU (a simulator, a virtual Mac) offers a clock that stands still, and in a browser a light game can stay under the smallest step.</li>
 <li>Showing the finished picture (the copy to the window and the wait for the display) is not in the GPU's time.</li>
 <li>Another program's work on the GPU can land inside a pass and make it look longer.</li>
 <li>A GPU that has little to do lowers its clock, so a light frame can take longer than the same work in a heavy one.</li>
@@ -270,7 +270,7 @@ const n2::ProfileScope scope(name);</code></pre>
 <table>
 <tr><th>Player</th><th>Record</th><th>Get the file</th></tr>
 <tr><td>Browser</td><td>Add <code>?profile=--frames+300</code> to the page's address (<code>?profile=</code> for the defaults) and press Start</td><td>The page downloads <code>profile.n2prof</code>. A page of your own can set <code>n2Profile(bytes)</code> on the module's settings and gets it there</td></tr>
-<tr><td>Android</td><td><code>adb shell "am start -S -W -n APP_ID/com.n2engine.player.N2Activity --es n2.profile '--frames 300'"</code></td><td><code>adb pull /sdcard/Android/data/APP_ID/files/profile.n2prof</code>, once the log says that the profile is written</td></tr>
+<tr><td>Android</td><td><code>adb shell "am start -S -W -n APP_ID/com.n2engine.player.N2Activity --es n2.profile '--frames 300'"</code></td><td><code>adb pull</code> with the path in the log's line "Profile of 300 frames written to ...": <code>/sdcard/Android/data/APP_ID/files/profile.n2prof</code>, and on Android 11 <code>/sdcard/Android/media/APP_ID/profile.n2prof</code>, as its shell may not read the first folder</td></tr>
 <tr><td>iOS simulator</td><td><code>xcrun simctl launch booted BUNDLE_ID --profile "--frames 300"</code></td><td><code>Documents/profile.n2prof</code> in the folder that <code>xcrun simctl get_app_container booted BUNDLE_ID data</code> prints</td></tr>
 <tr><td>iPhone, iPad</td><td>The launch arguments <code>--profile</code> and <code>"--frames 300"</code>, in the Xcode scheme or with <code>xcrun devicectl device process launch</code></td><td><code>Documents/profile.n2prof</code>, from the app's container: Xcode's Devices window, or <code>xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier BUNDLE_ID</code>. The app must be signed for development</td></tr>
 </table>

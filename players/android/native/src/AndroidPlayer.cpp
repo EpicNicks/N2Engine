@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include <android/api-level.h>
 #include <android/asset_manager.h>
 #include <android/log.h>
 #include <dlfcn.h>
@@ -168,6 +169,50 @@ namespace
         env->ExceptionClear(); // an intent that can't be read asks for nothing
         env->PopLocalFrame(nullptr);
         return text;
+    }
+
+    /**
+     * The app's folder on the shared storage that `adb pull` reads without root: its files folder, but on Android 11 its media
+     * folder. That version's shell is not in the group that may read Android/data (seen on its emulator; later ones are).
+     */
+    std::optional<std::filesystem::path> SharedFolder(const android_app *app)
+    {
+        std::optional<std::filesystem::path> folder;
+        if (app->activity->externalDataPath != nullptr)
+        {
+            folder = app->activity->externalDataPath;
+        }
+        JNIEnv *env = nullptr;
+        if (android_get_device_api_level() != 30 ||
+            app->activity->vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK ||
+            env->PushLocalFrame(16) != 0)
+        {
+            return folder;
+        }
+        const jobject activity = app->activity->javaGameActivity;
+        const jmethodID getFolders = env->GetMethodID(env->GetObjectClass(activity), "getExternalMediaDirs", "()[Ljava/io/File;");
+        const auto folders =
+            getFolders != nullptr ? static_cast<jobjectArray>(env->CallObjectMethod(activity, getFolders)) : nullptr;
+        if (folders != nullptr && env->ExceptionCheck() == JNI_FALSE && env->GetArrayLength(folders) > 0)
+        {
+            // An entry is null while that storage is not there
+            if (const jobject file = env->GetObjectArrayElement(folders, 0); file != nullptr)
+            {
+                const jmethodID getPath = env->GetMethodID(env->GetObjectClass(file), "getAbsolutePath", "()Ljava/lang/String;");
+                const auto path = getPath != nullptr ? static_cast<jstring>(env->CallObjectMethod(file, getPath)) : nullptr;
+                if (path != nullptr && env->ExceptionCheck() == JNI_FALSE)
+                {
+                    if (const char *const characters = env->GetStringUTFChars(path, nullptr); characters != nullptr)
+                    {
+                        folder = characters;
+                        env->ReleaseStringUTFChars(path, characters);
+                    }
+                }
+            }
+        }
+        env->ExceptionClear();
+        env->PopLocalFrame(nullptr);
+        return folder;
     }
 
     void Report(const PlayerState &state, const Android::PlayerStatus status, const std::string_view message = {})
@@ -407,11 +452,12 @@ namespace
         });
         Plugins::LoadGamePlugins(*project, {.packageDirectory = NativeLibraryDir()});
         state.game = project->name;
-        // The app's folder on the shared storage, which adb pull reads without root
-        const char *const shared = app->activity->externalDataPath;
-        if (const auto options = IntentText(app, "n2.profile"); options && shared != nullptr)
+        if (const auto options = IntentText(app, "n2.profile"))
         {
-            state.profile.Begin(application, *options, std::filesystem::path(shared) / "profile.n2prof");
+            if (const auto shared = SharedFolder(app))
+            {
+                state.profile.Begin(application, *options, *shared / "profile.n2prof");
+            }
         }
         return StartGame(*project) && application.BeginRun();
     }

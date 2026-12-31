@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <cstring>
@@ -358,6 +359,28 @@ namespace
     {
         return static_cast<double>(time - recording.startTime) * 1000.0 / recording.ticksPerSecond;
     }
+}
+
+TEST_F(ProfilerTest, AGpuClockThatStandsStillIsNotATimeOfZero)
+{
+    const P::NameId scene = P::RegisterName(P::Category::Render, "Scene");
+    const auto record = [&](const std::uint64_t lastFrameNs)
+    {
+        EXPECT_TRUE(P::Start(Small()));
+        P::GpuTimed();
+        P::AddGpuFrame(GpuFrameOf(1, scene, 5'000, 5'000));
+        P::AddGpuFrame(GpuFrameOf(2, scene, 5'000, 5'000 + lastFrameNs));
+        EXPECT_TRUE(P::Stop());
+        return P::Take();
+    };
+    const P::Recording still = record(0);
+    EXPECT_FALSE(still.gpuTimed);
+    EXPECT_NE(still.gpuReason, "");
+    EXPECT_TRUE(std::ranges::none_of(still.lanes, &P::Lane::gpu));
+    // A coarse clock: one frame with a time is enough
+    const P::Recording coarse = record(65'536);
+    EXPECT_TRUE(coarse.gpuTimed);
+    EXPECT_TRUE(std::ranges::any_of(coarse.lanes, &P::Lane::gpu));
 }
 
 TEST_F(ProfilerTest, GpuFramesBecomeALaneOnTheCpusClock)
