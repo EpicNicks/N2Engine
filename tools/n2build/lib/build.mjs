@@ -259,10 +259,13 @@ function copyInto(from, to) {
   fs.cpSync(from, to, { recursive: true, dereference: true, errorOnExist: false, force: true });
 }
 
-/** The game's data beside the player: project.n2proj, assets/ and, when it has one, .import/ (the stored asset UUIDs) */
-export function copyGameData(projectDir, gameDir, target) {
+/**
+ * The game's data beside the player: project.n2proj, assets/ and, when it has one, .import/ (the stored asset UUIDs).
+ * plugins: as cookPack's
+ */
+export function copyGameData(projectDir, gameDir, target, plugins = null) {
   fs.mkdirSync(gameDir, { recursive: true });
-  fs.writeFileSync(path.join(gameDir, 'project.n2proj'), packagedProject(fs.readFileSync(path.join(projectDir, 'project.n2proj')), target));
+  fs.writeFileSync(path.join(gameDir, 'project.n2proj'), packagedProject(fs.readFileSync(path.join(projectDir, 'project.n2proj')), target, plugins));
   copyInto(path.join(projectDir, 'assets'), path.join(gameDir, 'assets'));
   if (fs.existsSync(path.join(projectDir, '.import'))) copyInto(path.join(projectDir, '.import'), path.join(gameDir, '.import'));
 }
@@ -311,6 +314,7 @@ export function playerListName(descriptor) {
  * files shipped and the plugins' libraries and files. Returns the executable's file name.
  */
 export function packageDesktop({ treeDir, binDir: playerDir, descriptor, projectDir, packageDir, gameName, platform = process.platform, pack = null, physicsGpu, onLeftOut, plugins = [] }) {
+  const pluginNames = plugins.map((plugin) => plugin.name);
   // The player's folder: the build tree's, or a player cache entry's (lib/player-cache.mjs), which holds the same list
   const binDir = playerDir ?? path.join(treeDir, descriptor.package.from);
   const listFile = path.join(binDir, playerListName(descriptor));
@@ -340,10 +344,10 @@ export function packageDesktop({ treeDir, binDir: playerDir, descriptor, project
   // The game: one pack beside the player (it mounts game.n2pack where the game folder would be), or the folder as it is
   if (pack && pack.format !== 'folder') {
     cookPack({ projectDir, outFile: path.join(packageDir, `game${PACK_EXTENSION}`), format: pack.format, target: descriptor.name,
-      game: gameName, sevenZip: pack.sevenZip, env: pack.env, skipModuleCheck: pack.skipModuleCheck,
+      game: gameName, plugins: pluginNames, sevenZip: pack.sevenZip, env: pack.env, skipModuleCheck: pack.skipModuleCheck,
       shaderTargets: pack.shaderTargets, stripShaderSources: pack.stripShaderSources, log: pack.log });
   } else {
-    copyGameData(projectDir, path.join(packageDir, 'game'), descriptor.name);
+    copyGameData(projectDir, path.join(packageDir, 'game'), descriptor.name, pluginNames);
   }
   return executable;
 }
