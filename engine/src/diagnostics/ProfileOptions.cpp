@@ -3,7 +3,11 @@
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <locale>
+#include <sstream>
+#include <string>
 #include <system_error>
+#include <type_traits>
 
 #include "engine/Application.hpp"
 
@@ -30,6 +34,29 @@ namespace N2Engine::Diagnostics
             return value;
         }
 
+        /// All of `text` as a number
+        template <typename Number>
+        bool ReadNumber(const std::string_view text, Number &number)
+        {
+            if constexpr (std::is_floating_point_v<Number>)
+            {
+                // Not from_chars: the C++ libraries of Android's NDK and of older Apple systems have none for these. A
+                // stream takes a sign, a space or a word, so only digits and what a decimal needs get there
+                if (text.find_first_not_of("0123456789.eE+-") != std::string_view::npos)
+                {
+                    return false;
+                }
+                std::istringstream stream{std::string(text)};
+                stream.imbue(std::locale::classic()); // a point, whatever the system's language
+                return static_cast<bool>(stream >> number) && stream.peek() == std::istringstream::traits_type::eof();
+            }
+            else
+            {
+                const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+                return error == std::errc{} && end == text.data() + text.size();
+            }
+        }
+
         template <typename Number>
         std::expected<Number, std::string> NumberValue(const std::span<const std::string_view> args, std::size_t &i,
                                                        const std::string_view name, const std::string_view what,
@@ -41,9 +68,8 @@ namespace N2Engine::Diagnostics
                 return std::unexpected(text.error());
             }
             Number number{};
-            const auto [end, error] = std::from_chars(text->data(), text->data() + text->size(), number);
             // Written so that NaN fails
-            if (error != std::errc{} || end != text->data() + text->size() || !(number >= least && number <= most))
+            if (!ReadNumber(*text, number) || !(number >= least && number <= most))
             {
                 return std::unexpected(std::format("{} needs {} from {} to {}, not '{}'", name, what, least, most, *text));
             }
