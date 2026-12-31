@@ -1,4 +1,4 @@
 # The n2-mcp bridge the smoke test (editor_host_smoke.py --scenario mcp) builds: the frontend repository and the
 # full sha of the commit to build. To bump it see docs/mcp.html (Verified in CI).
 repo=https://github.com/EpicNicks/N2Engine-Electron-Frontend.git
-commit=5d4bd19f0a93c6edbf426db01a62270a1290e8dc
+commit=e215f301189a4a009c7c2864248261e2105763ef

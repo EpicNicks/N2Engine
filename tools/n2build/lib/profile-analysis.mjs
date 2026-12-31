@@ -510,7 +510,10 @@ function warningsOf(capture, chosen, cost) {
   }
   if (run.endedBy === 'bufferFull') warnings.push(`The recording ended early, after ${run.frames} frames: the memory for its events was full`);
   if (header.engine?.build === 'Debug') warnings.push('A Debug build: its times are far from those of the game players get');
-  if (header.settings?.headless) warnings.push("Headless: the software renderer drew, so the render times are not the real game's");
+  // The web player has no window of the engine's own in any case, whatever draws
+  const web = header.engine?.platform === 'web';
+  if (web && run.gpu?.timed) warnings.push("Browsers round the GPU's times (Edge: to 0.066 ms), so a short pass reads 0 in most frames: only averages over many frames mean something");
+  if (header.settings?.headless && !web) warnings.push("Headless: the software renderer drew, so the render times are not the real game's");
   if (header.game?.host === 'editor') warnings.push("Recorded in the editor's play host: it draws only when the editor asks, so the render times are not those of a packaged game");
   if (cost.percentOfFrame > 5) warnings.push(`Recording took about ${cost.percentOfFrame.toFixed(1)} % of the frame time: small scopes look slower than they are`);
   if (run.clockStepNs > 1000) warnings.push(`The clock moves in steps of ${(run.clockStepNs / 1000).toFixed(0)} microseconds here: only averages over many frames mean something`);

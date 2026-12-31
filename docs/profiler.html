@@ -220,7 +220,7 @@ node tools/n2build/n2build.mjs profile compare before.n2prof after.n2prof</code>
 <tr><th>Renderer</th><th>What is timed</th></tr>
 <tr><td>OpenGL</td><td>Each pass, where the driver has timestamps (OpenGL 3.3's timer queries)</td></tr>
 <tr><td>Vulkan</td><td>Each pass, where the graphics queue has timestamps. A GPU that draws in tiles (Arm, Qualcomm, Imagination, Broadcom and Apple's) does a whole render pass at once: there the frame is one scope, <code>Scene</code></td></tr>
-<tr><td>WebGPU</td><td>The scene (opaque and transparent together), post-processing, captures and the UI, where the browser offers <code>timestamp-query</code>. While it records, the UI is drawn in a render pass of its own. Browsers round the times, to about 0.1&nbsp;ms in Chrome, and the last frames of a recording may have none</td></tr>
+<tr><td>WebGPU</td><td>The scene (opaque and transparent together), post-processing, captures and the UI, where the browser offers <code>timestamp-query</code>. While it records, the UI is drawn in a render pass of its own. Browsers round the times (Edge 159: to 0.066&nbsp;ms), so a short pass reads 0 in most frames and only averages mean something; the last frames of a recording may have none</td></tr>
 <tr><td>Software</td><td>Nothing: it draws on the CPU, and its work is on the CPU's lanes</td></tr>
 </table>
 <ul>
@@ -275,7 +275,7 @@ const n2::ProfileScope scope(name);</code></pre>
 <tr><td>iPhone, iPad</td><td>The launch arguments <code>--profile</code> and <code>"--frames 300"</code>, in the Xcode scheme or with <code>xcrun devicectl device process launch</code></td><td><code>Documents/profile.n2prof</code>, from the app's container: Xcode's Devices window, or <code>xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier BUNDLE_ID</code>. The app must be signed for development</td></tr>
 </table>
 <ul>
-<li>Browsers round their clocks, to between 5 and 100 microseconds or more. The capture has the step that was measured (<code>recording.clockStepNs</code>), and the report warns above one microsecond: a short scope then reads 0 or one step, and only averages over many frames mean something.</li>
+<li>Browsers round their clocks (Edge 159: to 100 microseconds on a page from a plain server). The capture has the step that was measured (<code>recording.clockStepNs</code>), and the report warns above one microsecond: a short scope then reads 0 or one step, and only averages over many frames mean something.</li>
 <li>The web player runs on one thread, so a capture has only the main thread's lane, and the GPU's with WebGPU where the browser has <code>timestamp-query</code>.</li>
 <li>On a page without the recorder <code>?profile</code> does nothing. The mobile players say in the log that there is none.</li>
 </ul>
@@ -313,7 +313,7 @@ const n2::ProfileScope scope(name);</code></pre>
 <p class="src">Source: <code>profiler/include/profiler/Profiler.hpp</code>; <code>engine/src/diagnostics/ProfileRecorder.cpp</code>, <code>ProfileCapture.cpp</code>, <code>ProfileOptions.cpp</code>; <code>renderer/src/opengl/OpenGLGpuTimer.cpp</code>, <code>renderer/src/vulkan/VulkanGpuTimer.cpp</code>, <code>renderer/src/webgpu/WebGpuTimings.cpp</code>; <code>engine/src/scripting/ScriptProfile.cpp</code>, <code>LuaGuard.hpp</code>, <code>bindings/LuaProfilerBindings.cpp</code>; <code>external/lua/n2gchook.h</code>; tests: <code>ProfilerTest</code>, <code>ProfileOptionsTest</code>, <code>LuaProfilerTest</code> (engine_tests)</p>
 
 <div class="page-footer">
-<span>Describes master through PR #646.</span>
+<span>Describes master through PR #647.</span>
 <a href="index.html">Back to overview</a>
 </div>
 

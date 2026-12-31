@@ -149,6 +149,15 @@ test('sampled Lua functions share out the time of their callback', () => {
   assert.equal(sampledFunctions(readCapture(bytes), { first: 3, last: 3 })[0].samples, 3);
 });
 
+test('a capture of the web player is not called headless, and its GPU times are said to be rounded', () => {
+  const recording = { level: 'detailed', frames: 60, endedBy: 'frames', ticksPerSecond: 1e9, clock: 'steady_clock', clockStepNs: 100000, scopeNs: 40, scopeInsideNs: 20, gpu: { timed: true } };
+  const warningsFor = (platform) => report(readCapture(exampleGame({ header: { engine: { platform, build: 'Release' }, settings: { headless: true }, recording } }))).warnings.join('\n');
+  assert.doesNotMatch(warningsFor('web'), /Headless/);
+  assert.match(warningsFor('web'), /round the GPU's times/);
+  assert.match(warningsFor('windows'), /Headless/);
+  assert.doesNotMatch(warningsFor('windows'), /round the GPU's/);
+});
+
 test('a wait inside another wait counts once', () => {
   const main = [];
   for (let i = 0; i < 40; i += 1) {
