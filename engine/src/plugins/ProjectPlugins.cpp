@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <format>
+#include <fstream>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -215,6 +217,59 @@ namespace N2Engine::Plugins
         }
     }
 
+    namespace
+    {
+        /// This system's own target
+        std::string_view SystemTarget()
+        {
+#if defined(N2ENGINE_PLATFORM_WEB)
+            return "web";
+#elif defined(N2ENGINE_PLATFORM_IOS)
+            return "ios";
+#elif defined(__ANDROID__)
+            return "android";
+#elif defined(_WIN32)
+            return "windows";
+#elif defined(__APPLE__)
+            return "macos";
+#else
+            return "linux";
+#endif
+        }
+
+        /**
+         * What a project folder's plugin is for, when that is not this system: plugins/<name>/n2plugin.json's "platforms"
+         * (n2build's rule: supportedPlugins, tools/n2build/lib/plugins.mjs). None for a plugin that is for this system or
+         * says nothing, and for a manifest that can't be read, which a build reports.
+         */
+        std::optional<std::string> OtherPlatforms(const std::filesystem::path &projectDirectory, const std::string &name,
+                                                  const std::string_view target)
+        {
+            std::ifstream file(projectDirectory / "plugins" / name / "n2plugin.json", std::ios::binary);
+            const nlohmann::json manifest = file ? nlohmann::json::parse(file, nullptr, false) : nlohmann::json();
+            const nlohmann::json *platforms = Member(&manifest, "platforms");
+            if (platforms == nullptr || !platforms->is_array())
+            {
+                return std::nullopt;
+            }
+            std::string others;
+            for (const nlohmann::json &platform : *platforms)
+            {
+                if (!platform.is_string())
+                {
+                    return std::nullopt;
+                }
+                const std::string &text = platform.get_ref<const std::string &>();
+                if (text == target || text == SystemTarget())
+                {
+                    return std::nullopt;
+                }
+                others += (others.empty() ? "" : ", ") + text;
+            }
+            return std::format("the plugin is for {}, not for {}", others.empty() ? "no target" : others, target);
+        }
+    }
+
     std::string PluginSettingsTarget(const IO::ProjectFile &project)
     {
         const nlohmann::json *packaged = Member(BuildSettings(project), "packagedTarget");
@@ -222,19 +277,7 @@ namespace N2Engine::Plugins
         {
             return packaged->get<std::string>();
         }
-#if defined(N2ENGINE_PLATFORM_WEB)
-        return "web";
-#elif defined(N2ENGINE_PLATFORM_IOS)
-        return "ios";
-#elif defined(__ANDROID__)
-        return "android";
-#elif defined(_WIN32)
-        return "windows";
-#elif defined(__APPLE__)
-        return "macos";
-#else
-        return "linux";
-#endif
+        return std::string(SystemTarget());
     }
 
     PluginSettings ReadPluginSettings(const IO::ProjectFile &project, const std::string_view plugin, const std::string_view target)
@@ -323,6 +366,16 @@ namespace N2Engine::Plugins
                                             : std::format("not a plugin name: {}", reserved)});
                 continue;
             }
+            if (!sources.projectDirectory.empty() && PluginRegistry::Instance().Find(name) == nullptr)
+            {
+                const std::string target =
+                    sources.project != nullptr ? PluginSettingsTarget(*sources.project) : std::string(SystemTarget());
+                if (auto others = OtherPlatforms(sources.projectDirectory, name, target))
+                {
+                    report.notForThisPlatform.push_back({name, std::move(*others)});
+                    continue;
+                }
+            }
             if (auto loaded = LoadOne(name, sources))
             {
                 report.loaded.push_back(name);
@@ -346,6 +399,10 @@ namespace N2Engine::Plugins
         PluginSources from = sources;
         from.project = &project;
         PluginLoadReport report = LoadProjectPlugins(*names, from);
+        for (const PluginFailure &other : report.notForThisPlatform)
+        {
+            Logger::Info(std::format("The native plugin '{}' is left out: {}", other.name, other.reason));
+        }
         for (const PluginFailure &failure : report.failed)
         {
             Logger::Error(std::format("The native plugin '{}' is not loaded: {}", failure.name, failure.reason));

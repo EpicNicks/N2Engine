@@ -9,7 +9,8 @@
 //
 //   readSettingDeclarations  n2plugin.json's "settings", checked
 //   pluginSettingValues      each plugin's values for a target (the target's own win), and what is wrong with them
-//   packagedProject          project.n2proj as a package holds it: a game that sets any names its target there
+//   packagedProject          project.n2proj as a package holds it: only the target's plugins are listed, and a game that sets
+//                            any names its target there
 import { withBuildKey } from './project-text.mjs';
 import { BuildError } from './report.mjs';
 
@@ -120,14 +121,15 @@ export function setsPluginValues(build) {
 export const PACKAGED_TARGET = 'packagedTarget';
 
 /**
- * project.n2proj for a package of the target: with build.packagedTarget when the project sets anything for a plugin, else
- * as it is
+ * project.n2proj for a package of the target: build.plugins without the plugins that are not for it, and with
+ * build.packagedTarget when the project sets anything for a plugin. Else as it is
  * @param data {Buffer} the file
+ * @param plugins {string[]|null} the listed plugins that are for the target (supportedPlugins); null: all of them
  * @returns {Buffer}
  */
-export function packagedProject(data, target) {
+export function packagedProject(data, target, plugins = null) {
   let build;
-  const text = data.toString('utf8');
+  let text = data.toString('utf8');
   try {
     build = JSON.parse(text)?.build;
   } catch {
@@ -135,9 +137,14 @@ export function packagedProject(data, target) {
   }
   if (!isObject(build)) return data;
   if (Object.hasOwn(build, PACKAGED_TARGET)) throw new BuildError(`project.n2proj: build.${PACKAGED_TARGET} is what a package gets from n2build: take it out`);
-  if (!setsPluginValues(build)) return data;
+  const kept = plugins && Array.isArray(build.plugins) ? build.plugins.filter((name) => plugins.includes(name)) : build.plugins;
+  const leavesOut = kept !== build.plugins && kept.length < build.plugins.length;
+  const namesTarget = setsPluginValues(build);
+  if (!leavesOut && !namesTarget) return data;
   try {
-    return Buffer.from(withBuildKey(text, PACKAGED_TARGET, target, 'the game would not know its target'));
+    if (leavesOut) text = withBuildKey(text, 'plugins', kept, 'the game would look for plugins that are not for its target');
+    if (namesTarget) text = withBuildKey(text, PACKAGED_TARGET, target, 'the game would not know its target');
+    return Buffer.from(text);
   } catch (error) {
     throw new BuildError(`project.n2proj: ${error.message}`);
   }

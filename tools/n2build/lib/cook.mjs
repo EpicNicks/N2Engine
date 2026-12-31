@@ -181,10 +181,6 @@ export function writeSevenZip(entries, outFile, { sevenZip, env = process.env })
 }
 
 /**
- * Cooks projectDir into outFile. format: zip, stored or 7z. target: for the module check (the target's own list) and the
- * manifest. Returns the manifest.
- */
-/**
  * The module-list check for a target (scripts/project-modules.mjs): a project that uses a module its list leaves out fails
  * with what uses it. The cook runs it, and so does a player compiled with the list when it links; a package made from a
  * cached player with the folder as it is runs it through n2build
@@ -202,18 +198,24 @@ export function checkProjectModules(projectDir, target) {
   }
 }
 
-export function cookPack({ projectDir, outFile, format, target, game, sevenZip, env = process.env, skipModuleCheck = false,
+/**
+ * Cooks projectDir into outFile. format: zip, stored or 7z. target: for the module check (the target's own list) and the
+ * manifest. plugins: the listed plugins that are for the target, the only ones the pack's project lists (null: all).
+ * Returns the manifest.
+ */
+export function cookPack({ projectDir, outFile, format, target, game, plugins = null, sevenZip, env = process.env, skipModuleCheck = false,
   shaderTargets = ['vulkan', 'gl', 'webgpu'], stripShaderSources = false, shaderTools = null, log = () => {} }) {
   if (!PACK_FORMATS.includes(format)) throw new BuildError(`Unknown pack format '${format}' (${PACK_FORMATS.join(', ')})`);
   if (!skipModuleCheck) checkProjectModules(projectDir, target);
   let files = packFiles(projectDir).map(({ name, file }) => {
     const data = fs.readFileSync(file);
-    return { name, data: name === 'project.n2proj' ? packagedProject(data, target) : data };
+    return { name, data: name === 'project.n2proj' ? packagedProject(data, target, plugins) : data };
   });
-  // Shaders: the cooked payloads of this target replace whatever .import/shaders/ holds on disk (the editor's cook is for the editor)
+  // Shaders: the cooked payloads of this target replace the ones .import/shaders/ holds on disk (the editor's cook is for the
+  // editor). The .meta files there are no payloads: they are the asset ids of a project's assets/shaders/ folder
   const shaders = cookProjectShaders({ projectDir, targets: shaderTargets, strip: stripShaderSources, env, tools: shaderTools, log });
   if (shaders.count > 0) {
-    files = files.filter((f) => !f.name.startsWith(`${SHADER_PACK_FOLDER}/`)).map((f) => (shaders.replaced.has(f.name) ? { name: f.name, data: shaders.replaced.get(f.name) } : f));
+    files = files.filter((f) => !f.name.startsWith(`${SHADER_PACK_FOLDER}/`) || f.name.endsWith('.meta')).map((f) => (shaders.replaced.has(f.name) ? { name: f.name, data: shaders.replaced.get(f.name) } : f));
     files.push(...shaders.entries);
     files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   }

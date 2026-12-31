@@ -62,6 +62,8 @@ namespace N2Engine::Editor
         /// The loader's own message, which may name host paths: for the host's log and a local client. Empty when the
         /// gate was closed (reason says it all) or the plugin loaded.
         std::string detail;
+        /// Left out because its n2plugin.json says it is for other systems (reason names them): nothing is wrong with it
+        bool otherPlatform = false;
         /// The settings the plugin needs on this system and the project does not set, as "<key>" or "<key> (<description>)"
         std::vector<std::string> missingSettings;
     };

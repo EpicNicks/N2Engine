@@ -178,6 +178,26 @@ test('a pack holds this target\'s cooked shaders in place of the editor\'s, and 
   assert.ok(fs.readFileSync(again).equals(fs.readFileSync(out)));
 });
 
+test('a pack keeps the asset ids of assets/shaders/, whose .meta files lie among the cooked payloads', { skip: skipCore }, () => {
+  const ids = { grid: '11111111-2222-4333-8444-555555555555', deep: '66666666-7777-4888-9999-aaaaaaaaaaaa' };
+  const source = fs.readFileSync(path.join(fixtures, 'solid.n2shader'), 'utf8');
+  const meta = (uuid) => JSON.stringify({ uuid, resourceType: 'Shader' });
+  const dir = makeProject({ extra: {
+    'assets/shaders/grid.n2shader': source, '.import/shaders/grid.n2shader.meta': meta(ids.grid),
+    'assets/shaders/sub/deep.n2shader': source, '.import/shaders/sub/deep.n2shader.meta': meta(ids.deep),
+    [`.import/shaders/${ids.grid}/manifest.json`]: 'stale', [`.import/shaders/${ids.grid}/shader.webgpu.wgsl`]: 'stale',
+  } });
+  const out = path.join(tmp('n2build-pack-'), 'game.n2pack');
+  cookPack({ projectDir: dir, outFile: out, format: 'stored', target: 'windows', game: 'Game', skipModuleCheck: true, shaderTargets: ['vulkan', 'gl'], shaderTools: tools });
+  const files = readZip(out);
+  for (const [name, uuid] of [['grid', ids.grid], ['sub/deep', ids.deep]]) {
+    assert.equal(JSON.parse(files.get(`.import/shaders/${name}.n2shader.meta`)).uuid, uuid);
+    assert.ok(files.has(`.import/shaders/${uuid}/shader.vulkan.frag.spv`));
+    assert.notEqual(files.get(`.import/shaders/${uuid}/manifest.json`).toString(), 'stale');
+  }
+  assert.ok(!files.has(`.import/shaders/${ids.grid}/shader.webgpu.wgsl`));
+});
+
 // ---- Tint: the pinned download ----
 
 function tarEntry(name, data) {
