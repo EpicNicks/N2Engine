@@ -28,7 +28,7 @@ import { MANIFEST_NAME, cookPack, crc32, findSevenZip, packFiles, writeZip } fro
 import { resolveRequest } from './lib/serve.mjs';
 import { ANDROID_API, applyEnv, checkToolchains, commandInvocation, findOnPath, parseVersion, systemProbe, versionAtLeast } from './lib/toolchains.mjs';
 import { buildsRemotely, checkedToolchains, ENGINE_ROOT, main, markerInfo, parseArguments, requirePluginConsent, resolveConfig, USAGE, UsageError } from './n2build.mjs';
-import { findAppBundle, iosConfigureArgs, iosSettings, packageIos, pickSimulator, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
+import { deviceDescriptor, findAppBundle, iosConfigureArgs, iosSettings, packageIos, pickSimulator, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
 import { DIRECTIONS, allowedDirections } from './lib/orientations.mjs';
 import { checkPushed, dispatchAndFollow, gitState, pickRun, workflowInputs, workflowTemplate } from './lib/remote.mjs';
 
@@ -1183,6 +1183,33 @@ test('the iOS package: the app Xcode built, found in its configuration\'s folder
   assert.throws(() => packageIos({ treeDir: tmp('n2build-empty-'), config: 'release', packageDir, gameName: 'Tri' }), /did not produce the app/);
 });
 
+test('--ipa: the device SDK in a tree of its own, and an unsigned .ipa with the app in Payload', async () => {
+  const descriptor = loadDescriptors(ENGINE_ROOT).get('ios');
+  const plan = (d) => planBuild({ engineRoot: ENGINE_ROOT, projectDir, descriptor: d, config: 'release', modules: undefined, present: new Set(), buildRoot: '/trees', gameName: 'Tri' });
+  const projectDir = makeProject({ name: 'Tri' });
+  const device = plan(deviceDescriptor(descriptor));
+  assert.ok(device.configureArgs.includes('-DCMAKE_OSX_SYSROOT=iphoneos'));
+  assert.ok(plan(descriptor).configureArgs.includes('-DCMAKE_OSX_SYSROOT=iphonesimulator'), 'the target itself is unchanged');
+  assert.notEqual(device.treeDir, plan(descriptor).treeDir);
+
+  const tree = tmp('n2build-ipa-tree-');
+  write(path.join(tree, 'players', 'ios', 'Release-iphoneos', 'N2Game.app', 'N2Game'), 'arm64');
+  const packageDir = tmp('n2build-ipa-out-');
+  const zipped = [];
+  const zip = (cwd, folder, file) => {
+    zipped.push([cwd, folder, file, fs.readFileSync(path.join(cwd, folder, 'Tri Like_.app', 'N2Game'), 'utf8')]);
+    fs.writeFileSync(file, 'PK');
+  };
+  assert.equal(packageIos({ treeDir: tree, config: 'release', packageDir, gameName: 'Tri Like!', ipa: true, zip }), 'Tri Like_.ipa');
+  assert.deepEqual(zipped, [[packageDir, 'Payload', path.join(packageDir, 'Tri Like_.ipa'), 'arm64']]);
+  assert.deepEqual(fs.readdirSync(packageDir), ['Tri Like_.ipa']);
+
+  assert.throws(() => parseArguments(['run', '--target', 'ios', '--project', 'x', '--ipa']), /--ipa is for build/);
+  const { reporter, lines } = capture();
+  assert.equal(await main(['build', '--target', 'linux', '--project', projectDir, '--ipa', '--json'], { ctx: fakeProbe({ platform: 'linux' }), reporter }), 1);
+  assert.match(lines.at(-1).error, /--ipa is for the ios target/);
+});
+
 test('the simulator: the booted one, else the newest iPhone; install, launch, the console as log events', async () => {
   const list = (booted) => JSON.stringify({ devices: {
     'com.apple.CoreSimulator.SimRuntime.iOS-17-5': [{ udid: 'OLD', name: 'iPhone 15', state: 'Shutdown', isAvailable: true }],
@@ -1299,6 +1326,12 @@ test('the workflow run: dispatched with plain inputs, found, followed, its artif
   assert.equal(calls.at(-1), 'run download 2 --name n2build-ios --dir /out');
   assert.deepEqual(lines.filter((l) => l.type === 'step').map((l) => l.id), ['dispatch', 'remote', 'download']);
 
+  // --ipa is an input only when asked for, and a workflow file that does not know it is said to be old
+  assert.deepEqual(workflowInputs({ target: 'ios', config: 'release', projectPath: '.', ipa: true }).slice(-2), ['-f', 'ipa=true']);
+  const old = async () => ({ code: 1, stdout: '', stderr: 'could not create workflow dispatch event: HTTP 422: Unexpected inputs provided: ["ipa"]' });
+  await assert.rejects(dispatchAndFollow({ descriptor, state: { branch: 'main', projectPath: '.' }, config: 'release', ipa: true, packageDir: '/out',
+    reporter: capture().reporter, exec: old, stream, sleep: async () => {}, now: () => t0 }), /older than this n2build: run n2build apple-workflow again/);
+
   const failing = async (args) => { calls.push(args.join(' ')); return 1; };
   await assert.rejects(dispatchAndFollow({ descriptor, state: { branch: 'main', projectPath: '.' }, config: 'debug', packageDir: '/out',
     reporter: capture().reporter, exec, stream: failing, sleep: async () => {}, now: () => t0 }), /GitHub Actions build failed: u2/);
@@ -1319,6 +1352,11 @@ test('the workflow template: dispatch inputs only, a pinned macOS runner, n2buil
   assert.equal(steps.length, 2);
   for (const step of steps) assert.ok(step.includes(' --allow-plugins'), step);
   assert.ok(!/\$\{\{\s*secrets\./.test(text), 'no secret is used by the simulator workflow');
+  // In a { } mapping YAML ends a bare ${{ at its brace, so every expression there is quoted
+  for (const line of text.split('\n').filter((l) => /^\s*(with|- uses|\w+): \{/.test(l))) assert.ok(!/: \$\{\{/.test(line), line);
+  // A device build: the flag for n2build, no simulator run
+  assert.ok(steps[0].endsWith("${{ inputs.ipa && '--ipa' || '' }}"), steps[0]);
+  assert.ok(text.includes("if: inputs.target == 'ios' && !inputs.ipa\n        run: node"));
   // .NET for plugins in C#: the engine's own version, only for a game that has a C# project, before anything is built
   const dotnet = text.indexOf('actions/setup-dotnet@');
   assert.ok(dotnet > text.indexOf('path: engine }') && dotnet < text.indexOf('n2build.mjs doctor'));

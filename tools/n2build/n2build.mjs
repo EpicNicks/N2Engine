@@ -53,7 +53,7 @@ import {
 } from './lib/build.mjs';
 import { engineState, findPlayer, iconHash, playerCacheDir, playerInputs, playerKey, prunePlayers, storePlayer } from './lib/player-cache.mjs';
 import { findAdb, parseDevices, pickDevice, runOnDevice, streamLines } from './lib/adb.mjs';
-import { captureProcess, iosConfigureArgs, iosSettings, packageIos, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
+import { captureProcess, deviceDescriptor, iosConfigureArgs, iosSettings, packageIos, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
 import { checkPushed, dispatchAndFollow, gitState, workflowInputs, workflowTemplate } from './lib/remote.mjs';
 import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepareGradleTree } from './lib/android.mjs';
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
@@ -82,7 +82,7 @@ const PLUGIN_ACTIONS = ['add', 'remove', 'list'];
 const HOST_TARGETS = { win32: 'windows', linux: 'linux', darwin: 'macos' };
 const VALUE_OPTIONS = new Set(['--target', '--project', '--config', '--out', '--build-dir', '--archive', '--jobs', '--frames', '--port', '--targets-dir', '--pack',
   '--signing', '--device', '--seconds', '--version', '--folder', '--name', '--repository', '--expect-commit', '--expect-folder']);
-const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available', '--same-source', '--keep-project-file', '--accept-dependencies']);
+const FLAG_OPTIONS = new Set(['--json', '--dry-run', '--no-build', '--help', '--ipa', '--strip-shader-sources', '--allow-plugins', '--rebuild-engine', '--force', '--available', '--same-source', '--keep-project-file', '--accept-dependencies']);
 
 export const USAGE = `Usage: n2build <command> [options]
   list                         the targets, and which build on this machine
@@ -112,6 +112,7 @@ ${PROFILE_USAGE}
   apple-workflow --project DIR   writes .github/workflows/n2build-apple.yml into the game's repository (iOS and
          macOS build there when this machine is not a Mac; docs/apple.html#remote)
          build also takes --pack zip|stored|7z|folder (how the game's files are packaged)
+         and --ipa (ios: for real devices, an unsigned .ipa to sign and install with a tool of yours)
          and --signing PROFILE (a signing profile in your n2build.json; default: the project's)
          and --rebuild-engine (a desktop target: compile the player even when the player cache has it)
 Common: --json (JSON lines for the editor), --targets-dir DIR (more targets)`;
@@ -183,6 +184,7 @@ export function parseArguments(argv) {
   if (options.archive !== undefined && !['zip', '7z'].includes(options.archive)) throw new UsageError('--archive must be zip or 7z');
   if (options.pack !== undefined && !PACK_KINDS.includes(options.pack)) throw new UsageError(`--pack must be one of ${PACK_KINDS.join(', ')}`);
   if (command === 'cook' && options.pack === 'folder') throw new UsageError('cook makes a pack: --pack zip, stored or 7z');
+  if (options.ipa && command !== 'build') throw new UsageError('--ipa is for build: it makes the .ipa of a real device, which n2build does not run');
   // run has no dry run: it would start the game, and a dry run is let through without --allow-plugins
   if (command === 'run' && options.dryRun) throw new UsageError('run takes no --dry-run, since it starts the game: build --dry-run prints what a build would do');
   if (command === 'profile' && !options.help) {
@@ -470,11 +472,11 @@ async function build(descriptor, options, ctx, reporter) {
       plugins: pluginLibraries,
       onLeftOut: (left) => reporter.log('stdout', `Not packaged: ${left.join(', ')} (the project's physics.gpu is off; set it to on or auto for GPU physics)`) })
     : descriptor.package.kind === 'ios'
-      ? packageIos({ treeDir: plan.treeDir, config, packageDir: plan.packageDir, gameName: project.name })
+      ? packageIos({ treeDir: plan.treeDir, config, packageDir: plan.packageDir, gameName: project.name, ipa: options.ipa === true })
       : packageWeb({ treeDir: plan.treeDir, descriptor, packageDir: plan.packageDir });
   writeMarker(plan.packageDir, {
     ...markerInfo({ descriptor, config, entry, project, engine: engineRevision(ENGINE_ROOT), builtAt: new Date().toISOString(), plugins: pluginNames }),
-    ...(descriptor.package.kind === 'ios' ? { appId: iosSettings(project.settings, project.name).appId, sdk: 'iphonesimulator' } : {}),
+    ...(descriptor.package.kind === 'ios' ? { appId: iosSettings(project.settings, project.name).appId, sdk: plan.options.CMAKE_OSX_SYSROOT } : {}),
     ...(player.key ? { playerKey: player.key } : {}),
   });
   let archive;
@@ -540,7 +542,7 @@ async function buildRemote({ descriptor, options, ctx, reporter, projectDir, pro
   const packageDir = options.out ? path.resolve(options.out) : path.join(projectDir, '.n2', 'out', `${descriptor.name}-${config}`, safeName(project.name));
   if (options.dryRun) {
     reporter.step('plan', `Plan for ${descriptor.name} (${config}) in GitHub Actions`);
-    reporter.log('stdout', `gh workflow run ${descriptor.remote.workflow} --ref ${state.branch} ${workflowInputs({ target: descriptor.name, config, projectPath: state.projectPath, engineRef }).join(' ')}`);
+    reporter.log('stdout', `gh workflow run ${descriptor.remote.workflow} --ref ${state.branch} ${workflowInputs({ target: descriptor.name, config, projectPath: state.projectPath, engineRef, ipa: options.ipa }).join(' ')}`);
     reporter.log('stdout', `artifact: ${descriptor.remote.artifact}`);
     reporter.log('stdout', `package: ${packageDir}`);
     return { ok: ready, dryRun: true, remote: true, output: packageDir, ...(ready ? {} : { error: 'Not ready (see the doctor report)' }) };
@@ -554,7 +556,7 @@ async function buildRemote({ descriptor, options, ctx, reporter, projectDir, pro
   preparePackageDir(packageDir);
   const gh = toolchains.info.gh ?? 'gh';
   const followed = await dispatchAndFollow({
-    descriptor, state, config, engineRef, packageDir, reporter,
+    descriptor, state, config, engineRef, packageDir, reporter, ipa: options.ipa,
     ...(ctx.remote ?? {
       exec: (args) => captureProcess(gh, args, { env: ctx.env }),
       stream: (args, onLine) => runProcess(gh, args, { env: ctx.env, cwd: state.root, reporter: { log: (_s, line) => onLine(line) } }),
@@ -723,6 +725,7 @@ async function run(descriptor, options, ctx, reporter) {
   }
 
   if (descriptor.run.kind === 'ios-simulator') {
+    if (marker.sdk === 'iphoneos') throw new BuildError(`${marker.entry} is for a real device, not the simulator: sign and install it with a tool of yours (docs/apple.html#signing), or build without --ipa`);
     if (ctx.platform !== 'darwin') {
       throw new BuildError('The iOS simulator runs on a Mac only. Off a Mac, the n2build-apple workflow runs the app in the simulator for 30 seconds (docs/apple.html#remote)');
     }
@@ -939,7 +942,11 @@ export async function main(argv, { ctx = systemProbe(), reporter } = {}) {
     }
     const targetName = options.target ?? HOST_TARGETS[ctx.platform];
     if (!targetName) throw new BuildError(`There is no desktop target for this system (${ctx.platform}): name one with --target`);
-    const descriptor = findTarget(descriptors, targetName);
+    let descriptor = findTarget(descriptors, targetName);
+    if (options.ipa) {
+      if (descriptor.package.kind !== 'ios') throw new BuildError(`--ipa is for the ios target, not ${descriptor.name}`);
+      descriptor = deviceDescriptor(descriptor);
+    }
     if (command === 'doctor') {
       let physicsProblem;
       if (options.project) physicsProblem = checkPhysics(readProject(path.resolve(options.project), descriptor.name).modules, descriptor);
