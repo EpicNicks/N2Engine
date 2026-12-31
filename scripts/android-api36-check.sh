@@ -15,10 +15,15 @@ locked="${2:?usage: android-api36-check.sh <android_window package> <android_gam
 app=com.n2engine.window
 activity=com.n2engine.player.N2Activity
 
+# A fault is noted with what the device says, and the steps after it still run: one run of CI shows them all
+failures=0
 fail() {
+  failures=$((failures + 1))
   echo "::error::$1"
-  adb logcat -d -v brief | grep -E "N2Engine|AndroidRuntime|DEBUG|OnBackInvoked|ActivityTaskManager" | tail -60 || true
-  exit 1
+  echo "-- rotation settings: lock $(adb shell settings get system accelerometer_rotation), user $(adb shell settings get system user_rotation)"
+  adb shell dumpsys window displays | grep -E "cur=|mRotation=|mUserRotation|mLastOrientation=|mCurrentFocus|mFocusedApp" | head -20 || true
+  adb shell dumpsys window windows | grep -F -A 30 "$app/" | grep -E "Window #|Requested w=|Frames|frame=|mGlobalConfig|mFullConfiguration" | head -12 || true
+  adb logcat -d -v brief | grep -E "N2Engine|AndroidRuntime|DEBUG|OnBackInvoked|ActivityTaskManager" | tail -40 || true
 }
 count() { adb logcat -d -v brief | grep -cF -- "$1" || true; }
 # await <text> <times> <seconds>: the log holds the text that many times
@@ -28,6 +33,19 @@ await() {
     sleep 1
   done
   fail "The game did not log '$1' $2 time(s)"
+}
+display() { adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | head -1 | cut -d= -f2; }
+# turn <user rotation> <landscape|portrait>: turns the display itself, which is not yet the game following it
+turn() {
+  adb shell wm user-rotation lock "$1"
+  local now=
+  for _ in $(seq 1 20); do
+    now="$(display)"
+    if [ "$2" = landscape ] && [ "${now%x*}" -gt "${now#*x}" ]; then echo "the display is $now"; return 0; fi
+    if [ "$2" = portrait ] && [ "${now%x*}" -lt "${now#*x}" ]; then echo "the display is $now"; return 0; fi
+    sleep 1
+  done
+  fail "The emulator did not turn its display to $2 ($now)"
 }
 restore() {
   adb shell wm density reset || true
@@ -53,11 +71,11 @@ echo "== start and turn"
 adb logcat -c
 adb shell am start -W -n "$app/$activity"
 await "android_window: portrait" 1 90
-adb shell settings put system user_rotation 1
+turn 1 landscape
 await "android_window: landscape" 1 20
-adb shell settings put system user_rotation 0
+turn 0 portrait
 await "android_window: portrait" 2 20
-pid="$(adb shell pidof "$app" | tr -d '\r')"
+pid="$(adb shell pidof "$app" | tr -d '\r' || true)"
 
 echo "== Back"
 for n in 1 2; do
@@ -65,13 +83,13 @@ for n in 1 2; do
   await "android_window: back $n" 1 10
 done
 sleep 2
-test "$(adb shell pidof "$app" | tr -d '\r')" = "$pid" || fail "Back ended the game"
+test "$(adb shell pidof "$app" | tr -d '\r' || true)" = "$pid" || fail "Back ended the game"
 adb shell dumpsys activity activities | grep "ResumedActivity" | grep -F "$app" || fail "Back left the game"
 test "$(count "android_window: back 3")" = 0 || fail "One Back reached the game twice"
-adb logcat -d -v brief | grep -F "android_window:"
+adb logcat -d -v brief | grep -F "android_window:" || true
 
 echo "== the background and back"
-bash "$(dirname "$0")/android-resume-check.sh" "$app"
+bash "$(dirname "$0")/android-resume-check.sh" "$app" || fail "The game did not come back from the background"
 adb shell am force-stop "$app"
 
 echo "== one landscape direction on a large screen"
@@ -83,8 +101,9 @@ sleep 5
 adb logcat -c
 adb shell am start -W -n "com.n2engine.gamepad/$activity"
 await "android_gamepad: ready" 1 90
-now="$(adb shell dumpsys window displays | grep -oE 'cur=[0-9]+x[0-9]+' | head -1 | cut -d= -f2)"
+now="$(display)"
 echo "the display is $now"
 test "${now%x*}" -gt "${now#*x}" || fail "A landscape game got a portrait screen ($now) on a large screen"
 adb shell am force-stop com.n2engine.gamepad
+test "$failures" = 0 || { echo "::error::$failures fault(s), see above"; exit 1; }
 echo "The game turns, gets Back, resumes and keeps its orientation on API $sdk"
