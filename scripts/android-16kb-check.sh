@@ -8,6 +8,7 @@
 set -euo pipefail
 
 test $# -ge 2 || { echo "usage: android-16kb-check.sh <package folder> <text> [<package folder> <text>]..."; exit 2; }
+smoke="$(dirname "$0")/android-emulator-smoke.sh"
 adb wait-for-device
 adb root
 sleep 3
@@ -18,6 +19,14 @@ adb shell setprop bionic.linker.16kb.app_compat.enabled false
 adb shell setprop pm.16kb.app_compat.disabled true
 echo "pages of $size bytes; compatibility mode: linker $(adb shell getprop bionic.linker.16kb.app_compat.enabled), disabled for packages $(adb shell getprop pm.16kb.app_compat.disabled)"
 while [ $# -ge 2 ]; do
-  bash "$(dirname "$0")/android-emulator-smoke.sh" "$1" 90 "$2"
+  if ! bash "$smoke" "$1" 90 "$2"; then
+    # Just after the start of the emulator its audio service may not know an app yet that was installed a moment ago, and
+    # refuses it a sound output. Only that, by its own message, is tried again, and once
+    log="$(adb logcat -d -v brief)"
+    grep -q "N2Engine.*Failed to create OpenAL context" <<< "$log" && grep -q "audioserver.*uid not found" <<< "$log" || exit 1
+    echo "The audio service did not know the app yet (the error above): once more in 20 seconds"
+    sleep 20
+    bash "$smoke" "$1" 90 "$2"
+  fi
   shift 2
 done
