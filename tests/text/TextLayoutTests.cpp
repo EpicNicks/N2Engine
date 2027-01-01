@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <ios>
 #include <limits>
 #include <span>
 #include <string>
@@ -36,6 +37,17 @@ namespace
             const TextLayout layout = Layout(text, unwrapped);
             EXPECT_EQ(layout.lines.size(), 1u) << text;
             return layout.lines.empty() ? 0.0f : layout.lines[0].width;
+        }
+
+        /// The first line of `text` in a line with the room `fits` takes
+        std::u32string FirstLine(const std::u32string_view text, const std::u32string_view fits) const
+        {
+            LayoutOptions options;
+            options.maxWidth = Width(EncodeUtf8(fits)) * 1.001f;
+            const std::string utf8 = EncodeUtf8(text);
+            const TextLayout layout = Layout(utf8, options);
+            EXPECT_FALSE(layout.lines.empty());
+            return layout.lines.empty() ? std::u32string() : DecodeUtf8(std::string_view(utf8).substr(0, layout.lines[0].byteEnd));
         }
 
         float Advance(const char32_t codepoint) const
@@ -608,6 +620,81 @@ TEST_P(TextLayoutTest, BadMetricsCountAsDefault)
     LayoutOptions options;
     options.metrics = metrics;
     EXPECT_NEAR(Width(text, options), Width(text), kEpsilon);
+}
+
+// The first line of the text, when the line has exactly the room that `fits` takes. The font has none of these characters:
+// each is as wide as the fallback glyph, and the breaks depend on the characters alone.
+TEST_P(TextLayoutTest, ChineseAndJapaneseBreakBetweenCharacters)
+{
+    // "Wave 12 ni toutatsu suru to": the line is filled, not broken after the last space
+    EXPECT_EQ(FirstLine(U"Wave 12 \u306B\u5230\u9054\u3059\u308B\u3068", U"Wave 12 \u306B\u5230\u9054"),
+              U"Wave 12 \u306B\u5230\u9054");
+    // A Latin word stays whole, and may part from the characters on either side
+    EXPECT_EQ(FirstLine(U"\u6B21\u306EWave\u3078\u9032\u3080", U"\u6B21\u306EWav"), U"\u6B21\u306E");
+    EXPECT_EQ(FirstLine(U"\u6B21\u306EWave\u3078\u9032\u3080", U"\u6B21\u306EWave"), U"\u6B21\u306EWave");
+    EXPECT_EQ(FirstLine(U"\u5230\u9054\u3002Wave", U"\u5230\u9054\u3002Wa"), U"\u5230\u9054\u3002");
+    // Beyond the first plane too (U+20BB7)
+    EXPECT_EQ(FirstLine(U"a b\U00020BB7\U00020BB7c", U"a b\U00020BB7"), U"a b\U00020BB7");
+}
+
+TEST_P(TextLayoutTest, NoLineStartsWithClosingPunctuationOrSmallKana)
+{
+    const std::u32string_view closing = U")]}!,.:;?%\u2019\u201D\u2026\u3001\u3002\u300D\u300F\u3011\u3005\u30FB\u30FC\u301C"
+                                        U"\uFF01\uFF09\uFF0C\uFF1F\uFF61\uFF63\uFF70\u3063\u3083\u3087\u30C3\u30E5\u31F0\uFF6F";
+    for (const char32_t c : closing)
+    {
+        const std::u32string text = std::u32string(U"\u65E5\u672C\u8A9E") + c + U"\u6587\u5B57";
+        EXPECT_EQ(FirstLine(text, U"\u65E5\u672C\u8A9E"), U"\u65E5\u672C") << "U+" << std::hex << static_cast<std::uint32_t>(c);
+    }
+    // Two in a row: the character before both goes with them
+    const std::u32string quoted = U"\u5F7C\u306F\u300C\u306F\u3044\u3002\u300D\u3068";
+    EXPECT_EQ(FirstLine(quoted, quoted.substr(0, 5)), quoted.substr(0, 4));
+    EXPECT_EQ(FirstLine(quoted, quoted.substr(0, 6)), quoted.substr(0, 4));
+    // With nothing else to break at, the line is still filled
+    EXPECT_EQ(FirstLine(U"\u3042\u3001\u3001\u3001", U"\u3042\u3001"), U"\u3042\u3001");
+}
+
+TEST_P(TextLayoutTest, NoLineEndsWithOpeningPunctuation)
+{
+    for (const char32_t c : std::u32string_view(U"([{$\u2018\u201C\u300C\u300E\u3010\uFF08\uFF62\uFFE5"))
+    {
+        const std::u32string text = std::u32string(U"\u65E5\u672C") + c + U"\u8A9E\u6587";
+        EXPECT_EQ(FirstLine(text, text.substr(0, 3)), U"\u65E5\u672C") << "U+" << std::hex << static_cast<std::uint32_t>(c);
+    }
+}
+
+TEST_P(TextLayoutTest, ChineseAndJapaneseKeepMarksWithTheirCharacter)
+{
+    // ka and a combining voiced mark; and what follows the mark may still start a line
+    const std::u32string voiced = U"\u65E5\u304B\u3099\u672C";
+    EXPECT_EQ(FirstLine(voiced, voiced.substr(0, 2)), U"\u65E5");
+    EXPECT_EQ(FirstLine(voiced, voiced.substr(0, 3)), voiced.substr(0, 3));
+    // The two halves of a long dash, and a straight quote
+    EXPECT_EQ(FirstLine(U"\u65E5\u672C\u2014\u2014\u8A9E", U"\u65E5\u672C\u2014"), U"\u65E5\u672C");
+    EXPECT_EQ(FirstLine(U"\u65E5\u672C\"\u8A9E", U"\u65E5\u672C\""), U"\u65E5");
+}
+
+TEST_P(TextLayoutTest, TheIdeographicSpaceEndsALine)
+{
+    const std::u32string text = U"\u65E5\u672C\u3000\u8A9E";
+    EXPECT_EQ(FirstLine(text, text.substr(0, 2)), text.substr(0, 3));
+    EXPECT_NEAR(Width(EncodeUtf8(text.substr(0, 3))), Width(EncodeUtf8(text.substr(0, 2))), kEpsilon);
+}
+
+TEST_P(TextLayoutTest, KoreanBreaksAtItsSpaces)
+{
+    // "annyeong segye": no break inside the second word, nor beside a bracket or a Han character in it
+    EXPECT_EQ(FirstLine(U"\uC548\uB155 \uC138\uACC4", U"\uC548\uB155 \uC138"), U"\uC548\uB155 ");
+    EXPECT_EQ(FirstLine(U"\uADF8\uB294 \u300C\uAC8C\uC784\u300D\uC744", U"\uADF8\uB294 \u300C\uAC8C\uC784\u300D"), U"\uADF8\uB294 ");
+    EXPECT_EQ(FirstLine(U"\uADF8\uB294 \u7F8E\uB97C", U"\uADF8\uB294 \u7F8E"), U"\uADF8\uB294 ");
+}
+
+TEST_P(TextLayoutTest, OtherTextBreaksAsBefore)
+{
+    EXPECT_EQ(FirstLine(U"one \u201Ctwo\u201D three", U"one \u201Ctwo"), U"one ");
+    EXPECT_EQ(FirstLine(U"one two\u2014three", U"one two\u2014th"), U"one ");
+    EXPECT_EQ(FirstLine(U"one two\u2026 three", U"one two"), U"one ");
+    EXPECT_EQ(FirstLine(U"one (two) three", U"one (two"), U"one ");
 }
 
 INSTANTIATE_TEST_SUITE_P(Backends, TextLayoutTest, ::testing::ValuesIn(Backends()), BackendName);

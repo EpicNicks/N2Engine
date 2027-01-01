@@ -110,7 +110,7 @@
 <!--/gen:trail-->
 <h1>Text &amp; fonts</h1>
 <!--gen:meta-->
-<p class="page-meta">49 min read</p>
+<p class="page-meta">50 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>text</code> library loads fonts, builds single-channel SDF glyph atlases and lays out UTF-8 text into glyph quads, all on the CPU. The engine wraps it in the <code>Text::Font</code> asset for <code>.ttf</code>/<code>.otf</code> files, ships one embedded default font, and draws world-space text with the <code>TextRenderer</code> component on OpenGL and the software renderer. Screen-space UI text is the <a href="ui.html#text"><code>UIText</code></a> component, which shares <code>TextRenderer</code>'s drawing code (<a href="#ui-text">UI text</a>) <span class="badge">PR #53</span>. This page covers the font backend interface, the atlas, layout rules, the asset and the component.</p>
 
@@ -223,13 +223,24 @@ Project (www.freetype.org).  All rights reserved.</code></pre>
 <li><strong>Advances.</strong> Each glyph advances by its advance plus <code>letterSpacing</code> ems, plus pair kerning with the next glyph only when that glyph is on the same line. Shapers report kerning separately from the advance (<code>ShapedGlyph::kern</code>) for this reason: a line's last glyph is never kerned against the next line's first, so the line's width (and so its centre or right alignment) isn't off by the kerning. A tab moves to the next multiple of <code>tabWidth</code> space widths from the line start; with <code>tabWidth</code> 0 it is as wide as a space.</li>
 <li><strong>Option limits.</strong> <code>fontSize</code>, <code>maxWidth</code>, <code>lineSpacing</code> and <code>tabWidth</code> below 0 (or NaN) are treated as 0: a negative <code>maxWidth</code> means no wrapping, and a negative <code>lineSpacing</code> stacks every line on one baseline. <code>letterSpacing</code> may be negative, to tighten text.</li>
 <li><strong>Line breaks.</strong> <code>\n</code> and <code>\r\n</code> end a line; a lone <code>\r</code> and other control characters are ignored. A trailing <code>\n</code> gives a final empty line; empty text gives no lines and all-zero bounds.</li>
-<li><strong>Wrapping</strong> (when <code>maxWidth &gt; 0</code>). A line breaks after the last space, tab or hyphen (<code>-</code>, U+2010) that fits. A word with no break opportunity that doesn't fit breaks between characters, but every line holds at least one glyph. Spaces never cause a wrap and trailing spaces don't count towards a line's width; they stay on the line they end. No-break space (U+00A0) is not a break opportunity.</li>
+<li><strong>Wrapping</strong> (when <code>maxWidth &gt; 0</code>). A line breaks after the last space, tab or hyphen (<code>-</code>, U+2010) that fits, or between two characters of <a href="#cjk-breaks">Chinese or Japanese</a>. A word with no break opportunity that doesn't fit breaks between characters, but every line holds at least one glyph. Spaces never cause a wrap and trailing spaces don't count towards a line's width; they stay on the line they end. The ideographic space (U+3000) counts as a space here. No-break space (U+00A0) is not a break opportunity.</li>
 <li><strong>Line height</strong> is <code>(ascent &minus; descent + lineGap) &times; fontSize / unitsPerEm &times; lineSpacing</code>.</li>
 <li><strong>Horizontal alignment</strong> is per line and relative to the origin: <code>Left</code> starts the line at x = 0, <code>Center</code> centres it on x = 0, <code>Right</code> ends it at x = 0. A line's width excludes trailing spaces.</li>
 <li><strong>Vertical alignment</strong> places the block relative to y = 0: <code>Top</code> at the first line's ascent, <code>Middle</code> centred, <code>Bottom</code> at the last line's descent, <code>Baseline</code> at the first line's baseline.</li>
 <li><strong>Bounds</strong> span the widest line horizontally and from the first line's ascent to the last line's descent. Glyph quads can extend past them by the SDF border.</li>
 </ul>
 <p class="src">Source: <code>text/src/text/TextLayout.cpp</code> — <code>LayoutText</code>, <code>LineBuilder</code>; tests: <code>Backends/TextLayoutTest.*</code></p>
+
+<h3 id="cjk-breaks">Line breaks in Chinese and Japanese <span class="badge">issue #654</span></h3>
+<p>These languages are written without spaces, so a line may end between any two characters when one of them is a Han character, kana, bopomofo, or a full-width form or punctuation mark used with them. Latin words and numbers inside such text stay whole, and may be separated from the characters around them. The exceptions are a small table after the classes of Unicode's line breaking rules (<a href="https://www.unicode.org/reports/tr14/">UAX #14</a>):</p>
+<ul>
+<li><strong>No line starts with</strong> a closing bracket or quote, a stop, comma, colon, exclamation or question mark, a middle dot, an ellipsis, a hyphen, a wave dash, an iteration mark, the long vowel mark (U+30FC), a small kana, or a unit such as <code>%</code>. The character before it moves to the next line with it.</li>
+<li><strong>No line ends with</strong> an opening bracket or quote, or a currency sign.</li>
+<li><strong>Kept with both neighbours:</strong> straight quotes (<code>"</code>, <code>'</code>), which may open or close, and no-break characters. An accent or a variation selector stays with its character.</li>
+<li><strong>Korean</strong> is written with spaces and goes on breaking at them: there is no break beside a Hangul character, whatever its neighbour.</li>
+</ul>
+<p>When nothing on the line may break, it still breaks at the character that no longer fits, even if that one should not start a line. Nothing is squeezed or hung past the edge to avoid a break.</p>
+<p class="src">Source: <code>text/src/text/LineBreak.cpp</code> — <code>CanBreakBetween</code>, <code>IsCombining</code>; tests: <code>Backends/TextLayoutTest.ChineseAndJapanese*</code>, <code>NoLineStartsWith*</code>, <code>NoLineEndsWith*</code>, <code>KoreanBreaksAtItsSpaces</code>, <code>OtherTextBreaksAsBefore</code></p>
 
 <h2 id="missing-glyphs">Missing glyphs</h2>
 <p>A codepoint the atlas doesn't have draws as the font's fallback glyph: <code>.notdef</code> if it has an outline, otherwise <code>?</code>, otherwise nothing (no room taken). The layout's <code>missingCodepoints</code> lists them in order of first appearance. The text library has no logger, so <code>SdfFont::SetMissingGlyphHandler</code> takes a callback, which runs the first time layout meets a missing codepoint and never again for that font. The engine's <code>Font</code> installs one that logs a warning.</p>
@@ -578,7 +589,11 @@ text:SetShadow(0.05, -0.05, Color.new(0, 0, 0, 0.6), 0.03) -- down-right, soft
 </li>
 <li><a href="#atlas">SDF atlas</a></li>
 <li><a href="#utf8">UTF-8 decoding</a></li>
-<li><a href="#layout">Layout</a></li>
+<li><a href="#layout">Layout</a>
+<ol>
+<li class="outline-sub"><a href="#cjk-breaks">Line breaks in Chinese and Japanese</a></li>
+</ol>
+</li>
 <li><a href="#missing-glyphs">Missing glyphs</a></li>
 <li><a href="#shaping">The shaper seam</a></li>
 <li><a href="#font-asset">The Font asset</a></li>

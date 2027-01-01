@@ -114,7 +114,8 @@ namespace N2Engine::Text
 
     /// Lays out UTF-8 text (ill-formed bytes show as U+FFFD). "\n" and "\r\n" break lines; other control
     /// characters are ignored. With maxWidth > 0, lines wrap after the last space, tab or hyphen that
-    /// fits; a word wider than the line breaks between characters. Trailing spaces never count towards
+    /// fits, or between two characters of Chinese or Japanese (never before closing punctuation or a small kana, nor after
+    /// opening punctuation); a word wider than the line breaks between characters. Trailing spaces never count towards
     /// a line's width or cause a wrap. Never throws for any input.
     [[nodiscard]] TextLayout LayoutText(const SdfFont &font, std::string_view utf8, const LayoutOptions &options = {});
 }

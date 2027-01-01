@@ -6,6 +6,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "LineBreak.hpp"
 #include "text/SdfFont.hpp"
 #include "text/Shaper.hpp"
 #include "text/Utf8.hpp"
@@ -15,10 +16,10 @@ namespace N2Engine::Text
     namespace
     {
         // Spaces a line may break after, which don't count towards its width when trailing. No-break
-        // space (U+00A0) is deliberately not one.
+        // space (U+00A0) is deliberately not one; the ideographic space (U+3000) is what Chinese and Japanese use.
         bool IsBreakingSpace(const char32_t c)
         {
-            return c == U' ' || c == U'\t';
+            return c == U' ' || c == U'\t' || c == U'\u3000';
         }
 
         bool IsHyphen(const char32_t c)
@@ -66,14 +67,24 @@ namespace N2Engine::Text
                     {
                         float pen = 0.0f;
                         std::size_t lastBreak = start; // == start: no break opportunity yet
+                        char32_t previous = 0; // the last character, accents on it left out
                         for (std::size_t i = start; i < count; ++i)
                         {
                             const ShapedGlyph &glyph = glyphs[i];
                             const bool space = IsBreakingSpace(glyph.codepoint);
                             const float size = _options.fontSize * ScaleOf(glyph.cluster);
+                            // Chinese and Japanese break between characters. A space stays on the line it follows.
+                            if (!space && i > start && Detail::CanBreakBetween(previous, glyph.codepoint))
+                            {
+                                lastBreak = i;
+                            }
+                            if (!Detail::IsCombining(glyph.codepoint))
+                            {
+                                previous = glyph.codepoint;
+                            }
                             if (!space && i > start && pen + glyph.xAdvance * size + ExtraOf(glyph.cluster) > limit)
                             {
-                                // Break after the last space/hyphen, or mid-word if the word fills the line
+                                // Break at the last opportunity, or mid-word if the word fills the line
                                 end = lastBreak > start ? lastBreak : i;
                                 break;
                             }
