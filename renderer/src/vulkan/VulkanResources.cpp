@@ -17,13 +17,17 @@
 // Allocation: AMD VulkanMemoryAllocator (VulkanVma.hpp), created after the device and destroyed before it. Buffers and
 // images are device-local (VMA_MEMORY_USAGE_AUTO without host access); uploads go through a host-visible staging buffer.
 //
-// Uploads are SYNCHRONOUS: each CreateMesh / UpdateMesh / CreateTexture records its copies into a one-time command
+// Creating is SYNCHRONOUS: each CreateMesh / CreateTexture records its copies into a one-time command
 // buffer (VulkanRenderer::SubmitOneTime) and waits for the queue to go idle before it returns, so the staging buffer
 // is freed at once. That costs a queue stall per call (a frame still in flight is waited for too), which is the
 // simple, correct choice for stage A; a staging ring recorded into the frame's own command buffer is a later
 // optimisation. It is correct inside or outside an open frame (BeginFrame..EndFrame): the one-time submission runs
 // before the frame's own command buffer is submitted, and ends with a barrier that makes the data visible to every
 // later command on the queue.
+//
+// UpdateMesh, which text, particles and the GPU cache call many times a frame, does not wait: it writes the new data into
+// new host-visible buffers that the GPU reads directly (WriteMesh). On a phone, where the wait was measured, dozens of
+// stalls a frame cost about half of the frame.
 //
 // Deferred deletion: a buffer or image the GPU may still read is never destroyed or overwritten at once. UpdateMesh
 // makes NEW buffers and retires the old ones; DestroyMesh and DestroyTexture retire the whole resource. Retired objects
@@ -175,6 +179,43 @@ namespace
         }
 
         DestroyGpuBuffer(allocator, staging); // the submission has finished (the queue went idle)
+        if (!ok)
+        {
+            DestroyGpuBuffer(allocator, mesh.vertex);
+            DestroyGpuBuffer(allocator, mesh.index);
+            return false;
+        }
+        out = mesh;
+        return true;
+    }
+
+    /// The vertices and indices of `data` in new host-visible buffers that the GPU reads directly: no copy, no submission
+    /// and so no wait, for a mesh that changes often (UpdateMesh). The queue submission that draws it makes the writes
+    /// visible. Returns false, leaving `out` empty and nothing allocated, on any failure
+    bool WriteMesh(VmaAllocator allocator, const MeshData& data, GpuMesh& out)
+    {
+        const VkDeviceSize vertexBytes = static_cast<VkDeviceSize>(data.vertices.size()) * sizeof(Vertex);
+        const VkDeviceSize indexBytes = static_cast<VkDeviceSize>(data.indices.size()) * sizeof(uint32_t);
+        VmaAllocationCreateInfo hostWritten{};
+        hostWritten.usage = VMA_MEMORY_USAGE_AUTO;
+        hostWritten.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+
+        // TRANSFER_SRC as well, so the test hook can read the buffers back. vmaCopyMemoryToAllocation flushes memory
+        // that is not coherent
+        GpuMesh mesh;
+        bool ok = CreateGpuBuffer(allocator, vertexBytes,
+                                  VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, hostWritten,
+                                  mesh.vertex) &&
+            vmaCopyMemoryToAllocation(allocator, data.vertices.data(), mesh.vertex.allocation, 0, vertexBytes) ==
+                VK_SUCCESS;
+        if (ok && indexBytes > 0)
+        {
+            ok = CreateGpuBuffer(allocator, indexBytes,
+                                 VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, hostWritten,
+                                 mesh.index) &&
+                vmaCopyMemoryToAllocation(allocator, data.indices.data(), mesh.index.allocation, 0, indexBytes) ==
+                    VK_SUCCESS;
+        }
         if (!ok)
         {
             DestroyGpuBuffer(allocator, mesh.vertex);
@@ -373,10 +414,9 @@ bool VulkanRenderer::CanFreeRetiredNow() const
 {
     // Free at once only when the GPU provably cannot touch the object: no frame is being recorded (it could reference
     // the object and is submitted later), and every frame fence is signalled (a fence is reset only by EndFrame right
-    // before the submit that signals it again, so a signalled fence means that slot's frame has finished). The queue is
-    // single and in-order, and UpdateMesh's synchronous upload has already waited for the queue to go idle, so after it
-    // the fences are signalled too. Any doubt (an unsignalled fence, a query error such as a lost device) keeps the
-    // deferred path, which waits for the slot's fence in BeginFrame before freeing.
+    // before the submit that signals it again, so a signalled fence means that slot's frame has finished). Any doubt (an
+    // unsignalled fence, a query error such as a lost device) keeps the deferred path, which waits for the slot's fence
+    // in BeginFrame before freeing.
     if (_frameOpen)
     {
         return false;
@@ -525,8 +565,7 @@ bool VulkanRenderer::UpdateMesh(IMesh* mesh, const MeshData& meshData)
 
     // New buffers, never a write into the old ones: a frame in flight may be reading them
     GpuMesh gpu;
-    const Submitter submit = [this](const Recorder& record) { return SubmitOneTimeFn(record); };
-    if (!UploadMesh(_resources->allocator, submit, meshData, gpu))
+    if (!WriteMesh(_resources->allocator, meshData, gpu))
     {
         return false; // the mesh is unchanged
     }
