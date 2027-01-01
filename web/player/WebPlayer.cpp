@@ -935,6 +935,12 @@ int main(int argc, char *argv[])
     }
 #endif
 
+    // Before the game's first script, which is where it picks its language
+    if (Platform::IPlatformHost *host = application.GetWindow().GetPlatformHost())
+    {
+        Platform::SetReportedLanguages(*host, BrowserLanguages);
+    }
+
 #ifdef N2ENGINE_SCRIPTING_ENABLED
     if (!Scripting::LuaRuntime::Instance().RunFile(IO::ResourcePath("res://scene.lua")))
     {
@@ -963,10 +969,6 @@ int main(int argc, char *argv[])
     }
 #endif
 
-    if (Platform::IPlatformHost *host = application.GetWindow().GetPlatformHost())
-    {
-        Platform::SetReportedLanguages(*host, BrowserLanguages);
-    }
     // Keys and mouse buttons come from the page's events, gamepads from the Gamepad API, not from a window
     Input::KeySource::Set(&g_player.keys);
     Input::GamepadSource::Set(&g_player.gamepads);
