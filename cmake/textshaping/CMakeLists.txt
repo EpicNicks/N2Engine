@@ -28,4 +28,8 @@ foreach(_n2_library n2_harfbuzz n2_sheenbidi)
     endif()
 endforeach()
 target_compile_options(n2_harfbuzz PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
+# A web game is downloaded: for size in every profile but dev. Shaping a paragraph is not what a frame waits for.
+if(EMSCRIPTEN)
+    target_compile_options(n2_harfbuzz PRIVATE $<$<NOT:$<CONFIG:Debug>>:-Oz>)
+endif()
 message(STATUS "Text shaping: HarfBuzz and SheenBidi (vendored), static libraries")
