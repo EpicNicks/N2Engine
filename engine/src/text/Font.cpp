@@ -1,6 +1,7 @@
 #include "engine/text/Font.hpp"
 
 #include <cassert>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <exception>
@@ -19,6 +20,7 @@
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/Resources.hpp"
 #include "engine/io/Vfs.hpp"
+#include "text/StoredAtlas.hpp"
 
 namespace N2Engine::Text
 {
@@ -125,8 +127,10 @@ namespace N2Engine::Text
                 settings.charset = Charset::Ascii;
             else if (it->is_string() && it->get<std::string>() == "latin1")
                 settings.charset = Charset::Latin1;
+            else if (it->is_string() && it->get<std::string>() == "all")
+                settings.charset = Charset::All;
             else
-                WarnBadSetting("charset", *it, "\"ascii\" or \"latin1\"");
+                WarnBadSetting("charset", *it, "\"ascii\", \"latin1\" or \"all\"");
         }
         if (const auto it = font.find("extraChars"); it != font.end())
         {
@@ -199,10 +203,11 @@ namespace N2Engine::Text
             Logger::Error(std::format("Cannot read font file {}", path.string()));
             return false;
         }
-        return Build(*data, SettingsFor(path), path.string());
+        return Build(*data, SettingsFor(path), path.string(), path);
     }
 
-    bool Font::Build(const std::span<const std::byte> data, const AtlasSettings &settings, const std::string_view debugName)
+    bool Font::Build(const std::span<const std::byte> data, const AtlasSettings &settings, const std::string_view debugName,
+                     const std::filesystem::path &file)
     {
         const auto backend = CreateDefaultFontBackend();
         if (!backend)
@@ -211,8 +216,40 @@ namespace N2Engine::Text
             return false;
         }
 
+        const auto begin = std::chrono::steady_clock::now();
         std::string error;
-        auto font = SdfFont::Create(*backend, data, settings, &error);
+        auto face = backend->LoadFace(data, &error);
+        std::unique_ptr<SdfFont> font;
+        AtlasSource source = AtlasSource::Drawn;
+        const StoredAtlasPaths stored = file.empty() ? StoredAtlasPaths{} : StoredAtlasPathsOf(file);
+        if (face && !stored.package.empty())
+        {
+            const AtlasKey key = MakeAtlasKey(data, backend->GetKind(), settings);
+            std::optional<FontAtlas> atlas = ReadStoredAtlas(stored.package, key, settings, true);
+            source = AtlasSource::Package;
+            if (!atlas)
+            {
+                atlas = ReadStoredAtlas(stored.cache, key, settings, false);
+                source = AtlasSource::Cache;
+            }
+            if (!atlas)
+            {
+                atlas = FontAtlas::Build(*face, settings, &error);
+                source = AtlasSource::Drawn;
+                if (atlas && !stored.cache.empty())
+                {
+                    WriteStoredAtlas(stored.cache, *atlas, key);
+                }
+            }
+            if (atlas)
+            {
+                font = SdfFont::Create(std::move(face), std::move(*atlas));
+            }
+        }
+        else if (face)
+        {
+            font = SdfFont::Create(std::move(face), settings, &error);
+        }
         if (!font)
         {
             Logger::Error(std::format("Cannot load font {}: {}", debugName, error));
@@ -225,6 +262,16 @@ namespace N2Engine::Text
                                      "(reported once per font)", name, static_cast<std::uint32_t>(codepoint)));
         });
         _font = std::move(font);
+        _source = source;
+        if (!stored.package.empty())
+        {
+            const auto taken = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begin);
+            Logger::Info(std::format("Font {}: {} glyphs, atlas {} in {} ms", debugName, _font->GetAtlas().GetGlyphs().size(),
+                                     source == AtlasSource::Package ? "from the package"
+                                     : source == AtlasSource::Cache ? "from .n2/font-cache"
+                                                                    : "drawn",
+                                     taken.count()));
+        }
         return true;
     }
 

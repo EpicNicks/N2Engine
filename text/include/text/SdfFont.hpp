@@ -29,6 +29,9 @@ namespace N2Engine::Text
                                                              const AtlasSettings &settings = {},
                                                              std::string *error = nullptr);
 
+        /// With an atlas that was made from this face before (AtlasFile.hpp)
+        [[nodiscard]] static std::unique_ptr<SdfFont> Create(std::unique_ptr<IFontFace> face, FontAtlas atlas);
+
         SdfFont(const SdfFont &) = delete;
         SdfFont &operator=(const SdfFont &) = delete;
 

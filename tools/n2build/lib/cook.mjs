@@ -14,6 +14,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 import { findConflicts, scanProject } from '../../../scripts/project-modules.mjs';
+import { cookFontAtlases } from './fonts.mjs';
 import { packagedProject } from './plugin-settings.mjs';
 import { BuildError } from './report.mjs';
 import { cookProjectShaders, SHADER_PACK_FOLDER } from './shaders.mjs';
@@ -201,10 +202,11 @@ export function checkProjectModules(projectDir, target) {
 /**
  * Cooks projectDir into outFile. format: zip, stored or 7z. target: for the module check (the target's own list) and the
  * manifest. plugins: the listed plugins that are for the target, the only ones the pack's project lists (null: all).
+ * fontAtlases: whether each font's finished atlas goes in beside its .meta (lib/fonts.mjs).
  * Returns the manifest.
  */
 export function cookPack({ projectDir, outFile, format, target, game, plugins = null, sevenZip, env = process.env, skipModuleCheck = false,
-  shaderTargets = ['vulkan', 'gl', 'webgpu'], stripShaderSources = false, shaderTools = null, log = () => {} }) {
+  shaderTargets = ['vulkan', 'gl', 'webgpu'], stripShaderSources = false, shaderTools = null, fontAtlases = true, log = () => {} }) {
   if (!PACK_FORMATS.includes(format)) throw new BuildError(`Unknown pack format '${format}' (${PACK_FORMATS.join(', ')})`);
   if (!skipModuleCheck) checkProjectModules(projectDir, target);
   let files = packFiles(projectDir).map(({ name, file }) => {
@@ -218,6 +220,11 @@ export function cookPack({ projectDir, outFile, format, target, game, plugins = 
     files = files.filter((f) => !f.name.startsWith(`${SHADER_PACK_FOLDER}/`) || f.name.endsWith('.meta')).map((f) => (shaders.replaced.has(f.name) ? { name: f.name, data: shaders.replaced.get(f.name) } : f));
     files.push(...shaders.entries);
     files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  }
+  if (fontAtlases) {
+    const atlases = cookFontAtlases({ projectDir, files, log });
+    const names = new Set(atlases.map((entry) => entry.name));
+    files = [...files.filter((file) => !names.has(file.name)), ...atlases].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   }
   if (!files.some((f) => f.name === 'project.n2proj')) throw new BuildError(`${projectDir} has no project.n2proj`);
   const manifest = makeManifest(files, { target, format, game });

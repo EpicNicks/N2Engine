@@ -141,7 +141,18 @@ namespace N2Engine::Text
         std::map<GlyphId, char32_t> glyphCodepoints;
         glyphCodepoints.emplace(GlyphId{0}, char32_t{0}); // .notdef, the missing-glyph fallback
         std::unordered_map<char32_t, GlyphId> codepointToGlyph;
-        const std::vector<char32_t> charset = ResolveCharset(settings);
+        std::vector<char32_t> charset = ResolveCharset(settings);
+        if (settings.charset == Charset::All)
+        {
+            charset.clear();
+            for (char32_t c = 0x20; c <= 0x10FFFF; ++c)
+            {
+                if (!IsControl(c) && !IsSurrogate(c) && face.FindGlyph(c))
+                {
+                    charset.push_back(c);
+                }
+            }
+        }
         if (charset.size() > kMaxCodepoints)
         {
             return fail(std::format("the charset has {} codepoints; at most {} are allowed", charset.size(), kMaxCodepoints));
@@ -253,8 +264,6 @@ namespace N2Engine::Text
         atlas._settings = settings;
         atlas._pixels.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0);
 
-        const float atlasWidth = static_cast<float>(width);
-        const float atlasHeight = static_cast<float>(height);
         for (PendingGlyph *entry : order)
         {
             const PixelRect &rect = entry->glyph.pixels;
@@ -264,10 +273,7 @@ namespace N2Engine::Text
                             entry->sdf.pixels.data() + static_cast<std::size_t>(row) * rect.width,
                             static_cast<std::size_t>(rect.width));
             }
-            entry->glyph.uv.minX = static_cast<float>(rect.x) / atlasWidth;
-            entry->glyph.uv.minY = static_cast<float>(rect.y) / atlasHeight;
-            entry->glyph.uv.maxX = static_cast<float>(rect.x + rect.width) / atlasWidth;
-            entry->glyph.uv.maxY = static_cast<float>(rect.y + rect.height) / atlasHeight;
+            atlas.SetUv(entry->glyph);
         }
 
         atlas._glyphs.reserve(pending.size());
@@ -278,16 +284,33 @@ namespace N2Engine::Text
         }
         atlas._codepointToGlyph = std::move(codepointToGlyph);
 
-        if (const AtlasGlyph *notdef = atlas.FindGlyph(0); notdef != nullptr && notdef->HasBitmap())
-        {
-            atlas._fallback = atlas._glyphIndex.at(0);
-        }
-        else if (const auto question = atlas.FindGlyphId(U'?'))
-        {
-            atlas._fallback = atlas._glyphIndex.at(*question);
-        }
-
+        atlas.ChooseFallback();
         return atlas;
+    }
+
+    void FontAtlas::SetUv(AtlasGlyph &glyph) const
+    {
+        const PixelRect &rect = glyph.pixels;
+        if (!glyph.HasBitmap())
+        {
+            return;
+        }
+        glyph.uv.minX = static_cast<float>(rect.x) / static_cast<float>(_width);
+        glyph.uv.minY = static_cast<float>(rect.y) / static_cast<float>(_height);
+        glyph.uv.maxX = static_cast<float>(rect.x + rect.width) / static_cast<float>(_width);
+        glyph.uv.maxY = static_cast<float>(rect.y + rect.height) / static_cast<float>(_height);
+    }
+
+    void FontAtlas::ChooseFallback()
+    {
+        if (const AtlasGlyph *notdef = FindGlyph(0); notdef != nullptr && notdef->HasBitmap())
+        {
+            _fallback = _glyphIndex.at(0);
+        }
+        else if (const auto question = FindGlyphId(U'?'))
+        {
+            _fallback = _glyphIndex.at(*question);
+        }
     }
 
     const AtlasGlyph *FontAtlas::FindGlyph(const GlyphId glyph) const

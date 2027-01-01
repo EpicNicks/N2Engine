@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -17,6 +18,7 @@ namespace N2Engine::Text
     {
         Ascii,  // printable ASCII, U+0020-U+007E
         Latin1, // printable ASCII plus the Latin-1 Supplement, U+00A0-U+00FF
+        All,    // every character the font has, for a font that was cut down to what a game needs
     };
 
     /// How a font's SDF atlas is generated. The engine reads these from a font's .meta customData.
@@ -30,7 +32,7 @@ namespace N2Engine::Text
         std::u32string extraChars; // added to the charset; duplicates are ignored
     };
 
-    /// The codepoints the settings ask for, sorted and unique. Always includes U+FFFD, which is what
+    /// The codepoints the settings name without looking at a font (so Charset::All adds none), sorted and unique. Always includes U+FFFD, which is what
     /// ill-formed UTF-8 decodes to.
     [[nodiscard]] std::vector<char32_t> ResolveCharset(const AtlasSettings &settings);
 
@@ -68,6 +70,11 @@ namespace N2Engine::Text
         [[nodiscard]] static std::optional<FontAtlas> Build(const IFontFace &face, const AtlasSettings &settings,
                                                             std::string *error = nullptr);
 
+        /// The body of an atlas file (AtlasFile.hpp, which checks it): the glyphs, the characters, and each glyph's pixels
+        [[nodiscard]] std::vector<std::uint8_t> WriteBody() const;
+        [[nodiscard]] static std::optional<FontAtlas> ReadBody(std::span<const std::uint8_t> body, const AtlasSettings &settings,
+                                                               std::string &error);
+
         static constexpr int kMaxSize = 8192;
         static constexpr float kMinBasePx = 4.0f;
         static constexpr float kMaxBasePx = 256.0f;
@@ -85,6 +92,8 @@ namespace N2Engine::Text
         /// Every glyph, sorted by glyph id
         [[nodiscard]] const std::vector<AtlasGlyph> &GetGlyphs() const { return _glyphs; }
         [[nodiscard]] const AtlasGlyph *FindGlyph(GlyphId glyph) const;
+        /// How many characters have a glyph here; a glyph can be for several, or for none (one only a shaper asks for)
+        [[nodiscard]] std::size_t GetCharacterCount() const { return _codepointToGlyph.size(); }
         /// The glyph for a codepoint, if the font has one and it's in the atlas
         [[nodiscard]] const AtlasGlyph *FindCodepoint(char32_t codepoint) const;
         /// The glyph id for a codepoint in the atlas (the same lookup as FindCodepoint)
@@ -96,6 +105,9 @@ namespace N2Engine::Text
 
     private:
         FontAtlas() = default;
+
+        void SetUv(AtlasGlyph &glyph) const;
+        void ChooseFallback();
 
         int _width = 0;
         int _height = 0;

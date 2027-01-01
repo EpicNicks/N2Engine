@@ -110,7 +110,7 @@
 <!--/gen:trail-->
 <h1>Text &amp; fonts</h1>
 <!--gen:meta-->
-<p class="page-meta">50 min read</p>
+<p class="page-meta">53 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>text</code> library loads fonts, builds single-channel SDF glyph atlases and lays out UTF-8 text into glyph quads, all on the CPU. The engine wraps it in the <code>Text::Font</code> asset for <code>.ttf</code>/<code>.otf</code> files, ships one embedded default font, and draws world-space text with the <code>TextRenderer</code> component on OpenGL and the software renderer. Screen-space UI text is the <a href="ui.html#text"><code>UIText</code></a> component, which shares <code>TextRenderer</code>'s drawing code (<a href="#ui-text">UI text</a>) <span class="badge">PR #53</span>. This page covers the font backend interface, the atlas, layout rules, the asset and the component.</p>
 
@@ -185,7 +185,7 @@ Project (www.freetype.org).  All rights reserved.</code></pre>
 <p class="src">Source: <code>text/CMakeLists.txt</code>; <code>text/src/text/FreeTypeBackend.cpp</code>; tests: <code>Backends/FontBackendConsistencyTest.*</code> (identical metrics, glyph mapping, advances, bearings, bounds, kerning and atlas layout; SDF placement and close values), <code>FreeTypeBuildTest.*</code>, and every <code>Backends/*</code> test with the <code>FreeType</code> parameter</p>
 
 <h2 id="atlas">SDF atlas</h2>
-<p><code>FontAtlas::Build(face, settings)</code> rasterises every glyph the settings ask for into one single-channel bitmap (<code>std::vector&lt;uint8_t&gt;</code>, row 0 first). <code>SdfFont::Create</code> does this when a font loads.</p>
+<p><code>FontAtlas::Build(face, settings)</code> rasterises every glyph the settings ask for into one single-channel bitmap (<code>std::vector&lt;uint8_t&gt;</code>, row 0 first). <code>SdfFont::Create</code> does this when a font loads, unless the font has a <a href="#stored-atlases">stored atlas</a>.</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead>
@@ -193,7 +193,7 @@ Project (www.freetype.org).  All rights reserved.</code></pre>
 <tr><td><code>basePx</code></td><td>48</td><td>Rasterisation size in pixels per em (4 to 256)</td></tr>
 <tr><td><code>spreadPx</code></td><td>8</td><td>SDF distance range each side of the outline, in pixels: 1 to half of <code>basePx</code>, and at most 32 (<code>MaxSpreadPx</code>)</td></tr>
 <tr><td><code>paddingPx</code></td><td>2</td><td>Empty pixels between glyphs and at the atlas edge, so filtering doesn't bleed (0 to 16)</td></tr>
-<tr><td><code>charset</code></td><td><code>Latin1</code></td><td><code>Ascii</code> is U+0020&ndash;U+007E; <code>Latin1</code> adds U+00A0&ndash;U+00FF. Both also contain U+FFFD.</td></tr>
+<tr><td><code>charset</code></td><td><code>Latin1</code></td><td><code>Ascii</code> is U+0020&ndash;U+007E; <code>Latin1</code> adds U+00A0&ndash;U+00FF. Both also contain U+FFFD. <code>All</code> <span class="badge">issue #654</span> is every character the font has, for a font that was already cut down to what the game needs.</td></tr>
 <tr><td><code>extraChars</code></td><td>empty</td><td>More codepoints; duplicates and control characters are ignored</td></tr>
 </tbody>
 </table>
@@ -266,7 +266,7 @@ Project (www.freetype.org).  All rights reserved.</code></pre>
     "font": { "basePx": 48, "spreadPx": 8, "paddingPx": 2, "charset": "latin1", "extraChars": "&#8364;&#8230;" }
   }
 }</code></pre>
-<p><code>charset</code> is <code>"ascii"</code> or <code>"latin1"</code>; <code>extraChars</code> is UTF-8 text whose characters join the charset. Settings are read when the font loads, so after editing them, reload the asset (for example re-<code>Initialize</code> the <code>ResourceLoader</code>, or <code>ClearCache</code> and load it again).</p>
+<p><code>charset</code> is <code>"ascii"</code>, <code>"latin1"</code> or <code>"all"</code>; <code>extraChars</code> is UTF-8 text whose characters join the charset. Settings are read when the font loads, so after editing them, reload the asset (for example re-<code>Initialize</code> the <code>ResourceLoader</code>, or <code>ClearCache</code> and load it again).</p>
 <pre class="lang-cpp"><code>auto font = N2Engine::IO::Resources::Instance().Load&lt;N2Engine::Text::Font&gt;("res://fonts/body.ttf");
 
 N2Engine::Text::LayoutOptions options;
@@ -279,9 +279,26 @@ const auto layout = font-&gt;Layout("Hello, world", options);
 
 <div class="callout note" id="design-cpu-fonts">
 <p class="callout-title">Design decision: fonts are CPU-only assets</p>
-<p>A <code>Font</code> holds its face and atlas in memory and never touches a renderer. It loads without a window or GPU (in tests, in the editor host, before the renderer exists), and one font can serve several renderers, each creating its own texture. This avoids the trap audio clips are in, which can't exist without an OpenAL context (<a href="audio.html#design-no-headless-clips">no audio clips without a context</a>). The atlas is generated at load time from settings in the <code>.meta</code>, so no generated binaries are committed.</p>
+<p>A <code>Font</code> holds its face and atlas in memory and never touches a renderer. It loads without a window or GPU (in tests, in the editor host, before the renderer exists), and one font can serve several renderers, each creating its own texture. This avoids the trap audio clips are in, which can't exist without an OpenAL context (<a href="audio.html#design-no-headless-clips">no audio clips without a context</a>). The atlas is made from settings in the <code>.meta</code>, at load time or as the game is <a href="#stored-atlases">packaged</a>, so no generated atlas is committed.</p>
 </div>
 <p class="src">Source: <code>engine/src/text/Font.cpp</code> — <code>Font::ParseAtlasSettings</code>, <code>Font::Load</code>, <code>Font::RegisterLoader</code>, <code>LoadFontFromFile</code>; <code>engine/src/io/ResourceLoader.cpp</code> — <code>ResourceLoader::CreateOrUpdateMetadata</code>; tests: <code>FontSettingsTest.*</code>, <code>FontAssetTest.*</code></p>
+
+<h3 id="stored-atlases">Stored atlases <span class="badge">issue #654</span></h3>
+<p>Drawing an atlas takes milliseconds for each character: 2,000 kanji at the default settings take 7 to 10 seconds on a desktop. So a finished atlas is kept and read back, which takes 0.06 seconds for the same font there. A font looks for its atlas in this order, and its log line says where it came from and how long the font took:</p>
+<ol>
+<li><strong>The package:</strong> <code>.import/&lt;path below assets&gt;.n2atlas</code>, beside the font's <code>.meta</code>. <a href="build-targets.html">n2build</a> puts one there for every <code>.ttf</code> and <code>.otf</code> of the project, in a pack and in a package that is a folder. The font file stays in the package: layout needs its measurements and kerning.</li>
+<li><strong>The project's cache:</strong> <code>.n2/font-cache/&lt;path below assets&gt;.n2atlas</code>, for the editor, Play and a player that runs from a project folder. The engine writes it after it has drawn an atlas. There is one file for a font, so new settings replace the old one. The folder is safe to delete, and to copy along with a project (a test runner that works on a copy). It is never packaged, a packaged game never writes one, and the web player keeps none.</li>
+<li><strong>Drawn,</strong> as before.</li>
+</ol>
+<ul>
+<li><strong>What an atlas belongs to.</strong> Each file holds a key made from the font's bytes, the backend, the settings and <code>kRasterizerVersion</code>. An atlas with another key is not used; in a package that is a warning too.</li>
+<li><strong>Nothing here fails a font.</strong> A damaged file, or a cache that can't be written (a read-only or full disk), is a warning in the log, and the font is drawn. A cache file is written under another name and then renamed, so players that start at once never read half of one.</li>
+<li><strong>The setting.</strong> <code>"fontAtlases": false</code> in <code>build</code> of <code>project.n2proj</code>, or in <code>build.targets.&lt;target&gt;</code> for one target (which wins over the project's), leaves the atlases out of the package. The fonts are then drawn as they load, without a warning.</li>
+<li><strong>What it costs.</strong> The build log has a line for each atlas: its font, its number of characters and its compressed size. 2,000 kanji with kana and Latin-1 (Noto Sans JP) take 2.6 MB at the default settings. A smaller <code>basePx</code> takes less: 1.5 MB at 32 with <code>spreadPx</code> 5.</li>
+<li><strong>In n2build.</strong> The text library itself, compiled to WebAssembly (<code>tools/n2build/font-atlas.wasm</code>), draws them in Node, so a package needs no desktop compiler. It took 8 seconds for those 2,000 kanji; the result is kept in <code>.n2/build/font-atlases</code> for the next build.</li>
+</ul>
+<p><strong>After a change to the text library</strong> run <code>scripts/build-font-atlas-tool.sh</code> and commit the <code>.wasm</code>; CI's web job fails when it is not what the sources make. When the change gives other pixels, measurements or places, also raise <code>kRasterizerVersion</code> (<code>text/include/text/AtlasFile.hpp</code>) first, and replace <code>tests/assets/fonts/default-font-16.n2atlas</code> with the file <code>fontAtlas</code> (<code>tools/n2build/lib/fonts.mjs</code>) makes of the default font with <code>basePx</code> 16, <code>spreadPx</code> 2 and <code>charset</code> <code>ascii</code>.</p>
+<p class="src">Source: <code>text/src/text/AtlasFile.cpp</code> — the file, <code>MakeAtlasKey</code>; <code>engine/src/text/StoredAtlas.cpp</code>; <code>engine/src/text/Font.cpp</code> — <code>Font::Build</code>; <code>tools/n2build/lib/fonts.mjs</code>, <code>tools/n2build/font-atlas/FontAtlasTool.cpp</code>; tests: <code>Backends/AtlasFileTest.*</code>, <code>FontAssetTest.*</code>, <code>tools/n2build/fonts.test.mjs</code></p>
 
 <h2 id="default-font">The default font</h2>
 <p><code>Font::GetDefault()</code> returns the built-in font with the default atlas settings. It is built on first use and shared after that. It is null only if the embedded font fails to build, which means the build itself is broken: that logs an error, asserts in Debug, and every later call returns null. The font is Noto Sans Regular 2.015 (SIL Open Font License 1.1), subset to printable ASCII, Latin-1 and U+FFFD, about 23 KB. Its pair kerning is stored as a legacy <code>kern</code> table so every backend reads the same pairs. The file, its licence and a README with its source and the subsetting script are in <code>engine/assets/fonts/</code>.</p>
@@ -596,7 +613,11 @@ text:SetShadow(0.05, -0.05, Color.new(0, 0, 0, 0.6), 0.03) -- down-right, soft
 </li>
 <li><a href="#missing-glyphs">Missing glyphs</a></li>
 <li><a href="#shaping">The shaper seam</a></li>
-<li><a href="#font-asset">The Font asset</a></li>
+<li><a href="#font-asset">The Font asset</a>
+<ol>
+<li class="outline-sub"><a href="#stored-atlases">Stored atlases</a></li>
+</ol>
+</li>
 <li><a href="#default-font">The default font</a></li>
 <li><a href="#text-renderer">The TextRenderer component</a>
 <ol>

@@ -1,7 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <memory>
 #include <span>
 #include <string>
 
@@ -197,6 +201,134 @@ TEST_F(FontAssetTest, LoadsThroughResourcesWithItsMetaUuid)
     EXPECT_EQ(font->GetUUID(), IO::ResourceLoader::Instance().GetUUID(kFontPath));
     EXPECT_EQ(IO::ResourceLoader::Instance().GetCached<Text::Font>(kFontPath), font);
     EXPECT_EQ(font->GetAtlasSettings().basePx, 16.0f);
+}
+
+namespace
+{
+    const json kSmall = {{"font", {{"basePx", 16}, {"spreadPx", 2}, {"charset", "ascii"}}}};
+
+    std::shared_ptr<Text::Font> LoadAgain(const IO::ResourcePath &path)
+    {
+        IO::ResourceLoader::Instance().ClearCache();
+        return IO::ResourceLoader::Instance().Load<Text::Font>(path);
+    }
+}
+
+#ifndef __EMSCRIPTEN__ // the web player keeps no cache
+TEST_F(FontAssetTest, ADrawnAtlasIsKeptForTheNextStart)
+{
+    SetCustomData(kSmall);
+    const fs::path folder = s_root / ".n2" / "font-cache" / "fonts";
+    const fs::path file = folder / "body.ttf.n2atlas";
+
+    const auto drawn = LoadAgain(kFontPath);
+    ASSERT_NE(drawn, nullptr);
+    EXPECT_EQ(drawn->GetAtlasSource(), Text::Font::AtlasSource::Drawn);
+    ASSERT_TRUE(fs::exists(file));
+    const auto kept = LoadAgain(kFontPath);
+    ASSERT_NE(kept, nullptr);
+    EXPECT_EQ(kept->GetAtlasSource(), Text::Font::AtlasSource::Cache);
+    EXPECT_EQ(kept->GetSdfFont().GetAtlas().GetPixels(), drawn->GetSdfFont().GetAtlas().GetPixels());
+
+    // Other settings: drawn again, and the older file is gone
+    SetCustomData({{"font", {{"basePx", 18}, {"spreadPx", 2}, {"charset", "ascii"}}}});
+    const auto other = LoadAgain(kFontPath);
+    ASSERT_NE(other, nullptr);
+    EXPECT_EQ(other->GetAtlasSource(), Text::Font::AtlasSource::Drawn);
+    EXPECT_EQ(other->GetAtlasSettings().basePx, 18.0f);
+    EXPECT_EQ(LoadAgain(kFontPath)->GetAtlasSource(), Text::Font::AtlasSource::Cache);
+    EXPECT_EQ(std::distance(fs::directory_iterator(folder), fs::directory_iterator()), 1) << "one file for a font";
+}
+
+TEST_F(FontAssetTest, ADamagedOrUnwritableCacheIsNoReasonToFail)
+{
+    SetCustomData(kSmall);
+    const fs::path file = s_root / ".n2" / "font-cache" / "fonts" / "body.ttf.n2atlas";
+    ASSERT_NE(LoadAgain(kFontPath), nullptr);
+    fs::resize_file(file, fs::file_size(file) / 2);
+    const auto damaged = LoadAgain(kFontPath);
+    ASSERT_NE(damaged, nullptr);
+    EXPECT_EQ(damaged->GetAtlasSource(), Text::Font::AtlasSource::Drawn);
+    EXPECT_EQ(LoadAgain(kFontPath)->GetAtlasSource(), Text::Font::AtlasSource::Cache) << "written anew";
+
+    // A file where the folder should be
+    fs::remove_all(s_root / ".n2" / "font-cache");
+    std::ofstream(s_root / ".n2" / "font-cache") << "in the way";
+    const auto unkept = LoadAgain(kFontPath);
+    ASSERT_NE(unkept, nullptr);
+    EXPECT_EQ(unkept->GetAtlasSource(), Text::Font::AtlasSource::Drawn);
+}
+
+TEST_F(FontAssetTest, TheAtlasOfThePackageComesFirst)
+{
+    SetCustomData(kSmall);
+    ASSERT_NE(LoadAgain(kFontPath), nullptr);
+    const fs::path stored = s_root / ".import" / "fonts" / "body.ttf.n2atlas";
+    fs::rename(s_root / ".n2" / "font-cache" / "fonts" / "body.ttf.n2atlas", stored);
+    const auto font = LoadAgain(kFontPath);
+    ASSERT_NE(font, nullptr);
+    EXPECT_EQ(font->GetAtlasSource(), Text::Font::AtlasSource::Package);
+    EXPECT_FALSE(fs::exists(s_root / ".n2" / "font-cache" / "fonts" / "body.ttf.n2atlas"));
+
+    // Made from other settings: drawn, as without one
+    SetCustomData({{"font", {{"basePx", 18}, {"spreadPx", 2}, {"charset", "ascii"}}}});
+    const auto other = LoadAgain(kFontPath);
+    ASSERT_NE(other, nullptr);
+    EXPECT_EQ(other->GetAtlasSource(), Text::Font::AtlasSource::Drawn);
+}
+
+// A package that is a folder (n2build's marker beside the game) whose atlases were turned off
+TEST_F(FontAssetTest, NothingIsWrittenIntoAPackage)
+{
+    SetCustomData(kSmall);
+    const fs::path game = s_root / "package" / "game";
+    fs::create_directories(game);
+    fs::copy(s_root / "assets", game / "assets", fs::copy_options::recursive);
+    fs::copy(s_root / ".import", game / ".import", fs::copy_options::recursive);
+    std::ofstream(s_root / "package" / ".n2build-package.json") << "{}";
+
+    IO::ResourceLoader::Instance().Initialize(game);
+    const auto font = LoadAgain(kFontPath);
+    const bool written = fs::exists(game / ".n2");
+    IO::ResourceLoader::Instance().Initialize(s_root);
+    fs::remove_all(s_root / "package");
+    ASSERT_NE(font, nullptr);
+    EXPECT_EQ(font->GetAtlasSource(), Text::Font::AtlasSource::Drawn);
+    EXPECT_FALSE(written);
+}
+#endif
+
+// What n2build stores (tools/n2build/font-atlas.wasm, compressed by Node) is what this engine looks for: the same key, and the
+// same atlas but for a rounding of its pixels. tools/n2build/fonts.test.mjs compares the file with what n2build makes.
+TEST_F(FontAssetTest, AnAtlasMadeByN2buildIsUsed)
+{
+    SetCustomData(kSmall);
+    fs::copy_file(fs::path(N2_TEST_ASSETS_DIR) / "fonts" / "default-font-16.n2atlas", s_root / ".import" / "fonts" / "body.ttf.n2atlas");
+    const auto font = LoadAgain(kFontPath);
+    ASSERT_NE(font, nullptr);
+    ASSERT_EQ(font->GetAtlasSource(), Text::Font::AtlasSource::Package);
+
+    const auto drawn = Text::Font::CreateFromMemory(Text::GetDefaultFontData(), font->GetAtlasSettings());
+    ASSERT_NE(drawn, nullptr);
+    const Text::FontAtlas &a = font->GetSdfFont().GetAtlas();
+    const Text::FontAtlas &b = drawn->GetSdfFont().GetAtlas();
+    ASSERT_EQ(a.GetGlyphs().size(), b.GetGlyphs().size());
+    ASSERT_EQ(a.GetPixels().size(), b.GetPixels().size());
+    for (std::size_t i = 0; i < a.GetGlyphs().size(); ++i)
+    {
+        EXPECT_EQ(a.GetGlyphs()[i].pixels, b.GetGlyphs()[i].pixels);
+    }
+    int furthest = 0;
+    for (std::size_t i = 0; i < a.GetPixels().size(); ++i)
+    {
+        furthest = std::max(furthest, std::abs(a.GetPixels()[i] - b.GetPixels()[i]));
+    }
+    EXPECT_LE(furthest, 1);
+}
+
+TEST(FontSettingsTest, TheCharsetCanBeEveryCharacterOfTheFont)
+{
+    EXPECT_EQ(Text::Font::ParseAtlasSettings({{"font", {{"charset", "all"}}}}).charset, Text::Charset::All);
 }
 
 TEST_F(FontAssetTest, ACorruptFontFailsToLoad)
