@@ -13,6 +13,7 @@ import {
   copyGameData, packPath, readProject, readTargetSettings, recordConfigure, resolveOptions, resolvePackFormat, runtimeFilesFor, safeName, writeMarker, PACKAGE_MARKER,
 } from './lib/build.mjs';
 import { loadDescriptors, readUserSettings, userSettingsFile, validateDescriptor } from './lib/descriptors.mjs';
+import { checkPageSizes, pageSizeProblem, pageSizeWarning } from './lib/android-pages.mjs';
 import { androidSettings, cmakeInstallDir, defaultAppId, gradleInvocation, isAppId, packageAndroid, planAndroid, prepareGradleTree, propertiesPath, screenOrientation } from './lib/android.mjs';
 import { BuildError, Reporter } from './lib/report.mjs';
 import { ANDROID_PLUGIN_FOLDERS, RESERVED_LIBRARY_NAMES, buildPlugins, checkLibrary, checkLinkedPlugins, debugRuntimeImports, elfMachine, importedDlls, installPlugin, planAndroidPlugins, planPlugins, pluginCmake, pluginLibraryName, pluginMode, pluginPlatform, readPluginList, readPluginManifest, supportedPlugins } from './lib/plugins.mjs';
@@ -888,6 +889,57 @@ test('the android package: the APK named after the game, -unsigned when it is no
   assert.ok(fs.existsSync(path.join(packageDir, 'Tri.aab')));
   assert.throws(() => packageAndroid({ plan: { apk, aab: path.join(dir, 'none.aab'), signed: true }, packageDir, gameName: 'Tri' }), /did not produce the AAB/);
   assert.throws(() => packageAndroid({ plan: { apk: path.join(dir, 'none.apk'), signed: true }, packageDir, gameName: 'Tri' }), /Gradle did not produce/);
+});
+
+/** A 64-bit ELF file of program headers alone: [type, address, size in memory, alignment] */
+function elfWith(segments) {
+  const elf = Buffer.alloc(64 + segments.length * 56);
+  elf.write('\x7fELF', 0, 'latin1');
+  elf[4] = 2;
+  elf[5] = 1;
+  elf.writeBigUInt64LE(64n, 32);
+  elf.writeUInt16LE(56, 54);
+  elf.writeUInt16LE(segments.length, 56);
+  segments.forEach(([type, address, size, align], i) => {
+    const at = 64 + i * 56;
+    elf.writeUInt32LE(type, at);
+    elf.writeBigUInt64LE(BigInt(address), at + 16);
+    elf.writeBigUInt64LE(BigInt(size), at + 40);
+    elf.writeBigUInt64LE(BigInt(align), at + 48);
+  });
+  return elf;
+}
+
+test('16 KB pages: an APK\'s 64-bit libraries that such a device cannot load are named', () => {
+  const RELRO = 0x6474e552;
+  const ready = elfWith([[1, 0, 0x9000, 0x4000], [1, 0xc000, 0x8000, 0x4000], [RELRO, 0xc000, 0x4000, 1]]);
+  const old = elfWith([[1, 0, 0x9000, 0x4000], [1, 0xa000, 0x1000, 0x1000]]);
+  assert.equal(pageSizeProblem(ready), null);
+  assert.equal(pageSizeProblem(elfWith([[1, 0, 0x9000, 0x10000]])), null, '64 KB is a multiple');
+  assert.match(pageSizeProblem(old), /aligned to 4 KB/);
+  assert.match(pageSizeProblem(elfWith([[1, 0xc000, 0x8000, 0x4000], [RELRO, 0xc000, 0x1000, 1]])), /RELRO/);
+  assert.equal(pageSizeProblem(elfWith([[1, 0xc000, 0x1000, 0x4000], [RELRO, 0xc000, 0x1000, 1]])), null, 'RELRO is all of its segment, as in the NDK\'s libc++_shared.so');
+  assert.match(pageSizeProblem(Buffer.from('not a library')), /not a 64-bit library/);
+  assert.match(pageSizeProblem(ready.subarray(0, 100)), /damaged/);
+
+  const apk = path.join(tmp('n2build-pages-'), 'a.apk');
+  const entries = [['lib/arm64-v8a/libgood.so', ready], ['lib/arm64-v8a/libold.so', old], ['lib/armeabi-v7a/libold.so', old], ['assets/lib.so', old]].map(([name, data]) => ({ name, data }));
+  fs.writeFileSync(apk, writeZip(entries));
+  const { checked, problems } = checkPageSizes(apk);
+  assert.equal(checked, 2);
+  assert.deepEqual(problems.map(({ name }) => name), ['lib/arm64-v8a/libold.so']);
+  assert.match(pageSizeWarning(problems), /libold\.so \(it is aligned to 4 KB\)/);
+  assert.equal(pageSizeWarning([]), null);
+  // Stored libraries are mapped from the APK, so their place in it counts; an AAB's does not
+  fs.writeFileSync(apk, writeZip([{ name: 'lib/x86_64/libgood.so', data: ready }], { stored: true }));
+  assert.match(checkPageSizes(apk).problems[0].problem, /does not start at a multiple/);
+  fs.writeFileSync(apk, writeZip([{ name: 'base/lib/x86_64/libgood.so', data: ready }], { stored: true }));
+  assert.deepEqual(checkPageSizes(apk), { checked: 1, problems: [] });
+  fs.writeFileSync(apk, 'PK');
+  assert.throws(() => checkPageSizes(apk), /not a zip file/);
+  // What makes the engine's own libraries ready with the pinned NDK
+  const gradle = fs.readFileSync(path.join(ENGINE_ROOT, 'players', 'android', 'app', 'build.gradle'), 'utf8');
+  assert.match(gradle, /'-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'/);
 });
 
 test('build --target android --dry-run prints the Gradle command, and refuses --pack folder', async () => {

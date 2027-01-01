@@ -44,6 +44,8 @@ android {
                 // The plugins are named too: Gradle builds and packages the libraries of the targets listed here
                 targets(*(['n2game'] + nativePlugins))
                 arguments(*(['-DANDROID_STL=c++_shared',
+                          // 16 KB memory pages (docs/android.html#pages): NDK 28 does this by itself, 27 when asked
+                          '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON',
                           "-DN2ENGINE_PROJECT=${n2('project', '')}",
                           '-DN2ENGINE_TARGET=android',
                           // build.targets.android.renderer "vulkan": the Vulkan renderer too (stage 12)

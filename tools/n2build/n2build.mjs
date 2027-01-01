@@ -55,6 +55,7 @@ import { engineState, findPlayer, iconHash, playerCacheDir, playerInputs, player
 import { findAdb, parseDevices, pickDevice, runOnDevice, streamLines } from './lib/adb.mjs';
 import { captureProcess, checkDeviceAppId, deviceDescriptor, iosConfigureArgs, iosSettings, packageIos, removeStaleIosIcon, runInSimulator } from './lib/apple.mjs';
 import { checkPushed, dispatchAndFollow, gitState, workflowInputs, workflowTemplate } from './lib/remote.mjs';
+import { checkPageSizes, pageSizeWarning } from './lib/android-pages.mjs';
 import { cmakeInstallDir, gradleInvocation, packageAndroid, planAndroid, prepareGradleTree } from './lib/android.mjs';
 import { resolveStrictFp, scanProject, strictFpWarning } from '../../scripts/project-modules.mjs';
 import { PACK_EXTENSION, checkProjectModules, cookPack, findSevenZip } from './lib/cook.mjs';
@@ -646,6 +647,8 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
   preparePackageDir(plan.packageDir);
   const files = packageAndroid({ plan, packageDir: plan.packageDir, gameName: project.name });
   const entry = files.apk;
+  const pages = pageSizeWarning(checkPageSizes(path.join(plan.packageDir, entry)).problems);
+  if (pages) reporter.warning(pages);
   // The profile's name only: never its keystore path or anything read from it
   writeMarker(plan.packageDir, {
     ...markerInfo({ descriptor, config, entry, project, engine: engineRevision(ENGINE_ROOT), builtAt: new Date().toISOString(), plugins: pluginNames }),
