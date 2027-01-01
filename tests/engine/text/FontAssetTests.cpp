@@ -289,7 +289,7 @@ TEST_F(FontAssetTest, NothingIsWrittenIntoAPackage)
 
     IO::ResourceLoader::Instance().Initialize(game);
     const auto font = LoadAgain(kFontPath);
-    const bool written = fs::exists(game / ".n2");
+    const bool written = fs::exists(game / ".n2" / "font-cache"); // the loader keeps its asset-state.json in .n2
     IO::ResourceLoader::Instance().Initialize(s_root);
     fs::remove_all(s_root / "package");
     ASSERT_NE(font, nullptr);
