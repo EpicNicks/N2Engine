@@ -1338,7 +1338,7 @@ jobs:
           for pair in "android-x86_64 x86_64-linux-android26" "android-arm64 aarch64-linux-android26"; do
             set -- $pair
             mkdir -p "$project/plugins/n2prebuilt/bin/$1"
-            "$clang" --target="$2" -O2 -shared -fPIC -fvisibility=hidden '-DN2_SAMPLE_PLUGIN_NAME="n2prebuilt"' -Iplugins/include \
+            "$clang" --target="$2" -O2 -shared -fPIC -fvisibility=hidden -Wl,-z,max-page-size=16384 '-DN2_SAMPLE_PLUGIN_NAME="n2prebuilt"' -Iplugins/include \
               samples/native-plugin/src/sample.c -o "$project/plugins/n2prebuilt/bin/$1/libn2prebuilt.so"
           done
           node -e '
@@ -1429,6 +1429,15 @@ jobs:
           grep -q "Lokio/Buffer;" aab/base/dex/*.dex
           rm -rf aab
 
+      # Google Play refuses an app whose 64-bit libraries a device with 16 KB memory pages cannot load. The signed release has
+      # both 64-bit ABIs, and plugins in C, C++, C# and prebuilt (docs/android.html#pages)
+      - name: Every library is ready for 16 KB pages
+        run: |
+          node scripts/android-page-size-check.mjs "$RUNNER_TEMP"/package/*/*.apk "$RUNNER_TEMP"/package/*/*.aab
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          "${tools}zipalign" -c -P 16 4 "$RUNNER_TEMP/package/LuaDemo/"*.apk
+          if grep -F "16 KB memory pages" "$RUNNER_TEMP/release.jsonl"; then echo "::error::n2build warned about the release"; exit 1; fi
+
       # Android guarantees an x86_64 app SSE4.2, not AVX: a build with AVX dies as its library loads on an emulator or
       # device without it. This runner's emulator has AVX, so only the compiler's flags can show it
       - name: No AVX in the x86_64 builds
@@ -1488,6 +1497,19 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: bash scripts/android-api36-check.sh "$RUNNER_TEMP/package/Window" "$RUNNER_TEMP/package/Gamepad"
+
+      # Memory pages of 16 KB: libraries loaded from inside the APK (both renderers), and the plugins' extracted ones
+      - name: Emulator check (16 KB pages)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis_ps16k
+          avd-name: ps16k
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash scripts/android-16kb-check.sh "$RUNNER_TEMP/package/LuaDemo" "first frame" "$RUNNER_TEMP/package/LuaDemoVk" "first frame" "$RUNNER_TEMP/package/TwoPlugins" "Native plugin n2samplecs 1.0 loaded"
 
   # The iOS app for real devices (n2build build --target ios --ipa; docs/apple.html#signing): built, checked and uploaded, not
   # signed and not run. No secret is used. By hand only, like the apple job
