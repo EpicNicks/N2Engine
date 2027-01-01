@@ -2,6 +2,13 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2027-01-01): Android supports 16 KB memory pages (#651), merged
+
+- Google Play takes no update without it from 2027-02-01. The Gradle build sets `ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES`; NDK 27 stays. Games have to be built again before their next update.
+- `n2build` warns with the name of each 64-bit library in the APK that is not ready; `scripts/android-page-size-check.mjs` does the same for an APK or AAB and fails.
+- CI runs three games on an API 36 emulator with 16 KB pages. Its audio service can refuse a sound output to an app installed just before (`uid not found`); the script tries that once more.
+- **Not run:** a real 16 KB device, and the `arm64-v8a` libraries, whose layout only is checked.
+
 ## Current state (2027-01-01): iOS apps for real devices (#648) merged; no iPhone run yet
 
 - **#648:** `n2build build --target ios --ipa` makes an unsigned `.ipa` (device SDK, MoltenVK in the remote workflow). The `ios-device` job runs by hand only; it built and checked lua_project's. The workflow file that `n2build apple-workflow` wrote was not valid YAML before, so games have to write it again.
@@ -32,7 +39,6 @@ The owner's decisions: all six steps of the issue, one or more pull requests eac
 **Merged:** engine #640 (packs keep the `.meta` files of `assets/shaders/`; packages list only their target's plugins, and a plugin for another platform is an info line), #642 (`Application.GetSafeAreaInsets`, `OnSafeAreaChanged`). No version number was taken: the next free ones are in the section below.
 
 - **#641, Android API 36** (this line came with it): AGP 8.9.3, Gradle 8.11.1 or newer, Back through `BackToGame` (an app with its own activity attaches it), `appCategory="game"`. Its emulator check is `scripts/android-api36-check.sh`. Not tried: the back gesture, a real device.
-- **To check before a store release:** 16 KB memory pages. Nothing in the Android build sets them for NDK r27, and no APK was looked at.
 - **Signed builds for TestFlight** wait for the paid Apple membership (the section of 2027-01-01).
 - **Known limit of #640:** a web package made with `--pack folder`, or by CMake without n2build, still lists every plugin and logs the error.
 
