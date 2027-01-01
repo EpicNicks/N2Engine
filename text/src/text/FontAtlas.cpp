@@ -4,8 +4,10 @@
 #include <cstring>
 #include <format>
 #include <map>
+#include <set>
 #include <utility>
 
+#include "ComplexText.hpp"
 #include "text/Utf8.hpp"
 
 namespace N2Engine::Text
@@ -90,6 +92,25 @@ namespace N2Engine::Text
                 result.push_back(c);
             }
         }
+        if (settings.charset == Charset::Arabic)
+        {
+            constexpr std::pair<char32_t, char32_t> kRanges[] = {
+                {0x00A0, 0x00A0}, {0x00AB, 0x00AB}, {0x00BB, 0x00BB}, // no-break space, guillemets
+                {0x060C, 0x060C}, {0x061B, 0x061B}, {0x061F, 0x061F}, // comma, semicolon, question mark
+                {0x0621, 0x063A}, {0x0640, 0x0655}, {0x0660, 0x066C}, // letters, kashida and marks, digits
+                {0x0670, 0x0671}, {0x067E, 0x067E}, {0x0686, 0x0686}, // small alef, alef wasla, peh, tcheh
+                {0x0698, 0x0698}, {0x06A9, 0x06A9}, {0x06AF, 0x06AF}, // jeh, keheh, gaf
+                {0x06C0, 0x06C0}, {0x06CC, 0x06CC}, {0x06D4, 0x06D5}, // heh with yeh, Persian yeh, full stop, ae
+                {0x06F0, 0x06F9},                                     // Persian digits
+            };
+            for (const auto &[from, to] : kRanges)
+            {
+                for (char32_t c = from; c <= to; ++c)
+                {
+                    result.push_back(c);
+                }
+            }
+        }
         for (const char32_t c : settings.extraChars)
         {
             // Control characters never draw, and these can't be in a font's cmap
@@ -163,6 +184,30 @@ namespace N2Engine::Text
             {
                 glyphCodepoints.emplace(*glyph, c); // keeps the lowest codepoint for a shared glyph
                 codepointToGlyph.emplace(c, *glyph);
+            }
+        }
+
+        if (settings.joinedForms)
+        {
+            std::vector<char32_t> joined;
+            for (const char32_t c : charset)
+            {
+                if (Detail::IsJoined(c) && codepointToGlyph.contains(c))
+                {
+                    joined.push_back(c);
+                }
+            }
+            if (!joined.empty())
+            {
+                std::set<GlyphId> forms;
+                Detail::ShapingFont(face.GetData()).AddForms(joined, forms);
+                for (const GlyphId form : forms)
+                {
+                    if (form < face.GetGlyphCount())
+                    {
+                        glyphCodepoints.emplace(form, char32_t{0});
+                    }
+                }
             }
         }
 

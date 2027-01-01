@@ -110,12 +110,12 @@
 <!--/gen:trail-->
 <h1>Text &amp; fonts</h1>
 <!--gen:meta-->
-<p class="page-meta">53 min read</p>
+<p class="page-meta">55 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>text</code> library loads fonts, builds single-channel SDF glyph atlases and lays out UTF-8 text into glyph quads, all on the CPU. The engine wraps it in the <code>Text::Font</code> asset for <code>.ttf</code>/<code>.otf</code> files, ships one embedded default font, and draws world-space text with the <code>TextRenderer</code> component on OpenGL and the software renderer. Screen-space UI text is the <a href="ui.html#text"><code>UIText</code></a> component, which shares <code>TextRenderer</code>'s drawing code (<a href="#ui-text">UI text</a>) <span class="badge">PR #53</span>. This page covers the font backend interface, the atlas, layout rules, the asset and the component.</p>
 
 <h2 id="module">The text module <span class="badge">PR #45</span></h2>
-<p><code>text/</code> is its own static library, like <code>math/</code>. It depends only on <code>math</code> and the vendored <code>external/stb_truetype</code> (plus FreeType when the <a href="#freetype">optional FreeType backend</a> is built), never on the engine, the renderer, GLFW or nlohmann, so <code>text_tests</code> runs without any of them. The engine links it publicly. Its public headers are under <code>text/include/text/</code>, and none of them mention a font library's types.</p>
+<p><code>text/</code> is its own static library, like <code>math/</code>. It depends only on <code>math</code> and the vendored <code>external/stb_truetype</code>, HarfBuzz and SheenBidi (the last two only with the <a href="#arabic">textshaping module</a>; plus FreeType when the <a href="#freetype">optional FreeType backend</a> is built), never on the engine, the renderer, GLFW or nlohmann, so <code>text_tests</code> runs without any of them. The engine links it publicly. Its public headers are under <code>text/include/text/</code>, and none of them mention a font library's types.</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th>Header</th><th>Contents</th></tr></thead>
@@ -124,7 +124,7 @@
 <tr><td><code>FontAtlas.hpp</code></td><td><code>AtlasSettings</code>, <code>Charset</code>, <code>AtlasGlyph</code>, <code>FontAtlas</code></td></tr>
 <tr><td><code>SdfFont.hpp</code></td><td><code>SdfFont</code>: a face plus its atlas, what layout takes</td></tr>
 <tr><td><code>TextLayout.hpp</code></td><td><code>LayoutText</code>, <code>LayoutOptions</code>, <code>GlyphQuad</code>, <code>LineInfo</code>, <code>TextLayout</code></td></tr>
-<tr><td><code>Shaper.hpp</code></td><td><code>IShaper</code>, <code>ShapedGlyph</code>, <code>BasicShaper</code></td></tr>
+<tr><td><code>Shaper.hpp</code></td><td><code>IShaper</code>, <code>ShapedGlyph</code>, <code>TextShaper</code>, <code>BasicShaper</code></td></tr>
 <tr><td><code>Utf8.hpp</code></td><td><code>DecodeUtf8</code>, <code>DecodeUtf8Next</code>, <code>EncodeUtf8</code></td></tr>
 <tr><td><code>DefaultFont.hpp</code></td><td><code>GetDefaultFontData()</code>: the embedded default font's bytes</td></tr>
 </tbody>
@@ -193,7 +193,7 @@ Project (www.freetype.org).  All rights reserved.</code></pre>
 <tr><td><code>basePx</code></td><td>48</td><td>Rasterisation size in pixels per em (4 to 256)</td></tr>
 <tr><td><code>spreadPx</code></td><td>8</td><td>SDF distance range each side of the outline, in pixels: 1 to half of <code>basePx</code>, and at most 32 (<code>MaxSpreadPx</code>)</td></tr>
 <tr><td><code>paddingPx</code></td><td>2</td><td>Empty pixels between glyphs and at the atlas edge, so filtering doesn't bleed (0 to 16)</td></tr>
-<tr><td><code>charset</code></td><td><code>Latin1</code></td><td><code>Ascii</code> is U+0020&ndash;U+007E; <code>Latin1</code> adds U+00A0&ndash;U+00FF. Both also contain U+FFFD. <code>All</code> <span class="badge">issue #654</span> is every character the font has, for a font that was already cut down to what the game needs.</td></tr>
+<tr><td><code>charset</code></td><td><code>Latin1</code></td><td><code>Ascii</code> is U+0020&ndash;U+007E; <code>Latin1</code> adds U+00A0&ndash;U+00FF. <code>Arabic</code> <span class="badge">issue #656</span> is ASCII with the letters, marks, digits and punctuation of Arabic and Persian. All of them also contain U+FFFD. <code>All</code> <span class="badge">issue #654</span> is every character the font has, for a font that was already cut down to what the game needs.</td></tr>
 <tr><td><code>extraChars</code></td><td>empty</td><td>More codepoints; duplicates and control characters are ignored</td></tr>
 </tbody>
 </table>
@@ -225,7 +225,7 @@ Project (www.freetype.org).  All rights reserved.</code></pre>
 <li><strong>Line breaks.</strong> <code>\n</code> and <code>\r\n</code> end a line; a lone <code>\r</code> and other control characters are ignored. A trailing <code>\n</code> gives a final empty line; empty text gives no lines and all-zero bounds.</li>
 <li><strong>Wrapping</strong> (when <code>maxWidth &gt; 0</code>). A line breaks after the last space, tab or hyphen (<code>-</code>, U+2010) that fits, or between two characters of <a href="#cjk-breaks">Chinese or Japanese</a>. A word with no break opportunity that doesn't fit breaks between characters, but every line holds at least one glyph. Spaces never cause a wrap and trailing spaces don't count towards a line's width; they stay on the line they end. The ideographic space (U+3000) counts as a space here. No-break space (U+00A0) is not a break opportunity.</li>
 <li><strong>Line height</strong> is <code>(ascent &minus; descent + lineGap) &times; fontSize / unitsPerEm &times; lineSpacing</code>.</li>
-<li><strong>Horizontal alignment</strong> is per line and relative to the origin: <code>Left</code> starts the line at x = 0, <code>Center</code> centres it on x = 0, <code>Right</code> ends it at x = 0. A line's width excludes trailing spaces.</li>
+<li><strong>Horizontal alignment</strong> is per line and relative to the origin: <code>Left</code> starts the line at x = 0, <code>Center</code> centres it on x = 0, <code>Right</code> ends it at x = 0. <code>Start</code> and <code>End</code> <span class="badge">issue #656</span> are <code>Left</code> and <code>Right</code>, or the other way round for a text that <a href="#arabic">runs from the right</a>. A line's width excludes trailing spaces.</li>
 <li><strong>Vertical alignment</strong> places the block relative to y = 0: <code>Top</code> at the first line's ascent, <code>Middle</code> centred, <code>Bottom</code> at the last line's descent, <code>Baseline</code> at the first line's baseline.</li>
 <li><strong>Bounds</strong> span the widest line horizontally and from the first line's ascent to the last line's descent. Glyph quads can extend past them by the SDF border.</li>
 </ul>
@@ -242,12 +242,29 @@ Project (www.freetype.org).  All rights reserved.</code></pre>
 <p>When nothing on the line may break, it still breaks at the character that no longer fits, even if that one should not start a line. Nothing is squeezed or hung past the edge to avoid a break.</p>
 <p class="src">Source: <code>text/src/text/LineBreak.cpp</code> — <code>CanBreakBetween</code>, <code>IsCombining</code>; tests: <code>Backends/TextLayoutTest.ChineseAndJapanese*</code>, <code>NoLineStartsWith*</code>, <code>NoLineEndsWith*</code>, <code>KoreanBreaksAtItsSpaces</code>, <code>OtherTextBreaksAsBefore</code></p>
 
+<h3 id="arabic">Arabic, Persian and right-to-left text <span class="badge">issue #656</span></h3>
+<p>Arabic letters join and change their form with their place in the word, and lines run from the right. Both work in world text and UI text without any setting, with a font that has the letters. The default font has none.</p>
+<ol>
+<li><strong>Bring a font</strong> with Arabic letters, and with Latin ones if the texts have any: a missing letter is not taken from another font.</li>
+<li><strong>Set its <code>charset</code></strong> to <code>"arabic"</code> in the <a href="#font-asset">font's settings</a> (Arabic and Persian). For another language of the script, such as Urdu, add its letters with <code>extraChars</code>, or use <code>"all"</code>.</li>
+<li><strong>Align with <code>Start</code></strong> where a translated text should begin at its own side. <code>Left</code> stays left for every language.</li>
+</ol>
+<ul>
+<li><strong>Letters.</strong> HarfBuzz follows the font's own rules for joined forms, ligatures (lam-alef), marks and the Persian non-joiner (U+200C). A font without rules that has the joined forms as characters works too. The atlas holds the joined forms beside the characters: with the Arabic charset, a few hundred glyphs in all.</li>
+<li><strong>Order.</strong> The Unicode bidirectional algorithm (UAX #9, by SheenBidi) orders each line: numbers and Latin words inside Arabic run from the left, and brackets turn round. The first letter of a paragraph decides where its lines begin; a right-to-left mark (U+200F) before it overrules that. Hebrew is ordered too, but its vowel marks are not placed.</li>
+<li><strong>Wrapping</strong> is as for other text: at spaces, or between letters when a word is wider than the line, but never between a letter and its mark.</li>
+<li><strong>Letter spacing</strong> leaves Arabic words alone, since it would tear them.</li>
+<li><strong>Quads</strong> come in the order of the text, so a text that appears letter by letter begins at the right. A ligature appears with its first letter.</li>
+<li><strong>Leaving it out.</strong> It is the engine module <code>textshaping</code> (<a href="project-modules.html">Project modules</a>), on by default. Without it, such text is drawn letter by letter from the left. Any other text is laid out the same with and without it.</li>
+</ul>
+<p class="src">Source: <code>text/src/text/ShapingFont.cpp</code>, <code>text/src/text/Bidi.cpp</code>, <code>text/src/text/Shaper.cpp</code> — <code>TextShaper</code>; <code>text/src/text/TextLayout.cpp</code> — <code>LineBuilder::PlaceMixed</code>; <code>cmake/textshaping/</code>; tests: <code>Backends/RightToLeftTest.*</code></p>
+
 <h2 id="missing-glyphs">Missing glyphs</h2>
 <p>A codepoint the atlas doesn't have draws as the font's fallback glyph: <code>.notdef</code> if it has an outline, otherwise <code>?</code>, otherwise nothing (no room taken). The layout's <code>missingCodepoints</code> lists them in order of first appearance. The text library has no logger, so <code>SdfFont::SetMissingGlyphHandler</code> takes a callback, which runs the first time layout meets a missing codepoint and never again for that font. The engine's <code>Font</code> installs one that logs a warning.</p>
 <p class="src">Source: <code>text/src/text/Shaper.cpp</code> — <code>BasicShaper::Shape</code>; <code>text/src/text/SdfFont.cpp</code> — <code>SdfFont::ReportMissingGlyph</code>; tests: <code>Backends/TextLayoutTest.MissingGlyphsUseTheFallbackAndAreListed</code>, <code>MissingGlyphsAreReportedOncePerFont</code></p>
 
 <h2 id="shaping">The shaper seam</h2>
-<p>Layout turns each paragraph into <code>ShapedGlyph</code>s (glyph id, codepoint, cluster, advance and offsets in ems) through an <code>IShaper</code>, then wraps and positions those. The default <code>BasicShaper</code> does no shaping: one glyph per codepoint plus pair kerning. There are no ligatures, combining marks or bidi. <code>LayoutOptions::shaper</code> can point at another implementation, which is where HarfBuzz would plug in without changing callers.</p>
+<p>Layout turns each paragraph into <code>ShapedGlyph</code>s (glyph id, codepoint, cluster, advance and offsets in ems) through an <code>IShaper</code>, then wraps and positions those. The default, <code>TextShaper</code>, sends <a href="#arabic">Arabic</a> through HarfBuzz, gives each glyph its direction level, and leaves the rest to <code>BasicShaper</code>: one glyph per codepoint plus pair kerning, with no ligatures and no combining marks. A shaper returns the glyphs in the order of the text, and layout puts each line into the order it is seen in. <code>LayoutOptions::shaper</code> can point at another implementation.</p>
 <p class="src">Source: <code>text/include/text/Shaper.hpp</code>; tests: <code>Backends/TextLayoutTest.ACustomShaperReplacesTheBasicOne</code></p>
 
 <h2 id="font-asset">The Font asset <span class="badge">PR #45</span></h2>
@@ -266,7 +283,7 @@ Project (www.freetype.org).  All rights reserved.</code></pre>
     "font": { "basePx": 48, "spreadPx": 8, "paddingPx": 2, "charset": "latin1", "extraChars": "&#8364;&#8230;" }
   }
 }</code></pre>
-<p><code>charset</code> is <code>"ascii"</code>, <code>"latin1"</code> or <code>"all"</code>; <code>extraChars</code> is UTF-8 text whose characters join the charset. Settings are read when the font loads, so after editing them, reload the asset (for example re-<code>Initialize</code> the <code>ResourceLoader</code>, or <code>ClearCache</code> and load it again).</p>
+<p><code>charset</code> is <code>"ascii"</code>, <code>"latin1"</code>, <code>"arabic"</code> or <code>"all"</code>; <code>extraChars</code> is UTF-8 text whose characters join the charset. Settings are read when the font loads, so after editing them, reload the asset (for example re-<code>Initialize</code> the <code>ResourceLoader</code>, or <code>ClearCache</code> and load it again).</p>
 <pre class="lang-cpp"><code>auto font = N2Engine::IO::Resources::Instance().Load&lt;N2Engine::Text::Font&gt;("res://fonts/body.ttf");
 
 N2Engine::Text::LayoutOptions options;
@@ -291,7 +308,7 @@ const auto layout = font-&gt;Layout("Hello, world", options);
 <li><strong>Drawn,</strong> as before.</li>
 </ol>
 <ul>
-<li><strong>What an atlas belongs to.</strong> Each file holds a key made from the font's bytes, the backend, the settings and <code>kRasterizerVersion</code>. An atlas with another key is not used; in a package that is a warning too.</li>
+<li><strong>What an atlas belongs to.</strong> Each file holds a key made from the font's bytes, the backend, the settings (with whether the game has the <code>textshaping</code> module, for a font with Arabic) and <code>kRasterizerVersion</code>. An atlas with another key is not used; in a package that is a warning too.</li>
 <li><strong>Nothing here fails a font.</strong> A damaged file, or a cache that can't be written (a read-only or full disk), is a warning in the log, and the font is drawn. A cache file is written under another name and then renamed, so players that start at once never read half of one.</li>
 <li><strong>The setting.</strong> <code>"fontAtlases": false</code> in <code>build</code> of <code>project.n2proj</code>, or in <code>build.targets.&lt;target&gt;</code> for one target (which wins over the project's), leaves the atlases out of the package. The fonts are then drawn as they load, without a warning.</li>
 <li><strong>What it costs.</strong> The build log has a line for each atlas: its font, its number of characters and its compressed size. 2,000 kanji with kana and Latin-1 (Noto Sans JP) take 2.6 MB at the default settings. A smaller <code>basePx</code> takes less: 1.5 MB at 32 with <code>spreadPx</code> 5.</li>
@@ -609,6 +626,7 @@ text:SetShadow(0.05, -0.05, Color.new(0, 0, 0, 0.6), 0.03) -- down-right, soft
 <li><a href="#layout">Layout</a>
 <ol>
 <li class="outline-sub"><a href="#cjk-breaks">Line breaks in Chinese and Japanese</a></li>
+<li class="outline-sub"><a href="#arabic">Arabic, Persian and right-to-left text</a></li>
 </ol>
 </li>
 <li><a href="#missing-glyphs">Missing glyphs</a></li>

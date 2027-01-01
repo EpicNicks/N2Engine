@@ -612,6 +612,10 @@ jobs:
       - name: Check the vendored Recast and Detour
         run: bash scripts/check-recast-vendor.sh
 
+      # HarfBuzz and SheenBidi are what their SHA256SUMS say
+      - name: Check the vendored HarfBuzz and SheenBidi
+        run: bash scripts/check-textshaping-vendor.sh
+
       # The vendored Jolt Physics (N2ENGINE_USE_JOLT): its smoke test (the library alone) run directly, because ctest
       # hides a passing test's output, so this leg's [JOLT-DETERMINISM] line (the state hash every leg must produce, the
       # first cross-platform determinism data point) is in this job's log and summary
@@ -2292,11 +2296,14 @@ jobs:
           cmake -S . -B build-noscriptnet -G Ninja -DCMAKE_BUILD_TYPE=Release -DN2ENGINE_BUILD_TESTS=ON -DN2ENGINE_USE_JOLT=ON -DN2ENGINE_USE_PHYSX=OFF -DN2ENGINE_STRICT_FP=ON -DN2ENGINE_EDITOR_TLS=ON -DN2ENGINE_TEXT_FREETYPE=ON -DN2ENGINE_MODEL_UFBX=ON -DN2ENGINE_RENDERER_VULKAN=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DN2ENGINE_PROJECT=tests/projects/no_scripting_network 2>&1 | tee configure-noscriptnet.log
           grep -q "Engine modules: scripting OFF" configure-noscriptnet.log
           grep -q "Engine modules: network OFF" configure-noscriptnet.log
+          grep -q "Engine modules: textshaping OFF" configure-noscriptnet.log
           grep -q "Scripting: not in this build" configure-noscriptnet.log
           # Neither the editor host nor the server is even a target of this tree (a build of named targets could not show it)
           if cmake --build build-noscriptnet --target help | grep -E '(^|[ :])(N2Server|N2EditorHost|editor-server|n2server)(:|$)'; then echo "an editor or server target was configured without scripting and network"; exit 1; fi
-          cmake --build build-noscriptnet --parallel --target engine_tests n2player n2_replay -- -k 0
+          cmake --build build-noscriptnet --parallel --target engine_tests text_tests n2player n2_replay -- -k 0
           ./build-noscriptnet/bin/engine_tests
+          ./build-noscriptnet/bin/text_tests
+          if nm -C build-noscriptnet/bin/n2player | grep -E ' (hb_shape|SBAlgorithmCreate)$' ; then echo "text shaping is still linked into the player"; exit 1; fi
           if nm -C build-noscriptnet/bin/n2player | grep -E ' (luaL_newstate|lua_pcallk)$|sol::' ; then echo "Lua is still linked into the player"; exit 1; fi
           if nm -C build-noscriptnet/bin/n2player | grep -E 'N2Engine::Network::(NetworkServer|NetworkClient|LockstepRuntime)::' ; then echo "a network session is still linked into the player"; exit 1; fi
           for tree in build build-noscriptnet; do

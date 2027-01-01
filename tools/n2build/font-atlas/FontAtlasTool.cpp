@@ -44,15 +44,16 @@ N2_EXPORT("characters") std::uint32_t Characters()
 }
 
 /// keyOnly: the result is the atlas's key. Otherwise the atlas file, its body stored. 0: the result is the reason there is none.
-/// charset: 0 ascii, 1 latin1, 2 all
+/// charset: 0 ascii, 1 latin1, 2 all, 3 arabic. joinedForms: whether the game has the textshaping module
 N2_EXPORT("make") int Make(const std::byte *font, const std::size_t fontSize, const char *extraChars, const std::size_t extraSize,
-                          const float basePx, const int spreadPx, const int paddingPx, const int charset, const int keyOnly)
+                          const float basePx, const int spreadPx, const int paddingPx, const int charset, const int joinedForms, const int keyOnly)
 {
     AtlasSettings settings;
     settings.basePx = basePx;
     settings.spreadPx = spreadPx;
     settings.paddingPx = paddingPx;
-    settings.charset = charset == 0 ? Charset::Ascii : charset == 1 ? Charset::Latin1 : Charset::All;
+    settings.charset = charset == 0 ? Charset::Ascii : charset == 1 ? Charset::Latin1 : charset == 2 ? Charset::All : Charset::Arabic;
+    settings.joinedForms = joinedForms != 0;
     settings.extraChars = DecodeUtf8(std::string_view(extraChars, extraSize));
     const AtlasKey key = MakeAtlasKey({font, fontSize}, GetDefaultFontBackendKind(), settings);
     if (keyOnly != 0)

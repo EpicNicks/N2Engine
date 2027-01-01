@@ -347,6 +347,8 @@ namespace N2Engine::UI
 
         /// What is drawn in `rect`, or nullptr when that is _text as it is
         [[nodiscard]] const Shown *ShownIn(const Rect &rect) const;
+        /// Left, Center or Right: Start and End follow the text
+        [[nodiscard]] Text::HorizontalAlign ResolvedAlign() const;
         /// The plain text's characters and their styles, and the per-byte metrics they lay out with
         [[nodiscard]] Shown Parse() const;
 

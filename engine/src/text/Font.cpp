@@ -129,8 +129,10 @@ namespace N2Engine::Text
                 settings.charset = Charset::Latin1;
             else if (it->is_string() && it->get<std::string>() == "all")
                 settings.charset = Charset::All;
+            else if (it->is_string() && it->get<std::string>() == "arabic")
+                settings.charset = Charset::Arabic;
             else
-                WarnBadSetting("charset", *it, "\"ascii\", \"latin1\" or \"all\"");
+                WarnBadSetting("charset", *it, "\"ascii\", \"latin1\", \"arabic\" or \"all\"");
         }
         if (const auto it = font.find("extraChars"); it != font.end())
         {

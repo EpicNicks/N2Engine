@@ -154,7 +154,7 @@ test('generated and hidden folders are not scanned, and a broken scene is report
 
 test('the suggestion is the smallest list the scan can justify', () => {
   const suggest = (project, files) => suggestList(scanProject(makeProject({ name: 'p', startupScene: 'res://scenes/a.scene', ...project }, files)));
-  const none = { physics3d: 'none', physics2d: false, particles: false, softbodies: false, navigation: false, animation: false, audio: false, ui: false, scripting: false, network: false };
+  const none = { physics3d: 'none', physics2d: false, particles: false, softbodies: false, navigation: false, animation: false, textshaping: false, audio: false, ui: false, scripting: false, network: false };
   const withLua = { ...none, scripting: true };
   assert.deepEqual(suggest({}, {}), none);
   assert.deepEqual(suggest({}, { 'assets/a.lua': 'Physics2D.Raycast(a, b)' }), { ...withLua, physics2d: true });
@@ -162,6 +162,10 @@ test('the suggestion is the smallest list the scan can justify', () => {
   assert.deepEqual(suggest({ settings: { network: { preset: 'deterministic' } } }, {}), { ...none, physics3d: 'jolt', network: true });
   assert.deepEqual(suggest({}, { 'assets/a.lua': 'go:AddComponent("ParticleSystem")' }), { ...withLua, particles: true });
   assert.deepEqual(suggest({}, { 'scenes/a.scene': sceneWith('MeshRenderer', 'SoftBody') }), { ...none, softbodies: true });
+  // Arabic in a script, or in a file of translations however it is written
+  assert.deepEqual(suggest({}, { 'assets/a.lua': 'label:SetText("\u0633\u0644\u0627\u0645")' }), { ...withLua, textshaping: true });
+  assert.deepEqual(suggest({}, { 'assets/a.lua': '-- \u0633\u0644\u0627\u0645' }), withLua);
+  assert.deepEqual(suggest({}, { 'assets/fa.json': '{"hello": "\\u0633\\u0644\\u0627\\u0645"}' }), { ...none, textshaping: true });
 });
 
 test('particles and soft bodies are found by component name in scenes, prefabs and Lua', () => {
@@ -284,7 +288,7 @@ test('--suggest prints a block that can be pasted, and --json the whole report',
   const suggested = run(folder, '--suggest');
   assert.equal(suggested.status, 0);
   assert.deepEqual(JSON.parse(suggested.stdout), {
-    build: { modules: { physics3d: 'none', physics2d: true, particles: false, softbodies: false, navigation: false, animation: false, audio: false, ui: false, scripting: true, network: false } },
+    build: { modules: { physics3d: 'none', physics2d: true, particles: false, softbodies: false, navigation: false, animation: false, textshaping: false, audio: false, ui: false, scripting: true, network: false } },
   });
   assert.match(suggested.stderr, /computed name/);
 

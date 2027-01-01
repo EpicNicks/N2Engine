@@ -142,6 +142,11 @@ TEST_F(LuaUITest, CreatesAndConfiguresText)
     EXPECT_TRUE(Eval<bool>("lua_ui_text:GetRaycastTarget()"));
 
     // An unknown alignment is an error and changes nothing; so is a font that doesn't load
+    EXPECT_TRUE(Lua().safe_script(R"(
+        lua_ui_text:SetAlignment("Start", "Top")
+        assert(lua_ui_text:GetAlignment() == "Start")
+        lua_ui_text:SetAlignment("Right", "Bottom")
+    )", sol::script_pass_on_error).valid());
     EXPECT_FALSE(Lua().safe_script(R"(lua_ui_text:SetAlignment("Left", "Sideways"))", sol::script_pass_on_error)
                      .valid());
     Run("lua_ui_h, lua_ui_v = lua_ui_text:GetAlignment()");

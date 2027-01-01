@@ -1,4 +1,4 @@
-# Fonts, SDF atlases and text layout. CPU-only: depends on math and the vendored stb_truetype, never on
+# Fonts, SDF atlases and text layout. CPU-only: depends on math and the vendored stb_truetype, HarfBuzz and SheenBidi, never on
 # the engine, the renderer, GLFW or nlohmann, so its tests run headless without them.
 file(GLOB_RECURSE TEXT_SOURCES
     "src/*.cpp"
@@ -58,6 +58,12 @@ if(WIN32)
 endif()
 
 target_link_libraries(text PUBLIC MathCore::math)
+
+# The textshaping module (docs/project-modules.html): only ShapingFont.cpp names HarfBuzz and only Bidi.cpp SheenBidi
+if(N2ENGINE_USE_TEXTSHAPING)
+    target_link_libraries(text PRIVATE n2_harfbuzz n2_sheenbidi)
+    set_property(SOURCE src/text/ShapingFont.cpp src/text/Bidi.cpp APPEND PROPERTY COMPILE_DEFINITIONS N2ENGINE_TEXTSHAPING_ENABLED=1)
+endif()
 
 # FreeType (see N2ENGINE_TEXT_FREETYPE above): fetched, built static and linked privately
 if(N2ENGINE_TEXT_FREETYPE)

@@ -7,6 +7,8 @@
 #include <string_view>
 #include <utility>
 
+#include "ComplexText.hpp"
+
 namespace N2Engine::Text
 {
     namespace
@@ -146,6 +148,7 @@ namespace N2Engine::Text
         hasher.Add(static_cast<std::uint64_t>(settings.paddingPx));
         const bool all = settings.charset == Charset::All;
         hasher.Add(all ? 1u : 0u);
+        bool arabic = all; // which may have some
         if (!all) // the characters, however the settings name them
         {
             const std::vector<char32_t> charset = ResolveCharset(settings);
@@ -153,7 +156,12 @@ namespace N2Engine::Text
             for (const char32_t c : charset)
             {
                 hasher.Add(static_cast<std::uint64_t>(c));
+                arabic = arabic || Detail::IsJoined(c);
             }
+        }
+        if (arabic && settings.joinedForms)
+        {
+            hasher.Add(0x666F726D73u);
         }
         hasher.Add(font);
         return hasher.Finish();

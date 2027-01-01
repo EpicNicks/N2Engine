@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "text/FontBackend.hpp"
+#include "text/Shaper.hpp"
 #include "text/Types.hpp"
 
 namespace N2Engine::Text
@@ -18,6 +19,7 @@ namespace N2Engine::Text
     {
         Ascii,  // printable ASCII, U+0020-U+007E
         Latin1, // printable ASCII plus the Latin-1 Supplement, U+00A0-U+00FF
+        Arabic, // printable ASCII plus the letters, marks, digits and punctuation of Arabic and Persian
         All,    // every character the font has, for a font that was cut down to what a game needs
     };
 
@@ -30,6 +32,8 @@ namespace N2Engine::Text
         int paddingPx = 2;    // empty pixels between glyphs and around the atlas edge (stops filtering bleed)
         Charset charset = Charset::Latin1;
         std::u32string extraChars; // added to the charset; duplicates are ignored
+        /// Whether the joined forms of the Arabic letters are added too, which are glyphs without a character of their own
+        bool joinedForms = IsShapingInBuild();
     };
 
     /// The codepoints the settings name without looking at a font (so Charset::All adds none), sorted and unique. Always includes U+FFFD, which is what
@@ -42,7 +46,7 @@ namespace N2Engine::Text
     struct AtlasGlyph
     {
         GlyphId glyph = 0;
-        /// The codepoint that produced this glyph (0 for .notdef)
+        /// The codepoint that produced this glyph (0 for .notdef and for a joined form)
         char32_t codepoint = 0;
         /// Advance in ems (font units / unitsPerEm)
         float advance = 0.0f;

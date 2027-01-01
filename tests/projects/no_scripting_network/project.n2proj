@@ -2,7 +2,8 @@
   "build": {
     "modules": {
       "scripting": false,
-      "network": false
+      "network": false,
+      "textshaping": false
     }
   },
   "engineVersion": "1.0.0",

@@ -13,6 +13,11 @@
 
 namespace N2Engine::Text
 {
+    namespace Detail
+    {
+        class ShapingFont;
+    }
+
     /// A loaded font face plus its SDF atlas: everything layout needs. CPU-only, so it works headless.
     class SdfFont
     {
@@ -32,12 +37,15 @@ namespace N2Engine::Text
         /// With an atlas that was made from this face before (AtlasFile.hpp)
         [[nodiscard]] static std::unique_ptr<SdfFont> Create(std::unique_ptr<IFontFace> face, FontAtlas atlas);
 
+        ~SdfFont();
         SdfFont(const SdfFont &) = delete;
         SdfFont &operator=(const SdfFont &) = delete;
 
         [[nodiscard]] const IFontFace &GetFace() const { return *_face; }
         [[nodiscard]] const FontAtlas &GetAtlas() const { return _atlas; }
         [[nodiscard]] const FontMetrics &GetMetrics() const { return _metrics; }
+        /// The text library's own (TextShaper)
+        [[nodiscard]] const Detail::ShapingFont &GetShapingFont() const { return *_shaping; }
 
         void SetMissingGlyphHandler(MissingGlyphHandler handler) { _missingGlyphHandler = std::move(handler); }
         /// Calls the handler unless a missing glyph was already reported for this font
@@ -48,6 +56,7 @@ namespace N2Engine::Text
         SdfFont(std::unique_ptr<IFontFace> face, FontAtlas atlas);
 
         std::unique_ptr<IFontFace> _face;
+        std::unique_ptr<Detail::ShapingFont> _shaping; // reads the face's data
         FontAtlas _atlas;
         FontMetrics _metrics;
         MissingGlyphHandler _missingGlyphHandler;

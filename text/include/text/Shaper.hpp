@@ -28,10 +28,19 @@ namespace N2Engine::Text
         float yOffset = 0.0f;
         /// The font (or its atlas) has no glyph for the codepoint; glyph is the fallback
         bool missing = false;
+        /// The direction level of UAX #9: layout shows a stretch of odd ones from the right. Shapers give the glyphs in the
+        /// order of the text, whatever the direction.
+        std::uint8_t level = 0;
+        /// Joined to its neighbours (Arabic): letter spacing would tear the word
+        bool joined = false;
+        /// Not the first glyph of its cluster (a mark on a letter): a line never begins with it
+        bool continuation = false;
     };
 
-    /// Turns a run of codepoints (one paragraph, no line breaks) into glyphs. This is the seam for a real
-    /// shaper (HarfBuzz) later: ligatures, marks and bidi would happen here, and layout only consumes
+    /// Whether this build has the textshaping module (Arabic letters join, and right-to-left text runs from the right)
+    [[nodiscard]] bool IsShapingInBuild();
+
+    /// Turns a run of codepoints (one paragraph, no line breaks) into glyphs. Layout only consumes
     /// ShapedGlyphs. Every glyph a shaper returns should be in the font's atlas; anything else draws as
     /// the fallback glyph.
     class IShaper
@@ -54,6 +63,16 @@ namespace N2Engine::Text
                    std::vector<ShapedGlyph> &out) const override;
     };
 
-    /// The shared BasicShaper that layout uses when LayoutOptions::shaper is null
+    /// What layout uses when LayoutOptions::shaper is null. Arabic goes through the font's own rules (joined letters, ligatures,
+    /// marks), and every character gets its direction level; the rest of the text, and a text without any right-to-left
+    /// character, is BasicShaper's.
+    class TextShaper final : public IShaper
+    {
+    public:
+        void Shape(const SdfFont &font, std::u32string_view codepoints, std::span<const std::uint32_t> clusters,
+                   std::vector<ShapedGlyph> &out) const override;
+    };
+
     [[nodiscard]] const IShaper &GetBasicShaper();
+    [[nodiscard]] const IShaper &GetTextShaper();
 }

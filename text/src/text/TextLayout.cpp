@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
+#include "ComplexText.hpp"
 #include "LineBreak.hpp"
 #include "text/SdfFont.hpp"
 #include "text/Shaper.hpp"
@@ -38,6 +40,8 @@ namespace N2Engine::Text
             std::vector<ShapedGlyph> glyphs;
             std::uint32_t byteBegin = 0;
             std::uint32_t byteEnd = 0;
+            bool rightToLeft = false;
+            bool mixed = false; // some of it runs from the right
         };
 
         class LineBuilder
@@ -67,10 +71,12 @@ namespace N2Engine::Text
                     {
                         float pen = 0.0f;
                         std::size_t lastBreak = start; // == start: no break opportunity yet
+                        std::size_t cluster = start; // where the last character begins
                         char32_t previous = 0; // the last character, accents on it left out
                         for (std::size_t i = start; i < count; ++i)
                         {
                             const ShapedGlyph &glyph = glyphs[i];
+                            cluster = glyph.continuation ? cluster : i;
                             const bool space = IsBreakingSpace(glyph.codepoint);
                             const float size = _options.fontSize * ScaleOf(glyph.cluster);
                             // Chinese and Japanese break between characters. A space stays on the line it follows.
@@ -82,10 +88,10 @@ namespace N2Engine::Text
                             {
                                 previous = glyph.codepoint;
                             }
-                            if (!space && i > start && pen + glyph.xAdvance * size + ExtraOf(glyph.cluster) > limit)
+                            if (!space && cluster > start && pen + glyph.xAdvance * size + ExtraOf(glyph) > limit)
                             {
                                 // Break at the last opportunity, or mid-word if the word fills the line
-                                end = lastBreak > start ? lastBreak : i;
+                                end = lastBreak > start ? lastBreak : cluster;
                                 break;
                             }
                             // Kerned against the next glyph, which is on this line unless it breaks it
@@ -118,9 +124,10 @@ namespace N2Engine::Text
             }
 
             /// The character's extra advance, in layout units
-            float ExtraOf(const std::uint32_t cluster) const
+            float ExtraOf(const ShapedGlyph &glyph) const
             {
-                if (cluster >= _options.metrics.size())
+                const std::uint32_t cluster = glyph.cluster;
+                if (glyph.continuation || cluster >= _options.metrics.size())
                 {
                     return 0.0f;
                 }
@@ -134,8 +141,71 @@ namespace N2Engine::Text
                 {
                     return (std::floor(pen / _tabStop + 1e-4f) + 1.0f) * _tabStop;
                 }
-                return pen + glyph.xAdvance * _options.fontSize * ScaleOf(glyph.cluster) +
-                       _letterSpacing * ScaleOf(glyph.cluster) + ExtraOf(glyph.cluster);
+                return pen + glyph.xAdvance * _options.fontSize * ScaleOf(glyph.cluster) + SpacingAfter(glyph) + ExtraOf(glyph);
+            }
+
+            float SpacingAfter(const ShapedGlyph &glyph) const
+            {
+                return glyph.joined ? 0.0f : _letterSpacing * ScaleOf(glyph.cluster);
+            }
+
+            /// Where each glyph of [start, end) stands on a line of which some runs from the right (rules L1 and L2 of UAX #9), and
+            /// the line's width. Spaces at the end of the text count for nothing, at whichever side they are.
+            std::vector<float> PlaceMixed(const Paragraph &paragraph, const std::size_t start, const std::size_t end, float &width) const
+            {
+                const std::vector<ShapedGlyph> &glyphs = paragraph.glyphs;
+                const std::uint8_t base = paragraph.rightToLeft ? 1 : 0;
+                const std::size_t count = end - start;
+                // In the order of the text, so that a tab's stop is measured from the side the line begins at
+                std::vector<float> advances(count);
+                float pen = 0.0f;
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    const ShapedGlyph &glyph = glyphs[start + i];
+                    float next = Advance(glyph, pen);
+                    if (i + 1 < count)
+                    {
+                        next += glyph.kern * _options.fontSize * ScaleOf(glyph.cluster);
+                    }
+                    advances[i] = next - pen;
+                    pen = next;
+                }
+                // Spaces before a tab or the line's end run as the paragraph does
+                std::vector<std::uint8_t> levels(count);
+                bool trailing = true;
+                std::size_t shown = count;
+                bool atEnd = true;
+                for (std::size_t i = count; i-- > 0;)
+                {
+                    const char32_t c = glyphs[start + i].codepoint;
+                    trailing = c == U'\t' || (trailing && IsBreakingSpace(c));
+                    levels[i] = trailing ? base : glyphs[start + i].level;
+                    atEnd = atEnd && IsBreakingSpace(c);
+                    shown = atEnd ? i : shown;
+                }
+                std::vector<std::size_t> order(shown);
+                std::iota(order.begin(), order.end(), std::size_t{0});
+                const int highest = shown > 0 ? *std::max_element(levels.begin(), levels.begin() + static_cast<std::ptrdiff_t>(shown)) : 0;
+                for (int level = highest; level > 0; --level)
+                {
+                    // Each stretch of this level or a higher one is turned round, the higher ones a second time
+                    const auto inside = [&](const std::size_t i) { return levels[i] >= level; };
+                    for (auto first = order.begin(); (first = std::find_if(first, order.end(), inside)) != order.end();)
+                    {
+                        const auto last = std::find_if_not(first, order.end(), inside);
+                        std::reverse(first, last);
+                        first = last;
+                    }
+                }
+                std::vector<float> places(count, 0.0f);
+                float x = 0.0f;
+                for (const std::size_t i : order)
+                {
+                    places[i] = x;
+                    x += advances[i];
+                }
+                width = shown > 0 ? x - SpacingAfter(glyphs[start + order.back()]) : 0.0f;
+                return places;
             }
 
             // Adds glyphs [start, end) as a line, x from the line start and y from the baseline (LayoutText
@@ -148,8 +218,11 @@ namespace N2Engine::Text
                 line.byteBegin = start < glyphs.size() ? glyphs[start].cluster : paragraph.byteBegin;
                 line.byteEnd = end < glyphs.size() ? glyphs[end].cluster : paragraph.byteEnd;
 
+                line.rightToLeft = paragraph.rightToLeft;
+
                 float pen = 0.0f;
                 float visibleEnd = 0.0f;
+                const std::vector<float> places = paragraph.mixed ? PlaceMixed(paragraph, start, end, visibleEnd) : std::vector<float>{};
                 // An empty line is as high as the style where it stands
                 float largest = start < end ? 0.0f : ScaleOf(line.byteBegin);
                 for (std::size_t i = start; i < end; ++i)
@@ -166,7 +239,7 @@ namespace N2Engine::Text
                         }
                         if (entry != nullptr && entry->HasBitmap())
                         {
-                            const float originX = pen + glyph.xOffset * size;
+                            const float originX = (paragraph.mixed ? places[i - start] : pen) + glyph.xOffset * size;
                             const float originY = glyph.yOffset * size;
                             GlyphQuad quad;
                             quad.position.minX = originX + entry->plane.minX * size;
@@ -178,7 +251,10 @@ namespace N2Engine::Text
                             quad.cluster = glyph.cluster;
                             _layout.quads.push_back(quad);
                         }
-                        visibleEnd = pen + glyph.xAdvance * size + ExtraOf(glyph.cluster);
+                        if (!paragraph.mixed)
+                        {
+                            visibleEnd = pen + glyph.xAdvance * size + ExtraOf(glyph);
+                        }
                     }
                     pen = Advance(glyph, pen);
                     if (i + 1 < end)
@@ -221,7 +297,8 @@ namespace N2Engine::Text
             sanitized.letterSpacing = 0.0f;
         }
 
-        const IShaper &shaper = sanitized.shaper != nullptr ? *sanitized.shaper : GetBasicShaper();
+        const IShaper &shaper = sanitized.shaper != nullptr ? *sanitized.shaper : GetTextShaper();
+        sanitized.horizontalAlign = ResolveAlign(options.horizontalAlign, utf8);
         LineBuilder builder(font, sanitized, layout);
         std::unordered_set<char32_t> seenMissing;
 
@@ -234,6 +311,9 @@ namespace N2Engine::Text
             paragraph.glyphs.clear();
             paragraph.byteEnd = byteEnd;
             shaper.Shape(font, run, clusters, paragraph.glyphs);
+            paragraph.rightToLeft = Detail::IsComplex(run) && Detail::IsRightToLeft(run);
+            paragraph.mixed = paragraph.rightToLeft ||
+                              std::ranges::any_of(paragraph.glyphs, [](const ShapedGlyph &glyph) { return glyph.level != 0; });
             for (const ShapedGlyph &glyph : paragraph.glyphs)
             {
                 if (glyph.missing && seenMissing.insert(glyph.codepoint).second)
@@ -331,6 +411,8 @@ namespace N2Engine::Text
             switch (sanitized.horizontalAlign)
             {
             case HorizontalAlign::Left:
+            case HorizontalAlign::Start: // resolved above
+            case HorizontalAlign::End:
                 line.x = 0.0f;
                 break;
             case HorizontalAlign::Center:
@@ -366,5 +448,15 @@ namespace N2Engine::Text
 
         layout.bounds = Rect{minX, top - blockHeight, maxX, top};
         return layout;
+    }
+
+    HorizontalAlign ResolveAlign(const HorizontalAlign align, const std::string_view utf8)
+    {
+        if (align != HorizontalAlign::Start && align != HorizontalAlign::End)
+        {
+            return align;
+        }
+        const bool right = Detail::IsRightToLeft(DecodeUtf8(utf8)) != (align == HorizontalAlign::End);
+        return right ? HorizontalAlign::Right : HorizontalAlign::Left;
     }
 }

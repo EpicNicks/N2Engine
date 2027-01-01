@@ -1567,7 +1567,8 @@ function Prefab.Instantiate(pathOrUuid, parent, position, rotation) end
 
 ---World-space text on the object's x/y plane, facing +Z, drawn with an SDF font in the Transparent queue.
 ---Sizes are in world units. Changing a setting other than the colour lays the text out again on the next draw.
----@alias HorizontalAlign "Left"|"Center"|"Right"
+---"Start" and "End" are Left and Right, or the other way round for a text whose first letter runs from the right (Arabic).
+---@alias HorizontalAlign "Left"|"Center"|"Right"|"Start"|"End"
 ---@alias VerticalAlign "Top"|"Middle"|"Bottom"|"Baseline"
 ---@class TextRenderer : Component
 TextRenderer = {}

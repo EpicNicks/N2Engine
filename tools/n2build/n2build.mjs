@@ -672,7 +672,7 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
  */
 export function cookOptions(descriptor, project, options) {
   return { shaderTargets: shaderTargetsFor(descriptor), stripShaderSources: options.stripShaderSources === true || project.settings?.stripShaderSources === true,
-    fontAtlases: project.fontAtlases };
+    fontAtlases: project.fontAtlases, joinedForms: project.modules?.textshaping !== false };
 }
 
 /**

@@ -56,11 +56,17 @@ namespace N2Engine::UI
         options.fontSize = _fontSize;
         // A rect without width wraps nothing rather than breaking after every character
         options.maxWidth = _wrap && rectWidth > 0.0f ? rectWidth : 0.0f;
-        options.horizontalAlign = _horizontalAlign;
+        options.horizontalAlign = ResolvedAlign();
         options.verticalAlign = _verticalAlign;
         options.lineSpacing = _lineSpacing;
         options.letterSpacing = _letterSpacing;
         return options;
+    }
+
+    Text::HorizontalAlign UIText::ResolvedAlign() const
+    {
+        const bool followsText = _horizontalAlign == Text::HorizontalAlign::Start || _horizontalAlign == Text::HorizontalAlign::End;
+        return followsText ? Text::ResolveAlign(_horizontalAlign, GetPlainText()) : _horizontalAlign; // not the tags' letters
     }
 
     const Text::TextLayout &UIText::GetLayout(const Rect &rect) const
@@ -381,6 +387,8 @@ namespace N2Engine::UI
         switch (horizontal)
         {
         case Text::HorizontalAlign::Left:
+        case Text::HorizontalAlign::Start: // GetAnchor resolves these two for its text
+        case Text::HorizontalAlign::End:
             x = rect.XMin();
             break;
         case Text::HorizontalAlign::Center:
@@ -410,7 +418,7 @@ namespace N2Engine::UI
 
     Math::Vector2 UIText::GetAnchor(const Rect &rect) const
     {
-        return AnchorFor(rect, _horizontalAlign, _verticalAlign);
+        return AnchorFor(rect, ResolvedAlign(), _verticalAlign);
     }
 
     Text::Rect UIText::GetBoundsIn(const Rect &rect) const
