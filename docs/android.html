@@ -110,7 +110,7 @@
 <!--/gen:trail-->
 <h1>Android</h1>
 <!--gen:meta-->
-<p class="page-meta">23 min read</p>
+<p class="page-meta">25 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>android</code> target builds a game into an APK: the engine and the game's module list compiled with the NDK into <code>libn2game.so</code>, the game's pack in the APK's assets, and a small <code>GameActivity</code> around them. n2build drives Gradle; the editor's Build Settings panel drives n2build. This is stage 8 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #343</span>.</p>
 
@@ -176,7 +176,7 @@ node tools/n2build/n2build.mjs build  --target android --project path/to/game [-
 <p>Android 16 and later ignore an app's orientation on large screens (600 dp and wider) for apps that target API 36, but not for games: the manifest says <code>android:appCategory="game"</code>, so the allowed directions hold there too. The screen itself does not turn for the game, though: a landscape game on a tablet that is held upright gets a window a little wider than tall, with bars around it, and the whole screen once the tablet is turned.</p>
 <p class="src">Source: <code>players/android/shared/java/com/n2engine/player/AllowedOrientations.java</code>, used by <code>N2Activity</code> and by other apps running the player; <code>tools/n2build/lib/android.mjs</code> — <code>screenOrientation</code></p>
 
-<h2 id="pages">16 KB memory pages <span class="badge">PR #PRNUM</span></h2>
+<h2 id="pages">16 KB memory pages <span class="badge">PR #651</span></h2>
 <p>Newer 64-bit Android devices can use memory pages of 16 KB instead of 4 KB, and load only libraries laid out for that. Google Play asks it of apps that target Android 15 or later, as this one does: <a href="https://developer.android.com/guide/practices/page-sizes">from 1 February 2027</a> it takes no update without it. Devices with 4 KB pages run the same app.</p>
 <ul>
 <li><strong>The player and plugins built from source</strong> are laid out for 16 KB: the Gradle build sets the NDK&rsquo;s <code>ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES</code>, which also takes away the constant <code>PAGE_SIZE</code>. A plugin that used it asks <code>sysconf(_SC_PAGESIZE)</code>. .NET does the same for plugins in C#.</li>
@@ -389,6 +389,7 @@ The software renderer needs neither: its present finds the current window each f
 <li class="outline-sub"><a href="#orientations">Orientations</a></li>
 </ol>
 </li>
+<li><a href="#pages">16 KB memory pages</a></li>
 <li><a href="#signing">Signing and the AAB</a></li>
 <li><a href="#run">Running on a device</a></li>
 <li><a href="#player">The player</a>
