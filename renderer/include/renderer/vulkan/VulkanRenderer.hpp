@@ -213,8 +213,8 @@ namespace Renderer
             /// changed size, after an OUT_OF_DATE / SUBOPTIMAL result and after SetVSync. Without a window: a silent no-op
             void Present() override;
 
-            // Meshes and textures (stage A). Uploads are synchronous (a queue stall per call) and work inside or
-            // outside a frame. Destroying, or replacing through UpdateMesh, never frees GPU memory a frame in flight
+            // Meshes and textures (stage A). Creating one is synchronous (a queue stall per call); UpdateMesh writes
+            // host-visible buffers and does not wait. Both work inside or outside a frame. Destroying, or replacing through UpdateMesh, never frees GPU memory a frame in flight
             // may read: it is freed when that frame's slot comes round again (deferred deletion).
             /// A device-local vertex buffer (64-byte Vertex) and uint32 index buffer. nullptr for no vertices, or when
             /// the renderer is not initialized or the allocation fails. A mesh with vertices and no indices has an

@@ -836,20 +836,26 @@ TEST_F(VulkanResourceTest, DestroyTextureInsideAnOpenFrameDefersTheFreeToo)
     EXPECT_EQ(R().GetLiveAllocationCountForTest(), 0u);
 }
 
-TEST_F(VulkanResourceTest, UpdateMeshAfterASubmittedFrameFreesAtOnceBecauseTheUploadIdledTheQueue)
+TEST_F(VulkanResourceTest, UpdateMeshAfterASubmittedFrameFreesTheOldBuffersOnceThatFrameHasFinished)
 {
     IMesh* mesh = R().CreateMesh(MakeMesh(3, 3, 1));
     ASSERT_NE(mesh, nullptr);
     Frame(R()); // frame 0 is submitted and may still be running
 
-    // The synchronous upload waits for the queue to go idle, so no frame is in flight and no frame is open: the old
-    // buffers are freed immediately
+    // An update does not wait for the GPU, so the old buffers are freed at once if the frame has finished already, and
+    // are kept if it has not: both are right, and which one happens depends on the GPU
     ASSERT_TRUE(R().UpdateMesh(mesh, MakeMesh(4, 6, 2)));
+    const std::uint32_t pending = R().GetPendingDeletionCountForTest();
+    EXPECT_TRUE(pending == 0u || pending == 2u) << pending;
+    EXPECT_EQ(R().GetLiveAllocationCountForTest(), 2u + pending);
+
+    Frame(R());
+    Frame(R()); // frame 0's slot has come round
     EXPECT_EQ(R().GetPendingDeletionCountForTest(), 0u);
     EXPECT_EQ(R().GetLiveAllocationCountForTest(), 2u);
 }
 
-TEST_F(VulkanResourceTest, UpdateMeshInsideAnOpenFrameStillDefersEvenThoughTheUploadIdledTheQueue)
+TEST_F(VulkanResourceTest, UpdateMeshInsideAnOpenFrameDefersTheFreeOfTheOldBuffers)
 {
     IMesh* mesh = R().CreateMesh(MakeMesh(3, 3, 1));
     ASSERT_NE(mesh, nullptr);
