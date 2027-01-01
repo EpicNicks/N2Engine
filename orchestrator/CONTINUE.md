@@ -2,6 +2,13 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2027-01-01): iOS apps for real devices (#648) merged; no iPhone run yet
+
+- **#648:** `n2build build --target ios --ipa` makes an unsigned `.ipa` (device SDK, MoltenVK in the remote workflow). The `ios-device` job runs by hand only; it built and checked lua_project's. The workflow file that `n2build apple-workflow` wrote was not valid YAML before, so games have to write it again.
+- **The owner's Apple account is on the free program:** apps on their own phone only (signed for 7 days), no App Store Connect, no key, no TestFlight. A build for TestFlight waits for the paid membership.
+- **Installing from Windows works up to the signing:** in WSL, `USBMUXD_SOCKET_ADDRESS=172.29.0.1:27015 xtool install --usb <Game>.ipa` reaches the iPhone through the Apple Devices app. Since 2027-01-01 Apple refuses xtool 1.27.0's login with -20970 whatever the password (the placeholder serial number it sends); wait for an xtool release, then the owner logs in.
+- **Left to do:** the run on an iPhone (checklist item 6 of `docs/apple.html`).
+
 ## Current state (2026-12-31): the profiler (#644): DONE and merged (#645, #646, #647; frontend #131), but for the phones and Safari
 
 The owner's decisions: all six steps of the issue, one or more pull requests each; Claude merges after a passing local run or green CI and does the manual checks; what only the owner can check goes into `proposals/hands-on-checklist-2026-12.md`. `n2build profile` defaults to a fixed step of 1/60 s, the game's window with the project's renderer, one run, and a Release player of its own with the recorder.
@@ -26,7 +33,7 @@ The owner's decisions: all six steps of the issue, one or more pull requests eac
 
 - **#641, Android API 36** (this line came with it): AGP 8.9.3, Gradle 8.11.1 or newer, Back through `BackToGame` (an app with its own activity attaches it), `appCategory="game"`. Its emulator check is `scripts/android-api36-check.sh`. Not tried: the back gesture, a real device.
 - **To check before a store release:** 16 KB memory pages. Nothing in the Android build sets them for NDK r27, and no APK was looked at.
-- **Waits for the owner's decision and Apple account:** signed iOS device builds and an `.ipa` for TestFlight, signed only inside the workflow. Do not start it without them.
+- **Signed builds for TestFlight** wait for the paid Apple membership (the section of 2027-01-01).
 - **Known limit of #640:** a web package made with `--pack folder`, or by CMake without n2build, still lists every plugin and logs the error.
 
 ## Current state (2026-12-30): the open issues' run (#627, #614, phone gamepads; protocol 1.53.0) merged
