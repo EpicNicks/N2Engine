@@ -110,7 +110,7 @@
 <!--/gen:trail-->
 <h1>The platform layer</h1>
 <!--gen:meta-->
-<p class="page-meta">8 min read</p>
+<p class="page-meta">9 min read</p>
 <!--/gen:meta-->
 <p class="lead">Everything the engine asks of the platform it runs on (a window or surface, its events, the lifecycle, who owns the frame loop, the input devices and the folders) goes through one interface, <code>Platform::IPlatformHost</code>, with one backend per platform. GLFW is used only inside the desktop backend. This is stage 6 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #341</span>; it changes no behaviour on the platforms that exist.</p>
 
@@ -125,6 +125,7 @@
 <tr><td>Events and the lifecycle</td><td><code>PollEvents</code> once a frame; <code>ShouldClose</code>; a handler for <code>LifecycleEvent</code>s: Paused, Resumed, SurfaceLost, SurfaceRecreated, LowMemory, QuitRequested, BackRequested</td></tr>
 <tr><td>The loop</td><td><code>OwnsLoop()</code>: false where the engine runs its own loop (desktop, headless); true where the OS calls the engine once a frame (the web, Android, iOS)</td></tr>
 <tr><td>Input</td><td><code>Input()</code>: the <a href="input.html#devices">input device</a>, in engine codes, or null (input is then injected)</td></tr>
+<tr><td>The languages</td><td><code>PreferredLanguages()</code>: <a href="#languages">what the player set on the device</a>; by default the operating system's</td></tr>
 <tr><td>Paths</td><td>The project root (or a pack's mount point; <a href="packs.html">Packs</a>), <code>user://</code>, and a temporary folder</td></tr>
 <tr><td>Its own renderer</td><td><code>CreateRenderer()</code>: a renderer the platform brings, used instead of the configured one; none by default (<a href="private-targets.html">private targets</a>)</td></tr>
 </tbody>
@@ -180,6 +181,28 @@
 </ul>
 <p class="src">Source: <code>engine/src/Application.cpp</code> &mdash; <code>GetSafeAreaInsets</code>, <code>UpdateSafeArea</code>; <code>players/android/native/src/AndroidHost.cpp</code>, <code>players/ios/src/IosHost.hpp</code> &mdash; <code>Insets</code>; tests: <code>ApplicationFocusTest.ASafeAreaThatComesLateIsSentOnceBeforeTheUpdate</code>, <code>LuaApplicationFocusTest.TheSafeAreaIsFourNumbers</code>, <code>LuaLifetimeTest.OnSafeAreaChangedReachesScripts</code></p>
 
+<h2 id="languages">The player's languages <span class="badge">issue #654</span></h2>
+<p><code>Application.GetPreferredLanguages()</code> in Lua, and <code>IPlatformHost::PreferredLanguages()</code> in C++, return the languages the player set on the device, in their order of preference, as BCP 47 tags: <code>{"zh-Hant-TW", "en-US"}</code>. The list is empty when the platform says nothing.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Platform</th><th>Source</th></tr></thead>
+<tbody>
+<tr><td>Windows</td><td><code>GetUserPreferredUILanguages</code>: the display languages</td></tr>
+<tr><td>Linux</td><td>The environment: <code>LANGUAGE</code> (a list), then the first that is set of <code>LC_ALL</code>, <code>LC_MESSAGES</code> and <code>LANG</code>. Nothing when that one is <code>C</code> or <code>POSIX</code>, as for gettext</td></tr>
+<tr><td>macOS, iOS</td><td><code>CFLocaleCopyPreferredLanguages</code>, the same list as <code>NSLocale.preferredLanguages</code></td></tr>
+<tr><td>Android</td><td><code>LocaleList.getDefault()</code>. The configuration's list is not used: Android moves the language that the app's own resources fit best to its front</td></tr>
+<tr><td>Web</td><td><code>navigator.languages</code></td></tr>
+<tr><td>Without a window</td><td>The operating system's: a game played in the editor gets the languages of the machine its host runs on</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>Every platform's list is tidied:</strong> <code>_</code> becomes <code>-</code>, extensions are cut off (<code>en-US-u-hc-h12</code> is <code>en-US</code>), and repeated tags and those that name no language are left out.</li>
+<li><strong>Compare the parts you need.</strong> A tag has a language, and a script (<code>Hant</code>) or a region (<code>TW</code>) only when the platform gives one. Traditional Chinese is <code>zh-TW</code> on one system and <code>zh-Hant-TW</code> on another.</li>
+<li>It is asked each time, and can change while the game runs; no event says so. It is a fact about one machine: keep it out of the simulation of a network game.</li>
+</ul>
+<p class="src">Source: <code>engine/src/platform/Languages.cpp</code> &mdash; <code>SystemLanguages</code>, <code>TidyLanguages</code>, <code>LanguagesFromEnvironment</code>; <code>players/android/native/src/AndroidHost.cpp</code> &mdash; <code>PreferredLanguages</code>; <code>web/player/WebPlayer.cpp</code> &mdash; <code>BrowserLanguages</code>; tests: <code>LanguagesTest.*</code>, <code>LuaApplicationFocusTest.ThePreferredLanguagesAreAListOfTags</code></p>
+
 <h2 id="surfaces">Renderer surfaces <span class="badge">stage 7</span></h2>
 <p>A renderer starts on a <code>Renderer::Common::Surface</code> (<code>renderer/include/renderer/common/Surface.hpp</code>), not a <code>GLFWwindow*</code>: the platform's native surface (its kind and handle) and the few window-system operations a renderer needs, supplied by the platform backend (<code>IPlatformHost::RenderSurface()</code>), so no renderer calls the window system itself.</p>
 <div class="table-wrap">
@@ -229,6 +252,7 @@
 <li><a href="#show">Showing the window</a></li>
 <li><a href="#focus">The focus</a></li>
 <li><a href="#safe-area">The safe area</a></li>
+<li><a href="#languages">The player's languages</a></li>
 <li><a href="#surfaces">Renderer surfaces</a></li>
 <li><a href="#web">The web build has no GLFW</a></li>
 <li><a href="#tests">Tests</a></li>

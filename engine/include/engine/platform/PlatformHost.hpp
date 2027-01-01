@@ -190,6 +190,9 @@ namespace N2Engine::Platform
         virtual void Show(const std::function<void()> &paint) { (void)paint; }
         /// Whether the player's input goes to the game now (docs/platform.html#focus). True where there is nothing to lose it to.
         [[nodiscard]] virtual bool IsFocused() const { return true; }
+        /// The player's languages as BCP 47 tags, in order of preference (docs/platform.html#languages); empty when the platform
+        /// says nothing. Asked each time: they can change while the game runs. The default: the operating system's.
+        [[nodiscard]] virtual std::vector<std::string> PreferredLanguages() const;
         // The cursor's visibility and lock are the input device's (InputDevice::ApplyCursorMode, Mouse::SetCursorMode)
         /// The system clipboard's text as UTF-8; none when it holds no text, or on a platform without it
         [[nodiscard]] virtual std::optional<std::string> ClipboardText() const { return std::nullopt; }
@@ -258,4 +261,8 @@ namespace N2Engine::Platform
         std::function<bool(const std::string &)> write;
     };
     bool SetHeadlessClipboard(IPlatformHost &host, ClipboardFunctions clipboard);
+
+    /// What a headless host's PreferredLanguages asks instead of the operating system: the web player's page, and tests. What it
+    /// returns goes through TidyLanguages. False for any other backend.
+    bool SetReportedLanguages(IPlatformHost &host, std::function<std::vector<std::string>()> languages);
 }

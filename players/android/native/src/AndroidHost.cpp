@@ -10,6 +10,8 @@
 #include <game-activity/GameActivity.h>
 #include <game-activity/native_app_glue/android_native_app_glue.h>
 
+#include <engine/platform/Languages.hpp>
+
 #if N2ENGINE_ANDROID_VULKAN
 #define VK_USE_PLATFORM_ANDROID_KHR 1
 #include <vulkan/vulkan.h>
@@ -250,6 +252,48 @@ namespace N2Engine::Android
         GameActivity_getWindowInsets(_app->activity, GAMECOMMON_INSETS_TYPE_DISPLAY_CUTOUT, &cutout);
         return {std::max(rect.left, cutout.left), std::max(rect.top, cutout.top), std::max(rect.right, cutout.right),
                 std::max(rect.bottom, cutout.bottom)};
+    }
+
+    std::vector<std::string> AndroidHost::PreferredLanguages() const
+    {
+        // The player's thread is attached for as long as it runs (RunPlayer)
+        JNIEnv *env = nullptr;
+        if (_app->activity->vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK || env->PushLocalFrame(16) != 0)
+        {
+            return {};
+        }
+        // The method's object result, or null when it threw
+        const auto call = [env](const jobject on, const char *name, const char *signature, const auto... arguments) -> jobject
+        {
+            const jmethodID method = on == nullptr ? nullptr : env->GetMethodID(env->GetObjectClass(on), name, signature);
+            const jobject result = method != nullptr ? env->CallObjectMethod(on, method, arguments...) : nullptr;
+            const bool threw = env->ExceptionCheck() == JNI_TRUE;
+            env->ExceptionClear();
+            return threw ? nullptr : result;
+        };
+        std::vector<std::string> reported;
+        // Not the configuration's list: Android moves the language that the app's own resources fit best to its front
+        const jclass type = env->FindClass("android/os/LocaleList");
+        const jmethodID getDefault = type != nullptr ? env->GetStaticMethodID(type, "getDefault", "()Landroid/os/LocaleList;") : nullptr;
+        const jobject locales = getDefault != nullptr ? env->CallStaticObjectMethod(type, getDefault) : nullptr;
+        env->ExceptionClear();
+        const jmethodID size = locales != nullptr ? env->GetMethodID(env->GetObjectClass(locales), "size", "()I") : nullptr;
+        const jint count = size != nullptr ? env->CallIntMethod(locales, size) : 0;
+        for (jint i = 0; i < count; ++i)
+        {
+            const jobject locale = call(locales, "get", "(I)Ljava/util/Locale;", i);
+            const auto tag = static_cast<jstring>(call(locale, "toLanguageTag", "()Ljava/lang/String;"));
+            if (const char *const characters = tag != nullptr ? env->GetStringUTFChars(tag, nullptr) : nullptr; characters != nullptr)
+            {
+                reported.emplace_back(characters);
+                env->ReleaseStringUTFChars(tag, characters);
+            }
+            env->DeleteLocalRef(tag);
+            env->DeleteLocalRef(locale);
+        }
+        env->ExceptionClear();
+        env->PopLocalFrame(nullptr);
+        return Platform::TidyLanguages(reported);
     }
 
     void AndroidHost::SetTextInputActive(const bool active)

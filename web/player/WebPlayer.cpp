@@ -133,6 +133,15 @@ EM_JS(int, n2_write_clipboard, (const char *text), {
     return 1;
 });
 
+// The browser's languages, one a line, into `out` when they fit `capacity`; their length
+EM_JS(int, n2_languages, (char *out, int capacity), {
+    if (typeof navigator === 'undefined') return 0;
+    const list = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""];
+    const bytes = new TextEncoder().encode(list.join(String.fromCharCode(10)));
+    if (bytes.length <= capacity) HEAPU8.set(bytes, out);
+    return bytes.length;
+});
+
 // 0: paused for recovery, 1: ready, 2: replacement device needs resource rebuild.
 EM_JS(int, n2_gpu_status, (), {
     var session = Module['n2GpuSession'];
@@ -335,6 +344,20 @@ namespace
         std::string text(static_cast<std::size_t>(length), '\0');
         n2_pasted_text(text.data(), length);
         return text;
+    }
+
+    std::vector<std::string> BrowserLanguages()
+    {
+        std::string text(static_cast<std::size_t>(n2_languages(nullptr, -1)), '\0');
+        n2_languages(text.data(), static_cast<int>(text.size()));
+        std::vector<std::string> languages;
+        for (std::size_t begin = 0; begin < text.size();)
+        {
+            const std::size_t end = std::min(text.find('\n', begin), text.size());
+            languages.push_back(text.substr(begin, end - begin));
+            begin = end + 1;
+        }
+        return languages;
     }
 
     bool CanvasRect(double (&rect)[4])
@@ -940,6 +963,10 @@ int main(int argc, char *argv[])
     }
 #endif
 
+    if (Platform::IPlatformHost *host = application.GetWindow().GetPlatformHost())
+    {
+        Platform::SetReportedLanguages(*host, BrowserLanguages);
+    }
     // Keys and mouse buttons come from the page's events, gamepads from the Gamepad API, not from a window
     Input::KeySource::Set(&g_player.keys);
     Input::GamepadSource::Set(&g_player.gamepads);

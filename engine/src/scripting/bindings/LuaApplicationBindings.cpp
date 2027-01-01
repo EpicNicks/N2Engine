@@ -6,6 +6,7 @@
 #include "engine/io/ResourceLoader.hpp"
 #include "engine/io/Vfs.hpp"
 #include "engine/network/ReplicationCodec.hpp"
+#include "engine/platform/Languages.hpp"
 #include "engine/platform/PlatformHost.hpp"
 
 #include <cstddef>
@@ -13,6 +14,8 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 namespace N2Engine::Scripting::Bindings
 {
@@ -92,6 +95,13 @@ namespace N2Engine::Scripting::Bindings
             {
                 const Platform::SafeAreaInsets insets = Application::GetInstance().GetSafeAreaInsets();
                 return {insets.left, insets.top, insets.right, insets.bottom};
+            },
+
+            // BCP 47 tags in the player's order; empty when the platform says nothing
+            "GetPreferredLanguages", []() -> sol::as_table_t<std::vector<std::string>>
+            {
+                const Platform::IPlatformHost *const host = Application::GetInstance().GetWindow().GetPlatformHost();
+                return sol::as_table(host != nullptr ? host->PreferredLanguages() : Platform::SystemLanguages());
             },
 
             // Frames a second at most, for this run; 0 or nil: no maximum. PlayerConfig.SetMaxFrameRate also saves it.
