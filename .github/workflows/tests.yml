@@ -1489,6 +1489,53 @@ jobs:
           disable-animations: true
           script: bash scripts/android-api36-check.sh "$RUNNER_TEMP/package/Window" "$RUNNER_TEMP/package/Gamepad"
 
+  # The iOS app for real devices (n2build build --target ios --ipa; docs/apple.html#signing): built, checked and uploaded, not
+  # signed and not run. No secret is used. By hand only, like the apple job
+  ios-device:
+    name: ios device (unsigned .ipa of lua_project)
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.docs_only != 'true'
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install glslang
+        run: brew install glslang
+      - name: MoltenVK for iOS (v1.4.2)
+        run: |
+          mkdir -p "$RUNNER_TEMP/moltenvk"
+          cd "$RUNNER_TEMP/moltenvk"
+          curl -fsSL -o MoltenVK-all.tar https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-all.tar
+          echo "562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276  MoltenVK-all.tar" | shasum -a 256 -c
+          tar -xf MoltenVK-all.tar MoltenVK/MoltenVK/include MoltenVK/MoltenVK/static
+          echo "N2_MOLTENVK_IOS=$RUNNER_TEMP/moltenvk/MoltenVK/MoltenVK" >> "$GITHUB_ENV"
+      - name: n2build build (ios, release, --ipa)
+        run: node tools/n2build/n2build.mjs build --target ios --ipa --project lua_project --config release --build-dir "$RUNNER_TEMP/n2build" --out "$RUNNER_TEMP/package/LuaDemo"
+      - name: Check the .ipa
+        run: |
+          pkg="$RUNNER_TEMP/package/LuaDemo"
+          ls -la "$pkg"
+          grep '"sdk": "iphoneos"' "$pkg/.n2build-package.json"
+          mkdir "$RUNNER_TEMP/ipa" && cd "$RUNNER_TEMP/ipa" && unzip -q "$pkg"/*.ipa
+          app="$(ls -d Payload/*.app)"
+          test -x "$app/N2Game"
+          test -f "$app/game.n2pack"
+          test "$(lipo -archs "$app/N2Game")" = arm64
+          test "$(lipo -archs "$app/Frameworks/OpenALSoft.framework/OpenALSoft")" = arm64
+          # Platform 2 is iOS; the simulator is 7
+          for binary in "$app/N2Game" "$app/Frameworks/OpenALSoft.framework/OpenALSoft"; do
+            otool -l "$binary" | grep -A4 LC_BUILD_VERSION | grep -E "platform (2|IOS)$"
+          done
+          plutil -p "$app/Info.plist" | tee plist.txt
+          grep -q '"CFBundleSupportedPlatforms"' plist.txt
+          grep -q 'iPhoneOS' plist.txt
+          if otool -l "$app/N2Game" | grep -A2 LC_RPATH | grep -E "path /(Users|private|var|Applications)"; then echo "::error::The app has a run path on this machine"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: ios-device-ipa, path: '${{ runner.temp }}/package/LuaDemo', include-hidden-files: true, retention-days: 7 }
+
   # The Metal spike (build targets stage 13; orchestrator/proposals/metal-spike.md): the engine's Vulkan renderer and its
   # test suite on MoltenVK, on a macOS runner. A spike measures, it does not gate: no step fails the job, and the result
   # (built or not, tests passed, failed and skipped, the device MoltenVK reports) goes into the job summary, for the user's
@@ -1637,7 +1684,7 @@ jobs:
             app="$(ls -d "$pkg"/*.app)"
             test -f "$app/game.n2pack"
             plutil -p "$app/Info.plist" | tee plist.txt
-            grep -q '"CFBundleIdentifier" => "com.n2engine.lua_project"' plist.txt
+            grep -q '"CFBundleIdentifier" => "com.n2engine.luaproject"' plist.txt
             # Xcode compiled the asset catalog and named the icon
             test -f "$app/Assets.car"
             grep -q '"CFBundleIconName" => "AppIcon"' plist.txt
@@ -1849,7 +1896,7 @@ jobs:
             # Once more with the app's stdout and stderr on the console and MoltenVK's own log (stderr). macOS has no
             # timeout(1): perl's alarm ends the run
             SIMCTL_CHILD_MVK_CONFIG_LOG_LEVEL=3 perl -e 'alarm shift; exec @ARGV' 60 \
-              xcrun simctl launch --console-pty --terminate-running-process booted com.n2engine.lua_project 2>&1 \
+              xcrun simctl launch --console-pty --terminate-running-process booted com.n2engine.luaproject 2>&1 \
               | grep -v "New asset" | tail -100 || true
           fi
 

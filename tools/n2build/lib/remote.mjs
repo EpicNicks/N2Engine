@@ -8,8 +8,8 @@
 //   dispatchAndFollow   gh workflow run, find the run, gh run watch, gh run download
 //   workflowTemplate    the workflow file to put in the game's repository (n2build apple-workflow)
 //
-// The workflow's inputs are a target, a configuration, a path and an engine revision: nothing secret. Device signing, when
-// it comes, uses the repository's own secrets inside the workflow and nothing on this machine.
+// The workflow's inputs are a target, a configuration, a path, an engine revision and whether to build for a device: nothing
+// secret. A device build comes back unsigned (docs/apple.html#signing).
 import path from 'node:path';
 
 import { BuildError } from './report.mjs';
@@ -50,9 +50,10 @@ export function checkPushed(state) {
 }
 
 /** gh workflow run's -f inputs */
-export function workflowInputs({ target, config, projectPath, engineRef }) {
+export function workflowInputs({ target, config, projectPath, engineRef, ipa = false }) {
   const inputs = { target, config, project: projectPath };
   if (engineRef) inputs.engine_ref = engineRef;
+  if (ipa) inputs.ipa = 'true'; // only then: a workflow file written before --ipa does not know it
   return Object.entries(inputs).flatMap(([key, value]) => ['-f', `${key}=${value}`]);
 }
 
@@ -74,15 +75,16 @@ export function pickRun(listJson, since) {
  * Start the workflow, follow it to the end, download its artifact into packageDir. exec(args) runs gh to completion and
  * resolves {code, stdout, stderr}; stream(args, onLine) runs gh with its output streamed and resolves its exit code.
  */
-export async function dispatchAndFollow({ descriptor, state, config, engineRef, packageDir, reporter, exec, stream, sleep, now = Date.now }) {
+export async function dispatchAndFollow({ descriptor, state, config, engineRef, ipa = false, packageDir, reporter, exec, stream, sleep, now = Date.now }) {
   const { workflow, artifact } = descriptor.remote;
   const since = now();
   reporter.step('dispatch', `Starting ${workflow} in GitHub Actions (${descriptor.name}, ${config}, branch ${state.branch})`);
   const started = await exec(['workflow', 'run', workflow, '--ref', state.branch,
-    ...workflowInputs({ target: descriptor.name, config, projectPath: state.projectPath, engineRef })]);
+    ...workflowInputs({ target: descriptor.name, config, projectPath: state.projectPath, engineRef, ipa })]);
   if (started.code !== 0) {
     const reason = (started.stderr || started.stdout).trim();
-    throw new BuildError(`gh workflow run ${workflow} failed: ${reason}${/not find|404/i.test(reason) ? ` (is .github/workflows/${workflow} committed and pushed? n2build apple-workflow writes it)` : ''}`);
+    throw new BuildError(`gh workflow run ${workflow} failed: ${reason}${/not find|404/i.test(reason) ? ` (is .github/workflows/${workflow} committed and pushed? n2build apple-workflow writes it)`
+      : /unexpected inputs/i.test(reason) ? ' (the workflow file is older than this n2build: run n2build apple-workflow again, commit and push it)' : ''}`);
   }
   // The run shows up in the list a moment after the dispatch
   let run = null;
@@ -104,13 +106,13 @@ export async function dispatchAndFollow({ descriptor, state, config, engineRef, 
 
 /**
  * The workflow for the game's repository. It checks out the game and the engine (the revision n2build asks for), runs
- * n2build for the target on a pinned macOS runner, runs an iOS build in the simulator for 30 seconds, and uploads the
+ * n2build for the target on a pinned macOS runner, runs an iOS build that is not for a device in the simulator for 30 seconds, and uploads the
  * package as the artifact n2build downloads.
  */
 export function workflowTemplate({ engineRepository = 'EpicNicks/N2Engine' } = {}) {
   return `# Written by n2build apple-workflow (build targets stage 10; docs/apple.html#remote). n2build starts it for the ios and
 # macos targets when it runs off a Mac, then downloads the package it uploads. Its inputs are a target, a configuration, the
-# project's path and the engine revision: nothing secret. Device signing, when it is added, uses this repository's secrets.
+# project's path, the engine revision and whether an iOS app is for real devices (an unsigned .ipa): nothing secret.
 name: n2build-apple
 
 on:
@@ -120,6 +122,7 @@ on:
       config: { description: 'debug or release', required: true, default: release, type: choice, options: [debug, release] }
       project: { description: "The project's folder in this repository", required: true, default: '.' }
       engine_ref: { description: 'The N2Engine revision to build with', required: false, default: master }
+      ipa: { description: 'ios: for real devices, an unsigned .ipa', required: false, type: boolean, default: false }
 
 jobs:
   build:
@@ -129,7 +132,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { path: game }
       - uses: actions/checkout@v4
-        with: { repository: ${engineRepository}, ref: \${{ inputs.engine_ref }}, path: engine }
+        with: { repository: ${engineRepository}, ref: '\${{ inputs.engine_ref }}', path: engine }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Install CMake and Ninja
@@ -138,14 +141,24 @@ jobs:
       - uses: actions/setup-dotnet@v4
         if: hashFiles('game/**/*.csproj') != '' && hashFiles('engine/plugins/csharp/global.json') != ''
         with: { global-json-file: engine/plugins/csharp/global.json }
+      # A device draws with the Vulkan renderer on MoltenVK (Khronos's own release, pinned and checked)
+      - name: MoltenVK for iOS
+        if: inputs.target == 'ios' && inputs.ipa
+        run: |
+          brew install glslang
+          mkdir -p "$RUNNER_TEMP/moltenvk" && cd "$RUNNER_TEMP/moltenvk"
+          curl -fsSL -o MoltenVK-all.tar https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-all.tar
+          echo "562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276  MoltenVK-all.tar" | shasum -a 256 -c
+          tar -xf MoltenVK-all.tar MoltenVK/MoltenVK/include MoltenVK/MoltenVK/static
+          echo "N2_MOLTENVK_IOS=$RUNNER_TEMP/moltenvk/MoltenVK/MoltenVK" >> "$GITHUB_ENV"
       - name: n2build doctor
         run: node engine/tools/n2build/n2build.mjs doctor --target "\${{ inputs.target }}" --project "game/\${{ inputs.project }}"
       # --allow-plugins: this repository's own native plugins (build.plugins), where the target takes them, may be built
       # and run here. n2build asks for the flag before it starts this workflow; starting it by hand gives it as well
       - name: n2build build
-        run: node engine/tools/n2build/n2build.mjs build --target "\${{ inputs.target }}" --project "game/\${{ inputs.project }}" --config "\${{ inputs.config }}" --out "$RUNNER_TEMP/package" --allow-plugins
+        run: node engine/tools/n2build/n2build.mjs build --target "\${{ inputs.target }}" --project "game/\${{ inputs.project }}" --config "\${{ inputs.config }}" --out "$RUNNER_TEMP/package" --allow-plugins \${{ inputs.ipa && '--ipa' || '' }}
       - name: Run in the simulator (30 seconds)
-        if: inputs.target == 'ios'
+        if: inputs.target == 'ios' && !inputs.ipa
         run: node engine/tools/n2build/n2build.mjs run --target ios --project "game/\${{ inputs.project }}" --config "\${{ inputs.config }}" --out "$RUNNER_TEMP/package" --no-build --seconds 30 --allow-plugins
       - uses: actions/upload-artifact@v4
         with: { name: 'n2build-\${{ inputs.target }}', path: '\${{ runner.temp }}/package', include-hidden-files: true }

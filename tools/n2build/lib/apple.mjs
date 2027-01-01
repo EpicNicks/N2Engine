@@ -4,11 +4,12 @@
 //   iosSettings          build.targets.ios's keys (appId, orientation), checked
 //   iosConfigureArgs     the -D options that put the game's pack and settings into the app
 //   findAppBundle        N2Game.app in the build tree (Xcode puts it in a folder per configuration and SDK)
-//   packageIos           the app into the package folder, renamed after the game
+//   deviceDescriptor     the target for real devices instead of the simulator (--ipa)
+//   packageIos           the app into the package folder, renamed after the game; for a device as an unsigned .ipa
 //   runInSimulator       install in a booted (or booted here) simulator, launch, stream its console as log events
 //
 // Off a Mac the targets build in GitHub Actions instead (lib/remote.mjs, decision D7).
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -19,9 +20,9 @@ import { BuildError } from './report.mjs';
 
 export const IOS_APP_NAME = 'N2Game.app';
 
-/** build.targets.ios: appId (com.n2engine.<name> by default) and orientations; throws a BuildError naming the key */
+/** build.targets.ios: appId (com.n2engine.<name> by default, without the _ that Apple's app ids can't have) and orientations; throws a BuildError naming the key */
 export function iosSettings(settings, gameName) {
-  const appId = settings?.appId ?? defaultAppId(gameName);
+  const appId = settings?.appId ?? defaultAppId(gameName).replaceAll('_', '');
   if (!isAppId(appId)) throw new BuildError('build.targets.ios.appId must be a reverse-domain id such as com.example.game');
   return { appId, orientations: allowedDirections(settings, 'build.targets.ios') };
 }
@@ -37,6 +38,18 @@ export function iosConfigureArgs({ settings, gameName, packFile }) {
     `-DN2ENGINE_IOS_BUILD=${settings?.buildNumber ?? 1}`,
     `-DN2ENGINE_IOS_ORIENTATIONS=${ios.orientations.join(',')}`,
   ];
+}
+
+/** Apple registers no app id with a _, which the simulator takes: said before a build that could not be signed */
+export function checkDeviceAppId(settings, gameName) {
+  const { appId } = iosSettings(settings, gameName);
+  if (appId.includes('_')) throw new BuildError(`build.targets.ios.appId is ${appId}, and Apple's app ids have no _: a device build could not be signed`);
+}
+
+/** The ios target with the device's SDK: a build tree of its own (the options are in its key), and an .ipa as the package */
+export function deviceDescriptor(descriptor) {
+  return { ...descriptor, displayName: 'iOS (device app)',
+    cmake: { ...descriptor.cmake, options: { ...descriptor.cmake.options, CMAKE_OSX_SYSROOT: 'iphoneos' } } };
 }
 
 /** The app bundle Xcode built, searched for under the tree's players/ios (a folder per configuration and SDK) */
@@ -68,11 +81,28 @@ export function removeStaleIosIcon(treeDir, config) {
   return true;
 }
 
-/** The app into the package as <Game>.app; returns its folder name */
-export function packageIos({ treeDir, config, packageDir, gameName }) {
+/** Info-ZIP, which macOS has: it keeps the executable bits and, with -y, the links, which n2build's own zip writer does not */
+function zipFolder(cwd, folder, outFile) {
+  const result = spawnSync('zip', ['-qry', outFile, folder], { cwd, encoding: 'utf8' });
+  if (result.status !== 0) throw new BuildError(`zip could not write ${outFile}: ${(result.stderr || result.error?.message || '').trim()}`);
+}
+
+/**
+ * The app into the package as <Game>.app, or with ipa as an unsigned <Game>.ipa (Payload/<Game>.app), which a signing tool
+ * takes; returns its name. zip is injectable for tests
+ */
+export function packageIos({ treeDir, config, packageDir, gameName, ipa = false, zip = zipFolder }) {
   const app = findAppBundle(treeDir, config);
   if (!app) throw new BuildError(`No ${IOS_APP_NAME} under ${treeDir}: the build did not produce the app`);
   const name = `${safeName(gameName)}.app`;
+  if (ipa) {
+    const payload = path.join(packageDir, 'Payload');
+    fs.cpSync(app, path.join(payload, name), { recursive: true, verbatimSymlinks: true });
+    const file = `${safeName(gameName)}.ipa`;
+    zip(packageDir, 'Payload', path.join(packageDir, file));
+    fs.rmSync(payload, { recursive: true, force: true });
+    return file;
+  }
   fs.cpSync(app, path.join(packageDir, name), { recursive: true, verbatimSymlinks: true });
   return name;
 }

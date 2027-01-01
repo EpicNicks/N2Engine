@@ -110,7 +110,7 @@
 <!--/gen:trail-->
 <h1>iOS and macOS</h1>
 <!--gen:meta-->
-<p class="page-meta">19 min read</p>
+<p class="page-meta">20 min read</p>
 <!--/gen:meta-->
 <p class="lead">The <code>ios</code> target builds a game into an app for the iOS simulator; the <code>macos</code> target builds the desktop player for Apple-silicon Macs. On a Mac, n2build builds both with Xcode and CMake. Anywhere else, it builds them in GitHub Actions, on a macOS runner, and downloads the result (decision D7: no Mac is needed). This is stage 10 of the <a href="build-targets.html">build targets</a> plan <span class="badge">PR #345</span>.</p>
 
@@ -140,7 +140,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <ol>
 <li><strong>Once:</strong> <code>n2build apple-workflow --project path/to/game</code> writes <code>.github/workflows/n2build-apple.yml</code> into the game's repository. Commit and push it.</li>
 <li><strong>The doctor</strong> checks only the GitHub CLI and its login (<code>gh auth status</code>). Xcode is the runner's.</li>
-<li><strong><code>build</code></strong> refuses a project with uncommitted or unpushed changes, because the workflow builds what is on GitHub. It then runs <code>gh workflow run n2build-apple.yml</code> with four plain inputs: the target, the configuration, the project's folder in the repository, and the engine revision.</li>
+<li><strong><code>build</code></strong> refuses a project with uncommitted or unpushed changes, because the workflow builds what is on GitHub. It then runs <code>gh workflow run n2build-apple.yml</code> with plain inputs: the target, the configuration, the project's folder in the repository, the engine revision and, for a <a href="#signing">device build</a>, <code>ipa</code>.</li>
 <li><strong>It follows the run</strong> (<code>gh run watch</code>, its output as log events), then downloads the package artifact into the package folder. The package holds the marker that the workflow's own n2build wrote.</li>
 </ol>
 <p>The workflow runs on a pinned <code>macos-15</code> runner. It checks out the game and the engine at the requested revision, runs <code>n2build build</code>, and for iOS also runs the app in the simulator for 30 seconds, as a smoke test. <code>build --dry-run</code> prints the <code>gh</code> command without running it.</p>
@@ -152,7 +152,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <table>
 <thead><tr><th>Key</th><th>Default</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>appId</code></td><td><code>com.n2engine.&lt;name&gt;</code></td><td>The bundle identifier</td></tr>
+<tr><td><code>appId</code></td><td><code>com.n2engine.&lt;name&gt;</code></td><td>The bundle identifier. The default leaves out a <code>_</code>, which Apple&rsquo;s app ids can&rsquo;t have; a device build refuses one</td></tr>
 <tr><td><code>displayName</code></td><td>The project's name</td><td>The name under the icon</td></tr>
 <tr><td><code>version</code>, <code>buildNumber</code></td><td><code>1.0.0</code>, <code>1</code></td><td><code>CFBundleShortVersionString</code> and <code>CFBundleVersion</code></td></tr>
 <tr><td><code>orientation</code></td><td><code>any</code></td><td><code>any</code>, <code>landscape</code> (both ways) or <code>portrait</code> (both ways)</td></tr>
@@ -246,7 +246,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <li><strong>At run time:</strong> the app asks MoltenVK for a GPU when it starts, before the view is made. With one, the view's layer is a <code>CAMetalLayer</code> and the renderer makes its surface on it (<code>VK_EXT_metal_surface</code>). Without one, the app keeps the software renderer. The log says which, at the start and again in the first-frame line: <code>first frame, the Vulkan renderer (MoltenVK)</code> or <code>first frame, the software renderer</code>.</li>
 <li><strong>The simulator:</strong> Apple's simulator draws through a Metal service on the Mac (SimMetalHost), which crashes on MoltenVK's Metal argument buffers when the first pipelines are made (seen on the CI's macOS 15 runner). In a simulator build the app therefore sets <code>MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0</code> before its first Vulkan call, unless it is set already, and MoltenVK binds resources by discrete indexes instead. A device build keeps argument buffers. In the simulator a Release app draws at about 21 fps with MoltenVK and 55 with the software renderer (<a href="#measured">measured</a>); the CI's Debug apps draw at about 3 fps either way.</li>
 <li><strong>The CI:</strong> the <code>apple</code> job builds the iOS app twice, as n2build builds it by default and with MoltenVK v1.4.2 (downloaded and checked against its SHA-256), and runs both in the simulator.</li>
-<li><strong>Not yet:</strong> the n2build-apple workflow for a game's own repository does not fetch MoltenVK; a game that wants it sets <code>N2_MOLTENVK_IOS</code> in its workflow. A device run is a checklist item.</li>
+<li><strong>Not yet:</strong> the n2build-apple workflow for a game's own repository fetches MoltenVK only for a <a href="#signing">device build</a>; a simulator app that wants it sets <code>N2_MOLTENVK_IOS</code> in its workflow. A device run is a checklist item.</li>
 </ul>
 
 <h3 id="measured">MoltenVK's size and speed, measured <span class="badge">PR #366</span></h3>
@@ -287,7 +287,15 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 
 
 <h2 id="signing">Devices and signing</h2>
-<p>The app is built for the simulator and is not signed. A device build needs an Apple Developer account, which the plan defers (D7). When it comes, signing happens only inside the workflow, from the repository's own secrets. Nothing is read on this machine and nothing goes into the project.</p>
+<p>The app is built for the simulator unless you ask for a device. For an iPhone or iPad:</p>
+<pre class="lang-shell"><code>node tools/n2build/n2build.mjs build --target ios --ipa --project path/to/game</code></pre>
+<ul>
+<li><strong>The package</strong> is <code>&lt;Game&gt;.ipa</code>, built with the device SDK (<code>arm64</code>) in a build tree of its own. It is <strong>not signed</strong>: n2build reads no certificate, profile or Apple login. <code>run</code> starts the simulator only.</li>
+<li><strong>Off a Mac</strong> it builds in <a href="#remote">GitHub Actions</a>, as the simulator app does, but does not run there. The workflow also fetches MoltenVK, so the app draws on the GPU. On a Mac, name MoltenVK yourself (<code>N2_MOLTENVK_IOS</code>, <a href="#moltenvk-ios">above</a>), or the app has the software renderer only.</li>
+<li><strong>A workflow file written before <code>--ipa</code></strong> does not know it: run <code>n2build apple-workflow</code> again, then commit and push it.</li>
+<li><strong>Sign and install</strong> it with a tool of yours. <a href="https://xtool.sh">xtool</a> does both from Linux, WSL or macOS with your Apple developer login (<code>xtool auth login</code> once, then <code>xtool install &lt;Game&gt;.ipa</code> with the device connected).</li>
+</ul>
+<p>Not there: a build signed for TestFlight or the App Store. When it comes, signing happens only inside the workflow, from the repository's own secrets.</p>
 
 <h2 id="ci">CI and what was verified</h2>
 <p>The <code>apple</code> jobs in <code>.github/workflows/tests.yml</code> run on <code>macos-15</code>, with the same commands as the game workflow:</p>
@@ -313,7 +321,7 @@ node tools/n2build/n2build.mjs build  --target macos --project path/to/game</cod
 <tr><td>3</td><td>Simulator: rotation and safe area</td><td>Rotate the simulator. The game follows <code>orientation</code>, and safe-area UI clears the notch.</td></tr>
 <tr><td>4</td><td>Simulator: background</td><td>Home, then back. The game resumes, and the frame rate line restarts.</td></tr>
 <tr><td>5</td><td>macOS</td><td>The package runs on an Apple-silicon Mac from any folder.</td></tr>
-<tr><td>6</td><td>Device</td><td>Needs a developer account (deferred).</td></tr>
+<tr><td>6</td><td>Device</td><td><code>build --target ios --ipa</code>, sign and install it (<a href="#signing">above</a>). The game draws with the Vulkan renderer, takes touches and plays sound; it comes back from the background.</td></tr>
 </tbody>
 </table>
 
