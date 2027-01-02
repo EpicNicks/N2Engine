@@ -77,7 +77,10 @@ copies `libopenal.so*` next to the host; the Windows DLL name is to be confirmed
 `Frameworks/OpenALSoft.framework`; an app with another one there has to be signed again. The
 corresponding source is at <https://github.com/kcat/openal-soft/tree/1.24.0>; its licence is `COPYING`
 in that source tree. OpenAL Soft's source tree also bundles third-party code under its own licences;
-see that repository. The build does not set a static library type for OpenAL Soft; changing it to a
+see that repository. `licenses/OpenAL-Soft-LICENSE.txt` holds its licence, the notices of the code it bundles and the link
+to its source, and goes wherever the library goes: beside a desktop player, into an iOS app's resources, into an APK's
+`assets/` (by n2build) and into the Docker image's `/usr/local/share/doc/n2engine/`.
+The build does not set a static library type for OpenAL Soft; changing it to a
 static build would change this arrangement and this section would need revisiting.
 
 ## PhysX on the web
@@ -182,5 +185,5 @@ same CI job installs with apt. They are tools of the developer machine and of CI
 shipped with the engine or a game (their licences are those of their upstream projects: glslang BSD-3-Clause with notices,
 SPIRV-Tools and SPIRV-Cross Apache-2.0; not verified one by one).
 
-Copying this file and the licence texts into the Docker image and release archives is a separate
-follow-up; the image does not currently include them.
+Copying this file and the other licence texts into the Docker image, release archives and packaged games is a
+separate follow-up; only OpenAL Soft's licence is in them now.

@@ -902,6 +902,9 @@ jobs:
           test -f "$pkg/game.n2pack"
           test -f "$pkg/game.n2pack.manifest.json"
           test ! -e "$pkg/game"
+          # OpenAL Soft is beside the player, and so is its licence
+          ls "$pkg"/libopenal.so*
+          test -f "$pkg/OpenAL-Soft-LICENSE.txt"
           # A project that lists no native plugins is packaged as before: no plugin list beside the player
           test ! -e "$pkg/n2player-files.txt"
           unzip -l "$pkg/game.n2pack" | tee pack.txt
@@ -1063,6 +1066,7 @@ jobs:
           if [ "${{ matrix.target }}" = windows ]; then
             test -f "$pkg/lua_project.exe"
             test -f "$pkg/OpenAL32.dll"
+            test -f "$pkg/OpenAL-Soft-LICENSE.txt"
             # The game: a pack beside the player once packs are in (stage 4), the folder before
             test -f "$pkg/game.n2pack" || test -d "$pkg/game"
             # The icon is in the executable: the .ico's first picture, byte for byte, as a resource holds it
@@ -1238,6 +1242,7 @@ jobs:
           apk="$(ls "$pkg"/*.apk)"
           unzip -l "$apk" | tee apk.txt
           grep -q " assets/game.n2pack$" apk.txt
+          grep -q " assets/OpenAL-Soft-LICENSE.txt$" apk.txt
           grep -q " lib/x86_64/libn2game.so$" apk.txt
           grep -q " lib/x86_64/libc++_shared.so$" apk.txt
           # The launcher icon n2build wrote from build.icon is the application's
@@ -1549,6 +1554,7 @@ jobs:
           app="$(ls -d Payload/*.app)"
           test -x "$app/N2Game"
           test -f "$app/game.n2pack"
+          test -f "$app/OpenAL-Soft-LICENSE.txt"
           test "$(lipo -archs "$app/N2Game")" = arm64
           test "$(lipo -archs "$app/Frameworks/OpenALSoft.framework/OpenALSoft")" = arm64
           # Platform 2 is iOS; the simulator is 7
@@ -1716,6 +1722,7 @@ jobs:
             grep -q '"CFBundleIconName" => "AppIcon"' plist.txt
             # The app has to start on another machine: what it loads is in it, and no run path leads elsewhere
             find "$app/Frameworks"
+            test -f "$app/OpenAL-Soft-LICENSE.txt"
             test -f "$app/Frameworks/OpenALSoft.framework/OpenALSoft"
             otool -L "$app/N2Game" | tee otool.txt
             grep -q "@rpath/OpenALSoft.framework/OpenALSoft" otool.txt

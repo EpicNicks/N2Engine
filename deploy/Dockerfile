@@ -64,6 +64,7 @@ RUN apt-get update \
 COPY --from=build /src/build/bin/N2EditorHost /usr/local/bin/N2EditorHost
 # OpenAL Soft is built as a shared library next to the host (the build tree is its rpath, which the image does not have)
 COPY --from=build /openal-libs/ /usr/local/lib/
+COPY --from=build /src/licenses/ /usr/local/share/doc/n2engine/
 RUN ldconfig && ldd /usr/local/bin/N2EditorHost | (! grep "not found")
 
 # A non-root user. XDG_DATA_HOME is where the host keeps its TLS identity (<XDG_DATA_HOME>/n2engine/editor-tls); with

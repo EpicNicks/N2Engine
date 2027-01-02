@@ -78,6 +78,11 @@ if(N2ENGINE_IOS_ICON_ASSETS)
     list(APPEND _n2_ios_resources "${N2ENGINE_IOS_ICON_ASSETS}")
 endif()
 
+# OpenAL Soft is in the app as a framework (n2_ios_embed_openal below), and the LGPL asks for its text wherever it goes
+if(N2ENGINE_USE_AUDIO)
+    list(APPEND _n2_ios_resources "${CMAKE_SOURCE_DIR}/licenses/OpenAL-Soft-LICENSE.txt")
+endif()
+
 _n2_ios_list(_n2_ios_plugin_resources resources)
 list(APPEND _n2_ios_resources ${_n2_ios_plugin_resources})
 

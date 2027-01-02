@@ -872,7 +872,12 @@ test('the Gradle tree: the template copied over (its build output and local.prop
   assert.ok(!fs.existsSync(path.join(plan.gradleDir, 'app', 'build', 'stale.apk')));
   assert.ok(!fs.existsSync(path.join(plan.gradleDir, 'native')));
   assert.ok(fs.existsSync(path.join(plan.gradleDir, 'app', 'build', 'intermediates', 'kept.txt')), 'Gradle\'s output stays for the next build');
-  assert.ok(fs.statSync(plan.assetsDir).isDirectory());
+  assert.deepEqual(fs.readdirSync(plan.assetsDir), []);
+  // OpenAL Soft's licence goes into the APK of a game with sound
+  const planned = (modules) => planAndroid({ engineRoot: ENGINE_ROOT, projectDir: makeProject({ name: 'Tri' }), descriptor: androidDescriptor(), modules, config: 'debug', gameName: 'Tri', settings: {}, info: {} }).licenceFiles;
+  assert.deepEqual(planned({ audio: false }), []);
+  prepareGradleTree({ ...plan, licenceFiles: planned(undefined) });
+  assert.match(fs.readFileSync(path.join(plan.assetsDir, 'OpenAL-Soft-LICENSE.txt'), 'utf8'), /GNU LIBRARY GENERAL PUBLIC LICENSE/);
 });
 
 test('the android package: the APK named after the game, -unsigned when it is not signed', () => {

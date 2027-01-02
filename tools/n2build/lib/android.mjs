@@ -161,6 +161,8 @@ export function planAndroid({ engineRoot, projectDir, descriptor, config, module
   return {
     key, treeDir, gradleDir, assetsDir, packageDir, packFile: path.join(assetsDir, `game${PACK_EXTENSION}`),
     properties, gradleArgs, tasks, apk, aab, signed: config === 'debug' || profileSigned, signingProfile: profileSigned ? signingProfile : null,
+    // The LGPL asks for OpenAL Soft's licence wherever the library goes
+    licenceFiles: modules?.audio === false ? [] : [path.join(engineRoot, 'licenses', 'OpenAL-Soft-LICENSE.txt')],
     localProperties, appId: android.appId, plugins, pluginLibsDir, prebuiltLibraries,
     sdks, libraryLock: sdks && readLibraryLock(projectDir), acceptDependencies,
     template: path.join(engineRoot, descriptor.package.from),
@@ -190,6 +192,7 @@ export function prepareGradleTree(plan) {
   fs.writeFileSync(path.join(plan.gradleDir, 'local.properties'), plan.localProperties);
   writeAndroidSdks({ gradleDir: plan.gradleDir, template: plan.template, sdks: plan.sdks ?? null, lock: plan.libraryLock, accept: plan.acceptDependencies });
   fs.mkdirSync(plan.assetsDir, { recursive: true });
+  for (const file of plan.licenceFiles ?? []) fs.copyFileSync(file, path.join(plan.assetsDir, path.basename(file)));
   // The prebuilt plugin libraries as Gradle takes them, <abi>/lib<name>.so, and nothing from an earlier build
   if (plan.pluginLibsDir) {
     fs.rmSync(plan.pluginLibsDir, { recursive: true, force: true });
