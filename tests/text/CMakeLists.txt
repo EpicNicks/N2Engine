@@ -32,4 +32,6 @@ else()
     target_compile_options(text_tests PRIVATE -Wall -Wextra)
 endif()
 
+target_compile_definitions(text_tests PRIVATE N2_TEXT_TEST_FONTS="${CMAKE_SOURCE_DIR}/tests/assets/fonts")
+
 add_test(NAME text_tests COMMAND text_tests)

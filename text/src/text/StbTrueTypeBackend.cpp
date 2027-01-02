@@ -67,6 +67,7 @@ namespace N2Engine::Text::Detail
 
             [[nodiscard]] FontMetrics GetMetrics() const override { return _metrics; }
 
+            [[nodiscard]] std::span<const std::byte> GetData() const override { return std::as_bytes(std::span(_data)); }
             [[nodiscard]] std::uint32_t GetGlyphCount() const override
             {
                 return static_cast<std::uint32_t>(_info.numGlyphs);

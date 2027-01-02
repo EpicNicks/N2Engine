@@ -15,11 +15,14 @@ namespace N2Engine::Text
 
     /// Where lines sit relative to the layout origin (the pivot): Left starts each line at x = 0,
     /// Center centres it on x = 0, Right ends it at x = 0
+    /// Start and End follow the text: Left and Right, or the other way round for a text that runs from the right
     enum class HorizontalAlign
     {
         Left,
         Center,
         Right,
+        Start,
+        End,
     };
 
     /// Where the block sits relative to y = 0: Top puts the first line's ascent there, Middle centres the
@@ -60,7 +63,7 @@ namespace N2Engine::Text
         float letterSpacing = 0.0f;
         /// Tab stops every tabWidth space widths from the line start
         float tabWidth = 4.0f;
-        /// nullptr uses GetBasicShaper()
+        /// nullptr uses GetTextShaper()
         const IShaper *shaper = nullptr;
         /// Per character, indexed by the byte offset of the character in the text (a glyph's cluster); a character
         /// past the end, or all of them when empty, is laid out as usual. Not owned: it must live through the call.
@@ -95,10 +98,13 @@ namespace N2Engine::Text
         float scale = 1.0f;
         /// The line's lowest point: its baseline plus the font's descent at that scale
         float bottom = 0.0f;
+        /// The line's paragraph runs from the right (its first letter does)
+        bool rightToLeft = false;
     };
 
     struct TextLayout
     {
+        /// Quads come in the order of the text, also where it runs from the right.
         /// Only glyphs with a bitmap get a quad: spaces and tabs take room but have none
         std::vector<GlyphQuad> quads;
         std::vector<LineInfo> lines;
@@ -118,4 +124,7 @@ namespace N2Engine::Text
     /// opening punctuation); a word wider than the line breaks between characters. Trailing spaces never count towards
     /// a line's width or cause a wrap. Never throws for any input.
     [[nodiscard]] TextLayout LayoutText(const SdfFont &font, std::string_view utf8, const LayoutOptions &options = {});
+
+    /// Left, Center or Right: what align is for this text, whose first letter of a known direction decides for all its lines
+    [[nodiscard]] HorizontalAlign ResolveAlign(HorizontalAlign align, std::string_view utf8);
 }

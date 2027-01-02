@@ -53,6 +53,8 @@ namespace N2Engine::Text
 
         [[nodiscard]] virtual FontMetrics GetMetrics() const = 0;
         [[nodiscard]] virtual std::uint32_t GetGlyphCount() const = 0;
+        /// The font file the face was loaded from: its own copy, as long as the face lives
+        [[nodiscard]] virtual std::span<const std::byte> GetData() const = 0;
 
         /// The glyph the font maps the codepoint to, or nullopt if it has none (never .notdef)
         [[nodiscard]] virtual std::optional<GlyphId> FindGlyph(char32_t codepoint) const = 0;

@@ -55,6 +55,9 @@ option(N2ENGINE_USE_NAVIGATION "Build navigation meshes (NavMeshSurface, NavAgen
 # OFF leaves out playing animations: Animator stays registered and keeps its data, and models still import their clips. The key
 # is "animation".
 option(N2ENGINE_USE_ANIMATION "Build playing animations (Animator)" ON)
+# OFF leaves out joining Arabic letters and showing right-to-left text in its order, with the vendored HarfBuzz and SheenBidi
+# (cmake/textshaping): such text is then drawn letter by letter from left to right. The key is "textshaping".
+option(N2ENGINE_USE_TEXTSHAPING "Build Arabic and right-to-left text (HarfBuzz, SheenBidi)" ON)
 # OFF leaves sound out: no OpenAL Soft is fetched or built (a no-op OpenAL stands in, external/web-stubs/openal_stub.c, on every
 # platform; on the web it is N2ENGINE_WEB_AUDIO=stub), clip loads fail (the decoders stay for the editor server),
 # and the audio system never starts. OFF for UI leaves out its layout, drawing and pointer hits: canvases draw nothing and are
@@ -419,6 +422,11 @@ endif()
 # == Recast and Detour (vendored) ==
 if(N2ENGINE_USE_NAVIGATION)
     add_subdirectory(cmake/recast)
+endif()
+
+# == HarfBuzz and SheenBidi (vendored) ==
+if(N2ENGINE_USE_TEXTSHAPING)
+    add_subdirectory(cmake/textshaping)
 endif()
 
 # == Gamepads through SDL (issue #606) ==

@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <text/Shaper.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -316,6 +318,8 @@ namespace
         case Text::HorizontalAlign::Left: return "Left";
         case Text::HorizontalAlign::Center: return "Center";
         case Text::HorizontalAlign::Right: return "Right";
+        case Text::HorizontalAlign::Start: return "Start";
+        case Text::HorizontalAlign::End: return "End";
         }
         return "?";
     }
@@ -387,6 +391,27 @@ TEST(UITextTest, AnchorsAreTheRectsEdgesAndCentres)
     EXPECT_FLOAT_EQ(model.Data()[5], 1.0f);
     EXPECT_FLOAT_EQ(model.Data()[10], 1.0f);
     EXPECT_FLOAT_EQ(model.Data()[15], 1.0f);
+}
+
+// Arabic (issue #656): Start is the side the text begins at, whatever letters its tags have
+TEST(UITextTest, StartFollowsTheDirectionOfTheText)
+{
+    if (!Text::IsShapingInBuild())
+    {
+        GTEST_SKIP() << "the textshaping module is not in this build";
+    }
+    constexpr Rect rect{100.0f, 50.0f, 300.0f, 120.0f};
+    TextScene s = MakeTextScene("UIText_Start", rect, "Hello");
+    s.text->SetHorizontalAlign(Text::HorizontalAlign::Start);
+    EXPECT_FLOAT_EQ(s.text->GetAnchor(rect).x, rect.XMin());
+    EXPECT_FLOAT_EQ(s.text->GetBoundsIn(rect).minX, rect.XMin());
+
+    s.text->SetText("<b>\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85</b>");
+    s.text->SetRichText(true);
+    EXPECT_FLOAT_EQ(s.text->GetAnchor(rect).x, rect.XMax());
+    EXPECT_FLOAT_EQ(s.text->GetBoundsIn(rect).maxX, rect.XMax());
+    s.text->SetHorizontalAlign(Text::HorizontalAlign::End);
+    EXPECT_FLOAT_EQ(s.text->GetBoundsIn(rect).minX, rect.XMin());
 }
 
 TEST(UITextTest, TheMeshLiesInsideTheRectForEveryAlignment)

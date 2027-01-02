@@ -112,7 +112,7 @@
 <!--gen:meta-->
 <p class="page-meta">11 min read</p>
 <!--/gen:meta-->
-<p class="lead">A game can leave out the engine modules it does not use, so its build is smaller. The project lists its modules, a scan checks the list against what the project uses, and the build compiles the rest out. So far the list covers physics, particles, soft bodies, navigation, animation, audio, UI, scripting, network and the Vulkan and WebGPU renderer backends.</p>
+<p class="lead">A game can leave out the engine modules it does not use, so its build is smaller. The project lists its modules, a scan checks the list against what the project uses, and the build compiles the rest out. So far the list covers physics, particles, soft bodies, navigation, animation, Arabic and right-to-left text, audio, UI, scripting, network and the Vulkan and WebGPU renderer backends.</p>
 
 <h2 id="list">The list</h2>
 <p>A project lists its modules in <code>project.n2proj</code>. The editor keeps the key when it saves the file.</p>
@@ -134,6 +134,7 @@
 <tr><td><code>softbodies</code></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_SOFTBODIES</code></td></tr>
 <tr><td><code>navigation</code></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_NAVIGATION</code></td></tr>
 <tr><td><code>animation</code> <span class="badge">PR #596</span></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_ANIMATION</code></td></tr>
+<tr><td><code>textshaping</code> <span class="badge">issue #656</span></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_TEXTSHAPING</code></td></tr>
 <tr><td><code>audio</code></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_AUDIO</code></td></tr>
 <tr><td><code>ui</code></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_UI</code></td></tr>
 <tr><td><code>scripting</code></td><td><code>true</code>, <code>false</code></td><td><code>N2ENGINE_USE_SCRIPTING</code></td></tr>
@@ -183,7 +184,7 @@
 <pre class="lang-shell"><code>node scripts/project-modules.mjs path/to/game             # what it uses against its list
 node scripts/project-modules.mjs path/to/game --suggest   # the smallest list the scan can justify
 node scripts/project-modules.mjs path/to/game --target android   # the list a build for that target uses</code></pre>
-<p>It reads the component types in scenes and prefabs, and in Lua the module's globals, its event handlers and component names in quotes. Particles and soft bodies have no Lua global of their own, so for them it is the component name alone: <code>"ParticleSystem"</code> and <code>"SoftBody"</code>. Comments do not count. It also reads the project settings: <code>physics.backend</code>, and the deterministic network preset, which needs Jolt.</p>
+<p>It reads the component types in scenes and prefabs, and in Lua the module's globals, its event handlers and component names in quotes. Particles and soft bodies have no Lua global of their own, so for them it is the component name alone: <code>"ParticleSystem"</code> and <code>"SoftBody"</code>. For <code>textshaping</code> it is a letter of a right-to-left script in a script, scene or <code>.json</code> file. Comments do not count. It also reads the project settings: <code>physics.backend</code>, and the deterministic network preset, which needs Jolt.</p>
 <ul>
 <li><strong>A conflict stops the build.</strong> It names the file and line, and runs at configure time, so before anything compiles, and again when the game links.</li>
 <li><strong>A computed name is reported as "could not be checked".</strong> It does not stop the build. Check those by hand.</li>
@@ -199,6 +200,7 @@ node scripts/project-modules.mjs path/to/game --target android   # the list a bu
 <li><strong>Soft bodies:</strong> a <code>SoftBody</code> keeps its settings and never starts, so its <code>MeshRenderer</code> draws the mesh as it is (<a href="soft-bodies.html#leaving-it-out">Leaving it out</a>).</li>
 <li><strong>Navigation:</strong> <code>NavMeshSurface</code> and <code>NavAgent</code> keep their settings; nothing is baked or loaded, and nobody walks (<a href="navigation.html#module">Leaving it out</a>).</li>
 <li><strong>Animation:</strong> an <code>Animator</code> keeps its settings and plays nothing, and a <code>SkinnedMesh</code> does not bend its mesh (<a href="animation.html#module">Leaving it out</a>).</li>
+<li><strong>Text shaping:</strong> Arabic letters do not join, and right-to-left text is drawn from the left (<a href="text.html#arabic">Arabic, Persian and right-to-left text</a>). Other text is the same.</li>
 <li><strong>Network:</strong> the server and client sessions, lockstep, rollback, replication, prediction and the <code>Network</code> Lua table are not in the build, and N2Server is not built (<a href="netcode.html#leaving-it-out">Leaving it out</a>). The network components, the settings and the fingerprint registry stay, so the fingerprint does not change.</li>
 </ul>
 <p>Particles and soft bodies do not depend on physics: each has a CPU backend, so a game can keep them with <code>"physics3d": "none"</code>. Leaving one out removes all of its backends, the PhysX GPU one included, from a build that keeps PhysX.</p>

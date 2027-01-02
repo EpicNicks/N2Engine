@@ -21,7 +21,7 @@ namespace N2Engine::Text
     ///
     /// Project fonts take their atlas settings from their .meta file's customData:
     ///   {"font": {"basePx": 48, "spreadPx": 8, "paddingPx": 2, "charset": "latin1", "extraChars": "..."}}
-    /// Every key is optional; charset is "ascii", "latin1" or "all" (every character the font has), and extraChars is UTF-8 text whose
+    /// Every key is optional; charset is "ascii", "latin1", "arabic" (with Persian) or "all" (every character the font has), and extraChars is UTF-8 text whose
     /// characters are added to it.
     class Font final : public Base::Asset
     {

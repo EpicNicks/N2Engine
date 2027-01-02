@@ -268,14 +268,14 @@ function copyInto(from, to) {
  * The game's data beside the player: project.n2proj, assets/ and, when it has one, .import/ (the stored asset UUIDs).
  * plugins, fontAtlases and log: as cookPack's
  */
-export function copyGameData(projectDir, gameDir, target, plugins = null, { fontAtlases = true, log = () => {} } = {}) {
+export function copyGameData(projectDir, gameDir, target, plugins = null, { fontAtlases = true, joinedForms = true, log = () => {} } = {}) {
   fs.mkdirSync(gameDir, { recursive: true });
   fs.writeFileSync(path.join(gameDir, 'project.n2proj'), packagedProject(fs.readFileSync(path.join(projectDir, 'project.n2proj')), target, plugins));
   copyInto(path.join(projectDir, 'assets'), path.join(gameDir, 'assets'));
   if (fs.existsSync(path.join(projectDir, '.import'))) copyInto(path.join(projectDir, '.import'), path.join(gameDir, '.import'));
   if (!fontAtlases) return;
   const files = packFiles(projectDir).filter(({ name }) => /\.(ttf|otf)(\.meta)?$/i.test(name)).map(({ name, file }) => ({ name, data: fs.readFileSync(file) }));
-  for (const { name, data } of cookFontAtlases({ projectDir, files, log })) {
+  for (const { name, data } of cookFontAtlases({ projectDir, files, joinedForms, log })) {
     const file = path.join(gameDir, ...name.split('/'));
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, data);
@@ -357,9 +357,9 @@ export function packageDesktop({ treeDir, binDir: playerDir, descriptor, project
   if (pack && pack.format !== 'folder') {
     cookPack({ projectDir, outFile: path.join(packageDir, `game${PACK_EXTENSION}`), format: pack.format, target: descriptor.name,
       game: gameName, plugins: pluginNames, sevenZip: pack.sevenZip, env: pack.env, skipModuleCheck: pack.skipModuleCheck,
-      shaderTargets: pack.shaderTargets, stripShaderSources: pack.stripShaderSources, fontAtlases: pack.fontAtlases, log: pack.log });
+      shaderTargets: pack.shaderTargets, stripShaderSources: pack.stripShaderSources, fontAtlases: pack.fontAtlases, joinedForms: pack.joinedForms, log: pack.log });
   } else {
-    copyGameData(projectDir, path.join(packageDir, 'game'), descriptor.name, pluginNames, { fontAtlases: pack?.fontAtlases, log: pack?.log });
+    copyGameData(projectDir, path.join(packageDir, 'game'), descriptor.name, pluginNames, { fontAtlases: pack?.fontAtlases, joinedForms: pack?.joinedForms, log: pack?.log });
   }
   return executable;
 }

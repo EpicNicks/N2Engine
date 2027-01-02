@@ -92,3 +92,15 @@ test('a font that can\'t be read has no atlas and stops nothing', () => {
   assert.deepEqual(cookFontAtlases({ projectDir: os.tmpdir(), files, log: (line) => log.push(line) }), []);
   assert.match(log.join('\n'), /^Font atlas: none for assets\/broken\.otf: \S+/);
 });
+
+test('an Arabic font gets its joined letters, unless the game leaves the module out', () => {
+  const font = fs.readFileSync(path.join(root, 'tests/assets/fonts/Vazirmatn-subset.ttf'));
+  const settings = atlasSettings({ font: { basePx: 16, spreadPx: 2, charset: 'arabic' } });
+  const [joined, plain] = [true, false].map((forms) => ({ key: fontAtlas(font, settings, forms).key, ...fontAtlas(font, settings, forms).make() }));
+  const glyphs = ({ file }) => zlib.inflateRawSync(file.subarray(HEADER)).readUInt32LE(8);
+  assert.notEqual(joined.key, plain.key);
+  assert.equal(joined.characters, plain.characters);
+  assert.ok(glyphs(joined) > glyphs(plain), `${glyphs(joined)} glyphs, ${glyphs(plain)} without the joined ones`);
+  // A font without Arabic is the same either way
+  assert.equal(fontAtlas(FONT, atlasSettings(SMALL), true).key, fontAtlas(FONT, atlasSettings(SMALL), false).key);
+});

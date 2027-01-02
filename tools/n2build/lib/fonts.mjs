@@ -13,7 +13,7 @@ const KEY_SIZE = 16;
 const METHOD_DEFLATE = 1;
 
 const DEFAULTS = { basePx: 48, spreadPx: 8, paddingPx: 2, charset: 'latin1', extraChars: '' };
-const CHARSETS = ['ascii', 'latin1', 'all'];
+const CHARSETS = ['ascii', 'latin1', 'all', 'arabic'];
 
 /** build.targets.<target>.fontAtlases, else build.fontAtlases, else true. Throws an Error naming the key */
 export function storesFontAtlases(project, target) {
@@ -67,11 +67,12 @@ function rasterizer() {
   return { exports, put, result: () => Buffer.from(new Uint8Array(memory.buffer, exports.result(), exports.resultSize())) };
 }
 
-/** {key (hex), make()}: make() returns {file (compressed), characters}, or throws an Error with the reason */
-export function fontAtlas(font, settings) {
+/** joinedForms: whether the game has the textshaping module, which needs the joined forms of Arabic letters.
+ * {key (hex), make()}: make() returns {file (compressed), characters}, or throws an Error with the reason */
+export function fontAtlas(font, settings, joinedForms = true) {
   const { exports, put, result } = rasterizer();
   const extra = Buffer.from(settings.extraChars, 'utf8');
-  const args = [put(font), font.length, put(extra), extra.length, settings.basePx, settings.spreadPx, settings.paddingPx, CHARSETS.indexOf(settings.charset)];
+  const args = [put(font), font.length, put(extra), extra.length, settings.basePx, settings.spreadPx, settings.paddingPx, CHARSETS.indexOf(settings.charset), joinedForms ? 1 : 0];
   exports.make(...args, 1);
   return {
     key: result().toString('hex'),
@@ -93,7 +94,7 @@ const sizeText = (bytes) => (bytes < 1e5 ? `${(bytes / 1e3).toFixed(1)} KB` : `$
  * made before is taken from .n2/build/font-atlases, n2build's own folder: the engine's .n2/font-cache is not used, whose bytes
  * depend on the compiler. A font that can't be read has no atlas, with a line in the log: the player says what is wrong with it.
  */
-export function cookFontAtlases({ projectDir, files, log = () => {} }) {
+export function cookFontAtlases({ projectDir, files, joinedForms = true, log = () => {} }) {
   const byName = new Map(files.map((file) => [file.name, file.data]));
   const entries = [];
   for (const { name, data } of files) {
@@ -107,7 +108,7 @@ export function cookFontAtlases({ projectDir, files, log = () => {} }) {
     }
     const cache = path.join(projectDir, '.n2', 'build', 'font-atlases', `${below}.json`);
     try {
-      const atlas = fontAtlas(data, atlasSettings(customData));
+      const atlas = fontAtlas(data, atlasSettings(customData), joinedForms);
       let made = readCache(cache, atlas.key);
       if (!made) {
         made = atlas.make();

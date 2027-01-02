@@ -46,7 +46,9 @@ namespace N2Engine::Text
     N2_SERIALIZE_ENUM(HorizontalAlign, {
                       { HorizontalAlign::Left, "Left" },
                       { HorizontalAlign::Center, "Center" },
-                      { HorizontalAlign::Right, "Right" }
+                      { HorizontalAlign::Right, "Right" },
+                      { HorizontalAlign::Start, "Start" },
+                      { HorizontalAlign::End, "End" }
                       })
 
     N2_SERIALIZE_ENUM(VerticalAlign, {

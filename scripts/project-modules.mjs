@@ -45,6 +45,11 @@ export const MODULES = {
     components: ['Animator', 'SkinnedMesh'],
     luaPatterns: [],
   },
+  // Arabic, Hebrew and the other scripts that run from the right, wherever a script, scene or .json file holds them
+  textshaping: {
+    components: [],
+    luaPatterns: [/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]+/],
+  },
   // AudioListener is not a use: a listener with no sound to hear does nothing, so a scene that only has one (on its camera)
   // can still leave audio out. Audio.PlayOneShot and the other Audio functions are.
   audio: {
@@ -79,7 +84,7 @@ for (const renderer of RENDERER_MODULES) {
 
 export const PHYSICS3D_VALUES = ['none', 'physx', 'jolt', 'both'];
 /** The modules a list turns on (true) or off (false) */
-export const BOOLEAN_MODULES = ['physics2d', 'particles', 'softbodies', 'navigation', 'animation', 'audio', 'ui', 'scripting', 'network'];
+export const BOOLEAN_MODULES = ['physics2d', 'particles', 'softbodies', 'navigation', 'animation', 'textshaping', 'audio', 'ui', 'scripting', 'network'];
 
 const SCENE_EXTENSIONS = new Set(['.scene', '.prefab', '.json']);
 const SKIPPED_FOLDERS = new Set(['.import', '.n2', '.git', 'node_modules', 'build']);
@@ -304,6 +309,10 @@ export function scanProject(folder, target) {
         continue;
       }
       const types = componentTypesIn(document);
+      const rightToLeft = MODULES.textshaping.luaPatterns[0].exec(JSON.stringify(document));
+      if (rightToLeft) {
+        uses.push({ module: 'textshaping', what: `the text "${rightToLeft[0]}"`, file: relative });
+      }
       const together = networkedPhysicsObjectsIn(document);
       if (together > 0) {
         networkedPhysics.push({ file: relative, objects: together });

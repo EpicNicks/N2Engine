@@ -92,8 +92,10 @@ namespace N2Engine::Scripting::Bindings
         if (name == "Left") return Text::HorizontalAlign::Left;
         if (name == "Center") return Text::HorizontalAlign::Center;
         if (name == "Right") return Text::HorizontalAlign::Right;
+        if (name == "Start") return Text::HorizontalAlign::Start;
+        if (name == "End") return Text::HorizontalAlign::End;
         throw std::runtime_error(
-            std::format("Unknown horizontal alignment '{}'. Expected Left, Center or Right", name));
+            std::format("Unknown horizontal alignment '{}'. Expected Left, Center, Right, Start or End", name));
     }
 
     Text::VerticalAlign ParseVerticalAlign(const std::string &name)
@@ -112,6 +114,8 @@ namespace N2Engine::Scripting::Bindings
         {
         case Text::HorizontalAlign::Center: return "Center";
         case Text::HorizontalAlign::Right: return "Right";
+        case Text::HorizontalAlign::Start: return "Start";
+        case Text::HorizontalAlign::End: return "End";
         case Text::HorizontalAlign::Left:
         default: return "Left";
         }

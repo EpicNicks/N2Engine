@@ -355,7 +355,7 @@ canvas-&gt;AddChild(label, false);
 <tr><td><code>font</code></td><td>A <code>Font</code> asset; null draws with the built-in default font (<code>Font::GetDefault()</code>)</td><td>null</td></tr>
 <tr><td><code>fontSize</code></td><td>Canvas pixels per em. A line is about 1.36 em high in the default font.</td><td>24</td></tr>
 <tr><td><code>color</code></td><td><code>UIGraphic</code>'s colour; a material uniform, so changing it rebuilds nothing</td><td>white</td></tr>
-<tr><td><code>horizontalAlign</code>, <code>verticalAlign</code></td><td>Where the block sits in the rect (below)</td><td><code>Left</code>, <code>Top</code></td></tr>
+<tr><td><code>horizontalAlign</code>, <code>verticalAlign</code></td><td>Where the block sits in the rect (below). <code>Start</code> and <code>End</code> <span class="badge">issue #656</span> follow the text: for <a href="text.html#arabic">Arabic</a>, <code>Start</code> is right</td><td><code>Left</code>, <code>Top</code></td></tr>
 <tr><td><code>wrap</code></td><td>Lines wrap at the rect's width. Off, they run past the rect.</td><td>on</td></tr>
 <tr><td><code>lineSpacing</code></td><td>Multiplies the font's line height</td><td>1</td></tr>
 <tr><td><code>letterSpacing</code></td><td>Extra space between glyphs, in ems (negative tightens)</td><td>0</td></tr>
