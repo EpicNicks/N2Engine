@@ -77,7 +77,7 @@ android {
         main {
             // ../shared: Java that other apps running the player compile too
             java.srcDirs = ['src/main/java', '../shared/java']
-            // game.n2pack (n2build's cook step) is the APK's only asset
+            // game.n2pack (n2build's cook step), and OpenAL Soft's licence in a game with sound
             assets.srcDirs = [n2('assetsDir', "${buildDir}/n2assets")]
             if (iconResDir) {
                 res.srcDir iconResDir
