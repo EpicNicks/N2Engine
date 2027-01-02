@@ -182,6 +182,11 @@ if (APPLE AND NOT N2ENGINE_NO_GLFW)
     target_link_libraries(engine PRIVATE "-framework Cocoa")
 endif ()
 
+# The preferred languages (src/platform/Languages.cpp), on macOS and iOS
+if (APPLE)
+    target_link_libraries(engine PRIVATE "-framework CoreFoundation")
+endif ()
+
 target_include_directories(engine
     PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

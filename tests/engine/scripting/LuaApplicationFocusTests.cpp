@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "engine/Application.hpp"
 #include "engine/FramePacer.hpp"
@@ -10,7 +11,7 @@
 #include "engine/platform/PlatformHost.hpp"
 #include "engine/scripting/LuaRuntime.hpp"
 
-// Application.IsFocused, GetSafeAreaInsets, SetMaxFrameRate and Clipboard from Lua (issues #609, #610, #612)
+// Application.IsFocused, GetSafeAreaInsets, GetPreferredLanguages, SetMaxFrameRate and Clipboard from Lua (issues #609, #610, #612)
 using namespace N2Engine;
 using namespace N2Engine::Scripting;
 
@@ -88,6 +89,16 @@ TEST_F(LuaApplicationFocusTest, TheMaximumFrameRateIsSetClampedAndCleared)
     EXPECT_TRUE(Check("Application.SetMaxFrameRate(1) return Application.GetMaxFrameRate() == " +
                       std::to_string(FramePacer::kLowestRate)));
     EXPECT_TRUE(Check("Application.SetMaxFrameRate(nil) return Application.GetMaxFrameRate() == 0"));
+}
+
+TEST_F(LuaApplicationFocusTest, ThePreferredLanguagesAreAListOfTags)
+{
+    std::vector<std::string> languages{"zh-Hant-TW", "en-US"};
+    ASSERT_TRUE(Platform::SetReportedLanguages(Host(), [&] { return languages; }));
+    EXPECT_TRUE(Check("local l = Application.GetPreferredLanguages() return #l == 2 and l[1] == 'zh-Hant-TW' and l[2] == 'en-US'"));
+    languages.clear();
+    EXPECT_TRUE(Check("local l = Application.GetPreferredLanguages() return type(l) == 'table' and next(l) == nil"))
+        << "asked each time, and a list when there are none";
 }
 
 TEST_F(LuaApplicationFocusTest, TextGoesToTheClipboardAndBack)

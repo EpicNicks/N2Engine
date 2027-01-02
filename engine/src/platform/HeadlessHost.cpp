@@ -9,6 +9,7 @@
 // IRenderer complete for CreateRenderer's default (before anything that may include GLFW: glad comes first)
 #include <renderer/common/Renderer.hpp>
 
+#include "engine/platform/Languages.hpp"
 #include "platform/DesktopGlfwHost.hpp"
 
 namespace N2Engine::Platform
@@ -70,6 +71,12 @@ namespace N2Engine::Platform
             }
             bool SetClipboardText(const std::string &text) override { return _clipboard.write && _clipboard.write(text); }
 
+            std::vector<std::string> PreferredLanguages() const override
+            {
+                return _languages ? TidyLanguages(_languages()) : SystemLanguages();
+            }
+
+            void SetLanguages(std::function<std::vector<std::string>()> languages) { _languages = std::move(languages); }
             void SetFocused(const bool focused) { _focused = focused; }
             void SetInsets(const SafeAreaInsets &insets) { _insets = insets; }
             void SetClipboard(ClipboardFunctions clipboard) { _clipboard = std::move(clipboard); }
@@ -91,6 +98,7 @@ namespace N2Engine::Platform
             bool _focused = true;
             SafeAreaInsets _insets;
             ClipboardFunctions _clipboard;
+            std::function<std::vector<std::string>()> _languages;
             std::function<void(int, int)> _resize;
             std::function<void(LifecycleEvent)> _lifecycle;
         };
@@ -104,6 +112,11 @@ namespace N2Engine::Platform
     std::unique_ptr<Renderer::Common::IRenderer> IPlatformHost::CreateRenderer()
     {
         return nullptr; // the engine's own renderers
+    }
+
+    std::vector<std::string> IPlatformHost::PreferredLanguages() const
+    {
+        return SystemLanguages();
     }
 
     bool PostLifecycleEvent(IPlatformHost &host, const LifecycleEvent event)
@@ -158,6 +171,17 @@ namespace N2Engine::Platform
             return false;
         }
         headless->SetClipboard(std::move(clipboard));
+        return true;
+    }
+
+    bool SetReportedLanguages(IPlatformHost &host, std::function<std::vector<std::string>()> languages)
+    {
+        auto *headless = dynamic_cast<HeadlessHost *>(&host);
+        if (headless == nullptr)
+        {
+            return false;
+        }
+        headless->SetLanguages(std::move(languages));
         return true;
     }
 

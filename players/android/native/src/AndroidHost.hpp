@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include <engine/input/InputDevice.hpp>
 #include <engine/input/TouchMouse.hpp>
@@ -89,6 +90,7 @@ namespace N2Engine::Android
         void SetKeepScreenOn(bool on) override;
         void PollEvents() override {}
         bool IsFocused() const override { return _active && _windowFocused; }
+        std::vector<std::string> PreferredLanguages() const override;
         bool ShouldClose() const override { return _closeRequested; }
         void SetLifecycleHandler(std::function<void(Platform::LifecycleEvent)> handler) override { _lifecycle = std::move(handler); }
         bool OwnsLoop() const override { return true; }

@@ -5545,6 +5545,12 @@ function Application.Quit() end
 ---@return string
 function Application.GetPlatform() end
 
+---The languages the player set on the device, in their order of preference, as BCP 47 tags: {"zh-Hant-TW", "en-US"}. Empty when
+---the platform says nothing. A tag has a language, and a script or a region only when the platform gives one: compare the parts
+---you need. It can change while the game runs. Not for the simulation of a network game: every peer has other ones.
+---@return string[]
+function Application.GetPreferredLanguages() end
+
 ---Whether the player's input goes to the game. False while another window has it, a browser's page is left or a phone shows
 ---another app; always true without a window. A script's OnApplicationFocus(focused) is called when it changes.
 ---@return boolean
