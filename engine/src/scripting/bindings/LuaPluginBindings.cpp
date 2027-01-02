@@ -383,7 +383,7 @@ namespace N2Engine::Scripting::Bindings
                 const std::string name(text, length);
                 // What the callback subscribes or starts belongs to the same script
                 const std::shared_ptr<const bool> owner = ScriptLifetimeScope::Current();
-                const auto function = std::make_shared<sol::protected_function>(main, -1);
+                const auto function = std::make_shared<sol::main_protected_function>(main, -1);
                 const auto ended = std::make_shared<bool>(false);
                 id = Plugins::PluginEvents::Subscribe(
                     plugin, name,

@@ -53,7 +53,7 @@ namespace N2Engine::Scripting
             std::vector<std::string> reads;
             std::vector<std::string> without;
             std::vector<ECS::ComponentDesc> components;
-            sol::protected_function update;
+            sol::main_protected_function update;
         };
 
         /// A loaded system. The stores' systems share it, so it lives as long as one of them runs it.
@@ -374,7 +374,7 @@ namespace N2Engine::Scripting
             {
                 Wrong("'update' must be a function(chunk, dt)");
             }
-            definition.update = update.as<sol::protected_function>();
+            definition.update = update.as<sol::main_protected_function>();
             return definition;
         }
 

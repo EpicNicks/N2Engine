@@ -72,8 +72,10 @@ namespace N2Engine::Scripting
 
     /// Calls a Lua function that C++ kept, from outside Lua: an entry of its own, with a budget of its own (LuaBudgetScope). An
     /// error is logged, with `eventName` in front, and never thrown.
+    /// A function that C++ keeps is a sol::main_protected_function: sol calls a plain protected_function on the thread it
+    /// was made in, and a coroutine's can be collected long before the callback is called.
     template <typename... LuaArgs>
-    ScriptCallResult CallScriptFunction(const sol::protected_function &callback, const std::string &eventName, LuaArgs &&...args)
+    ScriptCallResult CallScriptFunction(const sol::main_protected_function &callback, const std::string &eventName, LuaArgs &&...args)
     {
         Profiling::NameId profilerName = 0;
         if (Profiling::IsRecording() && callback.valid())
@@ -127,12 +129,12 @@ namespace N2Engine::Scripting
     /// Each call is an entry into Lua with a budget of its own (LuaBudgetScope). A callback that runs out of
     /// instructions or memory is logged once and then switched off, so it can't burn the budget on every event.
     template <typename... Args>
-    std::function<void(Args...)> MakeScriptCallback(sol::protected_function callback, std::string eventName)
+    std::function<void(Args...)> MakeScriptCallback(sol::main_protected_function callback, std::string eventName)
     {
         // Shared, so the event's copies of this std::function (EventHandler copies its callbacks for each dispatch)
-        // copy a pointer: copying a sol::protected_function makes two registry references, allocations outside any
+        // copy a pointer: copying a sol function makes two registry references, allocations outside any
         // protected call that could fail at the memory cap before the try below is reached
-        return [callback = std::make_shared<sol::protected_function>(std::move(callback)),
+        return [callback = std::make_shared<sol::main_protected_function>(std::move(callback)),
                 owner = ScriptLifetimeScope::Current(),
                 eventName = std::move(eventName), faulted = std::make_shared<bool>(false)](Args... args)
         {

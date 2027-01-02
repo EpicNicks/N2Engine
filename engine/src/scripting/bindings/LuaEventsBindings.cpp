@@ -16,7 +16,7 @@ namespace N2Engine::Scripting::Bindings
             sol::no_constructor,
 
             "Subscribe",
-            [](Base::EventHandler<> &handler, sol::protected_function callback) -> size_t
+            [](Base::EventHandler<> &handler, sol::main_protected_function callback) -> size_t
             {
                 return handler += MakeScriptCallback<>(std::move(callback), "Event");
             },
@@ -40,7 +40,7 @@ namespace N2Engine::Scripting::Bindings
             sol::no_constructor,
 
             "Subscribe",
-            [](Base::EventHandler<int, int> &handler, sol::protected_function callback) -> size_t
+            [](Base::EventHandler<int, int> &handler, sol::main_protected_function callback) -> size_t
             {
                 return handler += MakeScriptCallback<int, int>(std::move(callback), "WindowResizeEvent");
             },
@@ -58,7 +58,7 @@ namespace N2Engine::Scripting::Bindings
             sol::no_constructor,
 
             "Subscribe",
-            [](Base::EventHandler<GameObject&> &handler, sol::protected_function callback) -> size_t
+            [](Base::EventHandler<GameObject&> &handler, sol::main_protected_function callback) -> size_t
             {
                 return handler += MakeScriptCallback<GameObject&>(std::move(callback), "GameObjectEvent");
             },
