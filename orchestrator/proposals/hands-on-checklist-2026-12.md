@@ -89,6 +89,16 @@ CI builds and runs test libraries on the Android emulator and in the iOS simulat
   `devicectl` commands on the page were written from Apple's documentation and never run.
 - [ ] Safari on a Mac and on an iPhone: `?profile=--frames+300` downloads the file. The page says how the browser rounds its clock.
 
+## 7. Large fonts on a phone (#654), about 15 minutes
+
+A project with a Japanese font and about 2,000 kanji in its `.meta`'s `extraChars` (`docs/text.html#stored-atlases`), packaged twice: as
+it is, and with `"build": {"fontAtlases": false}`. The log has a line for each font: `Font ...: N glyphs, atlas from the package in X ms`,
+or `atlas drawn in X ms`.
+
+- [ ] Android phone: both times, from `adb logcat`. The goal is well under a second with the stored atlas.
+- [ ] Safari on an iPhone: the game starts and the text is right; how long the start takes with and without the atlas (a web release
+  build doesn't print the line).
+
 ## The gamepad script
 
 ```lua
