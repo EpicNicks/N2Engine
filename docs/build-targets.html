@@ -180,7 +180,7 @@ node tools/n2build/n2build.mjs run    --target web --project path/to/game   # bu
 <p>A build tree is kept per target, configuration, module list and project: <code>&lt;project&gt;/.n2/build/&lt;target&gt;-&lt;config&gt;-&lt;hash&gt;</code>, where the hash covers the project's path, its module list and the CMake options. So a build after a script or asset edit only re-packages, a build after an engine update recompiles what changed, and switching a module list never rebuilds the other trees. A desktop build uses its tree only when the <a href="#player-cache">player cache</a> has no player for it, so a project whose player another project already compiled never makes a tree at all. <code>.n2/</code> is the editor's per-machine folder, which a new project's <code>.gitignore</code> already leaves out (<a href="editor.html">Editor projects</a>).</p>
 <pre class="lang-text"><code>&lt;game&gt;/                    a desktop package
   &lt;game&gt;.exe               n2player, named after the game (no .exe on Linux)
-  OpenAL32.dll             and any other file players/desktop lists in n2player-files.txt
+  OpenAL32.dll             (with its licence, OpenAL-Soft-LICENSE.txt) and any other file players/desktop lists in n2player-files.txt
   &lt;plugin&gt;.dll             the libraries of the project's native plugins (lib&lt;plugin&gt;.so elsewhere), when it lists any
   n2player-files.txt       only with plugins: the executable, the runtime files shipped and the plugins' libraries
   game.n2pack             the game: project.n2proj, assets/ and .import/ in one zip (stage 4; docs/packs.html)

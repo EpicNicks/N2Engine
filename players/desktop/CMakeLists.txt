@@ -82,7 +82,8 @@ else()
 endif()
 add_custom_command(TARGET n2player POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_n2_openal_copy}" "$<TARGET_FILE_DIR:n2player>/"
-    COMMENT "Copying OpenAL beside the player"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/licenses/OpenAL-Soft-LICENSE.txt" "$<TARGET_FILE_DIR:n2player>/"
+    COMMENT "Copying OpenAL and its licence beside the player"
 )
 
 set(_n2_player_files "$<TARGET_FILE_NAME:n2player>")
@@ -92,6 +93,8 @@ foreach(DLL IN LISTS PHYSX_DLLS)
     endif()
 endforeach()
 string(APPEND _n2_player_files "$<${_n2_openal_shared}:\n$<PATH:GET_FILENAME,${_n2_openal_file}>>")
+# The LGPL asks for its text wherever the library goes
+string(APPEND _n2_player_files "$<${_n2_openal_shared}:\nOpenAL-Soft-LICENSE.txt>")
 
 # macOS with the Vulkan renderer on MoltenVK (cmake/N2EngineApple.cmake; build targets stage 13): MoltenVK is copied beside
 # the player and the player loads it from there (its install name rewritten to @executable_path), so a package runs on a

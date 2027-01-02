@@ -286,6 +286,39 @@ TEST_F(LuaUITest, ButtonOnClickListeners)
     Run("lua_ui_click_go = nil; lua_ui_click_button = nil; lua_ui_click_log = nil");
 }
 
+TEST_F(LuaUITest, ListenersOutliveTheCoroutineTheyWereAddedIn)
+{
+    // Each runs in the main thread: the first coroutine is gone, the second waits with a value of its own on its stack
+    Run(R"(
+        lua_ui_thread_log = {}
+        lua_ui_thread_go = UI.CreateButton("Threads") -- kept: the collection below would take the object
+        lua_ui_thread_button = lua_ui_thread_go:GetComponent("Button")
+        local function add()
+            lua_ui_thread_button:AddOnClick(function()
+                table.insert(lua_ui_thread_log, select(2, coroutine.running()))
+            end)
+        end
+        coroutine.wrap(add)()
+        lua_ui_thread_waiting = coroutine.create(function()
+            local kept = "kept"
+            add()
+            coroutine.yield()
+            return kept
+        end)
+        assert(coroutine.resume(lua_ui_thread_waiting))
+        collectgarbage()
+        collectgarbage()
+        assert(lua_ui_thread_button:Click())
+        assert(#lua_ui_thread_log == 2 and lua_ui_thread_log[1] == true and lua_ui_thread_log[2] == true)
+        -- A click from inside a coroutine reaches them as well
+        coroutine.wrap(function() assert(lua_ui_thread_button:Click()) end)()
+        assert(#lua_ui_thread_log == 4 and lua_ui_thread_log[4] == true)
+        local _, kept = coroutine.resume(lua_ui_thread_waiting)
+        assert(kept == "kept")
+    )");
+    Run("lua_ui_thread_log, lua_ui_thread_go, lua_ui_thread_button, lua_ui_thread_waiting = nil");
+}
+
 TEST_F(LuaUITest, MakesAWorldSpaceCanvas)
 {
     Run(R"(

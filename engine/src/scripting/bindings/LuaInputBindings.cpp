@@ -176,7 +176,7 @@ namespace N2Engine::Scripting::Bindings
             // Event subscription (returns subscription ID for unsubscribe)
             // A subscription made by a component script stops firing when that component is destroyed. The
             // event lives on the action, so its subscriptions go when the action is freed.
-            "Subscribe", [](const InputActionRef &action, sol::protected_function callback) -> size_t
+            "Subscribe", [](const InputActionRef &action, sol::main_protected_function callback) -> size_t
             {
                 return action.Pin()->GetOnStateChanged() += MakeScriptCallback<Input::InputAction&>(
                     std::move(callback), "InputAction");
