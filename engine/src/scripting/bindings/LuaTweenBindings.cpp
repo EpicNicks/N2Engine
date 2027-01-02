@@ -80,8 +80,8 @@ namespace N2Engine::Scripting::Bindings
         class ScriptFunction
         {
         public:
-            explicit ScriptFunction(sol::protected_function function)
-                : _function(std::make_shared<sol::protected_function>(std::move(function))), _owner(ScriptLifetimeScope::Current())
+            explicit ScriptFunction(sol::main_protected_function function)
+                : _function(std::make_shared<sol::main_protected_function>(std::move(function))), _owner(ScriptLifetimeScope::Current())
             {
             }
 
@@ -100,7 +100,7 @@ namespace N2Engine::Scripting::Bindings
             }
 
         private:
-            std::shared_ptr<sol::protected_function> _function; // shared: copying one makes a registry reference
+            std::shared_ptr<sol::main_protected_function> _function; // shared: copying one makes a registry reference
             std::shared_ptr<const bool> _owner;
         };
 
@@ -175,7 +175,7 @@ namespace N2Engine::Scripting::Bindings
                     {
                         Raise(caller, "onComplete must be a function");
                     }
-                    options.onComplete = [function = ScriptFunction(value.as<sol::protected_function>())]
+                    options.onComplete = [function = ScriptFunction(value.as<sol::main_protected_function>())]
                     { function.Call("Tween onComplete"); };
                 }
                 else
@@ -382,7 +382,7 @@ namespace N2Engine::Scripting::Bindings
                 Raise(caller, "the fifth argument must be a function that takes the value");
             }
             Options options = ReadOptions(duration, given, false, caller);
-            const ScriptFunction call(setter.as<sol::protected_function>());
+            const ScriptFunction call(setter.as<sol::main_protected_function>());
             std::optional<TweenHandle> tween = TweenBetween<double>(*target, from, to, options, call, caller);
             tween = tween ? tween : TweenBetween<Vector2>(*target, from, to, options, call, caller);
             tween = tween ? tween : TweenBetween<Vector3>(*target, from, to, options, call, caller);

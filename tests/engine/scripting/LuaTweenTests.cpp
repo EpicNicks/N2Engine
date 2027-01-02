@@ -157,6 +157,25 @@ TEST_F(LuaTweenTest, ValueCallsAFunctionWithEveryKind)
     )");
 }
 
+TEST_F(LuaTweenTest, ItsFunctionsOutliveTheCoroutineTheyWereMadeIn)
+{
+    // They run in the main thread: the coroutine's is gone, or waits with values of its own on its stack
+    Run(R"(
+        local function start()
+            Tween.Value(box, 0, 1, 1, function(v) seen.value, seen.main = v, select(2, coroutine.running()) end,
+                        { onComplete = function() seen.complete = select(2, coroutine.running()) end })
+        end
+        coroutine.wrap(start)()
+        collectgarbage()
+        collectgarbage()
+    )");
+    Advance(0.5f);
+    Run("assert(seen.value == 0.5 and seen.main == true and seen.complete == nil)");
+    Advance(0.5f);
+    Run("assert(seen.value == 1 and seen.complete == true)");
+    EXPECT_EQ(_errors, 0) << _lastError;
+}
+
 TEST_F(LuaTweenTest, CompletesStopsAndTellsWhetherItRuns)
 {
     Run(R"(

@@ -151,6 +151,25 @@ TEST_F(LuaInputHandleTest, LiveHandlesKeepWorking)
     EXPECT_TRUE(Eval<bool>("input_seen == input_action"));
 }
 
+TEST_F(LuaInputHandleTest, ASubscriptionOutlivesTheCoroutineItWasMadeIn)
+{
+    Run(R"(
+        input_hits = 0
+        coroutine.wrap(function()
+            input_map:Get('Poke'):Subscribe(function()
+                input_hits = input_hits + 1
+                input_seen = select(2, coroutine.running())
+            end)
+        end)()
+        collectgarbage()
+        collectgarbage()
+    )");
+    _input.Update();
+
+    EXPECT_EQ(Eval<int>("input_hits"), 1);
+    EXPECT_TRUE(Eval<bool>("input_seen")) << "it runs in the main thread, not in the coroutine's";
+}
+
 TEST_F(LuaInputHandleTest, HandlesToTheSameObjectAreEqual)
 {
     EXPECT_TRUE(Eval<bool>("input_map:Get('Poke') == input_map:Get('Poke')"));

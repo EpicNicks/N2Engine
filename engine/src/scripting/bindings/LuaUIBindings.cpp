@@ -775,7 +775,7 @@ namespace N2Engine::Scripting::Bindings
             // fn() runs on each click; returns an id for RemoveOnClick. An error in it is logged, and the
             // other listeners still run. A listener a component script added stops once that component is
             // destroyed.
-            "AddOnClick", [](const ButtonRef &c, sol::protected_function callback) -> std::size_t
+            "AddOnClick", [](const ButtonRef &c, sol::main_protected_function callback) -> std::size_t
             {
                 const auto button = c.Pin();
                 return button->AddOnClick(MakeScriptCallback<>(std::move(callback), "Button.OnClick"));
@@ -858,7 +858,7 @@ namespace N2Engine::Scripting::Bindings
             },
             // fn(x, y) whenever the content moves, with the new normalized position; returns an id for
             // RemoveOnValueChanged. An error in it is logged. A listener a component script added stops with that component.
-            "AddOnValueChanged", [](const ScrollViewRef &c, sol::protected_function callback) -> std::size_t
+            "AddOnValueChanged", [](const ScrollViewRef &c, sol::main_protected_function callback) -> std::size_t
             {
                 const auto scrollView = c.Pin();
                 auto call = MakeScriptCallback<float, float>(std::move(callback), "ScrollView.OnValueChanged");
@@ -914,7 +914,7 @@ namespace N2Engine::Scripting::Bindings
             "SetValueFromPointer", [](const SliderRef &c, const float x, const float y)
             { c.Pin()->SetValueFromPointer(Math::Vector2{x, y}); },
             // fn(value) whenever the value changes; returns an id for RemoveOnValueChanged. An error in it is logged.
-            "AddOnValueChanged", [](const SliderRef &c, sol::protected_function callback) -> std::size_t
+            "AddOnValueChanged", [](const SliderRef &c, sol::main_protected_function callback) -> std::size_t
             {
                 const auto slider = c.Pin();
                 auto call = MakeScriptCallback<float>(std::move(callback), "Slider.OnValueChanged");

@@ -1738,6 +1738,7 @@ end
 <ul>
 <li><strong>Skipped, not unsubscribed.</strong> A destroyed component's callbacks stay registered and are skipped at dispatch. The event they are registered on may already be gone (for example an action map replaced by <code>Input.CreateActionMap</code>), and unsubscribing from a stale event would be unsafe. A skipped callback stays registered until its event is destroyed, and still counts in <code>Event:GetSubscriberCount()</code>.</li>
 <li><strong>Errors are contained.</strong> A failing callback logs "&lt;EventName&gt; callback error: ..." and the dispatch continues.</li>
+<li><strong>Subscribing in a coroutine is safe.</strong> A callback always runs in Lua&rsquo;s main thread, so it goes on after the coroutine that subscribed has ended. The same holds for <code>AddOnClick</code>, <code>AddOnValueChanged</code> and the functions a tween takes. It cannot yield.</li>
 <li><strong>Unsubscribing inside a handler is safe</strong> (PR #22), including a handler removing itself. It is not called again. Subscribing during dispatch is also safe, and the new subscriber first runs on the next dispatch.</li>
 <li><strong>Arguments:</strong> a <code>GameObject&amp;</code> argument (<code>GameObjectEvent</code>) arrives as a GameObject handle <span class="badge">PR #29</span>, and an <code>InputAction&amp;</code> as an <code>InputAction</code> handle <span class="badge">PR #31</span> (<code>Detail::ToLuaArg</code> overloads). Other class-type arguments arrive by reference to the live object, not as a copy.</li>
 </ul>
