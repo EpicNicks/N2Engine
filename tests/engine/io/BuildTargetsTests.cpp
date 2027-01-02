@@ -85,6 +85,7 @@ TEST(BuildTargetsTest, EachSettingIsCheckedAndTheErrorNamesTheKey)
         {json{{"icon", "res://ui\\Icon.png"}}, "build.targets.t.icon"},
         {json{{"icon", "res://.png"}}, "build.targets.t.icon"},
         {json{{"modules", {{"physics3d", "havok"}}}}, "build.targets.t.modules.physics3d"},
+        {json{{"fontAtlases", "no"}}, "build.targets.t.fontAtlases"},
         {json{{"modules", {{"physics2d", "yes"}}}}, "build.targets.t.modules.physics2d"},
         {json{{"modules", {{"vulkan", "no"}}}}, "build.targets.t.modules.vulkan"},
         {json{{"modules", {{"webgpu", 1}}}}, "build.targets.t.modules.webgpu"},

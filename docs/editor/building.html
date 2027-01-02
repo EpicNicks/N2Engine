@@ -130,6 +130,7 @@
 <p>Name on that platform, app id, version, build number, default configuration, pack format (zip, stored, 7z or the folder as it is), the allowed orientations, renderer, the target's own icon, the engine modules for the target and a signing profile's <em>name</em>. <strong>Apply</strong> sends only the changed keys; an emptied field is removed. The form checks the host's rules first (<code>1.2.3</code> versions, the build-number range, reverse-domain app ids, <code>res://....png</code> icons), and the host refuses anything that looks like a secret.</p>
 <ul>
 <li><strong>Application icon</strong> (above the targets): one of the project's <code>.png</code> assets, used on every target without its own icon. It saves as soon as it is picked and needs a host at <span class="badge">1.36.0</span> or later.</li>
+<li><strong>Stored font atlases</strong> (below it): whether a package holds the fonts&rsquo; <a href="../text.html#stored-atlases">finished atlases</a>, which load faster and make it larger. It is on unless turned off, saves at once, needs a host at <span class="badge">1.56.0</span> or later, and a target can have its own.</li>
 <li><strong>Orientations</strong> (Android and iOS): Landscape (Left, Right) and Portrait (Upright, Upside down), all ticked by default; at least one direction must stay ticked.</li>
 </ul>
 <div class="callout note">
