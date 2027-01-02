@@ -2,6 +2,15 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2027-01-02): the editor's part of #661, Lua callbacks from coroutines, OpenAL's licence, merged
+
+- **Engine #664, frontend #133 and #134:** the editor knows the font charsets `arabic` and `all`, the modules `navigation`, `animation` and `textshaping` of a target, and `build.fontAtlases` for the project and for a target.
+- **Taken: protocol 1.56.0. Next free: protocol 1.57.0.**
+- **Engine #665:** a Lua function that C++ keeps is a `sol::main_protected_function` (`ScriptCallback.hpp`): a plain `protected_function` is called on the coroutine's thread it was made in, which may be collected by then.
+- **Engine #666:** `licenses/OpenAL-Soft-LICENSE.txt` goes wherever the library goes (desktop, iOS, Android, the Docker image). The licence texts of the other libraries are still not in packages.
+- **Not run:** the editor's new controls in a real window.
+- **Open in #661:** a text input field, fallback fonts, and the checks by hand.
+
 ## Current state (2027-01-01): text in Chinese, Japanese, Arabic and Persian (#654, #656), merged
 
 - **#655, line breaks:** Chinese and Japanese wrap between characters, with a small table after UAX #14. Korean breaks at its spaces, as before.
@@ -9,7 +18,7 @@ Read the memory index first, then orchestrator/README.md and the LAST entries of
 - **#658, stored font atlases:** n2build puts each font's atlas in the pack (`build.fontAtlases`, a target can override it); in development the engine keeps them in `.n2/font-cache`. One format and one loader. A change to how glyphs are drawn has to raise `kRasterizerVersion` and rebuild `tools/n2build/font-atlas.wasm` (`scripts/build-font-atlas-tool.sh`, Docker; CI fails on a stale one).
 - **#659, Arabic and Persian (#656, closed):** HarfBuzz 15.2.0 and SheenBidi 3.1.0 in `external/`, the module `textshaping` (on by default), `charset: "arabic"`, the alignments `Start` and `End`.
 - **The owner's decisions:** HarfBuzz with SheenBidi; a module that is on by default; stored atlases on for web too (2.58 MB compressed for 2,000 kanji, under the 6 MB at which to ask again); the 14 exceeded web limits raised to about 1 percent over the measurement, so the next feature will probably exceed them.
-- **No version number was taken.** The editor's `SetBuildSettings` refuses `fontAtlases`: it is set in `project.n2proj`, and a control for it needs a new protocol version.
+- **No version number was taken.** The editor's control for `fontAtlases` came with #664.
 - **Measured:** Android emulator, 190 glyphs, 45 to 92 ms stored against 612 to 1,155 ms drawn; Edge, 2,385 characters, about 0.1 s against 6.3 s (the font code alone).
 - **Not run:** a real phone and Safari (checklist sections 7 and 8). #654 stays open for the phone's load time.
 - **Not in the engine:** editing right-to-left text (there is no text input component yet), and taking missing letters from another font.
@@ -67,10 +76,10 @@ The owner's plan and decisions, the designs and their reviews: `proposals/open-i
 
 **Left to do:**
 
-- Lua callbacks kept from a coroutine: `LuaInputBindings` (Subscribe), `LuaUIBindings`, `LuaEventsBindings`, `LuaTweenBindings` and `LuaSystems` keep a `sol::protected_function` of the coroutine's thread, which may be collected. `sol::main_protected_function` is probably the fix. The plugin bindings do not have the fault.
+- ~~Lua callbacks kept from a coroutine: `LuaInputBindings` (Subscribe), `LuaUIBindings`, `LuaEventsBindings`, `LuaTweenBindings` and `LuaSystems` keep a `sol::protected_function` of the coroutine's thread, which may be collected. `sol::main_protected_function` is probably the fix. The plugin bindings do not have the fault.~~ Done in #665.
 - Real ad and purchase plugins (#627 gives what they need); signing and running iOS builds on a device.
 - `HostPluginStore.cpp`: when the worker thread cannot be started, the audit log gets the start line of a plugin change but no line for how it ended (found by the last security review of #636; log it in that `catch`).
-- Packaged games carry OpenAL Soft (LGPL) without its licence text: `packageIos` (`tools/n2build/lib/apple.mjs`) and `packageDesktop` (`lib/build.mjs`) copy no licences. Android was not looked at.
+- ~~Packaged games carry OpenAL Soft (LGPL) without its licence text: `packageIos` (`tools/n2build/lib/apple.mjs`) and `packageDesktop` (`lib/build.mjs`) copy no licences. Android was not looked at.~~ Done in #666.
 
 ## Current state (2026-12-26): C# plugins on Android, iOS, macOS and arm64 desktops merged
 
