@@ -291,7 +291,8 @@ TEST_F(LuaUITest, ListenersOutliveTheCoroutineTheyWereAddedIn)
     // Each runs in the main thread: the first coroutine is gone, the second waits with a value of its own on its stack
     Run(R"(
         lua_ui_thread_log = {}
-        lua_ui_thread_button = UI.CreateButton("Threads"):GetComponent("Button")
+        lua_ui_thread_go = UI.CreateButton("Threads") -- kept: the collection below would take the object
+        lua_ui_thread_button = lua_ui_thread_go:GetComponent("Button")
         local function add()
             lua_ui_thread_button:AddOnClick(function()
                 table.insert(lua_ui_thread_log, select(2, coroutine.running()))
@@ -315,7 +316,7 @@ TEST_F(LuaUITest, ListenersOutliveTheCoroutineTheyWereAddedIn)
         local _, kept = coroutine.resume(lua_ui_thread_waiting)
         assert(kept == "kept")
     )");
-    Run("lua_ui_thread_log, lua_ui_thread_button, lua_ui_thread_waiting = nil");
+    Run("lua_ui_thread_log, lua_ui_thread_go, lua_ui_thread_button, lua_ui_thread_waiting = nil");
 }
 
 TEST_F(LuaUITest, MakesAWorldSpaceCanvas)
