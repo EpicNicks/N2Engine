@@ -21,7 +21,7 @@ namespace N2Engine::Text
     ///
     /// Project fonts take their atlas settings from their .meta file's customData:
     ///   {"font": {"basePx": 48, "spreadPx": 8, "paddingPx": 2, "charset": "latin1", "extraChars": "..."}}
-    /// Every key is optional; charset is "ascii" or "latin1", and extraChars is UTF-8 text whose
+    /// Every key is optional; charset is "ascii", "latin1" or "all" (every character the font has), and extraChars is UTF-8 text whose
     /// characters are added to it.
     class Font final : public Base::Asset
     {
@@ -62,13 +62,25 @@ namespace N2Engine::Text
         /// The settings the atlas was built with, or the defaults if the font isn't loaded
         [[nodiscard]] const AtlasSettings &GetAtlasSettings() const;
 
+        /// Where the atlas came from (docs/text.html#stored-atlases)
+        enum class AtlasSource
+        {
+            Drawn,   ///< from the outlines, as the font loaded
+            Package, ///< n2build stored it in the game's package
+            Cache,   ///< the project's .n2/font-cache had it
+        };
+        [[nodiscard]] AtlasSource GetAtlasSource() const { return _source; }
+
         /// LayoutText with this font; an empty layout if the font isn't loaded
         [[nodiscard]] TextLayout Layout(std::string_view utf8, const LayoutOptions &options = {}) const;
 
     private:
-        bool Build(std::span<const std::byte> data, const AtlasSettings &settings, std::string_view debugName);
+        /// file: the font's, whose atlas may be stored; empty for a font that has none
+        bool Build(std::span<const std::byte> data, const AtlasSettings &settings, std::string_view debugName,
+                   const std::filesystem::path &file = {});
 
         std::unique_ptr<SdfFont> _font;
+        AtlasSource _source = AtlasSource::Drawn;
     };
 
     /// The loader registered for .ttf and .otf

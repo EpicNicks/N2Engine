@@ -440,7 +440,7 @@ async function build(descriptor, options, ctx, reporter) {
     await prepareShaderTools({ descriptor, projectDir, env: toolchains.env, reporter });
     reporter.step('cook', `Packing the game (${packFormat}) into ${gamePack}`);
     fs.mkdirSync(plan.treeDir, { recursive: true });
-    cookPack({ projectDir, outFile: gamePack, format: packFormat, target: descriptor.name, game: project.name, plugins: pluginNames, sevenZip, env: toolchains.env, ...shaderOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) });
+    cookPack({ projectDir, outFile: gamePack, format: packFormat, target: descriptor.name, game: project.name, plugins: pluginNames, sevenZip, env: toolchains.env, ...cookOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) });
   }
   if (cached) {
     reporter.step('player', `Using the cached player ${player.key} (no compile; --rebuild-engine compiles it again)`);
@@ -469,7 +469,7 @@ async function build(descriptor, options, ctx, reporter) {
   preparePackageDir(plan.packageDir);
   const entry = descriptor.package.kind === 'desktop'
     ? packageDesktop({ treeDir: plan.treeDir, binDir: cached?.dir, descriptor, projectDir, packageDir: plan.packageDir, gameName: project.name, platform: ctx.platform,
-      pack: { format: packFormat, sevenZip, env: toolchains.env, ...shaderOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) },
+      pack: { format: packFormat, sevenZip, env: toolchains.env, ...cookOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) },
       physicsGpu: project.project.settings?.physics?.gpu,
       plugins: pluginLibraries,
       onLeftOut: (left) => reporter.log('stdout', `Not packaged: ${left.join(', ')} (the project's physics.gpu is off; set it to on or auto for GPU physics)`) })
@@ -627,7 +627,7 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
   prepareGradleTree(plan);
   writeAndroidIcon(plan.treeDir, icon?.image ?? null);
   await prepareShaderTools({ descriptor, projectDir, env: toolchains.env, reporter });
-  cookPack({ projectDir, outFile: plan.packFile, format: packFormat, target: descriptor.name, game: project.name, plugins: pluginNames, sevenZip, env: toolchains.env, ...shaderOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) });
+  cookPack({ projectDir, outFile: plan.packFile, format: packFormat, target: descriptor.name, game: project.name, plugins: pluginNames, sevenZip, env: toolchains.env, ...cookOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) });
 
   reporter.step('compile', `Building the ${plan.aab ? 'APK and AAB' : 'APK'} with Gradle (${config}; the engine for ${plan.properties.abis})`);
   const invocation = gradleInvocation(gradle, plan.gradleArgs, ctx.platform);
@@ -666,9 +666,13 @@ async function buildAndroid({ descriptor, options, ctx, reporter, project, proje
   return { ok: true, output: plan.packageDir, entry, ...(files.aab ? { bundle: files.aab } : {}), ...(archive ? { archive } : {}) };
 }
 
-/** What the cook needs to know about shaders: the payloads this target's renderers use, and whether sources are left out */
-export function shaderOptions(descriptor, project, options) {
-  return { shaderTargets: shaderTargetsFor(descriptor), stripShaderSources: options.stripShaderSources === true || project.settings?.stripShaderSources === true };
+/**
+ * What the cook needs to know of the project's settings: the shader payloads this target's renderers use, whether shader sources
+ * are left out, and whether font atlases are stored
+ */
+export function cookOptions(descriptor, project, options) {
+  return { shaderTargets: shaderTargetsFor(descriptor), stripShaderSources: options.stripShaderSources === true || project.settings?.stripShaderSources === true,
+    fontAtlases: project.fontAtlases };
 }
 
 /**
@@ -694,7 +698,7 @@ async function cook(descriptor, options, ctx, reporter) {
   reporter.step('cook', `Packing the game (${format}) into ${outFile}`);
   const env = { ...ctx.env };
   await prepareShaderTools({ descriptor, projectDir, env, reporter });
-  const manifest = cookPack({ projectDir, outFile, format, target: descriptor.name, game: project.name, plugins, sevenZip: findSevenZip(ctx.env, ctx), env, ...shaderOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) });
+  const manifest = cookPack({ projectDir, outFile, format, target: descriptor.name, game: project.name, plugins, sevenZip: findSevenZip(ctx.env, ctx), env, ...cookOptions(descriptor, project, options), log: (line) => reporter.log('stdout', line) });
   return { ok: true, output: outFile, files: manifest.fileCount, size: fs.statSync(outFile).size, uncompressedSize: manifest.totalSize };
 }
 

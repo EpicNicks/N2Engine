@@ -41,6 +41,11 @@ namespace N2Engine::Text
         return std::unique_ptr<SdfFont>(new SdfFont(std::move(face), std::move(*atlas)));
     }
 
+    std::unique_ptr<SdfFont> SdfFont::Create(std::unique_ptr<IFontFace> face, FontAtlas atlas)
+    {
+        return face ? std::unique_ptr<SdfFont>(new SdfFont(std::move(face), std::move(atlas))) : nullptr;
+    }
+
     void SdfFont::ReportMissingGlyph(const char32_t codepoint) const
     {
         if (!_missingGlyphReported.exchange(true) && _missingGlyphHandler)

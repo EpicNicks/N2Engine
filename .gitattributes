@@ -34,6 +34,8 @@
 *.glb  binary
 *.fbx  binary
 *.ktx  binary
+*.wasm binary
+*.n2atlas binary
 
 # Vendored third-party code: kept exactly as upstream ships it
 external/** -text

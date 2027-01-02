@@ -10,8 +10,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { readModuleList } from '../../../scripts/project-modules.mjs';
-import { PACK_EXTENSION, cookPack } from './cook.mjs';
+import { PACK_EXTENSION, cookPack, packFiles } from './cook.mjs';
 import { PACK_KINDS } from './descriptors.mjs';
+import { cookFontAtlases, storesFontAtlases } from './fonts.mjs';
 import { iconResourcePath, iosIconCatalog, webIconDir } from './icon.mjs';
 import { packagedProject } from './plugin-settings.mjs';
 import { BuildError } from './report.mjs';
@@ -35,15 +36,17 @@ export function readProject(projectDir, target) {
   }
   let modules;
   let settings;
+  let fontAtlases;
   try {
     modules = readModuleList(project, target);
     settings = target ? readTargetSettings(project, target) : {};
+    fontAtlases = storesFontAtlases(project, target);
   } catch (error) {
     throw new BuildError(`${file}: ${error.message}`);
   }
   if (!fs.existsSync(path.join(projectDir, 'assets'))) throw new BuildError(`${projectDir} has no assets folder`);
   const projectName = typeof project.name === 'string' ? project.name : '';
-  return { file, project, modules, settings, name: settings.displayName ?? projectName };
+  return { file, project, modules, settings, fontAtlases, name: settings.displayName ?? projectName };
 }
 
 const VERSION_PATTERN = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
@@ -263,13 +266,20 @@ function copyInto(from, to) {
 
 /**
  * The game's data beside the player: project.n2proj, assets/ and, when it has one, .import/ (the stored asset UUIDs).
- * plugins: as cookPack's
+ * plugins, fontAtlases and log: as cookPack's
  */
-export function copyGameData(projectDir, gameDir, target, plugins = null) {
+export function copyGameData(projectDir, gameDir, target, plugins = null, { fontAtlases = true, log = () => {} } = {}) {
   fs.mkdirSync(gameDir, { recursive: true });
   fs.writeFileSync(path.join(gameDir, 'project.n2proj'), packagedProject(fs.readFileSync(path.join(projectDir, 'project.n2proj')), target, plugins));
   copyInto(path.join(projectDir, 'assets'), path.join(gameDir, 'assets'));
   if (fs.existsSync(path.join(projectDir, '.import'))) copyInto(path.join(projectDir, '.import'), path.join(gameDir, '.import'));
+  if (!fontAtlases) return;
+  const files = packFiles(projectDir).filter(({ name }) => /\.(ttf|otf)(\.meta)?$/i.test(name)).map(({ name, file }) => ({ name, data: fs.readFileSync(file) }));
+  for (const { name, data } of cookFontAtlases({ projectDir, files, log })) {
+    const file = path.join(gameDir, ...name.split('/'));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, data);
+  }
 }
 
 /** PhysX's GPU library (PhysXGpu_64.dll; libPhysXGpu_64.so on Linux): about 360 MB, and used only for GPU physics */
@@ -347,9 +357,9 @@ export function packageDesktop({ treeDir, binDir: playerDir, descriptor, project
   if (pack && pack.format !== 'folder') {
     cookPack({ projectDir, outFile: path.join(packageDir, `game${PACK_EXTENSION}`), format: pack.format, target: descriptor.name,
       game: gameName, plugins: pluginNames, sevenZip: pack.sevenZip, env: pack.env, skipModuleCheck: pack.skipModuleCheck,
-      shaderTargets: pack.shaderTargets, stripShaderSources: pack.stripShaderSources, log: pack.log });
+      shaderTargets: pack.shaderTargets, stripShaderSources: pack.stripShaderSources, fontAtlases: pack.fontAtlases, log: pack.log });
   } else {
-    copyGameData(projectDir, path.join(packageDir, 'game'), descriptor.name, pluginNames);
+    copyGameData(projectDir, path.join(packageDir, 'game'), descriptor.name, pluginNames, { fontAtlases: pack?.fontAtlases, log: pack?.log });
   }
   return executable;
 }
