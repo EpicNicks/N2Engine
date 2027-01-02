@@ -10,7 +10,13 @@ set -euo pipefail
 test $# -ge 2 || { echo "usage: android-16kb-check.sh <package folder> <text> [<package folder> <text>]..."; exit 2; }
 smoke="$(dirname "$0")/android-emulator-smoke.sh"
 adb wait-for-device
-adb root
+# An emulator that has just booted may drop the connection ("unable to connect for root: closed")
+for attempt in 1 2 3 4 5; do
+  if adb root; then break; fi
+  if [ "$attempt" = 5 ]; then echo "::error::adb could not become root in 5 attempts"; exit 1; fi
+  sleep 3
+  adb wait-for-device
+done
 sleep 3
 adb wait-for-device
 size="$(adb shell getconf PAGE_SIZE | tr -d '\r')"
