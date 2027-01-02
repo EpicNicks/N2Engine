@@ -2,6 +2,18 @@ Continue work on N2Engine (GitHub EpicNicks/N2Engine at E:\Code\Projects\N2Engin
 
 Read the memory index first, then orchestrator/README.md and the LAST entries of orchestrator/project-memory/pending-minor-defects.md (the source of truth for what merged and why) and orchestrator-lessons.md. Do not read agent transcripts; read only the ledger files of items you need.
 
+## Current state (2027-01-01): text in Chinese, Japanese, Arabic and Persian (#654, #656), merged
+
+- **#655, line breaks:** Chinese and Japanese wrap between characters, with a small table after UAX #14. Korean breaks at its spaces, as before.
+- **#657, `Application.GetPreferredLanguages()`:** every platform. On the web it was empty in `scene.lua` at first; anything a first script may ask has to be set in `WebPlayer.cpp` before `RunFile`.
+- **#658, stored font atlases:** n2build puts each font's atlas in the pack (`build.fontAtlases`, a target can override it); in development the engine keeps them in `.n2/font-cache`. One format and one loader. A change to how glyphs are drawn has to raise `kRasterizerVersion` and rebuild `tools/n2build/font-atlas.wasm` (`scripts/build-font-atlas-tool.sh`, Docker; CI fails on a stale one).
+- **#659, Arabic and Persian (#656, closed):** HarfBuzz 15.2.0 and SheenBidi 3.1.0 in `external/`, the module `textshaping` (on by default), `charset: "arabic"`, the alignments `Start` and `End`.
+- **The owner's decisions:** HarfBuzz with SheenBidi; a module that is on by default; stored atlases on for web too (2.58 MB compressed for 2,000 kanji, under the 6 MB at which to ask again); the 14 exceeded web limits raised to about 1 percent over the measurement, so the next feature will probably exceed them.
+- **No version number was taken.** The editor's `SetBuildSettings` refuses `fontAtlases`: it is set in `project.n2proj`, and a control for it needs a new protocol version.
+- **Measured:** Android emulator, 190 glyphs, 45 to 92 ms stored against 612 to 1,155 ms drawn; Edge, 2,385 characters, about 0.1 s against 6.3 s (the font code alone).
+- **Not run:** a real phone and Safari (checklist sections 7 and 8). #654 stays open for the phone's load time.
+- **Not in the engine:** editing right-to-left text (there is no text input component yet), and taking missing letters from another font.
+
 ## Current state (2027-01-01): Android supports 16 KB memory pages (#651), merged
 
 - Google Play takes no update without it from 2027-02-01. The Gradle build sets `ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES`; NDK 27 stays. Games have to be built again before their next update.

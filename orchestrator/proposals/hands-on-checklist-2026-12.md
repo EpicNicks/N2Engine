@@ -99,6 +99,15 @@ or `atlas drawn in X ms`.
 - [ ] Safari on an iPhone: the game starts and the text is right; how long the start takes with and without the atlas (a web release
   build doesn't print the line).
 
+## 8. Arabic and Persian on devices (#656), about 10 minutes
+
+A project with an Arabic font (Vazirmatn has Latin letters too) with `"charset": "arabic"` in its `.meta`, and a few sentences with
+numbers, a Latin word and brackets (`docs/text.html#arabic`).
+
+- [ ] Android phone and iPhone: letters joined, lines from the right, numbers and Latin from the left. Best read by someone who knows
+  the language.
+- [ ] Safari: the same.
+
 ## The gamepad script
 
 ```lua
