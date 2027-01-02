@@ -8,6 +8,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+  BOOLEAN_MODULES,
+  RENDERER_MODULES,
   componentTypesIn,
   findConflicts,
   readModuleList,
@@ -351,4 +353,13 @@ test('scripting is found by any Lua file and by a LuaComponent, and a game witho
   assert.deepEqual(findConflicts(scanProject(clean)), []);
   assert.deepEqual(readModuleList({ build: { modules: { scripting: false } } }), { scripting: false });
   assert.throws(() => readModuleList({ build: { modules: { scripting: 'no' } } }), /scripting must be true or false/);
+});
+
+// The editor's host checks a target's modules with a list of its own, in C++ (issue #662: it was forgotten three times)
+test("the engine knows the same modules for a build target (engine/src/io/BuildTargets.cpp)", () => {
+  const source = fs.readFileSync(path.join(path.dirname(script), '..', 'engine', 'src', 'io', 'BuildTargets.cpp'), 'utf8');
+  const list = /BooleanModules\{([^}]*)\}/.exec(source);
+  assert.ok(list, 'BuildTargets.cpp has no list BooleanModules');
+  const names = [...list[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(names.sort(), [...BOOLEAN_MODULES, ...RENDERER_MODULES].sort());
 });

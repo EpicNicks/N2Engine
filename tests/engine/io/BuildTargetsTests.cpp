@@ -88,7 +88,9 @@ TEST(BuildTargetsTest, EachSettingIsCheckedAndTheErrorNamesTheKey)
         {json{{"modules", {{"physics2d", "yes"}}}}, "build.targets.t.modules.physics2d"},
         {json{{"modules", {{"vulkan", "no"}}}}, "build.targets.t.modules.vulkan"},
         {json{{"modules", {{"webgpu", 1}}}}, "build.targets.t.modules.webgpu"},
+        {json{{"modules", {{"textshaping", "no"}}}}, "build.targets.t.modules.textshaping"},
         {json{{"modules", {{"rendering", true}}}}, "unknown module"},
+        {json{{"modules", {{"rendering", true}}}}, "navigation, animation, textshaping"}, // the names it knows
         {json{{"signing", "release-key"}}, "build.targets.t.signing"},
         {json{{"signing", {{"profile", "has space"}}}}, "build.targets.t.signing.profile"},
         {json{{"signing", {{"keystore", "C:/keys/release.jks"}}}}, "signing holds only a profile name"},
@@ -102,6 +104,19 @@ TEST(BuildTargetsTest, EachSettingIsCheckedAndTheErrorNamesTheKey)
     EXPECT_NE(ErrorOf(json::array()).find("keyed by target name"), std::string::npos);
     EXPECT_TRUE(BuildTargets::Validate(json{{"t", {{"icon", "res://ui/Icon.PNG"}}}}));
     EXPECT_TRUE(BuildTargets::Validate(json{{"t", {{"buildNumber", 2100000000LL}}}}));
+}
+
+// Issue #662: the modules newest then were refused, and with them every change to the project's target settings
+TEST(BuildTargetsTest, ATargetCanTurnEveryModuleOnOrOff)
+{
+    for (const char *const module : {"physics2d", "particles", "softbodies", "navigation", "animation", "textshaping", "audio", "ui",
+                                     "scripting", "network", "vulkan", "webgpu"})
+    {
+        for (const bool on : {true, false})
+        {
+            EXPECT_EQ(ErrorOf(json{{"web", {{"modules", {{module, on}}}}}}), "") << module;
+        }
+    }
 }
 
 TEST(BuildTargetsTest, NoSecretCanBeStoredAtAnyDepth)

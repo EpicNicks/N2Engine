@@ -184,6 +184,13 @@ namespace N2Engine::IO::BuildTargets
             return true;
         }
 
+        /// The modules that are on or off: BOOLEAN_MODULES and RENDERER_MODULES of scripts/project-modules.mjs, whose test
+        /// (scripts/project-modules.test.mjs) reads this list and fails when the two differ
+        constexpr std::array<std::string_view, 12> BooleanModules{
+            "physics2d", "particles", "softbodies", "navigation", "animation", "textshaping",
+            "audio", "ui", "scripting", "network", "vulkan", "webgpu",
+        };
+
         std::expected<void, std::string> ValidateModules(const json &modules, const std::string &path)
         {
             if (!modules.is_object())
@@ -199,10 +206,7 @@ namespace N2Engine::IO::BuildTargets
                         return std::unexpected(path + ".physics3d: must be \"none\", \"physx\", \"jolt\" or \"both\"");
                     }
                 }
-                else if (key == "physics2d" || key == "particles" || key == "softbodies" || key == "audio" || key == "ui" ||
-                         key == "scripting" ||
-                         key == "network" ||
-                         key == "vulkan" || key == "webgpu")
+                else if (std::ranges::find(BooleanModules, std::string_view(key)) != BooleanModules.end())
                 {
                     if (!value.is_boolean())
                     {
@@ -211,8 +215,13 @@ namespace N2Engine::IO::BuildTargets
                 }
                 else
                 {
-                    return std::unexpected(std::format("{}: unknown module \"{}\" (known: physics3d, physics2d, particles, "
-                                                       "softbodies, audio, ui, scripting, network, vulkan, webgpu)", path, Quote(key)));
+                    std::string known = "physics3d";
+                    for (const std::string_view module : BooleanModules)
+                    {
+                        known += ", ";
+                        known += module;
+                    }
+                    return std::unexpected(std::format("{}: unknown module \"{}\" (known: {})", path, Quote(key), known));
                 }
             }
             return {};
