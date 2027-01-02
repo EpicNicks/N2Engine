@@ -858,12 +858,37 @@ TEST_F(EditorProjectTest, SetBuildSettingsWritesAndClearsTheIconBesideTheOtherSe
     EXPECT_FALSE(empty.project.contains("build")) << "an emptied build block goes";
 }
 
+TEST_F(EditorProjectTest, SetBuildSettingsTurnsTheStoredFontAtlasesOffAndOn)
+{
+    const std::vector<std::string> capabilities = EditorServer::Capabilities();
+    EXPECT_NE(std::ranges::find(capabilities, "fontAtlases"), capabilities.end());
+
+    for (const bool stored : {false, true})
+    {
+        const ProjectInfo set =
+            DecodeProjectInfo(Execute(server, CommandType::SetBuildSettings, JsonPayload(json{{"fontAtlases", stored}})));
+        EXPECT_EQ(set.project.at("build").at("fontAtlases"), stored);
+        EXPECT_EQ(IO::ProjectFile::Load(_root)->unknownKeys.at("build").at("fontAtlases"), stored);
+    }
+    // One target of its own, beside the project's
+    const ProjectInfo target = DecodeProjectInfo(
+        Execute(server, CommandType::SetBuildTargets, JsonPayload(json{{"web", {{"fontAtlases", false}}}})));
+    EXPECT_EQ(target.project.at("build").at("fontAtlases"), true);
+    EXPECT_EQ(target.project.at("build").at("targets").at("web").at("fontAtlases"), false);
+
+    const ProjectInfo cleared =
+        DecodeProjectInfo(Execute(server, CommandType::SetBuildSettings, JsonPayload(json{{"fontAtlases", nullptr}})));
+    EXPECT_FALSE(cleared.project.at("build").contains("fontAtlases"));
+    EXPECT_TRUE(cleared.project.at("build").contains("targets"));
+}
+
 TEST_F(EditorProjectTest, SetBuildSettingsRefusesAWrongSettingAndSavesNothing)
 {
     const std::string before = IO::ProjectFile::Load(_root)->ToText();
     for (const auto &[patch, expected] : std::vector<std::pair<json, std::string>>{
              {json{{"strictFp", "yes"}}, "strictFp must be true, false or null"},
              {json{{"strictFp", 1}}, "strictFp must be true, false or null"},
+             {json{{"fontAtlases", "no"}}, "fontAtlases must be true, false or null"},
              {json{{"targets", json::object()}}, "unknown setting targets"},
              {json{{"icon", "ui/icon.png"}}, "icon must be a res:// path"},
              {json{{"icon", "res://../icon.png"}}, "icon must be a res:// path"},

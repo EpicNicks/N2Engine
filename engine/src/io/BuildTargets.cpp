@@ -244,7 +244,7 @@ namespace N2Engine::IO::BuildTargets
             {
                 const std::string at = path + "." + key;
                 const auto fail = [&](const std::string_view rule) { return std::unexpected(std::format("{}: {}", at, rule)); };
-                if (key == "enabled")
+                if (key == "enabled" || key == "fontAtlases")
                 {
                     if (!value.is_boolean()) return fail("must be true or false");
                 }

@@ -3161,7 +3161,7 @@ namespace N2Engine::Editor
     {
         std::vector<std::string> capabilities{"editorExtensions","editorTooling","luaSyntax","assetPreviews","entityClipboard","prefabAssets","physicsBackends","networkPanel","prefabFields",
                 "prefabStage","prefabStageContext","engineStats","buildTargets","buildSettings","shaders","prefabNesting",
-                "prefabOverridesApply","shaderState","buildIcon","plugins","remoteBuild","buildArtifacts","buildFiles","buildServe",
+                "prefabOverridesApply","shaderState","buildIcon","fontAtlases","plugins","remoteBuild","buildArtifacts","buildFiles","buildServe",
                 "portForward","luaFieldAnnotations","pluginStore","profiler"};
         if (IsPlayStreamAvailable())
         {
@@ -14915,7 +14915,7 @@ namespace N2Engine::Editor
             refuse("SetBuildSettings: settings must be a JSON object");
             return;
         }
-        // strictFp and icon are the build-wide settings an editor writes; modules and targets have their own commands.
+        // strictFp, icon and fontAtlases are the build-wide settings an editor writes; modules and targets have their own commands.
         // The messages name keys, never values.
         for (const auto &[key, value] : cmd.settings.items())
         {
@@ -14936,9 +14936,17 @@ namespace N2Engine::Editor
                     return;
                 }
             }
+            else if (key == "fontAtlases")
+            {
+                if (!value.is_null() && !value.is_boolean())
+                {
+                    refuse("SetBuildSettings: fontAtlases must be true, false or null (null: the default, packages hold the fonts' atlases)");
+                    return;
+                }
+            }
             else
             {
-                refuse(std::format("SetBuildSettings: unknown setting {} (only strictFp and icon)", SanitizeForLog(key)));
+                refuse(std::format("SetBuildSettings: unknown setting {} (only strictFp, icon and fontAtlases)", SanitizeForLog(key)));
                 return;
             }
         }
